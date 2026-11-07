@@ -145,6 +145,30 @@ let trackingData = {
 let isDramaticBannerVisible = false;
 let dramaticBannerText = 'DRAMATIC PLAY! SHORTSTOP [6]';
 
+export function updateTrackingCardDOM(visible: boolean, data?: typeof trackingData): void {
+  const card = document.querySelector('.trk-stats-card') as HTMLElement | null;
+  if (!card) return;
+  if (!visible) {
+    card.classList.remove('visible');
+    return;
+  }
+  if (data) {
+    card.innerHTML = `
+      <div class="trk-title">TRK-STATS</div>
+      <div class="trk-sec">
+        <div class="trk-lbl">PITCH (投球)</div>
+        <div class="trk-line"><span class="k">P-TYPE :</span> <span class="v">${data.pitchType}</span></div>
+        <div class="trk-line"><span class="k">AVG-P :</span> <span class="v">${data.avgPitch}</span></div>
+      </div>
+      <div class="trk-sec">
+        <div class="trk-lbl">HIT (打球)</div>
+        <div class="trk-line"><span class="k">EXIT-V :</span> <span class="v">${data.exitVelocity}</span></div>
+        <div class="trk-line"><span class="k">ANGLE :</span> <span class="v">${data.launchAngle}</span></div>
+      </div>`;
+  }
+  card.classList.add('visible');
+}
+
 // テレビ中継スピードガン演出用ステート
 interface RadarPitchState {
   speed: number;
@@ -2263,6 +2287,7 @@ registerActions({
 
     if (isHitOrFoul) {
       isTrackingVisible = true;
+      updateTrackingCardDOM(true, trackingData);
       if (outcome.ballResult === 'IN_PLAY' && (outcome.inPlayOutcome === 'GROUNDOUT' || outcome.inPlayOutcome === 'FLYOUT' || outcome.inPlayOutcome === 'DOUBLE_PLAY')) {
         isDramaticBannerVisible = true;
         dramaticBannerText = `DRAMATIC PLAY! SHORTSTOP [6]`;
@@ -2280,6 +2305,7 @@ registerActions({
           isAnimating = false;
           setTimeout(() => {
             isTrackingVisible = false;
+            updateTrackingCardDOM(false);
             isDramaticBannerVisible = false;
             if (activeMatch?.isGameOver) {
               if (autoPlayTimer !== null) {
@@ -2302,6 +2328,7 @@ registerActions({
         isAnimating = false;
         setTimeout(() => {
           isTrackingVisible = false;
+          updateTrackingCardDOM(false);
           isDramaticBannerVisible = false;
           if (activeMatch?.isGameOver) {
             if (autoPlayTimer !== null) {
@@ -2323,6 +2350,17 @@ registerActions({
     const isHit = (targetEl?.dataset.hit || btn.dataset.hit) === 'true';
 
     isAnimating = true;
+    if (isHit) {
+      isTrackingVisible = true;
+      trackingData = {
+        pitchType: '148 km/h ストレート',
+        avgPitch: '146 km/h',
+        exitVelocity: '154 km/h',
+        launchAngle: '14°',
+      };
+      updateTrackingCardDOM(true, trackingData);
+    }
+
     match3d.playDemoPitch(
       pType,
       isHit,
@@ -2332,6 +2370,8 @@ registerActions({
           pendingCalloutPromise = null;
         }
         isAnimating = false;
+        isTrackingVisible = false;
+        updateTrackingCardDOM(false);
         requestRender();
       },
       (out) => {
@@ -2343,6 +2383,15 @@ registerActions({
   'trigger-demo-foul': () => {
     if (isAnimating || !match3d) return;
     isAnimating = true;
+    isTrackingVisible = true;
+    trackingData = {
+      pitchType: '146 km/h ストレート',
+      avgPitch: '145 km/h',
+      exitVelocity: '136 km/h',
+      launchAngle: '26°',
+    };
+    updateTrackingCardDOM(true, trackingData);
+
     match3d.playDemoPitch(
       'FOUR_SEAM',
       false,
@@ -2352,6 +2401,8 @@ registerActions({
           pendingCalloutPromise = null;
         }
         isAnimating = false;
+        isTrackingVisible = false;
+        updateTrackingCardDOM(false);
         requestRender();
       },
       (out) => {

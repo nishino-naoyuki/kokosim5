@@ -1507,6 +1507,12 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
   font-family: var(--font);
 }
 .trk-stats-card.visible { display: block; animation: fadeIn 0.15s ease-out; }
+.koshien-match-screen:has(.trk-stats-card.visible) .tv-field-card {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
+}
 .trk-title {
   text-align: center;
   font-size: 12px;

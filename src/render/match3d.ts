@@ -6,6 +6,7 @@ import {
   createAnimatedPitcher,
   createAnimatedBatter,
   createRealisticOfficial,
+  createFielderBillboard,
   type AnimatedPitcher3D,
   type AnimatedBatter3D,
   type PitchingFormType,
@@ -412,9 +413,9 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   turfTex.colorSpace = THREE.SRGBColorSpace;
   turfTex.wrapS = THREE.RepeatWrapping;
   turfTex.wrapT = THREE.RepeatWrapping;
-  turfTex.repeat.set(14, 14);
+  turfTex.repeat.set(22, 22);
 
-  const turfGeo = new THREE.PlaneGeometry(160, 160);
+  const turfGeo = new THREE.PlaneGeometry(260, 260);
   const turfMat = new THREE.MeshBasicMaterial({ map: turfTex });
   const turf = new THREE.Mesh(turfGeo, turfMat);
   turf.rotation.x = -Math.PI / 2;
@@ -543,11 +544,15 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   homeMesh.position.set(0, 0.03, 0);
   g.add(homeMesh);
 
-  // 5. 一塁ファウルライン ＆ 三塁ファウルライン（太く鮮やかな白線が画面左右へ伸びる）
-  // 一塁線（+X, -Z 方向＝画面左下方向）
-  g.add(createChalkRibbon(0.45, -0.02, 26.0, -25.57, 0.09, 0.028));
-  // 三塁線（-X, -Z 方向＝画面右下方向）
-  g.add(createChalkRibbon(-0.45, -0.02, -26.0, -25.57, 0.09, 0.028));
+  // 5. 一塁ファウルライン ＆ 三塁ファウルライン（外野フェンス・ポールまで直進）
+  // 一塁線（+X, -Z 方向）
+  g.add(createChalkRibbon(0.45, -0.02, 60.8, -60.8, 0.09, 0.028));
+  // 三塁線（-X, -Z 方向）
+  g.add(createChalkRibbon(-0.45, -0.02, -60.8, -60.8, 0.09, 0.028));
+
+  // 塁間ライン（1塁〜2塁、2塁〜3塁）
+  g.add(createChalkRibbon(18.2, -18.2, 0.0, -36.4, 0.05, 0.025));
+  g.add(createChalkRibbon(-18.2, -18.2, 0.0, -36.4, 0.05, 0.025));
 
   // 6. ホームベース周囲の白いダートサークル円弧（koshien_pitch_final.jpg の白線アーク）
   const circleArcGeo = new THREE.RingGeometry(4.05, 4.14, 64);
@@ -572,6 +577,132 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   g.add(createChalkRibbon(-0.65, 0.85, -0.65, 1.95, 0.06, 0.03));
   g.add(createChalkRibbon(0.65, 0.85, 0.65, 1.95, 0.06, 0.03));
   g.add(createChalkRibbon(-0.65, 1.95, 0.65, 1.95, 0.06, 0.03));
+
+  // 8. ベースバッグ（1塁・2塁・3塁の白いキャンバス四角形バッグ）
+  const baseBagGeo = new THREE.BoxGeometry(0.38, 0.06, 0.38);
+  const baseBagMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+
+  const b1Mesh = new THREE.Mesh(baseBagGeo, baseBagMat);
+  b1Mesh.position.set(18.2, 0.04, -18.2);
+  b1Mesh.rotation.y = Math.PI / 4;
+  g.add(b1Mesh);
+
+  const b2Mesh = new THREE.Mesh(baseBagGeo, baseBagMat);
+  b2Mesh.position.set(0.0, 0.04, -36.4);
+  b2Mesh.rotation.y = Math.PI / 4;
+  g.add(b2Mesh);
+
+  const b3Mesh = new THREE.Mesh(baseBagGeo, baseBagMat);
+  b3Mesh.position.set(-18.2, 0.04, -18.2);
+  b3Mesh.rotation.y = Math.PI / 4;
+  g.add(b3Mesh);
+
+  // 2塁周囲の土サークル（外野天然芝との境目）
+  const base2DirtGeo = new THREE.CircleGeometry(3.5, 32);
+  const base2Dirt = new THREE.Mesh(base2DirtGeo, dirtMat);
+  base2Dirt.rotation.x = -Math.PI / 2;
+  base2Dirt.position.set(0, 0.012, -36.4);
+  g.add(base2Dirt);
+
+  // 9. 外野フェンス（濃緑ラバーフェンス ＋ トップ黄色パッド ＋ ファウルポール ＋ バックスクリーン）
+  const fenceRadius = 86.0;
+  const fenceArc = Math.PI * 0.54; // 約97度
+  const fenceGeo = new THREE.CylinderGeometry(
+    fenceRadius,
+    fenceRadius,
+    3.4,
+    48,
+    1,
+    true,
+    Math.PI - fenceArc / 2,
+    fenceArc
+  );
+  const fenceMat = new THREE.MeshBasicMaterial({
+    color: 0x165b32,
+    side: THREE.DoubleSide,
+  });
+  const fence = new THREE.Mesh(fenceGeo, fenceMat);
+  fence.position.set(0, 1.7, 0);
+  g.add(fence);
+
+  // 外野フェンス上部イエローレール
+  const fenceRailGeo = new THREE.CylinderGeometry(
+    fenceRadius + 0.05,
+    fenceRadius + 0.05,
+    0.15,
+    48,
+    1,
+    true,
+    Math.PI - fenceArc / 2,
+    fenceArc
+  );
+  const fenceRailMat = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+  const fenceRail = new THREE.Mesh(fenceRailGeo, fenceRailMat);
+  fenceRail.position.set(0, 3.45, 0);
+  g.add(fenceRail);
+
+  // 外野スタンド（フェンス背後の大観衆スタンド）
+  const outCrowdTex = createGrandstandCrowdTexture();
+  outCrowdTex.wrapS = THREE.RepeatWrapping;
+  outCrowdTex.repeat.set(6, 1);
+  const outStandGeo = new THREE.CylinderGeometry(
+    fenceRadius + 18.0,
+    fenceRadius + 0.2,
+    7.5,
+    48,
+    1,
+    true,
+    Math.PI - fenceArc / 2,
+    fenceArc
+  );
+  const outStandMat = new THREE.MeshBasicMaterial({ map: outCrowdTex, side: THREE.DoubleSide });
+  const outStand = new THREE.Mesh(outStandGeo, outStandMat);
+  outStand.position.set(0, 5.2, 0);
+  g.add(outStand);
+
+  // 左右ファウルポール（黄色ポール）
+  const poleGeo = new THREE.CylinderGeometry(0.12, 0.12, 14.0, 12);
+  const poleMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const leftPole = new THREE.Mesh(poleGeo, poleMat);
+  leftPole.position.set(-60.8, 7.0, -60.8);
+  g.add(leftPole);
+  const rightPole = new THREE.Mesh(poleGeo, poleMat);
+  rightPole.position.set(60.8, 7.0, -60.8);
+  g.add(rightPole);
+
+  // バックスクリーン / スコアボード（センター奥 Z = -87m）
+  const boardGeo = new THREE.BoxGeometry(22.0, 8.5, 0.6);
+  const boardMat = new THREE.MeshBasicMaterial({ color: 0x091e13 });
+  const board = new THREE.Mesh(boardGeo, boardMat);
+  board.position.set(0, 9.2, -86.5);
+  g.add(board);
+
+  // バックスクリーンのサイン板
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const sCtx = signCanvas.getContext('2d')!;
+  sCtx.fillStyle = '#07170e';
+  sCtx.fillRect(0, 0, 512, 128);
+  sCtx.strokeStyle = '#e2e8f0';
+  sCtx.lineWidth = 4;
+  sCtx.strokeRect(8, 8, 496, 112);
+  sCtx.fillStyle = '#f8fafc';
+  sCtx.font = 'bold 36px sans-serif';
+  sCtx.textAlign = 'center';
+  sCtx.textBaseline = 'middle';
+  sCtx.fillText('KOSHIEN STADIUM', 256, 48);
+  sCtx.font = 'bold 24px monospace';
+  sCtx.fillStyle = '#facc15';
+  sCtx.fillText('118m   S B O   95m', 256, 92);
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(18.0, 4.5),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  signMesh.position.set(0, 10.2, -86.1);
+  g.add(signMesh);
 
   return g;
 }
@@ -744,7 +875,141 @@ export function initMatch3D(
   umpireMesh.userData.setPose?.('STAND'); // 初期は直立立ち姿勢
   scene.add(umpireMesh);
 
-  // 8. 投球ボール（硬式野球公認球サイズ：半径0.0375m＝直径7.5cm、従来の0.075mから半分に縮小）
+  // 7.5. 守備陣形フィールド野手（1B, 2B, SS, 3B, LF, CF, RF）
+  // カメラ正対リボンメッシュ生成（GPU線幅制限に影響されない高輝度トレーサー帯）
+  function updateRibbonGeometry(
+    geo: THREE.BufferGeometry,
+    points: THREE.Vector3[],
+    width: number,
+    cameraPos: THREE.Vector3
+  ): void {
+    if (points.length < 2) {
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+      geo.setIndex([]);
+      return;
+    }
+    const vertices: number[] = [];
+    const halfW = width * 0.5;
+    const forward = new THREE.Vector3();
+    const toCam = new THREE.Vector3();
+    const side = new THREE.Vector3();
+
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (i < points.length - 1) {
+        forward.subVectors(points[i + 1], p).normalize();
+      } else {
+        forward.subVectors(p, points[i - 1]).normalize();
+      }
+      toCam.subVectors(cameraPos, p).normalize();
+      side.crossVectors(forward, toCam).normalize().multiplyScalar(halfW);
+
+      vertices.push(p.x - side.x, p.y - side.y, p.z - side.z);
+      vertices.push(p.x + side.x, p.y + side.y, p.z + side.z);
+    }
+
+    const indices: number[] = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = i * 2;
+      const b = i * 2 + 1;
+      const c = (i + 1) * 2;
+      const d = (i + 1) * 2 + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geo.setIndex(indices);
+  }
+
+  interface FielderEntity {
+    group: THREE.Group;
+    initialPos: THREE.Vector3;
+    role: string;
+  }
+  const fielders: FielderEntity[] = [];
+  const fielderDefs: { role: string; pos: [number, number, number] }[] = [
+    { role: '1B', pos: [17.5, 0.02, -16.5] },
+    { role: '2B', pos: [8.5, 0.02, -26.0] },
+    { role: 'SS', pos: [-8.5, 0.02, -26.0] },
+    { role: '3B', pos: [-17.5, 0.02, -16.5] },
+    { role: 'LF', pos: [-32.0, 0.02, -50.0] },
+    { role: 'CF', pos: [0.0, 0.02, -65.0] },
+    { role: 'RF', pos: [32.0, 0.02, -50.0] },
+  ];
+  for (const f of fielderDefs) {
+    const fMesh = createFielderBillboard({
+      capColor: capA,
+      shirtColor: 0xf8fafc,
+      pantsColor: 0xf8fafc,
+      undershirtColor: capA,
+    }, f.role);
+    fMesh.position.set(f.pos[0], f.pos[1], f.pos[2]);
+    fMesh.rotation.y = 0; // 本塁・カメラ方向（+Z）に正対
+    fMesh.visible = false; // 投球時は非表示、打球画面で出現
+    scene.add(fMesh);
+    fielders.push({ group: fMesh, initialPos: new THREE.Vector3(...f.pos), role: f.role });
+  }
+
+  // 7.8. 打球弾道トレーサー（カメラ正対リボンメッシュ：外側ネオングロー ＋ 内側ホワイトコア）
+  const tracerPoints: THREE.Vector3[] = [];
+  const tracerRibbonGeo = new THREE.BufferGeometry();
+  const tracerRibbonMat = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff, // 鮮烈シアンネオン（フェア時）
+    transparent: true,
+    opacity: 0.90,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const tracerRibbonMesh = new THREE.Mesh(tracerRibbonGeo, tracerRibbonMat);
+  tracerRibbonMesh.frustumCulled = false;
+  tracerRibbonMesh.visible = false;
+  scene.add(tracerRibbonMesh);
+
+  const tracerCoreRibbonGeo = new THREE.BufferGeometry();
+  const tracerCoreRibbonMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff, // コア純白
+    transparent: true,
+    opacity: 1.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const tracerCoreRibbonMesh = new THREE.Mesh(tracerCoreRibbonGeo, tracerCoreRibbonMat);
+  tracerCoreRibbonMesh.frustumCulled = false;
+  tracerCoreRibbonMesh.visible = false;
+  scene.add(tracerCoreRibbonMesh);
+
+  // 打球着地予測マーカー（ネオンリング）
+  const ringGeo = new THREE.RingGeometry(0.7, 0.95, 32);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const landingMarker = new THREE.Mesh(ringGeo, ringMat);
+  landingMarker.rotation.x = -Math.PI / 2;
+  landingMarker.position.y = 0.04;
+  landingMarker.visible = false;
+  scene.add(landingMarker);
+
+  // 打球の地面投射シャドウ・マーカー
+  const shadowGeo = new THREE.CircleGeometry(0.55, 24);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    transparent: true,
+    opacity: 0.52,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const ballGroundShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  ballGroundShadow.rotation.x = -Math.PI / 2;
+  ballGroundShadow.position.y = 0.035;
+  ballGroundShadow.visible = false;
+  scene.add(ballGroundShadow);
+
+  // 8. 投球ボール（硬式野球公認球サイズ：半径0.0375m＝直径7.5cm、打球画面では視認性向上のためスケール拡大）
   const ballGeo = new THREE.SphereGeometry(0.0375, 16, 16);
   const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const ball = new THREE.Mesh(ballGeo, ballMat);
@@ -781,10 +1046,11 @@ export function initMatch3D(
       cameraTarget = new THREE.Vector3(0.12, 0.98, -MOUND_DISTANCE + 0.55);
       pitcher.setViewAngle?.('FRONT_SUB_VIEW');
     } else if (mode === 'IN_PLAY_WIDE') {
-      // infield_ground_wide.jpg: ホームベース後方スタンド上段からのハイアングル内野全景俯瞰
-      camera.fov = 34;
-      camera.position.set(0, 10.5, 12.5);
-      cameraTarget = new THREE.Vector3(0, 1.0, -25);
+      // infield_wide_tracking.jpg: バックネット裏スタンド上段からのハイアングル内野全景俯瞰
+      // 本塁・1〜3塁・マウンド・外野フェンスが黄金比率で一望できる広角構図
+      camera.fov = 42;
+      camera.position.set(0, 13.5, 16.0);
+      cameraTarget = new THREE.Vector3(0, 0.8, -19.0);
       pitcher.setViewAngle?.('PITCH_VIEW');
     } else if (mode === 'INFIELD_CLOSEUP') {
       // infield_ground_closeup.jpg: ショートの足元ローアングル至近距離クローズアップ
@@ -817,6 +1083,11 @@ export function initMatch3D(
     }
     camera.updateProjectionMatrix();
     camera.lookAt(cameraTarget);
+
+    const showFielders = mode === 'IN_PLAY_WIDE' || mode === 'INFIELD_CLOSEUP';
+    for (const f of fielders) {
+      f.group.visible = showFielders;
+    }
   }
 
   function getCameraMode(): CameraViewMode {
@@ -1309,6 +1580,8 @@ export function initMatch3D(
   function playBattedBallAnimation(outcome: PitchOutcome, onComplete?: () => void) {
     setCameraMode('IN_PLAY_WIDE');
     ball.visible = true;
+    ball.scale.set(3.5, 3.5, 3.5); // 遠景カメラでも視認性抜群の拡大スケール（約26cm径）
+
     const startPos = new THREE.Vector3(0, 0.7, 0.2);
     const isHR = outcome.inPlayOutcome === 'HR';
     const isExtra = outcome.inPlayOutcome === '2B' || outcome.inPlayOutcome === '3B';
@@ -1329,12 +1602,12 @@ export function initMatch3D(
         dist = -(18 + Math.random() * 12);
         targetY = 0.1;
         peak = 0.35;
-        durationMs = 650 / playbackSpeed;
+        durationMs = 700 / playbackSpeed;
       } else {
         dist = -(28 + Math.random() * 22);
         targetY = 1.2 + Math.random() * 2.0;
         peak = 12 + Math.random() * 6;
-        durationMs = 850 / playbackSpeed;
+        durationMs = 900 / playbackSpeed;
       }
     } else if (isHR) {
       dist = -(stadiumSpec.center + 6 + Math.random() * 8);
@@ -1353,7 +1626,7 @@ export function initMatch3D(
       phi = (Math.PI / 3.4) * (Math.random() - 0.5);
       targetY = 0.1;
       peak = 0.35;
-      durationMs = 650 / playbackSpeed;
+      durationMs = 700 / playbackSpeed;
     } else {
       dist = -(45 + Math.random() * 25);
       phi = (Math.PI / 3.4) * (Math.random() - 0.5);
@@ -1365,6 +1638,38 @@ export function initMatch3D(
     const targetX = dist * Math.sin(phi);
     const targetZ = dist * Math.cos(phi);
     const endPos = new THREE.Vector3(targetX, targetY, targetZ);
+
+    // トレーサー色：ファールはアンバーイエロー、フェアは鮮烈シアン
+    const tracerColor = isFoul ? 0xf59e0b : 0x00f0ff;
+    tracerRibbonMat.color.setHex(tracerColor);
+    ringMat.color.setHex(tracerColor);
+
+    tracerPoints.length = 0;
+    tracerPoints.push(startPos.clone());
+    updateRibbonGeometry(tracerRibbonGeo, tracerPoints, 0.42, camera.position);
+    updateRibbonGeometry(tracerCoreRibbonGeo, tracerPoints, 0.14, camera.position);
+    tracerRibbonMesh.visible = true;
+    tracerCoreRibbonMesh.visible = true;
+
+    landingMarker.position.set(endPos.x, 0.04, endPos.z);
+    landingMarker.visible = true;
+    ballGroundShadow.visible = true;
+
+    // 最寄りの守備野手を探索（ゴロ時の捕球突入）
+    let nearestFielder: FielderEntity | null = null;
+    let minDist = Infinity;
+    for (const f of fielders) {
+      const d = f.initialPos.distanceTo(new THREE.Vector3(endPos.x, f.initialPos.y, endPos.z));
+      if (d < minDist) {
+        minDist = d;
+        nearestFielder = f;
+      }
+    }
+
+    // 打者走者の走塁初期設定
+    const initialBatterPos = new THREE.Vector3(-0.92, 0.02, 0.18);
+    const firstBaseSprintPos = new THREE.Vector3(12.0, 0.02, -12.0);
+
     const startTime = performance.now();
 
     function battedLoop(now: number) {
@@ -1379,16 +1684,55 @@ export function initMatch3D(
       }
       ball.position.copy(cur);
 
+      // 地面投射シャドウ
+      ballGroundShadow.position.set(cur.x, 0.035, cur.z);
+      const shadowScale = THREE.MathUtils.clamp(1.0 - (cur.y / (peak + 1)) * 0.45, 0.5, 1.2);
+      ballGroundShadow.scale.set(shadowScale, shadowScale, shadowScale);
+
+      // 弾道トレーサーのリアルタイム伸長
+      if (tracerPoints.length === 0 || tracerPoints[tracerPoints.length - 1].distanceTo(cur) > 0.25) {
+        tracerPoints.push(cur.clone());
+        updateRibbonGeometry(tracerRibbonGeo, tracerPoints, 0.42, camera.position);
+        updateRibbonGeometry(tracerCoreRibbonGeo, tracerPoints, 0.14, camera.position);
+      }
+
+      // 打者走者の一塁激走スプリント
+      const runProgress = Math.min(1.0, progress * 1.35);
+      batter.group.rotation.y = Math.PI * 0.25;
+      batter.group.position.lerpVectors(initialBatterPos, firstBaseSprintPos, runProgress);
+      batter.group.position.y = 0.02 + Math.abs(Math.sin(runProgress * 16)) * 0.05;
+
+      // 最寄りの守備野手のダッシュ捕球
+      if (nearestFielder && isGrounder) {
+        const intercept = nearestFielder.initialPos.clone().lerp(new THREE.Vector3(endPos.x, 0.02, endPos.z), 0.65);
+        nearestFielder.group.position.lerpVectors(nearestFielder.initialPos, intercept, Math.min(1.0, progress * 1.2));
+      }
+
       if (progress < 1.0) {
         currentTweenId = requestAnimationFrame(battedLoop);
       } else {
-        const settleHoldMs = 400 / playbackSpeed;
+        // 最終フレームで終点までトレーサーを完全に結ぶ
+        tracerPoints.push(endPos.clone());
+        updateRibbonGeometry(tracerRibbonGeo, tracerPoints, 0.42, camera.position);
+        updateRibbonGeometry(tracerCoreRibbonGeo, tracerPoints, 0.14, camera.position);
+
+        const settleHoldMs = 850 / playbackSpeed;
         setTimeout(() => {
           setCameraMode('PITCH_VIEW');
           pitcher.setPhase(0);
           batter.setPhase(0);
+          batter.group.position.copy(initialBatterPos);
+          batter.group.rotation.y = 0;
+          for (const f of fielders) {
+            f.group.position.copy(f.initialPos);
+          }
           ball.visible = false;
+          ball.scale.set(1.0, 1.0, 1.0);
           ball.position.set(0.18, 1.82, -MOUND_DISTANCE + 1.2);
+          tracerRibbonMesh.visible = false;
+          tracerCoreRibbonMesh.visible = false;
+          landingMarker.visible = false;
+          ballGroundShadow.visible = false;
           umpireMesh.userData.setPose?.('STAND');
           if (onComplete) onComplete();
         }, settleHoldMs);

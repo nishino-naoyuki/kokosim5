@@ -2218,3 +2218,95 @@ export function createAnimatedBatter(options: PlayerStyleOptions): AnimatedBatte
   return create3DBatterRig(options);
 }
 
+/**
+ * 守備陣形用フィールド野手ビルボード（1B, 2B, SS, 3B, LF, CF, RF）
+ * 守備前傾姿勢・グラブ構え・チームキャップ＆ユニフォームカラー
+ */
+export function createFielderBillboard(options: PlayerStyleOptions, _role?: string): THREE.Group {
+  const g = new THREE.Group();
+  const { capColor, shirtColor = 0xf8fafc, pantsColor = 0xf8fafc, undershirtColor = 0x1e3a8a } = options;
+  const capHex = numToHex(capColor);
+  const shirtHex = numToHex(shirtColor);
+  const pantsHex = numToHex(pantsColor);
+  const underHex = numToHex(undershirtColor);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 240;
+  canvas.height = 340;
+  const ctx = canvas.getContext('2d')!;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // シューズ
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#020617';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(82, 325, 20, 9, -0.2, 0, Math.PI * 2);
+  ctx.ellipse(158, 325, 20, 9, 0.2, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+
+  // 両脚（腰を落とした守備前傾スタンス）
+  ctx.fillStyle = pantsHex;
+  ctx.beginPath();
+  ctx.moveTo(75, 175); ctx.lineTo(60, 245); ctx.lineTo(72, 320); ctx.lineTo(95, 320); ctx.lineTo(105, 245); ctx.lineTo(110, 195);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(165, 175); ctx.lineTo(180, 245); ctx.lineTo(168, 320); ctx.lineTo(145, 320); ctx.lineTo(135, 245); ctx.lineTo(130, 195);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // 胴体（ユニフォーム上着・前傾構え）
+  ctx.fillStyle = shirtHex;
+  ctx.beginPath();
+  ctx.moveTo(70, 95); ctx.lineTo(170, 95);
+  ctx.lineTo(185, 150); ctx.lineTo(160, 185); ctx.lineTo(80, 185); ctx.lineTo(55, 150);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // ベルト・アンダーシャツ襟
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(80, 180, 80, 8);
+  ctx.fillStyle = underHex;
+  ctx.beginPath();
+  ctx.moveTo(105, 95); ctx.lineTo(120, 118); ctx.lineTo(135, 95);
+  ctx.closePath(); ctx.fill();
+
+  // 頭部・帽子
+  ctx.fillStyle = '#fed7aa';
+  ctx.beginPath();
+  ctx.ellipse(120, 72, 22, 20, 0, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = capHex;
+  ctx.beginPath();
+  ctx.arc(120, 68, 24, Math.PI, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(120, 68, 26, 7, 0, 0, Math.PI);
+  ctx.fill(); ctx.stroke();
+
+  // グラブ（左手）
+  ctx.fillStyle = '#d97706';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(78, 175, 18, 18, -0.3, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const planeGeo = new THREE.PlaneGeometry(1.2, 1.7);
+  const planeMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.08,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(planeGeo, planeMat);
+  mesh.position.y = 0.85;
+  g.add(mesh);
+
+  return g;
+}
+
