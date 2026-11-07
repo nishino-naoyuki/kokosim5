@@ -63,7 +63,8 @@ export interface Match3DScene {
     pitchType: 'FOUR_SEAM' | 'SLIDER' | 'CURVE' | 'FORK',
     isHit?: boolean,
     onComplete?: () => void,
-    onImpact?: (outcome: PitchOutcome) => void
+    onImpact?: (outcome: PitchOutcome) => void,
+    isFoul?: boolean
   ) => void;
   setRealisticPitchEasing: (enabled: boolean) => void;
   isRealisticPitchEasing: () => boolean;
@@ -1204,18 +1205,30 @@ export function initMatch3D(
       }
 
       // -------------------------------------------------------------
-      // 3. ボール到達後・フォロースルーフェーズ (ホーム到達 〜 +380ms)
+      // 3. ボール到達後・打撃インパクトまたは捕球フェーズ
       // -------------------------------------------------------------
-      // ボールはミット到達位置（ホームベース）に固定
       const finalPos = pitchPosition(pParams, realFlightSec);
       ball.position.set(finalPos.x, finalPos.z, 0.2 - finalPos.y);
 
+      const isBatted = outcome.ballResult === 'IN_PLAY' || outcome.ballResult === 'FOUL';
+
+      // バッターが打った場合（フェア打球・ファール問わず）：瞬時に打球画面（IN_PLAY_WIDE）へ切り替え！
+      if (isBatted && currentCameraMode === 'PITCH_VIEW') {
+        batter.setPhase(1.0); // 豪快なハイフィニッシュ姿勢
+        if (outcome.ballResult === 'FOUL') {
+          umpireMesh.userData.setPose?.('STRIKE');
+        } else {
+          umpireMesh.userData.setPose?.('CROUCH');
+        }
+        playBattedBallAnimation(outcome, onComplete);
+        return;
+      }
+
+      // 見送りまたは空振り時：ホームベース周辺ビューを維持しフォロースルー・判定
       if (isSwing && followThroughMs > 0) {
         const postFlightElapsed = elapsed - (windupDurationMs + flightDurationMs);
         if (postFlightElapsed < followThroughMs) {
           const ftProgress = Math.min(1.0, postFlightElapsed / followThroughMs);
-          // インパクト直後の最高速度から、慣性で打者右側（一塁側）へ突き抜けて滑らかに静止（Cubic Ease-Out）
-          // （Frame 83 ➜ Frame 95: phase 0.8737 ➔ 1.0000）
           const easeFT = 1 - Math.pow(1 - ftProgress, 3);
           const bPhase = 0.8737 + easeFT * (1.0 - 0.8737);
           batter.setPhase(bPhase);
@@ -1223,44 +1236,32 @@ export function initMatch3D(
           currentTweenId = requestAnimationFrame(pitchLoop);
           return;
         } else {
-          // フォロースルー完全到達！
           batter.setPhase(1.0);
         }
       }
 
-      // -------------------------------------------------------------
-      // 4. モーション完了・リザルト演出
-      // -------------------------------------------------------------
-      if (outcome.ballResult === 'IN_PLAY' && currentCameraMode === 'PITCH_VIEW') {
-        batter.setPhase(1.0); // 振り抜きの豪快なハイフィニッシュ
-        umpireMesh.userData.setPose?.('STAND');
-        playBattedBallAnimation(outcome, onComplete);
+      // 4. 見送り・空振りのモーション完了・余韻
+      if (isSwing) {
+        batter.setPhase(1.0);
       } else {
-        if (isSwing) {
-          // 豪快な空振りフィニッシュ（腰110度回旋、バット背中巻き付き）ポーズで静止！
-          batter.setPhase(1.0);
-        } else {
-          batter.setPhase(0.4316);
-        }
-
-        // 豪快なフィニッシュ姿勢をユーザーがしっかり視認できるよう余韻時間を確保
-        const finishHoldMs = isSwing ? (900 / playbackSpeed) : (450 / playbackSpeed);
-        setTimeout(() => {
-          pitcher.setPhase(0);
-          if (!isSwing) {
-            batter.setPhase(0);
-          }
-          if (catcherMitt) {
-            catcherMitt.position.set(initialMittPos.x, initialMittPos.y, initialMittPos.z);
-            catcherMitt.rotation.z = -0.06;
-          }
-          ball.visible = false;
-          ball.position.set(0.18, 1.82, -MOUND_DISTANCE + 1.2);
-          // 審判：投球シークエンス終了後は普通に立つ
-          umpireMesh.userData.setPose?.('STAND');
-          if (onComplete) onComplete();
-        }, finishHoldMs);
+        batter.setPhase(0.4316);
       }
+
+      const finishHoldMs = isSwing ? (900 / playbackSpeed) : (450 / playbackSpeed);
+      setTimeout(() => {
+        pitcher.setPhase(0);
+        if (!isSwing) {
+          batter.setPhase(0);
+        }
+        if (catcherMitt) {
+          catcherMitt.position.set(initialMittPos.x, initialMittPos.y, initialMittPos.z);
+          catcherMitt.rotation.z = -0.06;
+        }
+        ball.visible = false;
+        ball.position.set(0.18, 1.82, -MOUND_DISTANCE + 1.2);
+        umpireMesh.userData.setPose?.('STAND');
+        if (onComplete) onComplete();
+      }, finishHoldMs);
     }
 
     currentTweenId = requestAnimationFrame(pitchLoop);
@@ -1270,7 +1271,8 @@ export function initMatch3D(
     pitchType: 'FOUR_SEAM' | 'SLIDER' | 'CURVE' | 'FORK',
     isHit = false,
     onComplete?: () => void,
-    onImpact?: (outcome: PitchOutcome) => void
+    onImpact?: (outcome: PitchOutcome) => void,
+    isFoul = false
   ) {
     const speedMap = {
       FOUR_SEAM: 146,
@@ -1287,18 +1289,18 @@ export function initMatch3D(
     const syntheticOutcome: PitchOutcome = {
       pitchType: nameMap[pitchType],
       speedKmh: speedMap[pitchType],
-      ballResult: isHit ? 'IN_PLAY' : 'SWINGING_STRIKE',
-      runsScored: isHit ? 1 : 0,
-      outsAdded: isHit ? 0 : 1,
-      inPlayOutcome: isHit ? '1B' : undefined,
-      description: `${nameMap[pitchType]} (${speedMap[pitchType]} km/h)`,
+      ballResult: isFoul ? 'FOUL' : isHit ? 'IN_PLAY' : 'SWINGING_STRIKE',
+      runsScored: isHit && !isFoul ? 1 : 0,
+      outsAdded: !isHit && !isFoul ? 1 : 0,
+      inPlayOutcome: isHit && !isFoul ? '1B' : undefined,
+      description: isFoul ? 'スタンドへ切れるファウル' : `${nameMap[pitchType]} (${speedMap[pitchType]} km/h)`,
       tracking: {
         pitchType: nameMap[pitchType],
         pitchSpeedKmh: speedMap[pitchType],
         pitchZone: pitchType === 'FORK' || pitchType === 'CURVE' ? 'LOW_OUT' : pitchType === 'SLIDER' ? 'HIGH_OUT' : 'CENTER',
-        exitVelocityKmh: isHit ? 148 : undefined,
-        launchAngleDeg: isHit ? 14 : undefined,
-        trajectoryType: isHit ? 'LINER' : undefined,
+        exitVelocityKmh: isFoul ? 136 : isHit ? 148 : undefined,
+        launchAngleDeg: isFoul ? 26 : isHit ? 14 : undefined,
+        trajectoryType: isHit && !isFoul ? 'LINER' : undefined,
       },
     };
     playPitchAnimation(syntheticOutcome, onComplete, onImpact);
@@ -1306,25 +1308,63 @@ export function initMatch3D(
 
   function playBattedBallAnimation(outcome: PitchOutcome, onComplete?: () => void) {
     setCameraMode('IN_PLAY_WIDE');
+    ball.visible = true;
     const startPos = new THREE.Vector3(0, 0.7, 0.2);
     const isHR = outcome.inPlayOutcome === 'HR';
     const isExtra = outcome.inPlayOutcome === '2B' || outcome.inPlayOutcome === '3B';
-    const isGrounder = outcome.tracking.trajectoryType === 'GROUNDER';
+    const isGrounder = outcome.tracking?.trajectoryType === 'GROUNDER';
+    const isFoul = outcome.ballResult === 'FOUL';
 
-    const dist = isHR
-      ? -(stadiumSpec.center + 6)
-      : isExtra
-        ? -(stadiumSpec.foulLine * 0.75)
-        : isGrounder
-          ? -22
-          : -60;
-    const phi = (Math.PI / 4) * (Math.random() - 0.5);
+    let dist: number;
+    let phi: number;
+    let targetY: number;
+    let peak: number;
+    let durationMs: number;
+
+    if (isFoul) {
+      // ファール打球：1塁側または3塁側のファールゾーン・スタンドへ飛翔
+      const foulSide = Math.random() < 0.5 ? 1 : -1;
+      phi = foulSide * (Math.PI / 4 + 0.12 + Math.random() * 0.30);
+      if (isGrounder) {
+        dist = -(18 + Math.random() * 12);
+        targetY = 0.1;
+        peak = 0.35;
+        durationMs = 650 / playbackSpeed;
+      } else {
+        dist = -(28 + Math.random() * 22);
+        targetY = 1.2 + Math.random() * 2.0;
+        peak = 12 + Math.random() * 6;
+        durationMs = 850 / playbackSpeed;
+      }
+    } else if (isHR) {
+      dist = -(stadiumSpec.center + 6 + Math.random() * 8);
+      phi = (Math.PI / 4) * (Math.random() - 0.5);
+      targetY = 3.5;
+      peak = 26;
+      durationMs = 1500 / playbackSpeed;
+    } else if (isExtra) {
+      dist = -(stadiumSpec.foulLine * 0.78);
+      phi = (Math.PI / 3.0) * (Math.random() - 0.5);
+      targetY = 0.2;
+      peak = 16;
+      durationMs = 1100 / playbackSpeed;
+    } else if (isGrounder) {
+      dist = -(20 + Math.random() * 8);
+      phi = (Math.PI / 3.4) * (Math.random() - 0.5);
+      targetY = 0.1;
+      peak = 0.35;
+      durationMs = 650 / playbackSpeed;
+    } else {
+      dist = -(45 + Math.random() * 25);
+      phi = (Math.PI / 3.4) * (Math.random() - 0.5);
+      targetY = 0.2;
+      peak = 14;
+      durationMs = 950 / playbackSpeed;
+    }
+
     const targetX = dist * Math.sin(phi);
     const targetZ = dist * Math.cos(phi);
-    const targetY = isGrounder ? 0.1 : 0.2;
     const endPos = new THREE.Vector3(targetX, targetY, targetZ);
-
-    const durationMs = isHR ? 1500 : isGrounder ? 600 : 950;
     const startTime = performance.now();
 
     function battedLoop(now: number) {
@@ -1333,28 +1373,25 @@ export function initMatch3D(
 
       const cur = new THREE.Vector3().lerpVectors(startPos, endPos, progress);
       if (!isGrounder) {
-        const peak = isHR ? 26 : 14;
         cur.y += Math.sin(progress * Math.PI) * peak;
       } else {
-        cur.y = 0.1 + Math.abs(Math.sin(progress * Math.PI * 4)) * 0.35 * (1 - progress);
+        cur.y = 0.1 + Math.abs(Math.sin(progress * Math.PI * 4)) * peak * (1 - progress);
       }
       ball.position.copy(cur);
-
-      if (progress >= 0.45 && isGrounder) {
-        setCameraMode('INFIELD_CLOSEUP');
-      }
 
       if (progress < 1.0) {
         currentTweenId = requestAnimationFrame(battedLoop);
       } else {
+        const settleHoldMs = 400 / playbackSpeed;
         setTimeout(() => {
           setCameraMode('PITCH_VIEW');
           pitcher.setPhase(0);
-          batter.setFrame(0);
+          batter.setPhase(0);
           ball.visible = false;
           ball.position.set(0.18, 1.82, -MOUND_DISTANCE + 1.2);
+          umpireMesh.userData.setPose?.('STAND');
           if (onComplete) onComplete();
-        }, 450);
+        }, settleHoldMs);
       }
     }
     currentTweenId = requestAnimationFrame(battedLoop);

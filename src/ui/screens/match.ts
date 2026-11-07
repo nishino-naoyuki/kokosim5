@@ -1055,6 +1055,10 @@ export function renderMatchScreen(): string {
           </svg>
           <span class="btn-text">作戦</span>
         </button>
+        <button class="tv-pitch-action-btn" data-act="step-pitch" title="次の1球を投球する (Spaceキーでも投球可能)">
+          <span class="btn-icon">⚾</span>
+          <span class="btn-text">投球</span>
+        </button>
       </div>
     </div>
 
@@ -1454,7 +1458,8 @@ export function renderMatchScreen(): string {
               <button class="dev-pitch-btn" data-act="trigger-demo" data-pitch="SLIDER" data-hit="false">🌪️ 134k スライダ</button>
               <button class="dev-pitch-btn" data-act="trigger-demo" data-pitch="CURVE" data-hit="false">🌈 116k カーブ</button>
               <button class="dev-pitch-btn" data-act="trigger-demo" data-pitch="FORK" data-hit="false">⚡ 130k フォーク</button>
-              <button class="dev-pitch-btn hit" style="grid-column:span 2" data-act="trigger-demo" data-pitch="FOUR_SEAM" data-hit="true">🏏 打撃一閃 (ヒット)</button>
+              <button class="dev-pitch-btn hit" data-act="trigger-demo" data-pitch="FOUR_SEAM" data-hit="true">🏏 打撃一閃 (ヒット)</button>
+              <button class="dev-pitch-btn foul" style="border-color:#a855f7;background:#3b0764;color:#e9d5ff" data-act="trigger-demo-foul">⚡ 打撃 (ファール)</button>
             </div>
           </div>
 
@@ -2240,16 +2245,25 @@ registerActions({
     const outcome = stepPitch(activeMatch, matchRng);
 
     // トラッキングデータの更新 (Statcast仕様)
+    const isHitOrFoul = outcome.ballResult === 'IN_PLAY' || outcome.ballResult === 'FOUL';
     trackingData = {
       pitchType: `${outcome.speedKmh} km/h ${outcome.pitchType}`,
       avgPitch: `${Math.round(outcome.speedKmh * 0.98)} km/h`,
-      exitVelocity: outcome.ballResult === 'IN_PLAY' && outcome.tracking.exitVelocityKmh ? `${outcome.tracking.exitVelocityKmh} km/h` : '152 km/h',
-      launchAngle: outcome.ballResult === 'IN_PLAY' && outcome.tracking.launchAngleDeg !== undefined ? `${outcome.tracking.launchAngleDeg}°` : '6°',
+      exitVelocity: outcome.tracking.exitVelocityKmh
+        ? `${outcome.tracking.exitVelocityKmh} km/h`
+        : outcome.ballResult === 'FOUL'
+          ? '136 km/h'
+          : '152 km/h',
+      launchAngle: outcome.tracking.launchAngleDeg !== undefined
+        ? `${outcome.tracking.launchAngleDeg}°`
+        : outcome.ballResult === 'FOUL'
+          ? '28°'
+          : '6°',
     };
 
-    if (outcome.ballResult === 'IN_PLAY') {
+    if (isHitOrFoul) {
       isTrackingVisible = true;
-      if (outcome.inPlayOutcome === 'GROUNDOUT' || outcome.inPlayOutcome === 'FLYOUT' || outcome.inPlayOutcome === 'DOUBLE_PLAY') {
+      if (outcome.ballResult === 'IN_PLAY' && (outcome.inPlayOutcome === 'GROUNDOUT' || outcome.inPlayOutcome === 'FLYOUT' || outcome.inPlayOutcome === 'DOUBLE_PLAY')) {
         isDramaticBannerVisible = true;
         dramaticBannerText = `DRAMATIC PLAY! SHORTSTOP [6]`;
       }
@@ -2323,6 +2337,27 @@ registerActions({
       (out) => {
         pendingCalloutPromise = triggerImpactFeedback(out);
       }
+    );
+  },
+
+  'trigger-demo-foul': () => {
+    if (isAnimating || !match3d) return;
+    isAnimating = true;
+    match3d.playDemoPitch(
+      'FOUR_SEAM',
+      false,
+      async () => {
+        if (pendingCalloutPromise) {
+          await pendingCalloutPromise;
+          pendingCalloutPromise = null;
+        }
+        isAnimating = false;
+        requestRender();
+      },
+      (out) => {
+        pendingCalloutPromise = triggerImpactFeedback(out);
+      },
+      true // isFoul = true
     );
   },
 
@@ -2807,3 +2842,15 @@ registerActions({
     go('main');
   },
 });
+
+// スペースキーで投球（試合中の操作性向上）
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (ev) => {
+    if (ev.code === 'Space' && matchScreenState === 'LIVE_3D' && activeMatch && !isAnimating && !activeMatch.isGameOver) {
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+      ev.preventDefault();
+      actions['step-pitch'](document.body, ev);
+    }
+  });
+}

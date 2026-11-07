@@ -631,6 +631,39 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
 .tv-tactics-btn:hover { filter: brightness(1.15); transform: scale(1.03); }
 .tv-tactics-btn .ps-circle { font-size: 18px; color: #ef4444; }
 
+.tv-pitch-action-btn {
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #d97706 0%, #b45309 50%, #78350f 100%);
+  border: 1.5px solid #fbbf24;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #fff;
+  font-weight: 900;
+  font-size: 16px;
+  transition: transform 0.1s ease, filter 0.1s ease, box-shadow 0.1s ease;
+  user-select: none;
+}
+.tv-pitch-action-btn:hover {
+  filter: brightness(1.15);
+  transform: scale(1.04);
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+.tv-pitch-action-btn:active {
+  transform: scale(0.96);
+}
+.tv-pitch-action-btn .btn-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+.tv-pitch-action-btn .btn-text {
+  letter-spacing: 1px;
+}
+
 /* ---------------------------------------------------------------------------
    テレビ中継演出：コールアウトバナー ＆ スピードガンHUD ＆ 音声コントロール
    --------------------------------------------------------------------------- */
