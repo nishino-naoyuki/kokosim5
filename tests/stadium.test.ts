@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
+import { simulateBattedBall } from '../src/core/battedBallPhysics';
 import {
+  DISTRICT_PREFECTURES,
+  FIELDER_CLEARANCE_BACKUP_M,
+  FIELDER_CLEARANCE_CATCH_M,
   PRACTICE_STADIUMS,
+  PREFECTURE_STADIUMS,
+  STADIUMS,
   buildStadium,
   chooseMatchStadium,
   choosePracticeStadium,
+  clampFieldPositionToWalls,
+  computeStadiumBoundaryMetrics,
   fenceDistance,
+  getAllStadiumCatalog,
 } from '../src/render/stadium';
 
 describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
@@ -58,6 +67,13 @@ describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
     expect(leftDist).toBeCloseTo(100.0, 1);
     expect(centerDist).toBeCloseTo(115.0, 1);
     expect(rightDist).toBeCloseTo(70.0, 1);
+
+    // 左右対称球場（甲子園：両翼95m・中堅118m）で左中間(-22.5°)と右中間(+22.5°)のフェンス距離が完全一致し110m超のふくらみを持つ
+    const koshien = STADIUMS.koshien;
+    const leftAlley = fenceDistance(koshien, -Math.PI / 8);
+    const rightAlley = fenceDistance(koshien, Math.PI / 8);
+    expect(leftAlley).toBeCloseTo(rightAlley, 5);
+    expect(leftAlley).toBeGreaterThan(110.5);
   });
 
   it('練習試合球場抽選：レア球場（各1%）、通常3種（各32%）の確率分布', () => {
@@ -139,5 +155,126 @@ describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
 
     const gPrison = buildStadium(PRACTICE_STADIUMS.rarePrison);
     expect(gPrison.children.length).toBeGreaterThan(5);
+  });
+
+  it('全47都道府県がPREFECTURE_STADIUMSに網羅され、5属性（塀高/色/内野種別/ファウル/バックネット）を持つ', () => {
+    const all47 = Object.values(DISTRICT_PREFECTURES).flat();
+    expect(all47.length).toBe(47);
+
+    for (const pref of all47) {
+      const pair = PREFECTURE_STADIUMS[pref];
+      expect(pair, `${pref} missing`).toBeDefined();
+      for (const s of [pair.main, pair.sub]) {
+        expect(s.fenceHeight).toBeGreaterThan(1.4);
+        expect(typeof s.fenceColor).toBe('number');
+        expect(['DIRT', 'NATURAL_GRASS', 'ARTIFICIAL_TURF']).toContain(s.infieldSurface);
+        expect(['WIDE', 'NORMAL', 'NARROW']).toContain(s.foulTerritorySize);
+        expect(['WIDE', 'NORMAL', 'NARROW']).toContain(s.backstopDepthSize);
+        expect(s.backstopDistanceMeters).toBeGreaterThan(14);
+      }
+    }
+
+    const catalog = getAllStadiumCatalog();
+    // 練習・レア(7) + 全国(2) + 北北海道(1) + 47都道府県×2(94) = 104
+    expect(catalog.length).toBe(104);
+    expect(PREFECTURE_STADIUMS['神奈川県'].main.fenceHeight).toBe(5.0);
+    expect(PREFECTURE_STADIUMS['北海道'].main.backstopDistanceMeters).toBe(15.18);
+    expect(STADIUMS.koshien.fenceHeight).toBe(2.6);
+    expect(STADIUMS.koshien.infieldSurface).toBe('DIRT');
+    expect(PREFECTURE_STADIUMS['東京都'].main.infieldSurface).toBe('ARTIFICIAL_TURF');
+  });
+
+  it('内野サーフェス（土/人工芝/天然芝）および実測バックネットが物理シミュに影響する', () => {
+    const jingu = STADIUMS.jingu; // 人工芝
+    const escon = PREFECTURE_STADIUMS['北海道'].main; // 天然芝
+
+    const simTurf = simulateBattedBall({
+      exitVelocityKmh: 135,
+      launchAngleDeg: 0,
+      sprayAngleDeg: -14,
+      stadium: jingu,
+    });
+    const simGrass = simulateBattedBall({
+      exitVelocityKmh: 135,
+      launchAngleDeg: 0,
+      sprayAngleDeg: -14,
+      stadium: escon,
+    });
+
+    // 人工芝の方が天然芝より減衰が小さく遠くへ転がる
+    expect(simTurf.finalDistanceM).toBeGreaterThan(simGrass.finalDistanceM);
+  });
+
+  it('役割別クリアランス（捕球野手0.65m／バックアップ0.95m）と全境界の整合クランプが機能する', () => {
+    const koshien = STADIUMS.koshien;
+    const bm = computeStadiumBoundaryMetrics(koshien);
+
+    // 1. センターフェンス奥（z = -125m, センター118m）→ 0.65m / 0.95m 手前で正確に停止
+    const catchCenter = clampFieldPositionToWalls(0, -125, koshien, FIELDER_CLEARANCE_CATCH_M);
+    const backupCenter = clampFieldPositionToWalls(0, -125, koshien, FIELDER_CLEARANCE_BACKUP_M);
+    expect(catchCenter.clamped).toBe(true);
+    expect(Math.hypot(catchCenter.x, catchCenter.z)).toBeCloseTo(koshien.center - 0.65, 2);
+    expect(Math.hypot(backupCenter.x, backupCenter.z)).toBeCloseTo(koshien.center - 0.95, 2);
+
+    // 2. 一塁側ファウルスタンド奥（s = 22m, p = 30m）→ 側壁手前 0.65m に直交投影
+    const sTarget = 22.0;
+    const pDeep = 30.0;
+    const foulX = (sTarget + pDeep) * Math.SQRT1_2;
+    const foulZ = (-sTarget + pDeep) * Math.SQRT1_2;
+    const catchFoul = clampFieldPositionToWalls(foulX, foulZ, koshien, FIELDER_CLEARANCE_CATCH_M);
+    expect(catchFoul.clamped).toBe(true);
+    const clampedP = (Math.abs(catchFoul.x) + catchFoul.z) * Math.SQRT1_2;
+    expect(clampedP).toBeCloseTo(bm.foulWallOffset - 0.65, 2);
+
+    // 3. 本塁後方バックネット奥（x = 0, z = +28m）→ バックネット手前 0.65m で停止
+    const catchBackstop = clampFieldPositionToWalls(0, 28, koshien, FIELDER_CLEARANCE_CATCH_M);
+    expect(catchBackstop.clamped).toBe(true);
+    expect(catchBackstop.z).toBeCloseTo(bm.backstopRadius - 0.65, 2);
+  });
+
+  it('打球3D衝突：学校球場の外野上部防球金網・ファウル側壁跳ね返り・客席斜面着地が機能する', () => {
+    const school = PRACTICE_STADIUMS.schoolGround; // 両翼88m/中堅116m, ラバー塀2.2m + 上部防球金網5.5m (計7.7m)
+    // 右翼線寄り（spray 38°、フェンス約90m）へラバー2.2m超・金網7.7m未満（高さ約4.5m）で到達する飛球
+    const simNet = simulateBattedBall({
+      exitVelocityKmh: 152,
+      launchAngleDeg: 22,
+      sprayAngleDeg: 38,
+      stadium: school,
+    });
+    expect(simNet.hitFenceWall).toBe(true);
+    expect(simNet.clearedFenceHR).toBe(false);
+    const netEnd = simNet.samples[simNet.samples.length - 1];
+    const fenceAt38 = fenceDistance(school, (38 * Math.PI) / 180);
+    expect(Math.hypot(netEnd.x, netEnd.z)).toBeLessThanOrEqual(fenceAt38 + 0.05);
+
+    // 一塁ファウル側壁への低いライナー／ゴロ（金網・側壁で跳ね返り、全フレームで側壁外へ貫通しない）
+    const koshien = STADIUMS.koshien;
+    const bmK = computeStadiumBoundaryMetrics(koshien);
+    const simFoulWall = simulateBattedBall({
+      exitVelocityKmh: 138,
+      launchAngleDeg: 8,
+      sprayAngleDeg: 72,
+      stadium: koshien,
+    });
+    for (const s of simFoulWall.samples) {
+      const p = (Math.abs(s.x) + s.z) * Math.SQRT1_2;
+      expect(p).toBeLessThanOrEqual(bmK.foulWallOffset + 0.05);
+    }
+    // 法線方向速度が反転してフィールド側へ跳ね返っていることを確認
+    const minOutwardVel = Math.min(
+      ...simFoulWall.samples.map((s) => (s.vx + s.vz) * Math.SQRT1_2)
+    );
+    expect(minOutwardVel).toBeLessThan(0);
+
+    // 特大ホームランは外野スタンド斜面に着地し、地面(y=0.0375)まで貫通落下しない
+    const simHR = simulateBattedBall({
+      exitVelocityKmh: 168,
+      launchAngleDeg: 28,
+      sprayAngleDeg: 0,
+      stadium: koshien,
+    });
+    expect(simHR.clearedFenceHR).toBe(true);
+    const hrEnd = simHR.samples[simHR.samples.length - 1];
+    expect(hrEnd.y).toBeGreaterThan(koshien.fenceHeight);
   });
 });

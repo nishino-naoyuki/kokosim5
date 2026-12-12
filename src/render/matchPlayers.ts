@@ -47,6 +47,24 @@ export interface AnimatedPitcher3D extends AnimatedPlayerBillboard {
   setViewAngle?: (angle: 'PITCH_VIEW' | 'SIDE_3B_VIEW' | 'FRONT_SUB_VIEW') => void;
   setColorMaskMode?: (enabled: boolean) => void;
   getReleaseWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
+  rigBones?: {
+    rigRoot: THREE.Group;
+    pelvisBone: THREE.Group;
+    spineBone: THREE.Group;
+    headBone: THREE.Group;
+    rShoulderBone: THREE.Group;
+    rElbowBone: THREE.Group;
+    lShoulderBone: THREE.Group;
+    lElbowBone: THREE.Group;
+    rHipBone: THREE.Group;
+    rKneeBone: THREE.Group;
+    rAnkleBone: THREE.Group;
+    lHipBone: THREE.Group;
+    lKneeBone: THREE.Group;
+    lAnkleBone: THREE.Group;
+    handBallMesh?: THREE.Object3D;
+    shadowMesh?: THREE.Object3D;
+  };
 }
 
 export function numToHex(n: number): string {
@@ -205,10 +223,14 @@ export function createAnimeHeadTexture(skinHex: string = '#f1c29b', hairHex: str
 
   // 2. 後頭部・側頭部の高校球児らしい刈り上げ・スポーツ刈り黒髪 (u=0..150, u=362..512, 上部 y=0..195)
   ctx.fillStyle = hairHex;
-  ctx.fillRect(0, 0, 512, 185);
-  // 後頭部〜襟足のグラデーション刈り上げ
-  ctx.fillRect(0, 185, 148, 175);
-  ctx.fillRect(364, 185, 148, 175);
+  ctx.fillRect(0, 0, 512, 188);
+  // 後頭部〜襟足の深い刈り上げ（背面カメラからも自然な黒髪襟足に見えるよう y=400 までカバー）
+  ctx.fillRect(0, 188, 150, 212);
+  ctx.fillRect(362, 188, 150, 212);
+  ctx.fillStyle = 'rgba(28, 25, 23, 0.55)';
+  ctx.fillRect(0, 400, 146, 22);
+  ctx.fillRect(366, 400, 146, 22);
+  ctx.fillStyle = hairHex;
   // もみあげ（シャープなアニメ調エッジ）
   ctx.beginPath();
   ctx.moveTo(148, 180);
@@ -1516,7 +1538,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     // 背番号テクスチャはあらかじめ文字を反転描画した torsoTexLeft を適用することで
     // 背番号は絶対に鏡文字にならず、常に正しい向きでくっきり表示！
     const isLefty = currentThrows === 'L';
-    rigRoot.scale.x = isLefty ? -1 : 1;
+    rigRoot.rotation.set(0, 0, 0);
+    rigRoot.scale.set(isLefty ? -1 : 1, 1, 1);
     torsoMat.uniforms.uMap.value = isLefty ? torsoTexLeft : torsoTexRight;
 
     // 骨盤の位置とクォータニオン回転
@@ -1639,11 +1662,20 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     }
 
     // 【超重要】首・頭部ボーンの「常にキャッチャーミットを見る（Head LookAt）」制約！
-    // アンダースローで上体が深く前傾しようが、サイドスローで背中をひねろうが、
-    // 顔と帽子のツバは常に本塁（ワールド座標 (0, 1.15, 1.2)）を真っ直ぐ見据える！
+    // 左投げ時（rigRoot.scale.x = -1）は Object3D.lookAt() が負スケール行列で180°反転するため、
+    // neckBone ローカル空間へターゲットを逆変換して正確なオイラー角（YXZ）を算出する！
     rootGroup.updateMatrixWorld(true);
     catcherLookTarget.set(0, 1.15, 1.2);
-    headBone.lookAt(catcherLookTarget);
+    const localHeadTarget = neckBone.worldToLocal(catcherLookTarget.clone()).sub(headBone.position);
+    const headYaw = Math.atan2(localHeadTarget.x, localHeadTarget.z);
+    const headHoriz = Math.hypot(localHeadTarget.x, localHeadTarget.z);
+    const headPitch = -Math.atan2(localHeadTarget.y, Math.max(1e-4, headHoriz));
+    headBone.rotation.order = 'YXZ';
+    headBone.rotation.set(
+      Math.max(-0.45, Math.min(0.45, headPitch)),
+      headYaw,
+      0,
+    );
   }
 
   /**
@@ -1695,6 +1727,24 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 
   return {
     group: rootGroup,
+    rigBones: {
+      rigRoot,
+      pelvisBone,
+      spineBone,
+      headBone,
+      rShoulderBone,
+      rElbowBone,
+      lShoulderBone,
+      lElbowBone,
+      rHipBone: rLeg.hipBone,
+      rKneeBone: rLeg.kneeBone,
+      rAnkleBone: rLeg.ankleBone,
+      lHipBone: lLeg.hipBone,
+      lKneeBone: lLeg.kneeBone,
+      lAnkleBone: lLeg.ankleBone,
+      handBallMesh,
+      shadowMesh,
+    },
     setFrame: (frame: number) => {
       const idx = Math.max(0, Math.min(legacyFrameMap.length - 1, Math.round(frame)));
       applyPhase(legacyFrameMap[idx]);
@@ -1771,436 +1821,632 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 }
 
 // ===========================================================================
-// 3. 審判（UMPIRE）＆ 捕手（CATCHER）＆ 打者（BATTER）：本格2Dスポーツアニメセル画ビルボード
+// 3. 球審（UMPIRE）＆ 捕手（CATCHER）：3Dセルアニメ骨格リグ（投手・打者・野手と完全統一造形）
 // ===========================================================================
 export function createRealisticOfficial(role: 'UMPIRE' | 'CATCHER', options: PlayerStyleOptions): THREE.Group {
   const g = new THREE.Group();
-  const { capColor, undershirtColor = 0x1e3a8a, pantsColor = 0xf8fafc } = options;
-  const capHex = numToHex(capColor);
-  const underHex = numToHex(undershirtColor);
-  const pantsHex = numToHex(pantsColor);
+  let curCapColor = options.capColor;
+  let curShirtColor = options.shirtColor ?? 0xf8fafc;
+  let curPantsColor = options.pantsColor ?? 0xf8fafc;
+  let curUndershirtColor = options.undershirtColor ?? curCapColor;
 
   if (role === 'UMPIRE') {
-    // 審判（球審）：3段階アクション対応（①投球間スタンド ②リリース直前クラウチ構え ③ストライク時右腕パンチアウト）
-    function drawUmpireCanvas(pose: 'STAND' | 'CROUCH' | 'STRIKE'): HTMLCanvasElement {
-      const canvas = document.createElement('canvas');
-      canvas.width = 400;
-      canvas.height = 480;
-      const ctx = canvas.getContext('2d')!;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-
-      // 共通：シューズ
-      ctx.fillStyle = '#111827';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 4;
-
-      if (pose === 'STAND') {
-        // ① 立ち姿勢（背筋を伸ばして普通に立っている）
-        // スラックス（直立両脚）
-        ctx.fillStyle = '#3f4956';
-        ctx.beginPath();
-        ctx.moveTo(155, 230); ctx.lineTo(145, 340); ctx.lineTo(140, 445); ctx.lineTo(178, 445); ctx.lineTo(185, 340); ctx.lineTo(195, 255);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(245, 230); ctx.lineTo(255, 340); ctx.lineTo(260, 445); ctx.lineTo(222, 445); ctx.lineTo(215, 340); ctx.lineTo(205, 255);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.ellipse(159, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.ellipse(241, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-
-        // 審判半袖シャツ（直立胴体・甲子園ライトブルーグレー）
-        ctx.fillStyle = '#8fa3b8';
-        ctx.beginPath();
-        ctx.moveTo(140, 115); ctx.quadraticCurveTo(200, 105, 260, 115);
-        ctx.lineTo(275, 175); ctx.lineTo(250, 235); ctx.lineTo(150, 235); ctx.lineTo(125, 175);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 両腕：両手を後ろに組む（背筋直立ポーズ）
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath(); ctx.moveTo(135, 125); ctx.lineTo(120, 185); ctx.lineTo(138, 205); ctx.lineTo(152, 145); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(265, 125); ctx.lineTo(280, 185); ctx.lineTo(262, 205); ctx.lineTo(248, 145); ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 頭部・キャップ・マスク
-        ctx.fillStyle = '#d6a483';
-        ctx.beginPath(); ctx.arc(200, 80, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#18181b';
-        ctx.beginPath(); ctx.arc(200, 70, 28, Math.PI, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3.5;
-        ctx.strokeRect(176, 70, 48, 34);
-        ctx.beginPath();
-        ctx.moveTo(176, 82); ctx.lineTo(224, 82);
-        ctx.moveTo(176, 93); ctx.lineTo(224, 93);
-        ctx.moveTo(200, 70); ctx.lineTo(200, 104);
-        ctx.stroke();
-
-      } else if (pose === 'CROUCH') {
-        // ② 構え姿勢（キャッチャーの後ろで腰を深く落とし、前傾して両手を膝に置く）
-        ctx.fillStyle = '#3f4956';
-        ctx.beginPath();
-        ctx.moveTo(145, 250); ctx.lineTo(125, 355); ctx.lineTo(120, 445); ctx.lineTo(155, 445); ctx.lineTo(165, 355); ctx.lineTo(190, 275);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(255, 250); ctx.lineTo(275, 355); ctx.lineTo(280, 445); ctx.lineTo(245, 445); ctx.lineTo(235, 355); ctx.lineTo(210, 275);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.ellipse(135, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.ellipse(265, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-
-        // 審判半袖シャツ（前傾胴体）
-        ctx.fillStyle = '#8fa3b8';
-        ctx.beginPath();
-        ctx.moveTo(130, 145); ctx.quadraticCurveTo(200, 130, 270, 145);
-        ctx.lineTo(285, 215); ctx.lineTo(255, 260); ctx.lineTo(145, 260); ctx.lineTo(115, 215);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.fillStyle = '#6d8299';
-        ctx.beginPath();
-        ctx.moveTo(145, 220); ctx.quadraticCurveTo(200, 245, 255, 220); ctx.lineTo(255, 260); ctx.lineTo(145, 260); ctx.closePath(); ctx.fill();
-
-        // 両腕（前傾で両手を膝に添える構え姿勢）
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath(); ctx.moveTo(125, 195); ctx.lineTo(138, 295); ctx.lineTo(158, 295); ctx.lineTo(150, 195); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(275, 195); ctx.lineTo(262, 295); ctx.lineTo(242, 295); ctx.lineTo(250, 195); ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 頭部・マスク
-        ctx.fillStyle = '#d6a483';
-        ctx.beginPath(); ctx.arc(200, 112, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#18181b';
-        ctx.beginPath(); ctx.arc(200, 102, 28, Math.PI, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3.5;
-        ctx.strokeRect(176, 102, 48, 34);
-        ctx.beginPath();
-        ctx.moveTo(176, 114); ctx.lineTo(224, 114);
-        ctx.moveTo(176, 125); ctx.lineTo(224, 125);
-        ctx.moveTo(200, 102); ctx.lineTo(200, 136);
-        ctx.stroke();
-
-      } else {
-        // ③ ストライク判定時：正しく本人の「右腕」（画面向かって左側の腕）を斜め上へ力強く突き上げるパンチアウトコール！
-        // スラックス
-        ctx.fillStyle = '#3f4956';
-        ctx.beginPath();
-        ctx.moveTo(145, 250); ctx.lineTo(125, 355); ctx.lineTo(120, 445); ctx.lineTo(155, 445); ctx.lineTo(165, 355); ctx.lineTo(190, 275);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(255, 250); ctx.lineTo(275, 355); ctx.lineTo(280, 445); ctx.lineTo(245, 445); ctx.lineTo(235, 355); ctx.lineTo(210, 275);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        ctx.beginPath();
-        ctx.ellipse(135, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.ellipse(265, 452, 22, 11, 0, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-
-        // シャツ
-        ctx.fillStyle = '#8fa3b8';
-        ctx.beginPath();
-        ctx.moveTo(130, 145); ctx.quadraticCurveTo(200, 130, 270, 145);
-        ctx.lineTo(285, 215); ctx.lineTo(255, 260); ctx.lineTo(145, 260); ctx.lineTo(115, 215);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 左腕（画面右側：キャラクターにとっての左腕）は左膝に自然に固定
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath(); ctx.moveTo(275, 195); ctx.lineTo(262, 295); ctx.lineTo(242, 295); ctx.lineTo(250, 195); ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // ★ 右腕（画面左側：キャラクターにとっての右腕）：力強いストライクパンチアウトコール！
-        // 上腕（肩から肘へ斜め上へ伸展）
-        ctx.fillStyle = '#8fa3b8'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.moveTo(135, 155); ctx.lineTo(75, 120); ctx.lineTo(88, 95); ctx.lineTo(145, 130);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 前腕＆握り拳（力強く斜め上へ突き上げるパンチ）
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath();
-        ctx.moveTo(80, 115); ctx.lineTo(28, 48); ctx.lineTo(46, 32); ctx.lineTo(92, 100);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // 審判の手袋・拳
-        ctx.fillStyle = '#111827';
-        ctx.beginPath();
-        ctx.arc(32, 38, 14, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-
-        // 頭部・マスク
-        ctx.fillStyle = '#d6a483';
-        ctx.beginPath(); ctx.arc(200, 112, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#18181b';
-        ctx.beginPath(); ctx.arc(200, 102, 28, Math.PI, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3.5;
-        ctx.strokeRect(176, 102, 48, 34);
-        ctx.beginPath();
-        ctx.moveTo(176, 114); ctx.lineTo(224, 114);
-        ctx.moveTo(176, 125); ctx.lineTo(224, 125);
-        ctx.moveTo(200, 102); ctx.lineTo(200, 136);
-        ctx.stroke();
-      }
-
-      return canvas;
-    }
-
-    const cvsStand = drawUmpireCanvas('STAND');
-    const cvsCrouch = drawUmpireCanvas('CROUCH');
-    const cvsStrike = drawUmpireCanvas('STRIKE');
-
-    const texStand = new THREE.CanvasTexture(cvsStand);
-    texStand.colorSpace = THREE.SRGBColorSpace;
-    const texCrouch = new THREE.CanvasTexture(cvsCrouch);
-    texCrouch.colorSpace = THREE.SRGBColorSpace;
-    const texStrike = new THREE.CanvasTexture(cvsStrike);
-    texStrike.colorSpace = THREE.SRGBColorSpace;
-
-    const geoStand = new THREE.PlaneGeometry(1.48, 1.78);
-    const geoCrouch = new THREE.PlaneGeometry(1.48, 1.48);
-    const geoStrike = new THREE.PlaneGeometry(1.58, 1.62);
-
-    const mat = new THREE.MeshBasicMaterial({
-      map: texStand,
-      transparent: true,
-      alphaTest: 0.05,
-      side: THREE.DoubleSide,
-      toneMapped: false,
+    const slacksMat = createAnimeCelMaterial({ color: '#374151', shadowTint: new THREE.Vector3(0.68, 0.70, 0.76) });
+    const shirtMat = createAnimeCelMaterial({ color: '#7fa2ba', shadowTint: new THREE.Vector3(0.72, 0.76, 0.84) });
+    const darkNavyMat = createAnimeCelMaterial({ color: '#111827' });
+    const maskWireMat = createAnimeCelMaterial({ color: '#1e293b' });
+    const skinMat = createAnimeCelMaterial({ color: '#ecc09b', shadowTint: new THREE.Vector3(0.82, 0.72, 0.68) });
+    const umpHeadTex = createAnimeHeadTexture('#ecc09b', '#1c1917');
+    const umpHeadMat = createAnimeCelMaterial({
+      color: 0xffffff,
+      map: umpHeadTex,
+      shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
     });
 
-    const plane = new THREE.Mesh(geoStand, mat);
-    plane.position.set(0, 0.89, 0);
-    g.add(plane);
+    const shadowMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(0.42, 24),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.34 }),
+    );
+    shadowMesh.rotation.x = -Math.PI / 2;
+    shadowMesh.position.set(0, 0.015, 0);
+    g.add(shadowMesh);
 
-    // 審判コントローラー：ポーズ切替メソッド
+    const pelvisBone = new THREE.Group();
+    pelvisBone.position.set(0, 0.90, 0);
+    g.add(pelvisBone);
+
+    const pelvisGeo = new THREE.CylinderGeometry(0.158, 0.145, 0.18, 24);
+    pelvisGeo.scale(1.12, 1.0, 0.88);
+    pelvisBone.add(createCelMesh(pelvisGeo, slacksMat, 1.05));
+
+    const beltGeo = new THREE.CylinderGeometry(0.162, 0.162, 0.038, 24);
+    beltGeo.scale(1.12, 1.0, 0.89);
+    const beltMesh = createCelMesh(beltGeo, darkNavyMat, 1.04);
+    beltMesh.position.set(0, 0.08, 0);
+    pelvisBone.add(beltMesh);
+
+    const spineBone = new THREE.Group();
+    spineBone.position.set(0, 0.09, 0);
+    pelvisBone.add(spineBone);
+
+    // インサイドプロテクターを着込んだ厚みのある球審ポロシャツ胴体
+    const torsoGeo = new THREE.CylinderGeometry(0.192, 0.158, 0.45, 28);
+    torsoGeo.scale(1.14, 1.0, 0.86);
+    const torsoMesh = createCelMesh(torsoGeo, shirtMat, 1.055);
+    torsoMesh.position.set(0, 0.22, 0);
+    spineBone.add(torsoMesh);
+
+    const collarGeo = new THREE.CylinderGeometry(0.078, 0.088, 0.048, 20);
+    const collarMesh = createCelMesh(collarGeo, darkNavyMat, 1.05);
+    collarMesh.position.set(0, 0.44, 0);
+    spineBone.add(collarMesh);
+
+    // 頭部 ＋ 黒キャップ ＋ 3D審判マスク
+    const neckBone = new THREE.Group();
+    neckBone.position.set(0, 0.45, 0);
+    spineBone.add(neckBone);
+
+    const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.056, 0.062, 0.08, 18), skinMat, 1.05);
+    neckMesh.position.set(0, 0.035, 0);
+    neckBone.add(neckMesh);
+
+    const headBone = new THREE.Group();
+    headBone.position.set(0, 0.075, 0);
+    neckBone.add(headBone);
+
+    const headGeo = new THREE.SphereGeometry(0.108, 24, 20);
+    headGeo.rotateY(-Math.PI / 2);
+    headGeo.scale(0.95, 1.06, 0.98);
+    const headMesh = createCelMesh(headGeo, umpHeadMat, 1.055);
+    headMesh.position.set(0, 0.06, 0);
+    headBone.add(headMesh);
+
+    const capDomeGeo = new THREE.SphereGeometry(0.116, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    const capDome = createCelMesh(capDomeGeo, darkNavyMat, 1.055);
+    capDome.position.set(0, 0.082, 0);
+    headBone.add(capDome);
+
+    const visorGeo = new THREE.CylinderGeometry(0.108, 0.108, 0.015, 20, 1, false, -Math.PI * 0.38, Math.PI * 0.76);
+    visorGeo.scale(0.92, 1.0, 1.15);
+    const visorMesh = createCelMesh(visorGeo, darkNavyMat, 1.05);
+    visorMesh.position.set(0, 0.084, 0.052);
+    visorMesh.rotation.x = 0.10;
+    headBone.add(visorMesh);
+
+    // 3Dワイヤーマスク＆チンパッド
+    const maskGroup = new THREE.Group();
+    const barHorizGeo = new THREE.TorusGeometry(0.106, 0.0055, 8, 18, Math.PI * 0.78);
+    for (const by of [0.092, 0.060, 0.028, -0.002]) {
+      const bar = new THREE.Mesh(barHorizGeo, maskWireMat);
+      bar.rotation.x = Math.PI * 0.5;
+      bar.rotation.z = -Math.PI * 0.39 + Math.PI * 0.5;
+      bar.position.set(0, by, 0.022);
+      maskGroup.add(bar);
+    }
+    const vBarGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.11, 8);
+    for (const vx of [-0.045, 0.045]) {
+      const vBar = new THREE.Mesh(vBarGeo, maskWireMat);
+      vBar.position.set(vx, 0.045, 0.112);
+      maskGroup.add(vBar);
+    }
+    const padChin = createCelMesh(new THREE.BoxGeometry(0.072, 0.028, 0.024), darkNavyMat, 1.04);
+    padChin.position.set(0, -0.008, 0.106);
+    maskGroup.add(padChin);
+    headBone.add(maskGroup);
+
+    // 両腕（+Z 正面基準：キャラクター右腕 = -X、左腕 = +X）
+    const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.22, 20);
+    const forearmGeo = new THREE.CylinderGeometry(0.045, 0.036, 0.23, 18);
+    const fistGeo = new THREE.SphereGeometry(0.042, 14, 12);
+
+    function buildUmpArm(xOff: number) {
+      const sh = new THREE.Group();
+      sh.position.set(xOff, 0.38, 0);
+      spineBone.add(sh);
+      const slv = createCelMesh(sleeveGeo, shirtMat, 1.055);
+      slv.position.set(0, -0.105, 0);
+      sh.add(slv);
+
+      const el = new THREE.Group();
+      el.position.set(0, -0.22, 0);
+      sh.add(el);
+      el.add(createCelMesh(new THREE.SphereGeometry(0.044, 14, 12), skinMat, 1.04));
+      const fa = createCelMesh(forearmGeo, skinMat, 1.055);
+      fa.position.set(0, -0.115, 0);
+      el.add(fa);
+      const fist = createCelMesh(fistGeo, skinMat, 1.055);
+      fist.position.set(0, -0.235, 0);
+      el.add(fist);
+      return { sh, el };
+    }
+    const rArm = buildUmpArm(-0.205);
+    const lArm = buildUmpArm(0.205);
+
+    // 両脚（スラックス＋黒シューズ）
+    const thighGeo = new THREE.CylinderGeometry(0.088, 0.074, 0.44, 20);
+    const shinGeo = new THREE.CylinderGeometry(0.074, 0.062, 0.44, 20);
+    const shoeGeo = new THREE.CapsuleGeometry(0.046, 0.11, 10, 14);
+    shoeGeo.rotateX(Math.PI / 2);
+
+    function buildUmpLeg(xOff: number) {
+      const hip = new THREE.Group();
+      hip.position.set(xOff, -0.04, 0);
+      pelvisBone.add(hip);
+      const th = createCelMesh(thighGeo, slacksMat, 1.055);
+      th.position.set(0, -0.22, 0);
+      hip.add(th);
+
+      const knee = new THREE.Group();
+      knee.position.set(0, -0.44, 0);
+      hip.add(knee);
+      knee.add(createCelMesh(new THREE.SphereGeometry(0.068, 14, 12), slacksMat, 1.04));
+      const shn = createCelMesh(shinGeo, slacksMat, 1.055);
+      shn.position.set(0, -0.22, 0);
+      knee.add(shn);
+
+      const shoe = createCelMesh(shoeGeo, darkNavyMat, 1.055);
+      shoe.position.set(0, -0.43, 0.04);
+      knee.add(shoe);
+      return { hip, knee };
+    }
+    const rLeg = buildUmpLeg(-0.115);
+    const lLeg = buildUmpLeg(0.115);
+
+    function applyUmpirePose(pose: 'STAND' | 'CROUCH' | 'STRIKE') {
+      rArm.sh.rotation.order = 'XYZ';
+      if (pose === 'STAND') {
+        pelvisBone.position.set(0, 0.90, 0);
+        spineBone.rotation.set(0.05, 0, 0);
+        headBone.rotation.set(-0.04, 0, 0);
+        rLeg.hip.rotation.set(-0.04, 0, -0.06);
+        rLeg.knee.rotation.set(0.08, 0, 0);
+        lLeg.hip.rotation.set(-0.04, 0, 0.06);
+        lLeg.knee.rotation.set(0.08, 0, 0);
+        rArm.sh.rotation.set(0.12, 0, -0.14);
+        rArm.el.rotation.set(-0.28, 0, 0);
+        lArm.sh.rotation.set(0.12, 0, 0.14);
+        lArm.el.rotation.set(-0.28, 0, 0);
+      } else if (pose === 'CROUCH') {
+        pelvisBone.position.set(0, 0.68, -0.06);
+        spineBone.rotation.set(0.38, 0, 0);
+        headBone.rotation.set(-0.34, 0, 0);
+        rLeg.hip.rotation.set(-0.78, 0, -0.18);
+        rLeg.knee.rotation.set(1.26, 0, 0);
+        lLeg.hip.rotation.set(-0.78, 0, 0.18);
+        lLeg.knee.rotation.set(1.26, 0, 0);
+        rArm.sh.rotation.set(-0.56, 0, -0.10);
+        rArm.el.rotation.set(-0.35, 0, 0);
+        lArm.sh.rotation.set(-0.56, 0, 0.10);
+        lArm.el.rotation.set(-0.35, 0, 0);
+      } else {
+        // STRIKE：右腕（画面向かって左）を力強く突き上げるパンチアウトコール！
+        pelvisBone.position.set(0, 0.76, -0.03);
+        spineBone.rotation.set(0.20, -0.18, 0.05);
+        headBone.rotation.set(-0.16, 0.16, 0);
+        rLeg.hip.rotation.set(-0.52, 0, -0.16);
+        rLeg.knee.rotation.set(0.88, 0, 0);
+        lLeg.hip.rotation.set(-0.52, 0, 0.16);
+        lLeg.knee.rotation.set(0.88, 0, 0);
+        rArm.sh.rotation.order = 'ZYX';
+        rArm.sh.rotation.set(-0.45, -0.20, -1.75);
+        rArm.el.rotation.set(-0.95, 0, 0);
+        lArm.sh.rotation.set(-0.45, 0, 0.12);
+        lArm.el.rotation.set(-0.45, 0, 0);
+      }
+    }
+
+    applyUmpirePose('STAND');
     g.userData = {
-      setPose: (pose: 'STAND' | 'CROUCH' | 'STRIKE') => {
-        if (pose === 'STAND') {
-          mat.map = texStand;
-          plane.geometry = geoStand;
-          plane.position.set(0, 0.89, 0);
-        } else if (pose === 'CROUCH') {
-          mat.map = texCrouch;
-          plane.geometry = geoCrouch;
-          plane.position.set(0, 0.74, 0);
-        } else if (pose === 'STRIKE') {
-          mat.map = texStrike;
-          plane.geometry = geoStrike;
-          plane.position.set(-0.06, 0.78, 0);
-        }
-        mat.needsUpdate = true;
-      },
+      setPose: applyUmpirePose,
     };
-
     return g;
   }
 
   // ===========================================================================
-  // CATCHER（ユーザー様ご提示の目標イラスト準拠：極限ディープスクワット＆低重心捕手スプライト）
+  // CATCHER：本格3Dセルアニメ捕手リグ（マスク・プロテクター・レガース・左腕接続3Dミット・コース追従フレーミング）
   // ===========================================================================
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+  const capHex = numToHex(curCapColor);
+  const shirtHex = numToHex(curShirtColor);
+  const pantsHex = numToHex(curPantsColor);
+  const underHex = numToHex(curUndershirtColor);
 
-  // 地面影
-  ctx.fillStyle = 'rgba(0,0,0,0.48)';
-  ctx.beginPath();
-  ctx.ellipse(256, 470, 190, 32, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const gearBaseColor = new THREE.Color(capHex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  gearBaseColor.getHSL(hsl);
+  if (hsl.l > 0.55) {
+    gearBaseColor.set('#1e3a8a');
+  }
+  const gearAccentColor = gearBaseColor.clone().offsetHSL(0, 0.05, 0.08);
 
-  // 1. お尻・股下（腰の位置を地面スレスレ Y=435 まで極限に落とす）
-  ctx.fillStyle = pantsHex;
-  ctx.beginPath();
-  ctx.moveTo(170, 370);
-  ctx.lineTo(256, 435); // 股の底（膝と同じか下）
-  ctx.lineTo(342, 370);
-  ctx.lineTo(320, 330);
-  ctx.lineTo(192, 330);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  const gearMainMat = createAnimeCelMaterial({ color: gearBaseColor.getStyle(), shadowTint: new THREE.Vector3(0.60, 0.64, 0.74) });
+  const gearPadMat = createAnimeCelMaterial({ color: gearAccentColor.getStyle(), shadowTint: new THREE.Vector3(0.64, 0.68, 0.78) });
+  const gearStrapMat = createAnimeCelMaterial({ color: '#0f172a' });
+  const gearTrimMat = createAnimeCelMaterial({ color: '#e2e8f0' });
+  const shirtMat = createAnimeCelMaterial({ color: shirtHex });
+  const pantsMat = createAnimeCelMaterial({ color: pantsHex });
+  const underMat = createAnimeCelMaterial({ color: underHex });
+  const skinMat = createAnimeCelMaterial({ color: '#f1c29b', shadowTint: new THREE.Vector3(0.82, 0.72, 0.68) });
+  const cleatMat = createAnimeCelMaterial({ color: '#0f172a' });
+  const mittLeatherMat = createAnimeCelMaterial({ color: '#9a3412', shadowTint: new THREE.Vector3(0.65, 0.42, 0.30) });
+  const mittPocketMat = createAnimeCelMaterial({ color: '#5c1d0c', shadowTint: new THREE.Vector3(0.55, 0.35, 0.28) });
+  const mittLaceMat = createAnimeCelMaterial({ color: '#fef08a' });
 
-  // お尻の影
-  ctx.fillStyle = '#334155';
-  ctx.beginPath();
-  ctx.moveTo(210, 370);
-  ctx.lineTo(256, 435);
-  ctx.lineTo(302, 370);
-  ctx.lineTo(256, 385);
-  ctx.closePath();
-  ctx.fill();
+  const catcherHeadTex = createAnimeHeadTexture('#f1c29b', '#1c1917');
+  const catcherHeadMat = createAnimeCelMaterial({
+    color: 0xffffff,
+    map: catcherHeadTex,
+    shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
+  });
 
-  // 2. 左右の太もも（大腿部：外側に大きく開く）
-  ctx.fillStyle = pantsHex;
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 3.5;
-  // 左太もも
-  ctx.beginPath();
-  ctx.moveTo(180, 340);
-  ctx.lineTo(100, 320);
-  ctx.lineTo(120, 380);
-  ctx.lineTo(220, 410);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // 1. 地面落ち影
+  const shadowMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(0.48, 28),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.40 }),
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.set(0, 0.015, 0.04);
+  g.add(shadowMesh);
 
-  // 右太もも
-  ctx.beginPath();
-  ctx.moveTo(332, 340);
-  ctx.lineTo(412, 320);
-  ctx.lineTo(392, 380);
-  ctx.lineTo(292, 410);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // 2. 骨盤（ディープスクワット低重心 Y=0.38m）
+  const pelvisBone = new THREE.Group();
+  pelvisBone.position.set(0, 0.38, -0.10);
+  g.add(pelvisBone);
 
-  // 3. レガース（すね当て・膝カップ・スパイク）
-  // スパイク（つま先立ち）
-  ctx.fillStyle = '#111827';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(60, 455); ctx.lineTo(120, 465); ctx.lineTo(110, 425); ctx.lineTo(75, 420);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  const pelvisGeo = new THREE.CylinderGeometry(0.148, 0.136, 0.16, 24);
+  pelvisGeo.scale(1.18, 1.0, 0.92);
+  pelvisBone.add(createCelMesh(pelvisGeo, pantsMat, 1.05));
 
-  ctx.beginPath();
-  ctx.moveTo(452, 455); ctx.lineTo(392, 465); ctx.lineTo(402, 425); ctx.lineTo(437, 420);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  const saddleGeo = new THREE.SphereGeometry(0.138, 20, 16);
+  saddleGeo.scale(1.22, 0.78, 0.92);
+  const saddleMesh = createCelMesh(saddleGeo, pantsMat, 1.045);
+  saddleMesh.position.set(0, -0.05, 0.01);
+  pelvisBone.add(saddleMesh);
 
-  // レガースすね部（ロイヤルブルー/ネイビー）
-  ctx.fillStyle = '#1d4ed8';
-  ctx.beginPath();
-  ctx.moveTo(65, 330); ctx.lineTo(115, 310); ctx.lineTo(130, 425); ctx.lineTo(70, 435);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 3. 左右のスクワット脚 ＋ 3Dレガース（膝カップ・すねプレート・足の甲ガード・スパイク）
+  const thighGeo = new THREE.CylinderGeometry(0.088, 0.072, 0.38, 20);
+  const calfGeo = new THREE.CylinderGeometry(0.070, 0.052, 0.38, 20);
+  const kneeCupGeo = new THREE.SphereGeometry(0.074, 18, 14);
+  kneeCupGeo.scale(1.02, 1.08, 0.92);
+  const shinGuardGeo = new THREE.CylinderGeometry(0.072, 0.058, 0.33, 18, 1, false, -Math.PI * 0.46, Math.PI * 0.92);
+  const cleatGeo = new THREE.CapsuleGeometry(0.046, 0.11, 10, 14);
+  cleatGeo.rotateX(Math.PI / 2);
 
-  ctx.beginPath();
-  ctx.moveTo(447, 330); ctx.lineTo(397, 310); ctx.lineTo(382, 425); ctx.lineTo(442, 435);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  function buildCatcherSquatLeg(side: -1 | 1) {
+    const hipPos = new THREE.Vector3(side * 0.105, 0.36, -0.09);
+    const kneePos = new THREE.Vector3(side * 0.255, 0.43, 0.22);
+    const anklePos = new THREE.Vector3(side * 0.205, 0.085, -0.01);
 
-  // 膝カップ（丸みとハイライト）
-  ctx.fillStyle = '#2563eb';
-  ctx.beginPath(); ctx.arc(90, 310, 35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.arc(422, 310, 35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const legGroup = new THREE.Group();
+    g.add(legGroup);
 
-  ctx.fillStyle = '#93c5fd';
-  ctx.beginPath(); ctx.ellipse(82, 300, 16, 22, -0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(430, 300, 16, 22, 0.3, 0, Math.PI * 2); ctx.fill();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const thighVec = new THREE.Vector3().subVectors(kneePos, hipPos);
+    const thighMesh = createCelMesh(thighGeo, pantsMat, 1.055);
+    thighMesh.position.copy(hipPos).addScaledVector(thighVec, 0.5);
+    thighMesh.quaternion.setFromUnitVectors(upAxis, thighVec.clone().normalize());
+    legGroup.add(thighMesh);
 
-  // レガースのリブバンド
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 4;
-  for (let y = 350; y <= 410; y += 20) {
-    ctx.beginPath(); ctx.moveTo(70, y); ctx.lineTo(125, y - 5); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(442, y); ctx.lineTo(387, y - 5); ctx.stroke();
+    const calfVec = new THREE.Vector3().subVectors(anklePos, kneePos);
+    const calfMesh = createCelMesh(calfGeo, pantsMat, 1.05);
+    calfMesh.position.copy(kneePos).addScaledVector(calfVec, 0.5);
+    calfMesh.quaternion.setFromUnitVectors(upAxis, calfVec.clone().normalize());
+    legGroup.add(calfMesh);
+
+    const kneeCup = createCelMesh(kneeCupGeo, gearPadMat, 1.06);
+    kneeCup.position.set(kneePos.x, kneePos.y + 0.01, kneePos.z + 0.03);
+    legGroup.add(kneeCup);
+
+    const shinGuard = createCelMesh(shinGuardGeo, gearMainMat, 1.06);
+    const shinMid = kneePos.clone().lerp(anklePos, 0.52);
+    shinGuard.position.set(shinMid.x, shinMid.y, shinMid.z + 0.032);
+    shinGuard.rotation.x = -0.56;
+    shinGuard.rotation.z = side * -0.14;
+    legGroup.add(shinGuard);
+
+    const cleat = createCelMesh(cleatGeo, cleatMat, 1.055);
+    cleat.position.set(anklePos.x + side * 0.01, 0.044, anklePos.z + 0.065);
+    cleat.rotation.y = side * 0.30;
+    legGroup.add(cleat);
+
+    const instepGuard = createCelMesh(new THREE.BoxGeometry(0.082, 0.032, 0.095), gearPadMat, 1.05);
+    instepGuard.position.set(anklePos.x + side * 0.01, 0.072, anklePos.z + 0.075);
+    instepGuard.rotation.set(0.28, side * 0.30, 0);
+    legGroup.add(instepGuard);
+
+    return legGroup;
+  }
+  buildCatcherSquatLeg(-1);
+  buildCatcherSquatLeg(1);
+
+  // 4. 上半身（前傾姿勢の体幹 ＋ ユニフォーム袖 ＋ 立体チェストプロテクター）
+  const spineBone = new THREE.Group();
+  spineBone.position.set(0, 0.41, -0.08);
+  spineBone.rotation.order = 'YXZ';
+  spineBone.rotation.set(0.34, 0, 0);
+  g.add(spineBone);
+
+  const torsoGeo = new THREE.CylinderGeometry(0.168, 0.138, 0.40, 28);
+  torsoGeo.scale(1.12, 1.0, 0.80);
+  const torsoMesh = createCelMesh(torsoGeo, shirtMat, 1.055);
+  torsoMesh.position.set(0, 0.19, 0);
+  spineBone.add(torsoMesh);
+
+  const protectorGroup = new THREE.Group();
+  const chestShellGeo = new THREE.CylinderGeometry(0.174, 0.146, 0.38, 24, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+  chestShellGeo.scale(1.12, 1.0, 0.86);
+  const chestShell = createCelMesh(chestShellGeo, gearMainMat, 1.06);
+  chestShell.position.set(0, 0.185, 0.014);
+  protectorGroup.add(chestShell);
+
+  const topPad = createCelMesh(new THREE.BoxGeometry(0.21, 0.085, 0.032), gearPadMat, 1.05);
+  topPad.position.set(0, 0.295, 0.138);
+  protectorGroup.add(topPad);
+
+  for (const rowY of [0.20, 0.11]) {
+    for (const colX of [-0.056, 0.056]) {
+      const ribPad = createCelMesh(new THREE.BoxGeometry(0.095, 0.076, 0.030), gearPadMat, 1.05);
+      ribPad.position.set(colX, rowY, 0.132 - (0.20 - rowY) * 0.08);
+      protectorGroup.add(ribPad);
+    }
   }
 
-  // 4. 上半身・ユニフォーム袖
-  ctx.fillStyle = underHex;
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(175, 170); ctx.lineTo(105, 220); ctx.lineTo(145, 270); ctx.lineTo(185, 220);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  for (const s of [-1, 1] as const) {
+    const shPad = createCelMesh(new THREE.BoxGeometry(0.082, 0.042, 0.12), gearPadMat, 1.055);
+    shPad.position.set(s * 0.145, 0.375, 0.02);
+    shPad.rotation.z = s * -0.22;
+    protectorGroup.add(shPad);
+  }
+  const neckTrim = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.010, 8, 18, Math.PI), gearTrimMat);
+  neckTrim.rotation.x = Math.PI * 0.55;
+  neckTrim.position.set(0, 0.372, 0.055);
+  protectorGroup.add(neckTrim);
 
-  ctx.beginPath();
-  ctx.moveTo(337, 170); ctx.lineTo(407, 220); ctx.lineTo(367, 270); ctx.lineTo(327, 220);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  spineBone.add(protectorGroup);
 
-  // 5. プロテクター（両太ももの間に深く沈み込むブロックデザイン）
-  ctx.fillStyle = '#1e3a8a';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(180, 165);
-  ctx.lineTo(332, 165);
-  ctx.lineTo(325, 280);
-  ctx.lineTo(285, 345);
-  ctx.lineTo(256, 355);
-  ctx.lineTo(227, 345);
-  ctx.lineTo(187, 280);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // 5. 首・頭部・キャッチャーヘルメット＆立体ワイヤーマスク＋スロートガード
+  const headBone = new THREE.Group();
+  headBone.position.set(0, 0.42, 0.02);
+  headBone.rotation.order = 'YXZ';
+  headBone.rotation.set(-0.30, 0, 0);
+  spineBone.add(headBone);
 
-  // プロテクタークッションブロック
-  ctx.fillStyle = '#2563eb';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.roundRect(205, 175, 102, 38, 6); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.roundRect(195, 222, 54, 46, 4); ctx.roundRect(263, 222, 54, 46, 4); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.roundRect(205, 276, 46, 42, 4); ctx.roundRect(261, 276, 46, 42, 4); ctx.fill(); ctx.stroke();
+  const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.054, 0.060, 0.075, 18), skinMat, 1.05);
+  neckMesh.position.set(0, -0.01, 0);
+  headBone.add(neckMesh);
 
-  // 6. 首・スロートガード
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(236, 135, 40, 35);
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.moveTo(232, 150); ctx.lineTo(280, 150); ctx.lineTo(266, 175); ctx.lineTo(246, 175);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  const headGeo = new THREE.SphereGeometry(0.108, 26, 22);
+  headGeo.rotateY(-Math.PI / 2);
+  headGeo.scale(0.95, 1.06, 0.98);
+  const headMesh = createCelMesh(headGeo, catcherHeadMat, 1.055);
+  headMesh.position.set(0, 0.062, 0);
+  headBone.add(headMesh);
 
-  // 7. ヘルメット・マスク
-  ctx.fillStyle = capHex;
-  ctx.beginPath(); ctx.arc(256, 95, 42, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4; ctx.stroke();
+  const helmetGeo = new THREE.SphereGeometry(0.118, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.64);
+  const helmetMesh = createCelMesh(helmetGeo, gearMainMat, 1.055);
+  helmetMesh.position.set(0, 0.074, -0.006);
+  helmetMesh.rotation.x = -0.18;
+  headBone.add(helmetMesh);
 
-  ctx.fillStyle = '#fde047';
-  ctx.beginPath(); ctx.ellipse(256, 105, 26, 22, 0, 0, Math.PI * 2); ctx.fill();
+  const maskGroup = new THREE.Group();
+  const cMaskBarGeo = new THREE.TorusGeometry(0.108, 0.006, 8, 20, Math.PI * 0.82);
+  for (const my of [0.100, 0.066, 0.032, -0.002]) {
+    const bar = new THREE.Mesh(cMaskBarGeo, gearStrapMat);
+    bar.rotation.x = Math.PI * 0.5;
+    bar.rotation.z = -Math.PI * 0.41 + Math.PI * 0.5;
+    bar.position.set(0, my, 0.020);
+    maskGroup.add(bar);
+  }
+  const cMaskVertGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.115, 8);
+  for (const mx of [-0.046, 0, 0.046]) {
+    const vBar = new THREE.Mesh(cMaskVertGeo, gearStrapMat);
+    vBar.position.set(mx, 0.048, mx === 0 ? 0.124 : 0.114);
+    maskGroup.add(vBar);
+  }
+  const foreheadPad = createCelMesh(new THREE.BoxGeometry(0.096, 0.026, 0.026), gearPadMat, 1.04);
+  foreheadPad.position.set(0, 0.112, 0.104);
+  maskGroup.add(foreheadPad);
 
-  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(240, 102); ctx.lineTo(250, 105); ctx.moveTo(272, 102); ctx.lineTo(262, 105); ctx.stroke();
+  const throatGuard = createCelMesh(new THREE.BoxGeometry(0.056, 0.078, 0.014), gearMainMat, 1.05);
+  throatGuard.position.set(0, -0.048, 0.108);
+  throatGuard.rotation.x = 0.16;
+  maskGroup.add(throatGuard);
 
-  // マスク金属フレーム
-  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3.5;
-  ctx.strokeRect(228, 85, 56, 48);
-  ctx.beginPath();
-  ctx.moveTo(242, 85); ctx.lineTo(242, 133);
-  ctx.moveTo(256, 85); ctx.lineTo(256, 133);
-  ctx.moveTo(270, 85); ctx.lineTo(270, 133);
-  ctx.moveTo(228, 98); ctx.lineTo(284, 98);
-  ctx.moveTo(228, 110); ctx.lineTo(284, 110);
-  ctx.moveTo(228, 122); ctx.lineTo(284, 122);
-  ctx.stroke();
+  headBone.add(maskGroup);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  // 低重心ディープスクワットに合わせたプレーンサイズ（幅1.42m、高さ1.08m）
-  const plane = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.42, 1.08),
-    new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      alphaTest: 0.05,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    }),
-  );
-  // 足元が地面(Y=0)にぴったり接地するよう、中心Y=0.54mに配置
-  plane.position.set(0, 0.54, 0);
-  g.add(plane);
+  // 6. 右腕（送球腕 -X：ファウルチップ保護のため右太もも〜腰の後ろに自然に添える）
+  const cSleeveGeo = new THREE.CylinderGeometry(0.054, 0.048, 0.20, 20);
+  const cForearmGeo = new THREE.CylinderGeometry(0.044, 0.035, 0.22, 20);
 
-  // リアル写真テクスチャによる高精細3Dキャッチャーミット（ZETT赤革プロステイタス仕様）
-  const mittLoader = new THREE.TextureLoader();
-  const mittTex = mittLoader.load('/textures/catcher_mitt.png');
-  mittTex.colorSpace = THREE.SRGBColorSpace;
-  const mittGeo = new THREE.PlaneGeometry(0.38, 0.26);
-  const mittMat = new THREE.MeshBasicMaterial({
-    map: mittTex,
-    transparent: true,
-    alphaTest: 0.05,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const mittMesh = new THREE.Mesh(mittGeo, mittMat);
-  // 低蹲姿勢の胸元・両膝の間に構える（Y=0.50m）
-  mittMesh.position.set(0.24, 0.50, 0.04);
-  mittMesh.rotation.z = -0.06;
-  g.add(mittMesh);
+  const rShoulderBone = new THREE.Group();
+  rShoulderBone.position.set(-0.175, 0.33, 0.01);
+  spineBone.add(rShoulderBone);
+
+  const rSleeve = createCelMesh(cSleeveGeo, shirtMat, 1.055);
+  rSleeve.position.set(0, -0.095, 0);
+  rShoulderBone.add(rSleeve);
+
+  const rElbowBone = new THREE.Group();
+  rElbowBone.position.set(0, -0.20, 0);
+  rShoulderBone.add(rElbowBone);
+  rElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat, 1.04));
+
+  const rForearm = createCelMesh(cForearmGeo, underMat, 1.055);
+  rForearm.position.set(0, -0.105, 0);
+  rElbowBone.add(rForearm);
+
+  const rHand = createCelMesh(new THREE.SphereGeometry(0.038, 14, 12), skinMat, 1.055);
+  rHand.position.set(0, -0.22, 0);
+  rElbowBone.add(rHand);
+
+  rShoulderBone.rotation.set(0.32, 0.15, -0.28);
+  rElbowBone.rotation.set(-0.92, 0, 0.45);
+
+  // 7. 左腕（捕球ミット腕 +X：肩 ➜ 肘 ➜ 手首 ➜ 立体3Dキャッチャーミットが完全接続！）
+  const lShoulderBone = new THREE.Group();
+  lShoulderBone.position.set(0.175, 0.33, 0.03);
+  spineBone.add(lShoulderBone);
+
+  const lSleeve = createCelMesh(cSleeveGeo, shirtMat, 1.055);
+  lSleeve.position.set(0, -0.095, 0);
+  lShoulderBone.add(lSleeve);
+
+  const lElbowBone = new THREE.Group();
+  lElbowBone.position.set(0, -0.21, 0);
+  lShoulderBone.add(lElbowBone);
+  lElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat, 1.04));
+
+  const lForearm = createCelMesh(cForearmGeo, underMat, 1.055);
+  lForearm.position.set(0, -0.11, 0);
+  lElbowBone.add(lForearm);
+
+  const lWristBone = new THREE.Group();
+  lWristBone.position.set(0, -0.22, 0);
+  lElbowBone.add(lWristBone);
+
+  // 立体3Dセルアニメ・キャッチャーミット
+  const mittGroup = new THREE.Group();
+  lWristBone.add(mittGroup);
+
+  const mittRimGeo = new THREE.TorusGeometry(0.104, 0.040, 14, 24);
+  mittRimGeo.scale(1.06, 1.12, 0.72);
+  const mittRim = createCelMesh(mittRimGeo, mittLeatherMat, 1.065);
+  mittGroup.add(mittRim);
+
+  const mittBackGeo = new THREE.SphereGeometry(0.112, 20, 16);
+  mittBackGeo.scale(1.02, 1.08, 0.42);
+  const mittBack = createCelMesh(mittBackGeo, mittLeatherMat, 1.055);
+  mittBack.position.set(0, 0, -0.018);
+  mittGroup.add(mittBack);
+
+  const mittPocketGeo = new THREE.SphereGeometry(0.094, 18, 14);
+  mittPocketGeo.scale(0.98, 1.04, 0.28);
+  const mittPocket = new THREE.Mesh(mittPocketGeo, mittPocketMat);
+  mittPocket.position.set(0, 0, 0.014);
+  mittGroup.add(mittPocket);
+
+  const mittWebGeo = new THREE.BoxGeometry(0.072, 0.068, 0.026);
+  const mittWeb = createCelMesh(mittWebGeo, mittLeatherMat, 1.05);
+  mittWeb.position.set(-0.042, 0.056, 0.012);
+  mittWeb.rotation.z = 0.48;
+  mittGroup.add(mittWeb);
+
+  const targetLaceGeo = new THREE.TorusGeometry(0.052, 0.0055, 8, 16, Math.PI * 1.4);
+  const targetLace = new THREE.Mesh(targetLaceGeo, mittLaceMat);
+  targetLace.position.set(0, 0.008, 0.032);
+  targetLace.rotation.z = 0.4;
+  mittGroup.add(targetLace);
+
+  const _shWorld = new THREE.Vector3();
+  const _targetWorld = new THREE.Vector3();
+  const _localShToTarget = new THREE.Vector3();
+  const _armDownAxis = new THREE.Vector3(0, -1, 0);
+  const _upperDir = new THREE.Vector3();
+  const _foreDir = new THREE.Vector3();
+  const _mittForward = new THREE.Vector3();
+
+  function applyCatcherTarget(worldPlateX: number, worldPlateY: number, blend: number) {
+    const tx = 0.0 + (worldPlateX - 0.0) * blend;
+    const ty = 0.68 + (Math.max(0.24, Math.min(1.22, worldPlateY)) - 0.68) * blend;
+
+    const localShiftX = Math.max(-0.34, Math.min(0.34, 0.05 - tx));
+    const heightDelta = ty - 0.68;
+
+    pelvisBone.position.set(localShiftX * 0.28, 0.38 + Math.max(-0.04, heightDelta * 0.08), -0.10);
+    spineBone.position.set(localShiftX * 0.32, 0.41 + Math.max(-0.04, heightDelta * 0.08), -0.08);
+    spineBone.rotation.set(
+      0.34 - heightDelta * 0.22,
+      localShiftX * 0.16,
+      -localShiftX * 0.22,
+    );
+    headBone.rotation.set(
+      -(0.30 - heightDelta * 0.18),
+      localShiftX * 0.12,
+      localShiftX * 0.10,
+    );
+
+    g.updateMatrixWorld(true);
+    lShoulderBone.getWorldPosition(_shWorld);
+
+    _targetWorld.set(tx, ty, 0.86);
+    _localShToTarget.copy(_targetWorld);
+    spineBone.worldToLocal(_localShToTarget);
+    _localShToTarget.sub(lShoulderBone.position);
+
+    const upperLen = 0.21;
+    const foreLen = 0.22;
+    const maxReach = upperLen + foreLen - 0.012;
+    const rawDist = _localShToTarget.length();
+    if (rawDist > maxReach && rawDist > 1e-5) {
+      _localShToTarget.multiplyScalar(maxReach / rawDist);
+    }
+    const d = Math.max(0.14, Math.min(maxReach, _localShToTarget.length()));
+    const ux = _localShToTarget.x / d;
+    const uy = _localShToTarget.y / d;
+    const uz = _localShToTarget.z / d;
+
+    const a = (upperLen * upperLen - foreLen * foreLen + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, upperLen * upperLen - a * a));
+
+    let bx = 0.38;
+    let by = -0.90;
+    let bz = -0.18;
+    const dotU = bx * ux + by * uy + bz * uz;
+    bx -= dotU * ux;
+    by -= dotU * uy;
+    bz -= dotU * uz;
+    const bLen = Math.hypot(bx, by, bz) || 1;
+    bx /= bLen;
+    by /= bLen;
+    bz /= bLen;
+
+    const elLocal = new THREE.Vector3(
+      ux * a + bx * h,
+      uy * a + by * h,
+      uz * a + bz * h,
+    );
+
+    _upperDir.copy(elLocal).normalize();
+    lShoulderBone.quaternion.setFromUnitVectors(_armDownAxis, _upperDir);
+
+    _foreDir.copy(_localShToTarget).sub(elLocal).normalize();
+    const invShQ = lShoulderBone.quaternion.clone().invert();
+    _foreDir.applyQuaternion(invShQ);
+    lElbowBone.quaternion.setFromUnitVectors(_armDownAxis, _foreDir);
+
+    const invArmQ = lShoulderBone.quaternion.clone().multiply(lElbowBone.quaternion).invert();
+    _mittForward.set(-localShiftX * 0.25, -heightDelta * 0.20 + 0.08, 1.0).normalize();
+    _mittForward.applyQuaternion(invArmQ);
+    mittGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _mittForward);
+  }
+
+  applyCatcherTarget(0.0, 0.68, 0.0);
+
+  g.userData = {
+    setTarget: (worldPlateX: number, worldPlateY: number, blend = 1.0) => {
+      applyCatcherTarget(worldPlateX, worldPlateY, Math.max(0, Math.min(1, blend)));
+    },
+    resetTarget: () => {
+      applyCatcherTarget(0.0, 0.68, 0.0);
+    },
+    setUniform: (opts: Partial<PlayerStyleOptions>) => {
+      if (opts.capColor !== undefined) curCapColor = opts.capColor;
+      if (opts.shirtColor !== undefined) curShirtColor = opts.shirtColor;
+      if (opts.pantsColor !== undefined) curPantsColor = opts.pantsColor;
+      if (opts.undershirtColor !== undefined) curUndershirtColor = opts.undershirtColor;
+
+      const cColor = new THREE.Color(numToHex(curCapColor));
+      const cHsl = { h: 0, s: 0, l: 0 };
+      cColor.getHSL(cHsl);
+      if (cHsl.l > 0.55) cColor.set('#1e3a8a');
+      const padCol = cColor.clone().offsetHSL(0, 0.05, 0.08);
+
+      gearMainMat.uniforms.uColor.value.copy(cColor);
+      gearPadMat.uniforms.uColor.value.copy(padCol);
+      shirtMat.uniforms.uColor.value.set(numToHex(curShirtColor));
+      pantsMat.uniforms.uColor.value.set(numToHex(curPantsColor));
+      underMat.uniforms.uColor.value.set(numToHex(curUndershirtColor));
+    },
+  };
 
   return g;
 }

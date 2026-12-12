@@ -31,3 +31,194 @@ export function abilityRank(value: number): 'S' | 'A' | 'B' | 'C' | 'D' | 'E' {
   if (value >= 25) return 'D';
   return 'E';
 }
+
+export interface RunnerSprintProfile {
+  /** 最高巡航速度 (m/s) */
+  vMax: number;
+  /** 加速時定数 τ (s) - 小さいほど初速の立ち上がりが速い */
+  tau: number;
+  /** 打撃後の走り出し反応遅延 (s) */
+  tReact: number;
+  /** ホーム→一塁の実効走破距離 (m) */
+  effectiveFirstBaseDist: number;
+}
+
+/**
+ * 走者の能力値（走力 speed・加速 accel・反応 reaction）と打席左右から
+ * バイオメカニクス準拠のスプリント加速プロファイルを算出する。
+ *
+ * オール50（標準的な高校生選手）における一塁到達タイムの目安：
+ * - 右打者：約 4.36 秒（平均 4.2〜4.4 秒帯）
+ * - 左打者：約 4.14 秒（平均 4.0〜4.2 秒帯、右より約 0.22 秒速い）
+ */
+export function buildRunnerSprintProfile(
+  speed: number,
+  accel: number,
+  reaction: number,
+  bats: 'R' | 'L' = 'R',
+): RunnerSprintProfile {
+  const s = clamp(speed, 0, 100) / 100;
+  const a = clamp(accel, 0, 100) / 100;
+  const r = clamp(reaction, 0, 100) / 100;
+  const isLefty = bats === 'L';
+
+  const vMax = 6.95 + 2.35 * s;
+  const tau = 0.80 - 0.30 * a;
+  const tReact = 0.37 - 0.14 * r + (isLefty ? -0.05 : 0.02);
+  const effectiveFirstBaseDist = isLefty ? 26.35 : 27.55;
+
+  return { vMax, tau, tReact, effectiveFirstBaseDist };
+}
+
+/**
+ * 時刻 t (s) における走者の到達距離 (m) と現在速度 (m/s) を返す。
+ */
+export function evaluateSprintKinematics(
+  tSec: number,
+  profile: RunnerSprintProfile,
+): { distance: number; velocity: number } {
+  const u = Math.max(0, tSec - profile.tReact);
+  if (u <= 0) {
+    return { distance: 0, velocity: 0 };
+  }
+  const expTerm = Math.exp(-u / profile.tau);
+  const distance = profile.vMax * (u - profile.tau * (1 - expTerm));
+  const velocity = profile.vMax * (1 - expTerm);
+  return { distance, velocity };
+}
+
+/**
+ * 指定距離 distMeters (m) に到達する所要時間 (s) を二分法で精密算出する。
+ */
+export function solveSprintTimeForDistance(
+  distMeters: number,
+  profile: RunnerSprintProfile,
+): number {
+  if (distMeters <= 0) return profile.tReact;
+  let lo = profile.tReact;
+  let hi = profile.tReact + distMeters / Math.max(1.0, profile.vMax) + profile.tau * 3 + 2.0;
+  for (let i = 0; i < 36; i++) {
+    const mid = (lo + hi) * 0.5;
+    const { distance } = evaluateSprintKinematics(mid, profile);
+    if (distance < distMeters) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) * 0.5;
+}
+
+/**
+ * 打撃インパクトから一塁到達までのリアル所要時間（秒）を返す。
+ */
+export function calcFirstBaseArrivalSec(
+  speed: number,
+  accel: number,
+  reaction: number,
+  bats: 'R' | 'L' = 'R',
+): number {
+  const prof = buildRunnerSprintProfile(speed, accel, reaction, bats);
+  return solveSprintTimeForDistance(prof.effectiveFirstBaseDist, prof);
+}
+
+/**
+ * 50m走タイム目安（秒）を返す。
+ */
+export function estimate50mTimeSec(speed: number, accel: number): number {
+  const s = clamp(speed, 0, 100) / 100;
+  const a = clamp(accel, 0, 100) / 100;
+  const vMax = 6.95 + 2.35 * s;
+  const tau = 0.80 - 0.30 * a;
+  const react = 0.12;
+  let lo = react;
+  let hi = react + 50 / vMax + tau * 2 + 1.0;
+  for (let i = 0; i < 32; i++) {
+    const mid = (lo + hi) * 0.5;
+    const u = mid - react;
+    const d = vMax * (u - tau * (1 - Math.exp(-u / tau)));
+    if (d < 50) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) * 0.5;
+}
+
+export interface FielderRunAttributes {
+  speed: number;
+  accel: number;
+  reaction: number;
+}
+
+/**
+ * 守備野手の打球反応（reaction）・加速（accel）・走力（speed）に基づく移動物理プロファイル。
+ * - isPrimaryFielder: 打球直接処理野手は打球音・軌道への初動が速く、オフ・ザ・ボール野手は打球確認分わずかに遅れる。
+ * - speedMultiplier: 役割ごとの全力度係数（捕球 1.0、カットマン 0.98、カバー 0.95、バックアップ 0.88 等）。
+ */
+export function buildFielderMoveProfile(
+  attrs: FielderRunAttributes,
+  speedMultiplier = 1.0,
+  isPrimaryFielder = false,
+): RunnerSprintProfile {
+  const s = clamp(attrs.speed, 0, 100) / 100;
+  const a = clamp(attrs.accel, 0, 100) / 100;
+  const r = clamp(attrs.reaction, 0, 100) / 100;
+
+  const mult = clamp(speedMultiplier, 0.5, 1.15);
+  const vMax = (6.85 + 2.35 * s) * mult;
+  const tau = 0.80 - 0.30 * a;
+  const tReact = Math.max(0.08, (isPrimaryFielder ? 0.36 : 0.43) - 0.21 * r);
+
+  return {
+    vMax,
+    tau,
+    tReact,
+    effectiveFirstBaseDist: 27.431,
+  };
+}
+
+/**
+ * 時刻 tSec (s) における守備野手の移動距離 (m)・現在速度 (m/s)・到着/反応中フラグを評価する。
+ * - minRequiredArriveSec が指定された捕球野手で、自然到達時刻がそれを超える場合のみ捕球同期のため時間圧縮し、
+ *   俊足・高反応で早く到達できる場合は本来の能力通り先に落下点・捕球点へ回り込んで構える。
+ */
+export function evaluateFielderMovement(
+  tSec: number,
+  totalDistMeters: number,
+  profile: RunnerSprintProfile,
+  minRequiredArriveSec?: number,
+): { dist: number; velocity: number; arrived: boolean; reacting: boolean } {
+  if (totalDistMeters <= 0.06) {
+    return { dist: totalDistMeters, velocity: 0, arrived: true, reacting: false };
+  }
+
+  let effectiveT = Math.max(0, tSec);
+  let timeScale = 1.0;
+
+  if (typeof minRequiredArriveSec === 'number' && minRequiredArriveSec > 0.08) {
+    const naturalArriveSec = solveSprintTimeForDistance(totalDistMeters, profile);
+    if (naturalArriveSec > minRequiredArriveSec) {
+      // グラブリーチ分のわずかな到達差のみ同期し、外野手が超人的な倍速で滑るワープ現象を防止する
+      timeScale = Math.min(1.12, naturalArriveSec / minRequiredArriveSec);
+      effectiveT *= timeScale;
+    }
+  }
+
+  if (effectiveT <= profile.tReact) {
+    return { dist: 0, velocity: 0, arrived: false, reacting: true };
+  }
+
+  const kin = evaluateSprintKinematics(effectiveT, profile);
+  if (kin.distance >= totalDistMeters) {
+    return { dist: totalDistMeters, velocity: 0, arrived: true, reacting: false };
+  }
+
+  // 目標手前での自然な減速（ブレーキング）
+  const rem = totalDistMeters - kin.distance;
+  const brakeZone = Math.min(1.4, totalDistMeters * 0.28);
+  const brakeFactor =
+    brakeZone > 0.05 && rem < brakeZone ? 0.30 + 0.70 * (rem / brakeZone) : 1.0;
+
+  return {
+    dist: kin.distance,
+    velocity: kin.velocity * timeScale * brakeFactor,
+    arrived: false,
+    reacting: false,
+  };
+}

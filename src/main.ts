@@ -115,6 +115,13 @@ document.addEventListener('keydown', (ev) => {
       return;
     }
   }
+  if ((ev.code === 'Space' || ev.key === 'Enter') && location.hash === '#/match') {
+    if (document.querySelector('.inning-board-overlay')) {
+      ev.preventDefault();
+      actions['close-inning-board']?.(document.body, ev);
+      return;
+    }
+  }
   if (ev.code === 'Space' && location.hash === '#/match') {
     if (document.querySelector('.tactics-modal-overlay, .modal-back')) return;
     const act = actions['step-pitch'];

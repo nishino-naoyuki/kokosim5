@@ -41,7 +41,22 @@ export type DefenseCommand =
 /**
  * 打席結果タイル
  */
-export type PaResultTile = 'HIT' | 'OUT' | 'BB' | 'HBP' | 'HR' | '2B' | '3B' | 'ERR';
+export type PaResultTile =
+  | 'HIT'
+  | 'OUT'
+  | 'BB'
+  | 'HBP'
+  | 'HR'
+  | '2B'
+  | '3B'
+  | 'ERR'
+  | 'K'
+  | 'GROUNDOUT'
+  | 'FLYOUT'
+  | 'LINEOUT'
+  | 'DOUBLE_PLAY'
+  | 'SAC_BUNT'
+  | 'SAC_FLY';
 
 /**
  * トラッキングHUDデータ（TRK-STATS）
@@ -50,10 +65,56 @@ export interface TrackingStats {
   pitchType: string;
   pitchSpeedKmh: number;
   pitchZone: 'HIGH_IN' | 'HIGH_OUT' | 'LOW_IN' | 'LOW_OUT' | 'CENTER' | 'BALL';
+  /** ホームベース通過時の物理座標 X (m: +一塁側 / -三塁側) */
+  plateX?: number;
+  /** ホームベース通過時の物理座標 Z (m: 地上高) */
+  plateZ?: number;
+  /** 実寸ストライクゾーン内を通過したか */
+  inStrikeZone?: boolean;
+  /** この投球時の打席左右 */
+  batterSide?: 'R' | 'L';
   exitVelocityKmh?: number; // 打球初速（km/h）
   launchAngleDeg?: number; // 打球角度（度）
+  sprayAngleDeg?: number; // 打球水平方向角（度：負=左翼側、正=右翼側）
   trajectoryType?: 'GROUNDER' | 'LINER' | 'FLY' | 'POPOUT' | 'HOMERUN';
   hitDistanceMeters?: number; // 飛距離（m）
+  /** 物理捕球解決メタデータ（試合エンジンと3D描画を完全一致させる） */
+  primaryFielderRole?: string;
+  interceptTimeSec?: number;
+  interceptPos?: { x: number; y: number; z: number };
+  hasInfieldThrow?: boolean;
+  diveFielderRole?: string;
+  divePos?: { x: number; z: number };
+  defenseShift?: DefenseShift;
+  /** 送球のコントロール・冷静さによる着弾ズレメタデータ */
+  throwScatter?: {
+    sideM: number;
+    vertM: number;
+    isOneHop: boolean;
+    isWildError: boolean;
+  };
+  /** 外野返球・中継リレー2段階軌道メタデータ */
+  outfieldRelay?: {
+    useRelay: boolean;
+    relayRole: 'SS' | '2B';
+    relayPos: { x: number; y: number; z: number };
+    targetPos: { x: number; y: number; z: number };
+    leg1FlightSec: number;
+    relayTurnSec: number;
+    leg2FlightSec: number;
+    leg1Scatter: {
+      sideM: number;
+      vertM: number;
+      isOneHop: boolean;
+      isWildError: boolean;
+    };
+    leg2Scatter?: {
+      sideM: number;
+      vertM: number;
+      isOneHop: boolean;
+      isWildError: boolean;
+    };
+  };
 }
 
 /**
@@ -188,4 +249,12 @@ export interface LiveMatchState {
   pitcherBoxA: Record<string, PitcherBoxScore>;
   pitcherBoxB: Record<string, PitcherBoxScore>;
   playLog: string[];
+  /** デバッグ画面からの全野手守備・送球能力一括オーバーライド */
+  devDefenseOverride?: {
+    reaction: number;
+    fielding: number;
+    arm: number;
+    control: number;
+    guts: number;
+  };
 }

@@ -580,6 +580,181 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
 }
 .tv-pa-tile.blue { background: linear-gradient(180deg, #2563eb, #1e3a8a); }
 .tv-pa-tile.red { background: linear-gradient(180deg, #dc2626, #991b1b); }
+.tv-pa-tile.empty {
+  background: rgba(15, 23, 42, 0.55);
+  color: rgba(148, 163, 184, 0.55);
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: none;
+}
+
+/* イニング間チェンジ・ランニングスコアボード（TV中継オーバーレイ） */
+.inning-board-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 0.22s ease-out;
+  cursor: pointer;
+}
+.inning-board-card {
+  width: min(820px, 92%);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(9, 14, 28, 0.98));
+  border: 2px solid rgba(250, 204, 21, 0.72);
+  border-radius: 12px;
+  padding: 18px 22px 16px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+.ib-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ib-badge {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0f172a;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.ib-title {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fef08a;
+}
+.ib-stadium {
+  margin-left: auto;
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.ib-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ib-table th,
+.ib-table td {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  text-align: center;
+  padding: 9px 6px;
+}
+.ib-table thead th {
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.ib-table thead th.ib-hi-col {
+  background: rgba(234, 179, 8, 0.25);
+  color: #fef08a;
+}
+.ib-table thead th.ib-rhe-th {
+  width: 44px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-left: 2px solid rgba(250, 204, 21, 0.45);
+}
+.ib-table thead th.ib-rhe-th:not(.r) {
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+.ib-table thead th.ib-rhe-th.r {
+  color: #fde047;
+}
+.ib-team-th {
+  text-align: left !important;
+  padding-left: 12px !important;
+  min-width: 150px;
+}
+.ib-team-td {
+  text-align: left !important;
+  padding-left: 12px !important;
+  font-weight: 800;
+  font-size: 14px;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none !important;
+}
+.ib-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  flex-shrink: 0;
+}
+.ib-self-tag {
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.ib-table tbody td {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+.ib-table tbody tr.ib-active-row {
+  background: rgba(30, 58, 138, 0.28);
+}
+.ib-table tbody td.ib-ended-cell {
+  background: rgba(250, 204, 21, 0.26);
+  color: #fef08a;
+  font-weight: 900;
+}
+.ib-table tbody td.ib-rhe-td {
+  background: rgba(15, 23, 42, 0.9);
+  font-size: 17px;
+  font-weight: 900;
+}
+.ib-table tbody td.ib-rhe-td.r {
+  border-left: 2px solid rgba(250, 204, 21, 0.45);
+  color: #fde047;
+  font-size: 19px;
+}
+.ib-foot {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ib-next-lbl {
+  font-size: 13.5px;
+  color: #cbd5e1;
+}
+.ib-next-lbl b {
+  color: #38bdf8;
+}
+.ib-continue-btn {
+  background: linear-gradient(180deg, #eab308, #ca8a04);
+  color: #0f172a;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 18px;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(234, 179, 8, 0.35);
+}
+.ib-continue-btn:hover {
+  filter: brightness(1.08);
+}
 
 /* 5. Bottom Right: PlayStation-Style [ 🔘 作戦 ] 単一カプセルボタン (koshien_pitch_final.jpg 完全再現) */
 .tv-bottom-right-wrap {
@@ -611,6 +786,56 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
 .tv-active-sign-pill.auto {
   background: linear-gradient(180deg, #16a34a, #166534);
   border-color: #86efac;
+}
+
+/* 右下ライブ走塁ダイアモンドカード (RUNNER / 走塁状況) */
+.tv-live-runner-card {
+  width: 204px;
+  background: rgba(10, 22, 40, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.78), 0 0 12px rgba(56, 189, 248, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  pointer-events: none;
+}
+.tv-live-runner-card.is-live {
+  border-color: #00f0ff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.85), 0 0 20px rgba(0, 240, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.lr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: linear-gradient(180deg, #16243d 0%, #0f172a 100%);
+  border-bottom: 1px solid #1e3a8a;
+}
+.lr-title {
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+}
+.lr-badge {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.4px;
+}
+.lr-badge.tone-idle { background: rgba(30, 58, 138, 0.8); color: #93c5fd; }
+.lr-badge.tone-run { background: rgba(6, 182, 212, 0.28); color: #22d3ee; border: 1px solid #22d3ee; }
+.lr-badge.tone-safe { background: rgba(22, 163, 74, 0.35); color: #4ade80; border: 1px solid #4ade80; }
+.lr-badge.tone-out { background: rgba(220, 38, 38, 0.35); color: #f87171; border: 1px solid #f87171; }
+.lr-badge.tone-foul { background: rgba(217, 119, 6, 0.35); color: #fbbf24; border: 1px solid #fbbf24; }
+.lr-diamond-wrap {
+  padding: 4px 8px 6px;
+  background: #08101d;
+  height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .tv-tactics-btn {
   height: 44px;
@@ -1531,8 +1756,8 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
 
 .dramatic-play-banner {
   position: absolute;
-  right: 20px;
-  bottom: 110px;
+  right: 28px;
+  bottom: 245px;
   z-index: 35;
   display: none;
   animation: slideRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
