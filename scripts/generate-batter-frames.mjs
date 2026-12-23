@@ -29,7 +29,8 @@ const toFrame = (f, i) => {
     rot: {
       pelvis_open: rot.pelvis_open,
       chest_open: rot.chest_open,
-      head_look_change: rot.head_look_change,
+      head_yaw: rot.head_yaw,
+      head_pitch: rot.head_pitch,
     },
   };
 };
@@ -43,7 +44,8 @@ const source = `// 自動生成ファイル。直接編集しないこと。
 export interface BatterRotationsDeg {
   pelvis_open: number;
   chest_open: number;
-  head_look_change: number;
+  head_yaw: number;
+  head_pitch: number;
 }
 
 export interface BatterFrameData {

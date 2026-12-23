@@ -90,6 +90,12 @@ type DevModalTab = 'SIMULATION' | 'FORM_EDITOR' | 'BATTER_EDITOR' | 'PHYSICS_LAB
 let devModalActiveTab: DevModalTab = 'PHYSICS_LAB';
 let batterDemoPhase = 0.0;
 let batterDemoHandedness: 'R' | 'L' = 'R';
+// 打者デモパネルを閉じた後も、選んだ姿勢を残すためのフラグ（次の1球で解除）
+let batterDemoPoseLocked = false;
+
+function isBatterDemoActive(): boolean {
+  return (isFormEditorOpen && devModalActiveTab === 'BATTER_EDITOR') || batterDemoPoseLocked;
+}
 let batterStageLabel = '① 構え (Stance: 投手凝視・静止)';
 
 interface DevPhysicsTestState {
@@ -607,7 +613,7 @@ function syncMatch3DRunnerFromState(overridePlayer?: Player): void {
       });
     }
 
-    if (!(isFormEditorOpen && devModalActiveTab === 'BATTER_EDITOR')) {
+    if (!isBatterDemoActive()) {
       const batCap = parseHexColor(batTeam.capColor, 0xdc2626);
       const batShirt = parseHexColor(batTeam.shirtColor, 0xf8fafc);
       const batPants = parseHexColor(batTeam.pantsColor, 0xf8fafc);
@@ -3134,7 +3140,7 @@ export function mountMatch3D(): void {
     }
     match3d.container = container;
     match3d.resize();
-    if (isFormEditorOpen && devModalActiveTab === 'BATTER_EDITOR') {
+    if (isBatterDemoActive()) {
       match3d.setCameraMode('BATTER_FOCUS_VIEW');
       match3d.setBatterHandedness(batterDemoHandedness);
       match3d.setBatterPhase(batterDemoPhase);
@@ -3149,7 +3155,7 @@ export function mountMatch3D(): void {
       activeMatch.teamB.capColor,
     );
 
-    if (isFormEditorOpen && devModalActiveTab === 'BATTER_EDITOR') {
+    if (isBatterDemoActive()) {
       match3d.setCameraMode('BATTER_FOCUS_VIEW');
       match3d.setBatterHandedness(batterDemoHandedness);
       match3d.setBatterPhase(batterDemoPhase);
@@ -3403,6 +3409,7 @@ registerActions({
     sfx.unlock();
     if (!activeMatch || isAnimating || activeMatch.isGameOver || inningChangeBoard) return;
     isAnimating = true;
+    batterDemoPoseLocked = false; // 次の1球で、打者デモの姿勢を解除して通常の試合に戻す
 
     const curBattingTeam = activeMatch.isBottom ? activeMatch.teamB : activeMatch.teamA;
     const curBatter = curBattingTeam.lineup[curBattingTeam.currentBatterIndex % curBattingTeam.lineup.length];
@@ -3751,7 +3758,11 @@ registerActions({
   'toggle-form-editor': () => {
     isFormEditorOpen = !isFormEditorOpen;
     if (isFormEditorOpen) {
+      batterDemoPoseLocked = false;
       syncDevPitcherToLiveMatch();
+    } else if (devModalActiveTab === 'BATTER_EDITOR') {
+      // 打者デモを閉じても、選んだ姿勢を残す（次の1球で解除）
+      batterDemoPoseLocked = true;
     }
     requestRender();
   },

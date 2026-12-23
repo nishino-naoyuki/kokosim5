@@ -741,6 +741,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   // 2. 体幹（高校球児アスリート曲線美ジオメトリ ＋ 首・前立て・ボタン・襟）
   // -------------------------------------------------------------------------
   const torsoGroup = new THREE.Group();
+  torsoGroup.rotation.order = 'YXZ';
   rigRoot.add(torsoGroup);
 
   const torsoGeo = createHighSchoolAthleteTorsoGeometry(36, 28);
@@ -776,6 +777,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   // 骨盤・ベルト・ヒップトランク（体幹と両脚の隙間を完全に埋める一体型野球パンツ骨盤メッシュ）
   const pelvisGroup = new THREE.Group();
+  pelvisGroup.rotation.order = 'YXZ';
   rigRoot.add(pelvisGroup);
 
   const pelvisTrunkGeo = new THREE.CylinderGeometry(0.146, 0.136, 0.16, 32);
@@ -1053,7 +1055,6 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const _upAxis = new THREE.Vector3(0, 1, 0);
   const _batDir = new THREE.Vector3();
   const _batQ = new THREE.Quaternion();
-  const prevBatQ = new THREE.Quaternion();
 
   // -------------------------------------------------------------------------
   // 10. フレーム適用ロジック（96フレーム完全補間 ＋ 表情・エフェクト連動）
@@ -1081,281 +1082,218 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     ];
   }
 
+  const IMPACT_FRAME = 79.5;
+  const SWEET_SPOT = 0.56; // グリップ中心から芯までの距離
+  const BAT_LEN = 0.80;
+
+  /** コース対応の効き具合：振り出しで 0、インパクトで 1、フォローで 0 */
+  function getCourseWeight(frameFloat: number): number {
+    if (frameFloat <= 62 || frameFloat >= 87) return 0;
+    const u = frameFloat <= IMPACT_FRAME
+      ? (frameFloat - 62) / (IMPACT_FRAME - 62)
+      : (87 - frameFloat) / (87 - IMPACT_FRAME);
+    return u * u * (3 - 2 * u);
+  }
+
+  /** 低めの球で腰を落とす量 */
+  function getLowPitchSink(frameFloat: number): number {
+    return Math.max(0, 0.78 - Math.max(0.38, targetPlateY)) * 0.22 * getCourseWeight(frameFloat);
+  }
+
+  /** 打者からベース方向へ測った打点までの横距離（ベース中央で 0.92m） */
+  function getAimSide(): number {
+    return 0.92 + Math.max(-0.4, Math.min(0.4, isLefty ? -targetPlateX : targetPlateX));
+  }
+
+  /** 外角・低めに届かせるため、上体をベース側へ倒す量 */
+  function getReachLean(frameFloat: number): number {
+    const outside = Math.max(0, getAimSide() - 0.92);
+    const low = Math.max(0, 0.78 - targetPlateY);
+    return Math.min(0.24, outside * 0.6 + low * 0.3) * getCourseWeight(frameFloat);
+  }
+
   /**
-   * 投球コース（高低・内外角）と自然な外回りフォロースルー軌道を反映したグリップ＆バット先端座標を算出
-   * - Frame 0..50: 構え〜トップ（元データの力強いトップ維持）
-   * - Frame 52..84: コース高低・内外角に合わせてスイングプレーン（手元高さ・ヘッド傾き）を連動調整
-   * - Frame 84..95: 胸を貫通せず前肩の外側から背中側へ豪快に巻き付く円弧フォロースルー
+   * グリップとバット先端を求める。姿勢は骨格データのまま使い、
+   * インパクト付近だけ芯が実際の打点（plateX, plateY）を通るように手とヘッドを寄せる。
    */
   function computeAdjustedBatEndpoints(frameFloat: number, sinkY: number): { grip: Vec3Arr; tip: Vec3Arr } {
-    const rawGrip = sampleRawJoint(frameFloat, 'grip');
-    const rawTip = sampleRawJoint(frameFloat, 'bat_tip');
-
-    if (frameFloat < 42) {
-      const blend = Math.max(0, 1 - (frameFloat - 32) / 10);
-      rawGrip[1] += 0.08 * blend;
-      rawTip[1] += 0.10 * blend;
+    const g = sampleRawJoint(frameFloat, 'grip');
+    const t = sampleRawJoint(frameFloat, 'bat_tip');
+    const lean = getReachLean(frameFloat);
+    for (const p of [g, t]) {
+      p[1] -= sinkY + lean * 0.4;
+      p[2] += lean;
     }
 
-    // 右打者(x=-0.92)基準で plateX < 0 が内角(+insideOffset)、plateX > 0 が外角(-insideOffset)
-    // 左打者(x=+0.92, scale.x=-1)では plateX > 0 が内角(+insideOffset)
-    const insideOffset = Math.max(-0.32, Math.min(0.32, isLefty ? targetPlateX : -targetPlateX));
-    const clampedPlateY = Math.max(0.38, Math.min(1.12, targetPlateY));
+    const w = getCourseWeight(frameFloat);
+    if (w > 0.001) {
+      const g0 = sampleRawJoint(IMPACT_FRAME, 'grip');
+      const t0 = sampleRawJoint(IMPACT_FRAME, 'bat_tip');
+      const len0 = Math.hypot(t0[0] - g0[0], t0[1] - g0[1], t0[2] - g0[2]) || 1;
+      const u0 = [(t0[0] - g0[0]) / len0, (t0[1] - g0[1]) / len0, (t0[2] - g0[2]) / len0];
 
-    // スイング区間（Frame 52 ➔ インパクト Frame 79.5 ➔ フォロー Frame 85）のコース連動ブレンド
-    let planeW = 0;
-    if (frameFloat >= 52 && frameFloat <= 86) {
-      if (frameFloat <= 79.5) {
-        const u = (frameFloat - 52) / 27.5;
-        planeW = u * u * (3 - 2 * u);
-      } else {
-        const u = (frameFloat - 79.5) / 6.5;
-        planeW = 1 - u * u * (3 - 2 * u);
+      // 打点を打者ローカル座標へ（打者はベース中心から横 0.92m、リグは 78° 回転）
+      const side = getAimSide();
+      const aim = [
+        side * Math.cos(78 * DEG),
+        Math.max(0.3, Math.min(1.25, targetPlateY)) - 0.02,
+        side * Math.sin(78 * DEG),
+      ];
+      const sinkImpact = getLowPitchSink(IMPACT_FRAME);
+      const leanImpact = getReachLean(IMPACT_FRAME);
+      const gi = [g0[0], g0[1] - sinkImpact - leanImpact * 0.4, g0[2] + leanImpact];
+      const miss = [0, 1, 2].map((i) => aim[i] - (gi[i] + u0[i] * SWEET_SPOT));
+      const shift = [miss[0] * 0.3, miss[1] * 0.45, miss[2] * 0.4];
+      const v = [0, 1, 2].map((i) => aim[i] - gi[i] - shift[i]);
+      const vLen = Math.hypot(v[0], v[1], v[2]) || 1;
+
+      for (let i = 0; i < 3; i++) {
+        g[i] += shift[i] * w;
+        t[i] += (shift[i] + (v[i] / vLen - u0[i]) * BAT_LEN) * w;
       }
     }
 
-    const g: Vec3Arr = [rawGrip[0], rawGrip[1] - sinkY, rawGrip[2]];
-    const t: Vec3Arr = [rawTip[0], rawTip[1] - sinkY, rawTip[2]];
-
-    if (planeW > 0.001) {
-      // 実打撃のグリップ高さはボールより約14〜18cm上（低めはヘッドが下がるゴルフスイング角、高めはレベル軌道）
-      const idealGripY = Math.max(0.75, Math.min(1.06, clampedPlateY + 0.16));
-      const idealTipY = Math.max(0.36, Math.min(1.08, clampedPlateY - 0.04));
-
-      g[1] = g[1] + (idealGripY - g[1]) * planeW * 0.92;
-      g[2] = g[2] - insideOffset * 0.16 * planeW + 0.05 * planeW;
-
-      t[1] = t[1] + (idealTipY - t[1]) * planeW;
-      t[2] = t[2] - insideOffset * 0.62 * planeW + 0.06 * planeW;
-      // Frame 76..80 でのヘッド遅れを補正し、Frame 79.5 で確実にベース上へヘッドを走らせる
-      const whipBoost = Math.sin(Math.max(0, Math.min(1, (frameFloat - 66) / 18)) * Math.PI);
-      t[0] += 0.22 * whipBoost;
-    }
-
-    // Frame 83..95: 胸・首を絶対に貫通しない大回りハイフィニッシュ軌道（+X 前方伸展 ➜ 左肩外側 -Z ➜ 背中側へ巻き付き）
-    if (frameFloat > 83) {
-      const u = Math.min(1, (frameFloat - 83) / 12);
-      const ease = u * u * (3 - 2 * u);
-      const arcAngle = ease * Math.PI * 0.92; // 0 (前方+X/+Z) -> ~165° (左肩外側から背中後ろ -X/-Z)
-
-      const finGripX = 0.34 * Math.cos(arcAngle * 0.65) + 0.04;
-      const finGripY = 1.12 + 0.22 * Math.sin(ease * Math.PI * 0.75) - sinkY * 0.5;
-      const finGripZ = 0.22 * Math.cos(arcAngle) - 0.14 * ease;
-
-      const batLen = 0.80;
-      const dirX = Math.cos(arcAngle + 0.28);
-      const dirZ = Math.sin(arcAngle + 0.28) * -1.0 + 0.35 * (1 - ease);
-      const dirY = 0.32 + 0.16 * Math.sin(ease * Math.PI);
-      const dNorm = Math.hypot(dirX, dirY, dirZ) || 1;
-
-      const finTipX = finGripX + (dirX / dNorm) * batLen;
-      const finTipY = finGripY + (dirY / dNorm) * batLen;
-      const finTipZ = finGripZ + (dirZ / dNorm) * batLen;
-
-      g[0] = g[0] + (finGripX - g[0]) * ease;
-      g[1] = g[1] + (finGripY - g[1]) * ease;
-      g[2] = g[2] + (finGripZ - g[2]) * ease;
-
-      t[0] = t[0] + (finTipX - t[0]) * ease;
-      t[1] = t[1] + (finTipY - t[1]) * ease;
-      t[2] = t[2] + (finTipZ - t[2]) * ease;
-    }
-
-    // バット長を常に 0.80m に正規化（伸縮歪み防止）
-    const dx = t[0] - g[0];
-    const dy = t[1] - g[1];
-    const dz = t[2] - g[2];
-    const len = Math.hypot(dx, dy, dz) || 1;
-    t[0] = g[0] + (dx / len) * 0.80;
-    t[1] = g[1] + (dy / len) * 0.80;
-    t[2] = g[2] + (dz / len) * 0.80;
-
+    // バット長を常に一定に保つ
+    const d = [t[0] - g[0], t[1] - g[1], t[2] - g[2]];
+    const len = Math.hypot(d[0], d[1], d[2]) || 1;
+    for (let i = 0; i < 3; i++) t[i] = g[i] + (d[i] / len) * BAT_LEN;
     return { grip: g, tip: t };
   }
 
   /**
-   * 肩から手首への2リンク腕IK（肘の自然な屈曲方向を維持し、腕伸び切り・肩跳ね上がりを防止）
+   * 2リンクIK。hint は元データの関節位置で、曲がる向きだけを使う。
+   * 届かない目標は end を引き戻して骨の長さを守る。
    */
-  function solveArmElbow(sh: Vec3Arr, wr: Vec3Arr, hintEl: Vec3Arr, upperLen = 0.275, foreLen = 0.255): Vec3Arr {
-    const dx = wr[0] - sh[0];
-    const dy = wr[1] - sh[1];
-    const dz = wr[2] - sh[2];
-    const maxR = upperLen + foreLen - 0.008;
-    const rawD = Math.hypot(dx, dy, dz);
-    if (rawD > maxR && rawD > 1e-5) {
-      const s = maxR / rawD;
-      wr[0] = sh[0] + dx * s;
-      wr[1] = sh[1] + dy * s;
-      wr[2] = sh[2] + dz * s;
+  function solveTwoBone(start: Vec3Arr, end: Vec3Arr, hint: Vec3Arr, l1: number, l2: number): Vec3Arr {
+    const maxR = l1 + l2 - 0.002;
+    let d = Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2]) || 1e-5;
+    if (d > maxR) {
+      for (let i = 0; i < 3; i++) end[i] = start[i] + ((end[i] - start[i]) / d) * maxR;
+      d = maxR;
     }
-    const cdx = wr[0] - sh[0];
-    const cdy = wr[1] - sh[1];
-    const cdz = wr[2] - sh[2];
-    const d = Math.max(0.12, Math.min(maxR, Math.hypot(cdx, cdy, cdz)));
-    const ux = cdx / d;
-    const uy = cdy / d;
-    const uz = cdz / d;
+    const u = [0, 1, 2].map((i) => (end[i] - start[i]) / d);
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const mid = [0, 1, 2].map((i) => start[i] + u[i] * a);
+    const k = [0, 1, 2].map((i) => hint[i] - mid[i]);
+    const dotU = k[0] * u[0] + k[1] * u[1] + k[2] * u[2];
+    const p = [0, 1, 2].map((i) => k[i] - dotU * u[i]);
+    const pLen = Math.hypot(p[0], p[1], p[2]) || 1;
+    return [mid[0] + (p[0] / pLen) * h, mid[1] + (p[1] / pLen) * h, mid[2] + (p[2] / pLen) * h];
+  }
 
-    const a = (upperLen * upperLen - foreLen * foreLen + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(0, upperLen * upperLen - a * a));
+  const _bx = new THREE.Vector3();
+  const _by = new THREE.Vector3();
+  const _bz = new THREE.Vector3();
+  const _bm = new THREE.Matrix4();
 
-    const midX = sh[0] + ux * a;
-    const midY = sh[1] + uy * a;
-    const midZ = sh[2] + uz * a;
+  /** 左右方向（後ろ側→投手側）と上方向から向きを決める */
+  function orient(obj: THREE.Object3D, from: Vec3Arr, to: Vec3Arr, up: Vec3Arr) {
+    _by.set(up[0], up[1], up[2]).normalize();
+    _bx.set(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    _bx.addScaledVector(_by, -_bx.dot(_by)).normalize();
+    _bz.crossVectors(_bx, _by);
+    obj.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx, _by, _bz));
+  }
 
-    // 元データの肘方向ヒントから直交成分を抽出し、重力方向(-Y)バイアスで脇が自然に締まるようにする
-    let bx = hintEl[0] - midX;
-    let by = (hintEl[1] - midY) - 0.06;
-    let bz = hintEl[2] - midZ;
-    const dotU = bx * ux + by * uy + bz * uz;
-    bx -= dotU * ux;
-    by -= dotU * uy;
-    bz -= dotU * uz;
-    const bLen = Math.hypot(bx, by, bz);
-    if (bLen > 1e-4) {
-      bx /= bLen;
-      by /= bLen;
-      bz /= bLen;
-    } else {
-      bx = 0;
-      by = -1;
-      bz = 0;
-    }
+  /** 棒状の防具を骨の向き（下→上）に沿わせ、正面を front へ向ける */
+  function alignToBone(obj: THREE.Object3D, low: Vec3Arr, high: Vec3Arr, front: THREE.Vector3) {
+    _by.set(high[0] - low[0], high[1] - low[1], high[2] - low[2]).normalize();
+    _bz.copy(front).addScaledVector(_by, -front.dot(_by)).normalize();
+    _bx.crossVectors(_by, _bz);
+    obj.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx, _by, _bz));
+  }
 
-    const elY = Math.min(sh[1] - 0.04, midY + by * h);
-    return [midX + bx * h, elY, midZ + bz * h];
+  const SHOE_PITCH_OFFSET = Math.atan2(0.055, 0.19);
+  const _shoeFwd = new THREE.Vector3();
+  const _shoeUp = new THREE.Vector3();
+
+  /** 足首→つま先の向きにスパイクを合わせる（軸足の回転・踵上げが見えるように） */
+  function placeCleat(cleat: THREE.Group, ankle: Vec3Arr, toe: Vec3Arr) {
+    const dx = toe[0] - ankle[0];
+    const dz = toe[2] - ankle[2];
+    const horiz = Math.hypot(dx, dz) || 1e-5;
+    const pitch = Math.atan2(ankle[1] - toe[1], horiz) - SHOE_PITCH_OFFSET;
+    const hx = dx / horiz;
+    const hz = dz / horiz;
+    _shoeFwd.set(hx * Math.cos(pitch), -Math.sin(pitch), hz * Math.cos(pitch));
+    _shoeUp.set(hx * Math.sin(pitch), Math.cos(pitch), hz * Math.sin(pitch));
+    _bx.crossVectors(_shoeUp, _shoeFwd);
+    cleat.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx, _shoeUp, _shoeFwd));
+    cleat.position.set(ankle[0], ankle[1], ankle[2]).addScaledVector(_shoeFwd, 0.075).addScaledVector(_shoeUp, -0.031);
   }
 
   function applyPose(frameIdx0: number, frameIdx1: number, alpha: number) {
     const f0 = CHATGPT_BATTER_96_FRAMES[frameIdx0];
     const f1 = CHATGPT_BATTER_96_FRAMES[frameIdx1];
-
-    function interpJoint(joint: string): Vec3Arr {
-      const p0 = f0.joints[joint] || [0, 0, 0];
-      const p1 = f1.joints[joint] || p0;
-      return [
-        p0[0] + (p1[0] - p0[0]) * alpha,
-        p0[1] + (p1[1] - p0[1]) * alpha,
-        p0[2] + (p1[2] - p0[2]) * alpha,
-      ];
-    }
-
     const currentFrameFloat = frameIdx0 + alpha;
+    const joint = (name: string) => sampleRawJoint(currentFrameFloat, name);
+    const rot = (key: keyof typeof f0.rot) => f0.rot[key] + (f1.rot[key] - f0.rot[key]) * alpha;
 
-    // 低めコースへの膝沈み込み連動（Frame 52..86 で自然に腰を落として低めを拾う）
-    const sinkBell =
-      currentFrameFloat >= 50 && currentFrameFloat <= 90
-        ? Math.sin(((currentFrameFloat - 50) / 40) * Math.PI)
-        : 0;
-    const lowPitchSinkY = Math.max(0, 0.78 - Math.max(0.38, targetPlateY)) * 0.22 * sinkBell;
+    const lowPitchSinkY = getLowPitchSink(currentFrameFloat);
+    const lowered = (name: string): Vec3Arr => {
+      const p = joint(name);
+      p[1] -= lowPitchSinkY;
+      return p;
+    };
 
-    const pelvis = interpJoint('pelvis');
-    const chest = interpJoint('chest');
-    const neck = interpJoint('neck');
-    const head = interpJoint('head');
+    const reachLean = getReachLean(currentFrameFloat);
+    const upperBody = (name: string): Vec3Arr => {
+      const p = lowered(name);
+      p[1] -= reachLean * 0.4;
+      p[2] += reachLean;
+      return p;
+    };
 
-    const shR = interpJoint('shoulder_R');
-    const elRHint = interpJoint('elbow_R');
-    const wrR = interpJoint('wrist_R');
+    const pelvis = lowered('pelvis');
+    const neck = upperBody('neck');
+    const head = upperBody('head');
+    const shR = upperBody('shoulder_R');
+    const shL = upperBody('shoulder_L');
+    const hipR = lowered('hip_R');
+    const hipL = lowered('hip_L');
+    const akR = joint('ankle_R');
+    const akL = joint('ankle_L');
+    const toeR = joint('toe_R');
+    const toeL = joint('toe_L');
 
-    const shL = interpJoint('shoulder_L');
-    const elLHint = interpJoint('elbow_L');
-    const wrL = interpJoint('wrist_L');
-
-    shR[1] += 0.11 - lowPitchSinkY;
-    shL[1] += 0.11 - lowPitchSinkY;
-    pelvis[1] -= lowPitchSinkY;
-    chest[1] -= lowPitchSinkY;
-    neck[1] -= lowPitchSinkY;
-    head[1] -= lowPitchSinkY;
-
-    const hipR = interpJoint('hip_R');
-    const knR = interpJoint('knee_R');
-    const akR = interpJoint('ankle_R');
-    const toeR = interpJoint('toe_R');
-
-    const hipL = interpJoint('hip_L');
-    const knL = interpJoint('knee_L');
-    const akL = interpJoint('ankle_L');
-    const toeL = interpJoint('toe_L');
-
-    // 股関節位置を骨盤トランク内部へ自然に収め、股間の隙間やお尻の突出を解消
-    hipR[0] = pelvis[0] + (hipR[0] - pelvis[0]) * 0.82;
-    hipL[0] = pelvis[0] + (hipL[0] - pelvis[0]) * 0.82;
-    hipR[1] = pelvis[1] - 0.04;
-    hipL[1] = pelvis[1] - 0.04;
-    knR[1] -= lowPitchSinkY * 0.55;
-    knL[1] -= lowPitchSinkY * 0.55;
-
-    // ① 体幹・骨盤の回旋 ＋ 野球らしい前傾姿勢（スパインティルト）＆ 軸足側ショルダーディップ
-    const pelvisOpenDeg = f0.rot.pelvis_open + (f1.rot.pelvis_open - f0.rot.pelvis_open) * alpha;
-    const chestOpenDeg = f0.rot.chest_open + (f1.rot.chest_open - f0.rot.chest_open) * alpha;
-    const chestYawRad = chestOpenDeg * DEG;
-
-    // 構えでホームベース側(+Z)へ約12°前傾、スイング回転中は後ろ肩が下がる側屈(spineRoll)へ滑らかに移行
-    const swingTiltPhase = Math.max(0, Math.min(1, (currentFrameFloat - 54) / 26));
-    const finishRelax = Math.max(0, Math.min(1, (currentFrameFloat - 84) / 11));
-    const plateForwardLean = (0.20 - 0.08 * finishRelax) + lowPitchSinkY * 0.45;
-    const rearShoulderDip = Math.sin(swingTiltPhase * Math.PI * 0.85) * (0.22 + lowPitchSinkY * 0.35) * (1 - finishRelax * 0.65);
-
-    pelvisGroup.position.set(pelvis[0], pelvis[1] - 0.01, pelvis[2]);
-    pelvisGroup.rotation.order = 'YXZ';
-    pelvisGroup.rotation.set(plateForwardLean * 0.45, pelvisOpenDeg * DEG, rearShoulderDip * 0.30);
-
-    // 上体の前傾に合わせて胸・首・頭・両肩をベース側(+Z)へ自然に変位させ、腰と胴体・首を完全接続
-    const leanShiftZ = Math.sin(plateForwardLean) * 0.16;
-    const torsoMidY = (pelvis[1] + chest[1]) * 0.5 - 0.015;
+    // ① 骨盤は左右の股関節、胴体は左右の肩と背骨の向きに合わせる
+    const spine: Vec3Arr = [neck[0] - pelvis[0], neck[1] - pelvis[1], neck[2] - pelvis[2]];
+    const spineLen = Math.hypot(spine[0], spine[1], spine[2]) || 1;
+    pelvisGroup.position.set(pelvis[0], pelvis[1] + 0.03, pelvis[2]);
+    orient(pelvisGroup, hipR, hipL, [spine[0] * 0.5, spine[1], spine[2] * 0.5]);
     torsoGroup.position.set(
-      (pelvis[0] + chest[0]) * 0.5,
-      torsoMidY,
-      (pelvis[2] + chest[2]) * 0.5 + leanShiftZ * 0.5,
+      pelvis[0] + (spine[0] / spineLen) * 0.19,
+      pelvis[1] + (spine[1] / spineLen) * 0.19,
+      pelvis[2] + (spine[2] / spineLen) * 0.19,
     );
-    torsoGroup.rotation.order = 'YXZ';
-    torsoGroup.rotation.set(
-      plateForwardLean * Math.cos(chestYawRad),
-      chestYawRad,
-      rearShoulderDip + plateForwardLean * Math.sin(chestYawRad) * 0.55,
-    );
+    orient(torsoGroup, shR, shL, spine);
 
-    shR[2] += leanShiftZ * 0.85;
-    shL[2] += leanShiftZ * 0.85;
-    shR[1] -= rearShoulderDip * 0.14;
-    shL[1] += rearShoulderDip * 0.08;
-    neck[2] += leanShiftZ * 0.95;
-    head[2] += leanShiftZ * 1.05;
-    head[1] -= (1 - Math.cos(plateForwardLean)) * 0.18;
-
-    // ⑦ 金属バット ＆ 両手グリップ連動（投球コース対応スイングプレーン）
+    // ② バットと両手（右手がヘッド寄り、左手がノブ寄り）
     const { grip, tip: batTip } = computeAdjustedBatEndpoints(currentFrameFloat, lowPitchSinkY);
-    _batDir.set(batTip[0] - grip[0], batTip[1] - grip[1], batTip[2] - grip[2]);
-    const batDist = _batDir.length();
-    if (batDist > 0.01) {
-      _batDir.normalize();
-      _batQ.setFromUnitVectors(_upAxis, _batDir);
-
-      if (prevBatQ.dot(_batQ) < 0) {
-        _batQ.x = -_batQ.x;
-        _batQ.y = -_batQ.y;
-        _batQ.z = -_batQ.z;
-        _batQ.w = -_batQ.w;
-      }
-      prevBatQ.copy(_batQ);
-      batGroup.quaternion.copy(_batQ);
-
-      // 右手（上グリップ +4cm）と左手（下グリップ -4cm）をバット軸上に密着配置
-      wrR[0] = grip[0] + _batDir.x * 0.042;
-      wrR[1] = grip[1] + _batDir.y * 0.042;
-      wrR[2] = grip[2] + _batDir.z * 0.042;
-
-      wrL[0] = grip[0] - _batDir.x * 0.038;
-      wrL[1] = grip[1] - _batDir.y * 0.038;
-      wrL[2] = grip[2] - _batDir.z * 0.038;
+    // 手が届かない分は先に引き戻し、そこからヘッドを打点へ向け直す
+    const shMid = [0, 1, 2].map((i) => (shR[i] + shL[i]) * 0.5);
+    const reach = Math.hypot(grip[0] - shMid[0], grip[1] - shMid[1], grip[2] - shMid[2]);
+    const maxReach = 0.475;
+    const courseW = getCourseWeight(currentFrameFloat);
+    if (reach > maxReach && courseW > 0) {
+      const pull = (1 - maxReach / reach) * courseW;
+      for (let i = 0; i < 3; i++) grip[i] -= (grip[i] - shMid[i]) * pull;
     }
+    _batDir.set(batTip[0] - grip[0], batTip[1] - grip[1], batTip[2] - grip[2]).normalize();
+    _batQ.setFromUnitVectors(_upAxis, _batDir);
+    batGroup.quaternion.copy(_batQ);
+    const handOnBat = (offset: number): Vec3Arr => [
+      grip[0] + _batDir.x * offset,
+      grip[1] + _batDir.y * offset,
+      grip[2] + _batDir.z * offset,
+    ];
+    const wrR = handOnBat(0.042);
+    const wrL = handOnBat(-0.038);
+    const elR = solveTwoBone(shR, wrR, upperBody('elbow_R'), 0.275, 0.255);
+    const elL = solveTwoBone(shL, wrL, upperBody('elbow_L'), 0.275, 0.255);
 
-    const elR = solveArmElbow(shR, wrR, elRHint, 0.275, 0.255);
-    const elL = solveArmElbow(shL, wrL, elLHint, 0.275, 0.255);
-
-    // 腕のクランプ後にグリップ位置を再同期して手とバットのズレをゼロにする
+    // 腕の長さで手が引き戻された場合も、バットを手から離さない
     const syncedGripX = (wrR[0] + wrL[0]) * 0.5;
     const syncedGripY = (wrR[1] + wrL[1]) * 0.5;
     const syncedGripZ = (wrR[2] + wrL[2]) * 0.5;
@@ -1364,71 +1302,37 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       syncedGripY - _batDir.y * 0.10,
       syncedGripZ - _batDir.z * 0.10,
     );
-
-    // ② 腕・脚の1本化（連続スプラインチューブ更新）
-    rArmHelper.update(shR, elR, wrR);
-    lArmHelper.update(shL, elL, wrL);
-
-    rLegHelper.update(hipR, knR, akR);
-    lLegHelper.update(hipL, knL, akL);
-
-    // ③ バッティング手袋・リストバンド位置＆回転更新（バット軸に沿って自然にグリップを握る）
     rHandGroup.position.set(wrR[0], wrR[1], wrR[2]);
     lHandGroup.position.set(wrL[0], wrL[1], wrL[2]);
     rHandGroup.quaternion.copy(_batQ);
     lHandGroup.quaternion.copy(_batQ);
 
-    // ④ スパイク位置更新
-    rCleatGroup.position.set(
-      (akR[0] + toeR[0]) * 0.5,
-      Math.max(0.04, (akR[1] + toeR[1]) * 0.5),
-      (akR[2] + toeR[2]) * 0.5
-    );
-    lCleatGroup.position.set(
-      (akL[0] + toeL[0]) * 0.5,
-      Math.max(0.04, (akL[1] + toeL[1]) * 0.5),
-      (akL[2] + toeL[2]) * 0.5
-    );
+    // ③ 腕・脚
+    const knR = solveTwoBone(hipR, akR, joint('knee_R'), 0.43, 0.43);
+    const knL = solveTwoBone(hipL, akL, joint('knee_L'), 0.43, 0.43);
+    rArmHelper.update(shR, elR, wrR);
+    lArmHelper.update(shL, elL, wrL);
+    rLegHelper.update(hipR, knR, akR);
+    lLegHelper.update(hipL, knL, akL);
 
-    // ⑤ 防具（エルボーガード＆レッグガード：rigRoot.scale.x=-1 により左打者でも自動的に投手側である前腕・前足へ装着！）
+    // ④ スパイク
+    placeCleat(rCleatGroup, akR, toeR);
+    placeCleat(lCleatGroup, akL, toeL);
+
+    // ⑤ 防具（投手側の肘と前足のすね）
+    const front = new THREE.Vector3(elL[0] - (shL[0] + wrL[0]) / 2, elL[1] - (shL[1] + wrL[1]) / 2, elL[2] - (shL[2] + wrL[2]) / 2);
     elbowGuardGroup.position.set(elL[0], elL[1], elL[2]);
-    elbowGuardGroup.rotation.y = (chestOpenDeg + 90) * DEG;
+    alignToBone(elbowGuardGroup, shL, wrL, front);
     legGuardGroup.position.set(akL[0], akL[1], akL[2]);
-    legGuardGroup.rotation.y = (pelvisOpenDeg + 45) * DEG;
+    front.set(toeL[0] - akL[0], 0, toeL[2] - akL[2]);
+    alignToBone(legGuardGroup, akL, knL, front);
 
-    // ⑥ 頭部・ヘルメット
-    // ★ 重要：左打者時は親の rigRoot.scale.x = -1 が回転も左右反転するため、baseLookAngle の符号は右打者と同じ正値 (+98.5°) に保つ！
-    // これにより右打者・左打者ともに顔とツバ(+Z)が正確に投手マウンド(-Z)へ正対する！
-    const headCenterY = neck[1] + (head[1] - neck[1]) * 0.50;
-    headGroup.position.set(head[0], headCenterY, head[2]);
+    // ⑥ 頭部：構えは投手を見て、インパクトでは打点を見る
+    headGroup.position.set(head[0], head[1], head[2]);
     headGroup.rotation.order = 'YXZ';
-
-    const baseLookYaw = 98.5 * DEG; // +78° + 98.5° = +176.5° (マウンド方向 -Z に完全正対)
-    if (currentFrameFloat < 64) {
-      // 構え〜踏み込み：マウンド上の投手リリースポイントを真っ直ぐ凝視
-      headGroup.rotation.set(0.06, baseLookYaw, -0.02);
-      headMat.uniforms.uMap.value = headTexFocused;
-    } else if (currentFrameFloat <= 83) {
-      // スイング加速〜インパクト（Head Stay：頭を突っ込ませず、顎を引いてミートポイントの白球を睨み抜く！）
-      const t = (currentFrameFloat - 64) / 19;
-      const easeT = t * t * (3 - 2 * t);
-      headGroup.rotation.set(
-        0.06 + 0.14 * easeT,
-        baseLookYaw - 0.34 * easeT,
-        -0.02 - 0.06 * easeT,
-      );
-      headMat.uniforms.uMap.value = currentFrameFloat >= 70 ? headTexClenched : headTexFocused;
-    } else {
-      // フォロースルー〜フィニッシュ：打球方向（センター方向）へ顔を戻して見送る
-      const t = Math.min(1.0, (currentFrameFloat - 83) / 12);
-      const easeT = t * t * (3 - 2 * t);
-      headGroup.rotation.set(
-        0.20 * (1 - easeT) + 0.03 * easeT,
-        (baseLookYaw - 0.34) + 0.32 * easeT,
-        -0.08 * (1 - easeT),
-      );
-      headMat.uniforms.uMap.value = headTexFocused;
-    }
+    headGroup.rotation.set(rot('head_pitch') * DEG, rot('head_yaw') * DEG, 0);
+    headMat.uniforms.uMap.value =
+      currentFrameFloat >= 70 && currentFrameFloat <= 83 ? headTexClenched : headTexFocused;
 
     // ⑧ 足元落ち影（骨盤直下）
     shadowMesh.position.set(pelvis[0], 0.015, pelvis[2]);
@@ -1441,10 +1345,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
       for (let f = 0; f <= stepFrames; f++) {
         const pastFrame = Math.max(54, currentFrameFloat - (stepFrames - f) * 1.6);
-        const pastSink =
-          pastFrame >= 50 && pastFrame <= 90
-            ? Math.max(0, 0.78 - Math.max(0.38, targetPlateY)) * 0.22 * Math.sin(((pastFrame - 50) / 40) * Math.PI)
-            : 0;
+        const pastSink = getLowPitchSink(pastFrame);
         const pastPts = computeAdjustedBatEndpoints(pastFrame, pastSink);
         trailGripHistory.push(new THREE.Vector3(pastPts.grip[0], pastPts.grip[1], pastPts.grip[2]));
         trailTipHistory.push(new THREE.Vector3(pastPts.tip[0], pastPts.tip[1], pastPts.tip[2]));
@@ -1493,9 +1394,6 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       torsoMat.uniforms.uMap.value = torsoTexRight;
       earflapGroup.position.x = 0;
     }
-    torsoGroup.rotation.x = 0;
-    torsoGroup.rotation.z = 0;
-    pelvisGroup.rotation.x = 0;
     rCleatGroup.rotation.set(0, 0, 0);
     lCleatGroup.rotation.set(0, 0, 0);
     elbowGuardGroup.visible = true;
