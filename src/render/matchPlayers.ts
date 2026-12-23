@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { physicsReleaseLocal, samplePitcherPose } from './pitcherMotion';
 
 export type PitchingFormType =
   | 'OVERHAND_HIGH'
@@ -46,7 +47,12 @@ export interface AnimatedPitcher3D extends AnimatedPlayerBillboard {
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
   setViewAngle?: (angle: 'PITCH_VIEW' | 'SIDE_3B_VIEW' | 'FRONT_SUB_VIEW') => void;
   setColorMaskMode?: (enabled: boolean) => void;
+  /** 弾道計算に使う出発点（見た目の手の位置とは別に固定） */
   getReleaseWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
+  /** いま手に見えている球の位置 */
+  getHandBallWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
+  /** 利き腕に合わせてリグの左右をそろえる（守備動作がスケールを初期化した後に呼ぶ） */
+  applyHandedness: () => void;
   rigBones?: {
     rigRoot: THREE.Group;
     pelvisBone: THREE.Group;
@@ -498,599 +504,8 @@ export function createSleeveTexture(
 
 // ===========================================================================
 // 2. 案B：3D骨格ボーン ＋ セルアニメ調トゥーンシェーダー投手モデル
-//    実写連続コマ（①オーバースロー11コマ、②スリークォーター12コマ、③サイドスロー10コマ、④アンダースロー10コマ）完全トレース
+//    動きのデータと補間は pitcherMotion.ts
 // ===========================================================================
-export interface QuatBonePose {
-  pelvisPos: THREE.Vector3;
-  pelvisQ: THREE.Quaternion;
-  spineQ: THREE.Quaternion;
-  rShoulderQ: THREE.Quaternion;
-  rElbowFlex: number;
-  lShoulderQ: THREE.Quaternion;
-  lElbowFlex: number;
-  rHipQ: THREE.Quaternion;
-  rKneeFlex: number;
-  rAnkleQ: THREE.Quaternion;
-  lHipQ: THREE.Quaternion;
-  lKneeFlex: number;
-  lAnkleQ: THREE.Quaternion;
-  hasBall: boolean;
-}
-
-const DEG = Math.PI / 180;
-
-function solveArmAnalytical(uDir: THREE.Vector3, vDir: THREE.Vector3): { q: THREE.Quaternion; flexDeg: number } {
-  const u = uDir.clone().normalize();
-  const v = vDir.clone().normalize();
-  const dot = Math.max(-1, Math.min(1, u.dot(v)));
-  const flexAngle = -Math.acos(dot);
-  let zLocal = v.clone().sub(u.clone().multiplyScalar(dot));
-  if (zLocal.lengthSq() < 1e-6) {
-    zLocal = Math.abs(u.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
-    zLocal.sub(u.clone().multiplyScalar(zLocal.dot(u)));
-  }
-  zLocal.normalize();
-  const yLocal = u.clone().negate();
-  const xLocal = new THREE.Vector3().crossVectors(yLocal, zLocal).normalize();
-  const mat = new THREE.Matrix4().makeBasis(xLocal, yLocal, zLocal);
-  return { q: new THREE.Quaternion().setFromRotationMatrix(mat), flexDeg: flexAngle / DEG };
-}
-
-export function toQuatFromEuler(eulerArr: [number, number, number], order: THREE.EulerOrder = 'YXZ'): THREE.Quaternion {
-  return new THREE.Quaternion().setFromEuler(new THREE.Euler(eulerArr[0] * DEG, eulerArr[1] * DEG, eulerArr[2] * DEG, order));
-}
-
-function interpolateQuatPoses(a: QuatBonePose, b: QuatBonePose, rawT: number): QuatBonePose {
-  // キーフレーム間は線形補間（rawTそのまま）で接続！
-  // ※ ここでsmoothstepを行うと、各キーフレーム境界（15箇所）で速度がゼロに落ちて「ひっかかる」原因になるため、
-  //    全体の緩急制御（タメ・一気呵成）は外側のタイムイージング関数で一元管理する
-  const t = rawT;
-  return {
-    pelvisPos: new THREE.Vector3().lerpVectors(a.pelvisPos, b.pelvisPos, t),
-    pelvisQ: a.pelvisQ.clone().slerp(b.pelvisQ, t),
-    spineQ: a.spineQ.clone().slerp(b.spineQ, t),
-    rShoulderQ: a.rShoulderQ.clone().slerp(b.rShoulderQ, t),
-    rElbowFlex: a.rElbowFlex + (b.rElbowFlex - a.rElbowFlex) * t,
-    lShoulderQ: a.lShoulderQ.clone().slerp(b.lShoulderQ, t),
-    lElbowFlex: a.lElbowFlex + (b.lElbowFlex - a.lElbowFlex) * t,
-    rHipQ: a.rHipQ.clone().slerp(b.rHipQ, t),
-    rKneeFlex: a.rKneeFlex + (b.rKneeFlex - a.rKneeFlex) * t,
-    rAnkleQ: a.rAnkleQ.clone().slerp(b.rAnkleQ, t),
-    lHipQ: a.lHipQ.clone().slerp(b.lHipQ, t),
-    lKneeFlex: a.lKneeFlex + (b.lKneeFlex - a.lKneeFlex) * t,
-    lAnkleQ: a.lAnkleQ.clone().slerp(b.lAnkleQ, t),
-    hasBall: rawT < 0.5 ? a.hasBall : b.hasBall,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 軸足プレート固定＆地面接地（ボーク防止・放球まで絶対に足を蹴り上げない）2ボーン解析的IKソルバー
-// 始動〜並進〜テイクバック〜トップ〜最大外旋(MER)〜放球(t=0.68)まで、軸足スパイクはプレート(Z <= 0.0)またはマウンド地面(Y=0.08m)に100%完全接地！
-// 腰が本塁方向へ進んだ時は、靴底・爪先がマウンドの土を擦って自然に前方へ引きずる(Toe Drag)！
-// ---------------------------------------------------------------------------
-const _tmpHipWorld = new THREE.Vector3();
-const _tmpFootDirWorld = new THREE.Vector3();
-const _tmpFootDirLocal = new THREE.Vector3();
-const _tmpInvPelvisQ = new THREE.Quaternion();
-
-function solvePivotLegPinning(
-  hipLocalPos: THREE.Vector3,
-  pelvisPos: THREE.Vector3,
-  pelvisQ: THREE.Quaternion,
-  upperLen: number = 0.46,
-  lowerLen: number = 0.44,
-  isSub: boolean = false,
-): { hipQ: THREE.Quaternion; kneeFlex: number; ankleQ: THREE.Quaternion } {
-  // 骨盤の現在位置と回転から、軸足股関節（右股関節）のワールド座標を正確に算出
-  _tmpHipWorld.copy(hipLocalPos).applyQuaternion(pelvisQ).add(pelvisPos);
-
-  // マウンド地面接地高さ（土の上に靴底・爪先が接地 = 0.08m）
-  const footY = 0.08;
-  const maxReach = upperLen + lowerLen - 0.005;
-
-  // 軸足は放球(t=0.68)までプレート(Z=0.0)にガッチリ固定！後方へピンと一直線に伸ばす！
-  const targetFootWorld = new THREE.Vector3(_tmpHipWorld.x, footY, 0.0);
-
-  // 股関節から足首へのベクトル
-  _tmpFootDirWorld.copy(targetFootWorld).sub(_tmpHipWorld);
-  const rawDist = _tmpFootDirWorld.length();
-  const dist = Math.max(0.15, Math.min(maxReach, rawDist));
-
-  // 骨盤ローカル座標系へ変換
-  _tmpInvPelvisQ.copy(pelvisQ).invert();
-  _tmpFootDirLocal.copy(_tmpFootDirWorld).applyQuaternion(_tmpInvPelvisQ).normalize();
-
-  // 余弦定理による膝関節の屈曲角
-  const cosKnee = Math.max(
-    -1,
-    Math.min(1, (upperLen * upperLen + lowerLen * lowerLen - dist * dist) / (2 * upperLen * lowerLen)),
-  );
-  const kneeInternalAngle = Math.acos(cosKnee);
-  const kneeFlexDeg = (Math.PI - kneeInternalAngle) / DEG;
-
-  // 大腿骨と股関節-足首直線の成す角
-  const cosAlpha = Math.max(
-    -1,
-    Math.min(1, (upperLen * upperLen + dist * dist - lowerLen * lowerLen) / (2 * upperLen * dist)),
-  );
-  const alphaHip = Math.acos(cosAlpha);
-
-  // 大腿基準方向 (0, -1, 0) を股関節-足首方向へ回転
-  const baseThighQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), _tmpFootDirLocal);
-  const pitchOffsetQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -alphaHip);
-
-  let hipQ = baseThighQ.multiply(pitchOffsetQ);
-  if (isSub) {
-    // 膝が地中に沈まないよう、脚の屈曲面を地面と平行（外側）へ回転させてマウンド土の上に低く這わせるスイベル回転
-    const swivelQ = new THREE.Quaternion().setFromAxisAngle(_tmpFootDirLocal, 60 * DEG);
-    hipQ = swivelQ.multiply(hipQ);
-  }
-
-  // 接地足首角度（プレートに爪先・靴底が接地）
-  const anklePitch = Math.max(-50, Math.min(10, kneeFlexDeg * 0.4 - 30));
-  const ankleQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), anklePitch * DEG);
-
-  return { hipQ, kneeFlex: kneeFlexDeg, ankleQ };
-}
-
-// ---------------------------------------------------------------------------
-// 踏み出し足（左脚）着地・固定2ボーン解析的IKソルバー
-// 着地(t >= 0.52)後、踏み出し足スパイクは本塁方向マウンド(X≈-0.10, Y=0.08, Z≈1.05)にガッチリ接地！
-// 後退・めり込み・不自然なカニ股を100%根絶！
-// ---------------------------------------------------------------------------
-function solveLeftStrideGroundContact(
-  hipLocalPos: THREE.Vector3,
-  pelvisPos: THREE.Vector3,
-  pelvisQ: THREE.Quaternion,
-  targetFootWorld: THREE.Vector3,
-  upperLen: number = 0.46,
-  lowerLen: number = 0.44,
-  isSub: boolean = false,
-): { hipQ: THREE.Quaternion; kneeFlex: number; ankleQ: THREE.Quaternion } {
-  _tmpHipWorld.copy(hipLocalPos).applyQuaternion(pelvisQ).add(pelvisPos);
-  _tmpFootDirWorld.copy(targetFootWorld).sub(_tmpHipWorld);
-  const rawDist = _tmpFootDirWorld.length();
-  const maxReach = upperLen + lowerLen - 0.008;
-  const dist = Math.min(maxReach, Math.max(0.15, rawDist));
-
-  _tmpInvPelvisQ.copy(pelvisQ).invert();
-  _tmpFootDirLocal.copy(_tmpFootDirWorld).applyQuaternion(_tmpInvPelvisQ).normalize();
-
-  const cosKnee = Math.max(
-    -1,
-    Math.min(1, (upperLen * upperLen + lowerLen * lowerLen - dist * dist) / (2 * upperLen * lowerLen)),
-  );
-  const kneeFlexDeg = (Math.PI - Math.acos(cosKnee)) / DEG;
-
-  const cosAlpha = Math.max(
-    -1,
-    Math.min(1, (upperLen * upperLen + dist * dist - lowerLen * lowerLen) / (2 * upperLen * dist)),
-  );
-  const alphaHip = Math.acos(cosAlpha);
-
-  const baseThighQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), _tmpFootDirLocal);
-  const pitchOffsetQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -alphaHip);
-  let hipQ = baseThighQ.multiply(pitchOffsetQ);
-
-  if (isSub) {
-    const swivelQ = new THREE.Quaternion().setFromAxisAngle(_tmpFootDirLocal, -15 * DEG);
-    hipQ = swivelQ.multiply(hipQ);
-  }
-
-  const ankleQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0);
-  return { hipQ, kneeFlex: kneeFlexDeg, ankleQ };
-}
-
-/**
- * 4フォーム実写連続写真完全トレース・生体力学的15段階キーフレーム生成
- * （今井達也 11コマ、大勢 12コマ、高校野球サイド 10コマ、アンダー 10コマを完全包含・極上滑らか補間）
- */
-function getFormTimeline(form: PitchingFormType): { times: number[]; poses: QuatBonePose[] } {
-  // 15連続キーフレーム（着地〜放球の決定的瞬間を極小刻みで再現）
-  const times = [0.00, 0.08, 0.16, 0.24, 0.32, 0.38, 0.45, 0.52, 0.58, 0.63, 0.68, 0.74, 0.80, 0.88, 1.00];
-
-  const isHigh = form === 'OVERHAND_HIGH';
-  const isLow = form === 'OVERHAND_LOW';
-  const isThreeQ = form === 'THREE_QUARTERS';
-  const isSide = form === 'SIDEARM';
-  const isSub = form === 'SUBMARINE';
-
-  // ① 構え (Set Stance: 三塁側を向いて直立、両手は胸の前でグラブにボールを収める)
-  const armSetR = solveArmAnalytical(new THREE.Vector3(-0.35, -0.80, 0.45), new THREE.Vector3(-0.45, 0.65, 0.60));
-  const armSetL = solveArmAnalytical(new THREE.Vector3(0.35, -0.80, 0.45), new THREE.Vector3(0.45, 0.65, 0.60));
-
-  // ⑦ 腕の割れ・テイクバック
-  const armGlideR = solveArmAnalytical(new THREE.Vector3(0.20, -0.80, -0.55), new THREE.Vector3(0.10, -0.40, -0.90));
-  const armGlideSubR = solveArmAnalytical(new THREE.Vector3(0.35, -0.75, -0.55), new THREE.Vector3(0.20, -0.50, -0.85));
-  const armGlideL = solveArmAnalytical(new THREE.Vector3(-0.25, 0.20, 0.94), new THREE.Vector3(-0.10, 0.40, 0.90));
-
-  // ⑨ パワーL字トップ
-  const armTopR = isSide
-    ? solveArmAnalytical(new THREE.Vector3(0.90, -0.05, -0.30), new THREE.Vector3(0.15, 0.85, -0.50))
-    : isSub
-    ? solveArmAnalytical(new THREE.Vector3(0.40, -0.65, -0.40), new THREE.Vector3(0.25, -0.35, -0.90))
-    : isThreeQ
-    ? solveArmAnalytical(new THREE.Vector3(0.92, 0.10, -0.15), new THREE.Vector3(0.0, 0.95, 0.28))
-    : solveArmAnalytical(new THREE.Vector3(0.95, 0.15, -0.25), new THREE.Vector3(-0.10, 0.95, 0.28));
-  const armTopL = solveArmAnalytical(new THREE.Vector3(-0.30, 0.15, 0.94), new THREE.Vector3(-0.15, 0.35, 0.92));
-
-  // ⑩ 最大外旋 (MER / Layback)
-  const armMerR = isSide
-    ? solveArmAnalytical(new THREE.Vector3(0.92, 0.20, 0.25), new THREE.Vector3(-0.10, 0.35, -0.92))
-    : isSub
-    ? solveArmAnalytical(new THREE.Vector3(0.45, -0.55, 0.35), new THREE.Vector3(0.15, -0.25, -0.95))
-    : isThreeQ
-    ? solveArmAnalytical(new THREE.Vector3(0.85, 0.25, 0.42), new THREE.Vector3(-0.20, 0.35, -0.88))
-    : solveArmAnalytical(new THREE.Vector3(0.85, 0.35, 0.40), new THREE.Vector3(-0.20, 0.45, -0.85));
-  const armMerL = solveArmAnalytical(new THREE.Vector3(-0.20, -0.25, 0.45), new THREE.Vector3(-0.40, 0.70, 0.55));
-
-  // ⑪ ボール放球 (Release: まさに指先からボールを離す瞬間！腕がピーンと100%完全伸展(flexDeg=0)！)
-  // ※ 前足（左足）に100%体重が乗り、体幹が前足の上へ深く前傾（佐々木朗希・ダルビッシュフォーム完全準拠）！
-  let armRelU = new THREE.Vector3(0.50, 0.84, 0.18); // OVERHAND_HIGH: 頭上やや右外側から振り下ろす正統派フォーム！
-  let armRelV = armRelU.clone();
-  let relPelvisPos = [0.0, 0.54, 1.22];
-  let relPelvisRot: [number, number, number] = [24, -12, -2];
-  let relSpineRot: [number, number, number] = [46, -14, -2]; // 深い体幹屈曲！前足の上に胸が深く乗る！
-  let folPelvisPos = [0.0, 0.66, 1.28];
-  let folPelvisRot: [number, number, number] = [28, -24, 4];
-  let folSpineRot: [number, number, number] = [40, -22, 4];
-
-  let armFolU = new THREE.Vector3(-0.65, -0.65, 0.40); // 左膝外側へダイナミックに巻きつく振り抜き！
-  let armFolV = new THREE.Vector3(-0.50, -0.20, -0.80);
-
-  if (isLow) {
-    // OVERHAND_LOW: やや寝かせた高角度 (約+65°)
-    armRelU = new THREE.Vector3(0.56, 0.78, 0.24);
-    armRelV = armRelU.clone();
-    relPelvisPos = [0.0, 0.54, 1.22];
-    relSpineRot = [46, -14, -2];
-  } else if (isThreeQ) {
-    // THREE_QUARTERS: 正統派スリークォーター (約+45°斜め、2時方向)
-    armRelU = new THREE.Vector3(0.65, 0.65, 0.35);
-    armRelV = armRelU.clone();
-    relPelvisPos = [0.0, 0.54, 1.22];
-    relPelvisRot = [24, -12, -4];
-    relSpineRot = [44, -12, -4];
-    folPelvisPos = [0.0, 0.66, 1.28];
-    folPelvisRot = [28, -24, -4];
-    folSpineRot = [40, -22, -4];
-  } else if (isSide) {
-    // SIDEARM: サイドスロー
-    armRelU = new THREE.Vector3(0.94, 0.34, 0.01);
-    armRelV = armRelU.clone();
-    armFolU = new THREE.Vector3(-0.75, 0.10, 0.65);
-    armFolV = new THREE.Vector3(-0.60, 0.20, 0.75);
-    relPelvisPos = [0.0, 0.58, 1.20];
-    relPelvisRot = [22, -10, -6];
-    relSpineRot = [38, -10, -6];
-    folPelvisPos = [0.0, 0.66, 1.26];
-    folPelvisRot = [26, -22, -6];
-    folSpineRot = [36, -22, -6];
-  } else if (isSub) {
-    // SUBMARINE: アンダースロー
-    armRelU = new THREE.Vector3(0.35, 0.48, 0.82);
-    armRelV = armRelU.clone();
-    armFolU = new THREE.Vector3(-0.45, 0.75, 0.45);
-    armFolV = new THREE.Vector3(-0.35, 0.85, 0.35);
-    relPelvisPos = [0.0, 0.36, 1.15];
-    relPelvisRot = [24, -8, -34];
-    relSpineRot = [36, -8, -36];
-    folPelvisPos = [0.0, 0.58, 1.22];
-    folPelvisRot = [20, -22, -8];
-    folSpineRot = [32, -22, -8];
-  }
-
-  const armRelR = solveArmAnalytical(armRelU, armRelV);
-  // グラブ腕（左腕）：胸元・左肋骨へぴったり引きつけ、体の回転軸を安定させる
-  const armRelL = solveArmAnalytical(new THREE.Vector3(-0.30, -0.60, 0.50), new THREE.Vector3(-0.40, 0.70, 0.55));
-
-  // ⑫ 減速・回内腕 (Deceleration)
-  const armDecU = isSub
-    ? new THREE.Vector3(-0.35, 0.45, 0.80)
-    : isSide
-    ? new THREE.Vector3(-0.65, 0.15, 0.72)
-    : new THREE.Vector3(-0.40, -0.40, 0.50);
-  const armDecV = isSub
-    ? new THREE.Vector3(-0.25, 0.60, 0.70)
-    : isSide
-    ? new THREE.Vector3(-0.50, 0.25, 0.80)
-    : new THREE.Vector3(-0.48, -0.05, -0.78);
-  const armDecR = solveArmAnalytical(armDecU, armDecV);
-
-  // ⑬ 腕の巻き込み腕
-  const armWrapU = isSub
-    ? new THREE.Vector3(-0.40, 0.60, 0.65)
-    : isSide
-    ? new THREE.Vector3(-0.70, 0.20, 0.68)
-    : new THREE.Vector3(-0.55, -0.55, 0.45);
-  const armWrapV = isSub
-    ? new THREE.Vector3(-0.30, 0.70, 0.55)
-    : isSide
-    ? new THREE.Vector3(-0.55, 0.30, 0.75)
-    : new THREE.Vector3(-0.50, -0.15, -0.80);
-  const armWrapR = solveArmAnalytical(armWrapU, armWrapV);
-
-  // ⑭ フォロースルー腕
-  const armFolR = solveArmAnalytical(armFolU, armFolV);
-  const armFolL = solveArmAnalytical(new THREE.Vector3(-0.25, -0.35, 0.40), new THREE.Vector3(-0.35, 0.70, 0.55));
-
-  // ⑮ 守備復帰腕 (Fielding Recovery: 胸の前に両手を構える)
-  const armRecR = solveArmAnalytical(new THREE.Vector3(0.20, -0.65, 0.45), new THREE.Vector3(-0.20, 0.50, 0.60));
-  const armRecL = solveArmAnalytical(new THREE.Vector3(-0.20, -0.65, 0.45), new THREE.Vector3(0.20, 0.50, 0.60));
-
-  // ① セット構え (t=0.00)：胸を一塁側(+X)に向けて左肩を本塁(+Z)へ向ける正統な構え(yaw = +78°)
-  const p0: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.94 : 0.96, 0.0),
-    pelvisQ: toQuatFromEuler([0, 78, 0]),
-    spineQ: toQuatFromEuler([2, 0, 0]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([0, 0, 2]),
-    rKneeFlex: 4,
-    rAnkleQ: toQuatFromEuler([0, 0, 0]),
-    lHipQ: toQuatFromEuler([-6, 0, -4]),
-    lKneeFlex: 8,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: true,
-  };
-
-  // ② 重心タメ始動 (t=0.08)：軸足（右足）に全重心を乗せ始め、左足の爪先が浮き始める
-  const p1: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.93 : 0.95, 0.0),
-    pelvisQ: toQuatFromEuler(isSub ? [2, 79, -2] : [0, 79, 0]),
-    spineQ: toQuatFromEuler(isSub ? [2, 1, -2] : [3, 1, -1]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([0, 0, 2]),
-    rKneeFlex: 5,
-    rAnkleQ: toQuatFromEuler([0, 0, 0]),
-    lHipQ: toQuatFromEuler([-20, 0, -4]),
-    lKneeFlex: 22,
-    lAnkleQ: toQuatFromEuler([6, 0, 0]),
-    hasBall: true,
-  };
-
-  // ③ 足上げ開始 (t=0.16)：左膝がスルスルと胸元へ持ち上がる
-  const p2: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.93 : 0.95, 0.0),
-    pelvisQ: toQuatFromEuler(isSub ? [3, 81, -4] : [0, 80, 0]),
-    spineQ: toQuatFromEuler([4, 2, -2]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([0, 0, 2]),
-    rKneeFlex: 6,
-    rAnkleQ: toQuatFromEuler([0, 0, 0]),
-    lHipQ: toQuatFromEuler([-60, 4, -4]),
-    lKneeFlex: 65,
-    lAnkleQ: toQuatFromEuler([10, 0, 0]),
-    hasBall: true,
-  };
-
-  // ④ 足上げ最高点 (t=0.24)：右足（軸足）でプレート上に直立し、前側にある左膝を胸元へ高く引き上げる
-  const p3: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.94 : 0.96, 0.0),
-    pelvisQ: toQuatFromEuler([0, isSide ? 85 : 80, 0]),
-    spineQ: toQuatFromEuler([4, 4, -2]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([0, 0, 2]),
-    rKneeFlex: 6,
-    rAnkleQ: toQuatFromEuler([0, 0, 0]),
-    lHipQ: toQuatFromEuler([isHigh ? -115 : isSub ? -104 : isLow ? -80 : -88, 8, -6]),
-    lKneeFlex: isHigh ? 115 : isSub ? 102 : isLow ? 88 : 92,
-    lAnkleQ: toQuatFromEuler([15, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑤ ヒップファースト初動 (t=0.32)：骨盤を左腰先行で本塁方向へ並進開始。腰が沈み込むが軸足はプレート上に固定！
-  const p4: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.78 : isSide ? 0.84 : 0.90, isSub ? 0.22 : 0.18),
-    pelvisQ: toQuatFromEuler(isSub ? [8, 72, -10] : isSide ? [6, 78, -4] : [2, 78, -2]),
-    spineQ: toQuatFromEuler(isSub ? [10, 16, -10] : isSide ? [6, 12, -4] : [4, 8, -2]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([15, 0, 8]),
-    rKneeFlex: isSub ? 35 : 24,
-    rAnkleQ: toQuatFromEuler([-8, 0, 0]),
-    lHipQ: toQuatFromEuler([-75, 4, -8]),
-    lKneeFlex: 70,
-    lAnkleQ: toQuatFromEuler([10, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑥ 並進沈み込み (t=0.38)：腰を深く落とし本塁へ直進、軸足のタメを最大化！
-  const p5: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.64 : isSide ? 0.74 : 0.80, isSub ? 0.40 : 0.36),
-    pelvisQ: toQuatFromEuler(isSub ? [12, 64, -18] : isSide ? [10, 72, -8] : [4, 72, -3]),
-    spineQ: toQuatFromEuler(isSub ? [14, 18, -18] : isSide ? [8, 14, -8] : [6, 12, -3]),
-    rShoulderQ: armSetR.q,
-    rElbowFlex: armSetR.flexDeg,
-    lShoulderQ: armSetL.q,
-    lElbowFlex: armSetL.flexDeg,
-    rHipQ: toQuatFromEuler([25, 0, 12]),
-    rKneeFlex: isSub ? 52 : 38,
-    rAnkleQ: toQuatFromEuler([-14, 0, 0]),
-    lHipQ: toQuatFromEuler([-60, 2, -8]),
-    lKneeFlex: 45,
-    lAnkleQ: toQuatFromEuler([10, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑦ 腕の割れ・テイクバック (t=0.45)：腰がさらに本塁へ直進、軸足は強く地面を押す。右腕は円弧状テイクバック
-  const p6: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.52 : isSide ? 0.68 : 0.72, isSub ? 0.62 : 0.58),
-    pelvisQ: toQuatFromEuler(isSub ? [16, 52, -24] : isSide ? [14, 64, -12] : [6, 64, -4]),
-    spineQ: toQuatFromEuler(isSub ? [16, 20, -24] : isSide ? [12, 18, -12] : [8, 18, -4]),
-    rShoulderQ: isSub ? armGlideSubR.q : armGlideR.q,
-    rElbowFlex: isSub ? armGlideSubR.flexDeg : armGlideR.flexDeg,
-    lShoulderQ: armGlideL.q,
-    lElbowFlex: armGlideL.flexDeg,
-    rHipQ: toQuatFromEuler([38, 0, 16]),
-    rKneeFlex: isSub ? 72 : 54,
-    rAnkleQ: toQuatFromEuler([-22, 0, 0]),
-    lHipQ: toQuatFromEuler([-46, 0, -10]),
-    lKneeFlex: 22,
-    lAnkleQ: toQuatFromEuler([12, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑧ 踏み出し足着地 (t=0.52)：左足がマウンドに力強く着地（ステップ幅1.58mへ前進）、軸足はプレートに完全固定
-  const p7: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.44 : 0.60, isSub ? 0.82 : 0.82),
-    pelvisQ: toQuatFromEuler(isSub ? [20, 32, -30] : isSide ? [14, 36, -8] : [10, 35, 4]),
-    spineQ: toQuatFromEuler(isSub ? [18, 20, -32] : isSide ? [14, 30, -8] : [12, 28, 4]),
-    rShoulderQ: armTopR.q,
-    rElbowFlex: armTopR.flexDeg,
-    lShoulderQ: armTopL.q,
-    lElbowFlex: armTopL.flexDeg,
-    rHipQ: toQuatFromEuler([50, 0, 15]),
-    rKneeFlex: isSub ? 86 : isSide ? 54 : 40,
-    rAnkleQ: toQuatFromEuler([-30, 0, 0]),
-    lHipQ: toQuatFromEuler(isSub ? [-46, 0, -6] : [-50, 0, -6]),
-    lKneeFlex: isSub ? 62 : isSide ? 66 : 50,
-    lAnkleQ: toQuatFromEuler([10, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑨ パワーL字トップ形成 (t=0.58)：骨盤が回転を開始し前足へ体重が乗り始め、右腕が直角のトップを形成
-  const p8: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.40 : 0.58, isSub ? 0.98 : 0.98),
-    pelvisQ: toQuatFromEuler(isSub ? [22, 16, -32] : isSide ? [16, 18, -6] : [12, 18, 4]),
-    spineQ: toQuatFromEuler(isSub ? [24, 12, -34] : isSide ? [18, 14, -6] : [20, 14, 2]),
-    rShoulderQ: armTopR.q,
-    rElbowFlex: armTopR.flexDeg,
-    lShoulderQ: armTopL.q,
-    lElbowFlex: armTopL.flexDeg,
-    rHipQ: toQuatFromEuler([51, 0, 14]),
-    rKneeFlex: isSub ? 94 : isSide ? 62 : 42,
-    rAnkleQ: toQuatFromEuler([-35, 0, 0]),
-    lHipQ: toQuatFromEuler(isSub ? [-47, 0, -5] : [-48, 0, -5]),
-    lKneeFlex: isSub ? 63 : isSide ? 68 : 48,
-    lAnkleQ: toQuatFromEuler([8, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑩ 最大外旋 MER (t=0.63)：腰と胸が本塁へ一気に開き、肘が先行して前腕が大きくしなる（体重が前足へ力強く移動！）
-  const p9: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.38 : 0.56, isSub ? 1.12 : 1.12),
-    pelvisQ: toQuatFromEuler(isSub ? [22, 0, -34] : isSide ? [16, 0, -6] : [14, 0, 4]),
-    spineQ: toQuatFromEuler(isSub ? [28, -4, -36] : isSide ? [26, -5, -6] : [30, -6, 2]),
-    rShoulderQ: armMerR.q,
-    rElbowFlex: armMerR.flexDeg,
-    lShoulderQ: armMerL.q,
-    lElbowFlex: armMerL.flexDeg,
-    rHipQ: toQuatFromEuler([52, 0, 14]),
-    rKneeFlex: isSub ? 98 : isSide ? 70 : 45,
-    rAnkleQ: toQuatFromEuler([-40, 0, 0]),
-    lHipQ: toQuatFromEuler(isSub ? [-48, 0, -4] : [-46, 0, -4]),
-    lKneeFlex: isSub ? 64 : isSide ? 70 : 46,
-    lAnkleQ: toQuatFromEuler([4, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑪ ボール放球 (t=0.68)：まさにボールを離す瞬間！前足（左足）に100%体重が乗り、胸が前足膝上に深く乗る！
-  const p10: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(relPelvisPos[0], relPelvisPos[1], relPelvisPos[2]),
-    pelvisQ: toQuatFromEuler(relPelvisRot),
-    spineQ: toQuatFromEuler(relSpineRot),
-    rShoulderQ: armRelR.q,
-    rElbowFlex: armRelR.flexDeg, // 0° flex = 完全伸展！
-    lShoulderQ: armRelL.q,
-    lElbowFlex: armRelL.flexDeg,
-    rHipQ: toQuatFromEuler([50, 0, 10]),
-    rKneeFlex: isSub ? 96 : isSide ? 72 : 50,
-    rAnkleQ: toQuatFromEuler([-45, 0, 0]),
-    lHipQ: toQuatFromEuler(isSub ? [-44, 0, -2] : [-42, 0, -2]),
-    lKneeFlex: isSub ? 58 : isSide ? 68 : 38,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: true,
-  };
-
-  // ⑫ 減速・回内 (t=0.74)：球を放した直後、右腕が左膝外側へダイナミックに巻きつき、体幹がさらに深く前傾（52度）
-  const p11: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.44 : 0.56, isSub ? 1.20 : 1.26),
-    pelvisQ: toQuatFromEuler(isSub ? [22, -18, -20] : isSide ? [20, -18, -6] : [28, -20, 2]),
-    spineQ: toQuatFromEuler(isSub ? [34, -18, -20] : isSide ? [36, -18, -6] : [52, -20, 0]),
-    rShoulderQ: armDecR.q,
-    rElbowFlex: armDecR.flexDeg,
-    lShoulderQ: armFolL.q,
-    lElbowFlex: armFolL.flexDeg,
-    rHipQ: toQuatFromEuler([58, 6, 8]),
-    rKneeFlex: isSub ? 70 : 66,
-    rAnkleQ: toQuatFromEuler([-40, 0, 0]),
-    lHipQ: toQuatFromEuler([-40, 0, -1]),
-    lKneeFlex: isSub ? 50 : 34,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: false,
-  };
-
-  // ⑬ 腕の巻き込み (t=0.80)：左膝外側へ腕が巻きつき、軸足がフワッと浮き上がる
-  const p12: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.54 : 0.60, isSub ? 1.22 : 1.28),
-    pelvisQ: toQuatFromEuler(isSub ? [20, -22, -14] : isSide ? [24, -22, -6] : [32, -24, 4]),
-    spineQ: toQuatFromEuler(isSub ? [32, -22, -14] : isSide ? [34, -22, -6] : [48, -24, 2]),
-    rShoulderQ: armWrapR.q,
-    rElbowFlex: armWrapR.flexDeg,
-    lShoulderQ: armFolL.q,
-    lElbowFlex: armFolL.flexDeg,
-    rHipQ: toQuatFromEuler(isSub ? [64, 8, 7] : [64, 8, 7]),
-    rKneeFlex: isSub ? 68 : 74,
-    rAnkleQ: toQuatFromEuler([-38, 0, 0]),
-    lHipQ: toQuatFromEuler([-39, 0, 0]),
-    lKneeFlex: 32,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: false,
-  };
-
-  // ⑭ フォロースルー (t=0.88)：右腕が振り抜かれ、軸足（右足）が高く跳ね上がって靴底がカメラを向く！
-  const p13: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(folPelvisPos[0], folPelvisPos[1], folPelvisPos[2]),
-    pelvisQ: toQuatFromEuler(folPelvisRot),
-    spineQ: toQuatFromEuler(folSpineRot),
-    rShoulderQ: armFolR.q,
-    rElbowFlex: armFolR.flexDeg,
-    lShoulderQ: armFolL.q,
-    lElbowFlex: armFolL.flexDeg,
-    rHipQ: toQuatFromEuler(isSub ? [62, 10, 6] : [68, 10, 6]),
-    rKneeFlex: isSub ? 66 : 70,
-    rAnkleQ: toQuatFromEuler([-35, 0, 0]),
-    lHipQ: toQuatFromEuler([-38, 0, 0]),
-    lKneeFlex: 30,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: false,
-  };
-
-  // ⑮ フィニッシュ (t=1.00)：守備姿勢へ正対、両足を着地し捕球体勢へ
-  const p14: QuatBonePose = {
-    pelvisPos: new THREE.Vector3(0.0, isSub ? 0.84 : isSide ? 0.80 : 0.86, 1.16),
-    pelvisQ: toQuatFromEuler([10, -5, 0]),
-    spineQ: toQuatFromEuler([8, -5, 0]),
-    rShoulderQ: armRecR.q,
-    rElbowFlex: armRecR.flexDeg,
-    lShoulderQ: armRecL.q,
-    lElbowFlex: armRecL.flexDeg,
-    rHipQ: toQuatFromEuler([-16, 0, 4]),
-    rKneeFlex: 20,
-    rAnkleQ: toQuatFromEuler([0, 0, 0]),
-    lHipQ: toQuatFromEuler([-18, 0, -4]),
-    lKneeFlex: 22,
-    lAnkleQ: toQuatFromEuler([0, 0, 0]),
-    hasBall: false,
-  };
-
-  return { times, poses: [p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14] };
-}
-
 export function createAnimatedPitcher(options: PlayerStyleOptions): AnimatedPitcher3D {
   return create3DPitcherRig(options);
 }
@@ -1506,163 +921,42 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   // -------------------------------------------------------------------------
   const catcherLookTarget = new THREE.Vector3();
 
+  /**
+   * リグは投球腕を +X に作ってある。本塁（+Z）を向いた人の右手は -X なので、右投げを左右反転する。
+   */
+  function applyHandedness() {
+    rigRoot.scale.set(currentThrows === 'L' ? 1 : -1, 1, 1);
+  }
+
   function applyPhase(progress: number) {
     const clamped = Math.max(0, Math.min(1, progress));
     lastProgress = clamped;
-    const { times, poses } = getFormTimeline(currentForm);
+    const pose = samplePitcherPose(currentForm, clamped, formMods);
 
-    let idx = 0;
-    while (idx < times.length - 2 && clamped > times[idx + 1]) {
-      idx++;
-    }
-    const t0 = times[idx];
-    const t1 = times[idx + 1];
-    const localT = t1 > t0 ? (clamped - t0) / (t1 - t0) : 0;
-
-    const pose = interpolateQuatPoses(poses[idx], poses[idx + 1], localT);
-
-    // フォームエディタ微調整パラメータの反映
-    const liftWeight = Math.max(0, 1 - Math.abs(clamped - 0.18) / 0.18);
-    const releaseWeight = Math.max(0, 1 - Math.abs(clamped - 0.58) / 0.22);
-
-    const effLegMod =
-      formMods.legLiftHeight !== undefined ? formMods.legLiftHeight - 1.0 : formMods.legLiftMod || 0;
-    const effSinkMod =
-      formMods.pelvisSinkDepth !== undefined ? -(formMods.pelvisSinkDepth - 1.0) : formMods.pelvisDropMod || 0;
-    const effArmDeg =
-      formMods.armSlotOffsetDeg !== undefined ? formMods.armSlotOffsetDeg : formMods.armSlotModDeg || 0;
-    const effTiltDeg =
-      formMods.torsoTiltOffsetDeg !== undefined ? formMods.torsoTiltOffsetDeg : formMods.torsoTiltModDeg || 0;
-
-    // 左投げ（throws === 'L'）の場合は rigRoot.scale.x = -1 で骨格全体を左右反転し、
-    // 背番号テクスチャはあらかじめ文字を反転描画した torsoTexLeft を適用することで
-    // 背番号は絶対に鏡文字にならず、常に正しい向きでくっきり表示！
-    const isLefty = currentThrows === 'L';
     rigRoot.rotation.set(0, 0, 0);
-    rigRoot.scale.set(isLefty ? -1 : 1, 1, 1);
-    torsoMat.uniforms.uMap.value = isLefty ? torsoTexLeft : torsoTexRight;
+    applyHandedness();
+    torsoMat.uniforms.uMap.value = currentThrows === 'L' ? torsoTexLeft : torsoTexRight;
 
-    // 骨盤の位置とクォータニオン回転
-    const pelvisY = pose.pelvisPos.y + effSinkMod * 0.25 * releaseWeight;
-    pelvisBone.position.set(pose.pelvisPos.x, pelvisY, pose.pelvisPos.z);
+    pelvisBone.position.copy(pose.pelvisPos);
     pelvisBone.quaternion.copy(pose.pelvisQ);
-
-    // 足元の影を追従
     shadowMesh.position.set(pose.pelvisPos.x, 0.02, pose.pelvisPos.z);
-
-    // 背骨（上体）のクォータニオン回転
     spineBone.quaternion.copy(pose.spineQ);
-    if (Math.abs(effTiltDeg) > 0.01) {
-      const tiltQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), effTiltDeg * DEG * releaseWeight);
-      spineBone.quaternion.multiply(tiltQ);
-    }
 
-    // 右腕（投球腕）
-    rShoulderBone.quaternion.copy(pose.rShoulderQ);
-    if (Math.abs(effArmDeg) > 0.01) {
-      const armSlotQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -effArmDeg * DEG * releaseWeight);
-      rShoulderBone.quaternion.multiply(armSlotQ);
-    }
-    rElbowBone.rotation.set(pose.rElbowFlex * DEG, 0, 0);
+    rShoulderBone.quaternion.copy(pose.ballShoulderQ);
+    rElbowBone.rotation.set(pose.ballElbow, 0, 0);
     handBallMesh.visible = pose.hasBall;
+    lShoulderBone.quaternion.copy(pose.gloveShoulderQ);
+    lElbowBone.rotation.set(pose.gloveElbow, 0, 0);
 
-    // 左腕（グラブ腕）
-    lShoulderBone.quaternion.copy(pose.lShoulderQ);
-    lElbowBone.rotation.set(pose.lElbowFlex * DEG, 0, 0);
-
-    // 右脚（軸足：プレートを踏む足）
-    // 【ユーザー最重要要望：放球(t=0.68)まで軸足は絶対に蹴り上げない！】
-    // 全フォーム共通で放球の瞬間(t=0.68)まで軸足スパイクはプレートまたはマウンド地面(Y=0.08m)に100%完全接地！
-    // 足を空中に蹴り上げるのは放球後（t > 0.68 のフォロースルー期間）のみ！
-    const isSub = currentForm === 'SUBMARINE';
-    const isSide = currentForm === 'SIDEARM';
-    const pinEndT = 0.68; // 全フォーム共通！放球まで地面に完全密着！
-    const blendEndT = 0.88; // 放球後(0.68 -> 0.88)にかけて初めてダイナミックに空中へ跳ね上がる！
-
-    if (clamped <= pinEndT) {
-      const pinned = solvePivotLegPinning(
-        new THREE.Vector3(0.084, -0.04, 0),
-        pelvisBone.position,
-        pelvisBone.quaternion,
-        0.46,
-        0.44,
-        isSub,
-      );
-      rLeg.hipBone.quaternion.copy(pinned.hipQ);
-      rLeg.kneeBone.rotation.set(pinned.kneeFlex * DEG, 0, 0);
-      rLeg.ankleBone.quaternion.copy(pinned.ankleQ);
-    } else if (clamped <= blendEndT) {
-      const pinned = solvePivotLegPinning(
-        new THREE.Vector3(0.084, -0.04, 0),
-        pelvisBone.position,
-        pelvisBone.quaternion,
-        0.46,
-        0.44,
-        isSub,
-      );
-      const rawW = (clamped - pinEndT) / (blendEndT - pinEndT);
-      const w = rawW * rawW * (3 - 2 * rawW);
-      rLeg.hipBone.quaternion.copy(pinned.hipQ.slerp(pose.rHipQ, w));
-      rLeg.kneeBone.rotation.set((pinned.kneeFlex + (pose.rKneeFlex - pinned.kneeFlex) * w) * DEG, 0, 0);
-      rLeg.ankleBone.quaternion.copy(pinned.ankleQ.slerp(pose.rAnkleQ, w));
-    } else {
-      rLeg.hipBone.quaternion.copy(pose.rHipQ);
-      rLeg.kneeBone.rotation.set(pose.rKneeFlex * DEG, 0, 0);
-      rLeg.ankleBone.quaternion.copy(pose.rAnkleQ);
-    }
-
-    // 左脚（踏み出し足）：着地(t >= 0.52)後はマウンドにガッチリ固定し、後退やめり込み・不自然な歪みを100%防止！
-    // 【ユーザー指摘対応】：ステップ幅をプロ・高校野球標準の6〜7歩分（約1.58m）へ拡大！
-    if (clamped >= 0.52 && clamped <= 0.88) {
-      const targetLFoot = isSub
-        ? new THREE.Vector3(-0.12, 0.08, 1.55)
-        : isSide
-        ? new THREE.Vector3(-0.10, 0.08, 1.55)
-        : new THREE.Vector3(-0.08, 0.08, 1.58);
-      const planted = solveLeftStrideGroundContact(
-        new THREE.Vector3(-0.084, -0.04, 0),
-        pelvisBone.position,
-        pelvisBone.quaternion,
-        targetLFoot,
-        0.46,
-        0.44,
-        isSub,
-      );
-      lLeg.hipBone.quaternion.copy(planted.hipQ);
-      lLeg.kneeBone.rotation.set(planted.kneeFlex * DEG, 0, 0);
-      lLeg.ankleBone.quaternion.copy(planted.ankleQ);
-    } else if (clamped > 0.88 && clamped <= 1.00) {
-      const targetLFoot = isSub
-        ? new THREE.Vector3(-0.12, 0.08, 1.55)
-        : isSide
-        ? new THREE.Vector3(-0.10, 0.08, 1.55)
-        : new THREE.Vector3(-0.08, 0.08, 1.58);
-      const planted = solveLeftStrideGroundContact(
-        new THREE.Vector3(-0.084, -0.04, 0),
-        pelvisBone.position,
-        pelvisBone.quaternion,
-        targetLFoot,
-        0.46,
-        0.44,
-        isSub,
-      );
-      const rawW = (clamped - 0.88) / 0.12;
-      const w = rawW * rawW * (3 - 2 * rawW);
-      lLeg.hipBone.quaternion.copy(planted.hipQ.slerp(pose.lHipQ, w));
-      lLeg.kneeBone.rotation.set((planted.kneeFlex + (pose.lKneeFlex - planted.kneeFlex) * w) * DEG, 0, 0);
-      lLeg.ankleBone.quaternion.copy(planted.ankleQ.slerp(pose.lAnkleQ, w));
-    } else {
-      lLeg.hipBone.quaternion.copy(pose.lHipQ);
-      if (liftWeight > 0.01 && Math.abs(effLegMod) > 0.01) {
-        const liftQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -effLegMod * 45 * DEG * liftWeight);
-        lLeg.hipBone.quaternion.multiply(liftQ);
-      }
-      lLeg.kneeBone.rotation.set(pose.lKneeFlex * DEG, 0, 0);
-      lLeg.ankleBone.quaternion.copy(pose.lAnkleQ);
-    }
+    rLeg.hipBone.quaternion.copy(pose.pivotHipQ);
+    rLeg.kneeBone.rotation.set(pose.pivotKnee, 0, 0);
+    rLeg.ankleBone.quaternion.copy(pose.pivotAnkleQ);
+    lLeg.hipBone.quaternion.copy(pose.strideHipQ);
+    lLeg.kneeBone.rotation.set(pose.strideKnee, 0, 0);
+    lLeg.ankleBone.quaternion.copy(pose.strideAnkleQ);
 
     // 【超重要】首・頭部ボーンの「常にキャッチャーミットを見る（Head LookAt）」制約！
-    // 左投げ時（rigRoot.scale.x = -1）は Object3D.lookAt() が負スケール行列で180°反転するため、
+    // 反転時（rigRoot.scale.x = -1）は Object3D.lookAt() が負スケール行列で180°反転するため、
     // neckBone ローカル空間へターゲットを逆変換して正確なオイラー角（YXZ）を算出する！
     rootGroup.updateMatrixWorld(true);
     catcherLookTarget.set(0, 1.15, 1.2);
@@ -1672,8 +966,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     const headPitch = -Math.atan2(localHeadTarget.y, Math.max(1e-4, headHoriz));
     headBone.rotation.order = 'YXZ';
     headBone.rotation.set(
-      Math.max(-0.45, Math.min(0.45, headPitch)),
-      headYaw,
+      Math.max(-0.85, Math.min(0.6, headPitch)),
+      Math.max(-1.6, Math.min(1.6, headYaw)),
       0,
     );
   }
@@ -1794,9 +1088,13 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     },
     getReleaseWorldPosition: (targetVec: THREE.Vector3) => {
       rootGroup.updateMatrixWorld(true);
-      handBallMesh.getWorldPosition(targetVec);
-      return targetVec;
+      return rootGroup.localToWorld(physicsReleaseLocal(currentForm, currentThrows, targetVec));
     },
+    getHandBallWorldPosition: (targetVec: THREE.Vector3) => {
+      rootGroup.updateMatrixWorld(true);
+      return handBallMesh.getWorldPosition(targetVec);
+    },
+    applyHandedness,
     dispose: () => {
       headTex.dispose();
       torsoTexRight.dispose();

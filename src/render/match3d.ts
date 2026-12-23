@@ -2873,7 +2873,7 @@ export function initMatch3D(
       else if (outcome.tracking.pitchZone.includes('LOW')) targetZ = 0.52;
     }
 
-    // 3D骨格のリリース瞬間の手首ワールド座標から物理弾道の初期位置を算出
+    // 物理弾道の初期位置（フォームごとに固定。見た目の手の位置には依存しない）
     const releaseWorld = new THREE.Vector3();
     pitcher.setPhase(0.68);
     scene.updateMatrixWorld(true);
@@ -2892,6 +2892,12 @@ export function initMatch3D(
       breaking: 80,
       throws: pitcher.getThrows(),
     };
+
+    // 見た目の球は手から出す。計算上の出発点とのずれは、本塁到達までに一定の割合で 0 にする
+    //（到達点・到達時刻・変化量は弾道計算のまま変わらない）
+    const handOffset = pitcher
+      .getHandBallWorldPosition(new THREE.Vector3())
+      .sub(new THREE.Vector3(pParams.release.x, pParams.release.z, 0.2 - pParams.release.y));
 
     const realFlightSec = flightTime(releaseDistY, velKmh);
     const flightMs = (realFlightSec * 1000) / playbackSpeed;
@@ -2969,7 +2975,7 @@ export function initMatch3D(
       ball.visible = true;
       const pos = pitchPosition(pParams, curT);
       // Three.js 座標系: x = pos.x, y = pos.z (高さ), z = 0.2 - pos.y (距離)
-      ball.position.set(pos.x, pos.z, 0.2 - pos.y);
+      ball.position.set(pos.x, pos.z, 0.2 - pos.y).addScaledVector(handOffset, 1 - progress);
 
       // 3D捕手：投球リリース後、コース高低・内外へ上体と左腕ミットを滑らかに連動させて捕球体勢（フレーミング）に入る
       const shiftStartFrac = 0.14;
@@ -3587,7 +3593,10 @@ export function initMatch3D(
         buildTrack(
           'P',
           pitcher.group,
-          (p) => applyFielderRigMotion(pBones, p),
+          (p) => {
+            applyFielderRigMotion(pBones, p);
+            pitcher.applyHandedness();
+          },
           new THREE.Vector3(0.12, 0.25, -MOUND_DISTANCE),
           9
         )
