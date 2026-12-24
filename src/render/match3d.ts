@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { getStadiumLook } from './stadiumLook';
-import { buildSky, buildStadiumSurroundings, buildTurf, type ScoreboardData, type ScoreboardPainter } from './stadiumParts';
+import { backstopTexture } from './stadiumScenery';
+import { buildInfieldDirt, buildTracks, buildTurf } from './groundMesh';
+import { groundProfileOf, isOnDirt } from './groundShape';
+import { buildSky, buildStadiumSurroundings, type ScoreboardData, type ScoreboardPainter } from './stadiumParts';
 import { sfx } from '../audio/sfx';
 import {
   BASE_DISTANCE,
   MOUND_DISTANCE,
   fenceDistance,
+  fenceHeightAt,
+  foulWallAt,
   computeStadiumBoundaryMetrics,
   clampFieldPositionToWalls,
   FIELDER_CLEARANCE_CATCH_M,
@@ -711,6 +716,8 @@ export interface Match3DScene {
   isRealisticPitchEasing: () => boolean;
   /** カメラモード・一人称の相手・観客席の変更を、今の画面へすぐ反映する */
   refreshCameraView: () => void;
+  /** 試合のカメラの代わりに使うカメラ（球場を見るモード）。null で試合のカメラに戻す */
+  setFreeCamera: (cam: THREE.PerspectiveCamera | null) => void;
   /** 打者アップ（TV中継）。終わったとき・投球で打ち切られたときに onEnd を呼ぶ */
   playBatterIntro: (onEnd: () => void) => void;
   isBatterIntroActive: () => boolean;
@@ -915,8 +922,9 @@ function buildBackstopGrandstand(stadiumSpec: StadiumSpec): THREE.Group {
     -wallArc / 2,
     wallArc,
   );
-  const wallTex = createPaddedWallTexture(fenceBaseHex);
-  const wallMat = new THREE.MeshStandardMaterial({
+  const look = getStadiumLook(stadiumSpec);
+  const wallTex = look ? backstopTexture(look, fenceBaseHex, wallArc * wallRadius) : createPaddedWallTexture(fenceBaseHex);
+  const wallMat = groundProfileOf(stadiumSpec) ? measuredWallMaterial(wallTex) : new THREE.MeshStandardMaterial({
     map: wallTex,
     roughness: 0.7,
     metalness: 0.1,
@@ -956,18 +964,19 @@ function buildBackstopGrandstand(stadiumSpec: StadiumSpec): THREE.Group {
     -wallArc / 2,
     wallArc,
   );
-  const netMat = new THREE.MeshBasicMaterial({
+  const netMat = look ? meshNetMaterial() : new THREE.MeshBasicMaterial({
     color: 0x1f2937,
     wireframe: true,
     transparent: true,
     opacity: 0.24,
   });
+  if (look) netMat.map!.repeat.set((wallArc * wallRadius) / NET_TILE_M, bm.backstopNetHeight / NET_TILE_M);
   const net = new THREE.Mesh(netGeo, netMat);
   net.position.set(0, bm.backstopWallHeight + bm.backstopNetHeight * 0.5, 0);
   group.add(net);
 
   // 客席・屋根は球場ごとの外観データで作る（学校の球場とレア球場だけ従来の形）
-  if (getStadiumLook(stadiumSpec)) return group;
+  if (look) return group;
 
   // 3. すり鉢状バックネット裏スタンド（各段が一・三塁側スタンド斜面とマイター接合）
   const tiers = stadiumSpec.isSchoolGround ? 2 : 7;
@@ -1076,7 +1085,7 @@ function createCurvedOutfieldStrip(
   minPhi: number,
   maxPhi: number,
   yBottom: number,
-  yTop: number,
+  yTop: number | ((phi: number) => number),
   bottomOffset = 0,
   topOffset = 0,
 ): THREE.BufferGeometry {
@@ -1096,7 +1105,7 @@ function createCurvedOutfieldStrip(
     const rTop = baseR + topOffset;
 
     positions.push(rBot * sinP, yBottom, -rBot * cosP);
-    positions.push(rTop * sinP, yTop, -rTop * cosP);
+    positions.push(rTop * sinP, typeof yTop === 'number' ? yTop : yTop(clampedPhi), -rTop * cosP);
     uvs.push(u * 6, 0);
     uvs.push(u * 6, 1);
   }
@@ -1116,6 +1125,45 @@ function createCurvedOutfieldStrip(
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+/** 高さの変わる外野フェンスの、上端の帯 */
+function buildFenceRail(spec: StadiumSpec, minPhi: number, maxPhi: number, mat: THREE.Material): THREE.Mesh {
+  const geo = createCurvedOutfieldStrip(spec, 64, minPhi, maxPhi, 0, 0.2, -0.05, -0.05);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const phi = Math.atan2(pos.getX(i), -pos.getZ(i));
+    pos.setY(i, pos.getY(i) + fenceHeightAt(spec, Math.max(-Math.PI / 4, Math.min(Math.PI / 4, phi))));
+  }
+  return new THREE.Mesh(geo, mat);
+}
+
+/** 動画から拾った壁の色を、そのままの色で出す */
+const measuredWallMaterial = (map: THREE.Texture) => new THREE.MeshBasicMaterial({ map, toneMapped: false, side: THREE.DoubleSide });
+
+/** 網の模様1枚の大きさ m（網目は約 4cm） */
+const NET_TILE_M = 0.45;
+
+/** 細い糸の網。離れて見ると薄い灰色の膜に見える */
+function meshNetMaterial(): THREE.MeshBasicMaterial {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.strokeStyle = 'rgba(22, 30, 30, 0.36)';
+  ctx.lineWidth = 1.7;
+  for (let i = -8; i <= 16; i++) {
+    for (const dir of [1, -1]) {
+      ctx.beginPath();
+      ctx.moveTo(i * 32, 0);
+      ctx.lineTo(i * 32 + dir * 256, 256);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
 }
 
 /**
@@ -1350,7 +1398,8 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const leftLen = stadiumSpec.leftFoulLine ?? stadiumSpec.foulLine;
   const rightLen = stadiumSpec.rightFoulLine ?? stadiumSpec.foulLine;
   const surfType = stadiumSpec.infieldSurface ?? 'DIRT';
-  const baseDirtHex = look?.dirt ?? stadiumSpec.dirtColor
+  const ground = groundProfileOf(stadiumSpec);
+  const baseDirtHex = ground?.dirt ?? look?.dirt ?? stadiumSpec.dirtColor
     ?? (stadiumSpec.name.includes('甲子園') || Boolean(stadiumSpec.isPrison) ? 0x4b3b2f : 0x7b5c3f);
 
   // 1. 全面ベース芝（人工芝は鮮やか・天然芝は自然な濃淡ストライプ、センター150m級でも切れない 380m×380m）
@@ -1381,6 +1430,8 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const turfMat = new THREE.MeshBasicMaterial({ map: turfTex });
   if (look) {
     g.add(buildTurf(stadiumSpec, isArtTurf, look.turf));
+    g.add(buildTracks(stadiumSpec, baseDirtHex));
+    g.add(buildInfieldDirt(stadiumSpec, baseDirtHex));
   } else {
     const turf = new THREE.Mesh(turfGeo, turfMat);
     turf.rotation.x = -Math.PI / 2;
@@ -1403,7 +1454,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
 
   const grainLight = rgbOffsetCss(baseDirtHex, 48);
   const grainDark = rgbOffsetCss(baseDirtHex, -28);
-  const grain = look ? { count: 16000, size: 1.6, alpha: 0.2 } : { count: 6000, size: 3, alpha: 0.28 };
+  const grain = { count: 6000, size: 3, alpha: 0.28 };
   for (let i = 0; i < grain.count; i++) {
     dCtx.fillStyle = i % 2 === 0 ? grainLight : grainDark;
     dCtx.globalAlpha = grain.alpha;
@@ -1415,7 +1466,9 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   dirtTex.colorSpace = THREE.SRGBColorSpace;
   const dirtMat = new THREE.MeshBasicMaterial({ map: dirtTex, side: THREE.DoubleSide });
 
-  if (surfType === 'DIRT') {
+  if (look) {
+    // 公式戦球場の土は、上で判定と同じ式から描いてある
+  } else if (surfType === 'DIRT') {
     // 全面土の内野（甲子園・地方球場・学校等）
     const dirtGeo = new THREE.CircleGeometry(23.0, 96);
     const dirt = new THREE.Mesh(dirtGeo, dirtMat);
@@ -1464,7 +1517,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
     -3.8,
     0.0,
   );
-  g.add(new THREE.Mesh(trackStripGeo, dirtMat));
+  if (!look) g.add(new THREE.Mesh(trackStripGeo, dirtMat));
 
   // 3. 投手マウンド（本塁から 18.44m 実寸）
   const moundCanvas = document.createElement('canvas');
@@ -1498,7 +1551,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   moundTex.colorSpace = THREE.SRGBColorSpace;
 
   const moundGeo = new THREE.CylinderGeometry(2.75, 3.05, 0.24, 48);
-  const moundMat = new THREE.MeshBasicMaterial({ map: moundTex });
+  const moundMat = new THREE.MeshBasicMaterial({ map: moundTex, toneMapped: !ground });
   const mound = new THREE.Mesh(moundGeo, moundMat);
   mound.position.set(0, 0.12, -MOUND_DISTANCE);
   g.add(mound);
@@ -1564,15 +1617,40 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   );
 
   // 塁間ライン（1塁〜2塁、2塁〜3塁：実寸 BASE_DISTANCE = 27.431m）
-  g.add(createChalkRibbon(BASE_DIAG, -BASE_DIAG, 0.0, -BASE_DIAG * 2, 0.06, 0.025));
-  g.add(createChalkRibbon(-BASE_DIAG, -BASE_DIAG, 0.0, -BASE_DIAG * 2, 0.06, 0.025));
+  // 実際の球場に塁間の白線はない。学校とレア球場だけ従来どおり描く
+  if (!look) {
+    g.add(createChalkRibbon(BASE_DIAG, -BASE_DIAG, 0.0, -BASE_DIAG * 2, 0.06, 0.025));
+    g.add(createChalkRibbon(-BASE_DIAG, -BASE_DIAG, 0.0, -BASE_DIAG * 2, 0.06, 0.025));
+  } else {
+    for (const sign of [-1, 1] as const) {
+      // コーチスボックス（ラインから 4.57m 離れた、本塁側と外側だけの線）
+      const at = (s: number, p: number): [number, number] => [sign * (s + p) * Math.SQRT1_2, (-s + p) * Math.SQRT1_2];
+      const [a, b, c, d] = [at(BASE_DISTANCE - 6.1, 7.6), at(BASE_DISTANCE - 6.1, 4.57), at(BASE_DISTANCE, 4.57), at(BASE_DISTANCE, 7.6)];
+      g.add(createChalkRibbon(...a, ...b, 0.07, 0.028));
+      g.add(createChalkRibbon(...b, ...c, 0.07, 0.028));
+      g.add(createChalkRibbon(...c, ...d, 0.07, 0.028));
+      // 次打者席の円
+      const deck = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.8, 40), lineMat);
+      deck.rotation.x = -Math.PI / 2;
+      deck.position.set(sign * 11.3, 0.026, 4.2);
+      g.add(deck);
+    }
+    if (ground?.infield.k === 'CUTOUT') {
+      // 土の弧の代わりに引かれた白線（投手板から 28.96m）
+      const half = Math.asin((MOUND_DISTANCE * Math.SQRT1_2) / 28.96) + Math.PI / 4;
+      const line = new THREE.Mesh(new THREE.RingGeometry(28.91, 29.01, 96, 1, Math.PI / 2 - half, half * 2), lineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(0, 0.026, -MOUND_DISTANCE);
+      g.add(line);
+    }
+  }
 
   // 6. ホームベース周囲の白いダートサークル円弧
   const circleArcGeo = new THREE.RingGeometry(4.05, 4.14, 64);
   const circleArc = new THREE.Mesh(circleArcGeo, lineMat);
   circleArc.rotation.x = -Math.PI / 2;
   circleArc.position.set(0, 0.026, 0.2);
-  g.add(circleArc);
+  if (!look) g.add(circleArc);
 
   // 7. 左右バッターボックス ＆ キャッチャーボックス
   for (const sign of [-1, 1]) {
@@ -1612,7 +1690,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const base2Dirt = new THREE.Mesh(base2DirtGeo, dirtMat);
   base2Dirt.rotation.x = -Math.PI / 2;
   base2Dirt.position.set(0, 0.012, -BASE_DIAG * 2);
-  g.add(base2Dirt);
+  if (!look) g.add(base2Dirt);
 
   // 9. 実寸外野フェンス・一三塁ファウル側壁・ダグアウト・防球金網・全周連続スタンド
   const bm = computeStadiumBoundaryMetrics(stadiumSpec);
@@ -1621,9 +1699,10 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const maxPhi = bm.outfieldMaxPhi;
   const fenceColor = stadiumSpec.fenceColor ?? 0x165b32;
   const paddedWallTex = createPaddedWallTexture(fenceColor);
+  const topAt = (phi: number) => Math.min(stadiumSpec.fenceSolid ?? Infinity, fenceHeightAt(stadiumSpec, phi));
 
-  const fenceGeo = createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, 0, fh, 0, 0);
-  const fenceMat = new THREE.MeshStandardMaterial({
+  const fenceGeo = createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, 0, topAt, 0, 0);
+  const fenceMat = ground ? measuredWallMaterial(paddedWallTex) : new THREE.MeshStandardMaterial({
     map: paddedWallTex,
     roughness: 0.72,
     metalness: 0.08,
@@ -1631,10 +1710,29 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   });
   g.add(new THREE.Mesh(fenceGeo, fenceMat));
 
-  // 上面イエローパッド
-  const railGeo = createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, fh, fh + 0.20, -0.05, -0.05);
-  const railMat = new THREE.MeshBasicMaterial({ color: 0xeab308, side: THREE.DoubleSide });
-  g.add(new THREE.Mesh(railGeo, railMat));
+  if (stadiumSpec.fenceSolid) {
+    // フェンスの上側の網と支柱
+    const netGeo = createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, stadiumSpec.fenceSolid, fh, 0, 0);
+    const uv = netGeo.getAttribute('uv');
+    const across = stadiumSpec.center * (maxPhi - minPhi);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((uv.getX(i) / 6) * across) / NET_TILE_M, (uv.getY(i) * (fh - stadiumSpec.fenceSolid)) / NET_TILE_M);
+    g.add(new THREE.Mesh(netGeo, meshNetMaterial()));
+    // 網の奥に見える、客席の前の壁
+    g.add(new THREE.Mesh(createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, 0, fh + 0.1, 0.33, 0.33), new THREE.MeshBasicMaterial({ color: 0x6f7880, side: THREE.DoubleSide })));
+    const n = Math.round(across / 3);
+    const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045, 0.045, fh, 6), new THREE.MeshLambertMaterial({ color: 0x2a3440 }), n + 1);
+    for (let i = 0; i <= n; i++) {
+      const phi = minPhi + ((maxPhi - minPhi) * i) / n;
+      const r = fenceDistance(stadiumSpec, Math.max(-Math.PI / 4, Math.min(Math.PI / 4, phi))) + 0.08;
+      posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(r * Math.sin(phi), fh / 2, -r * Math.cos(phi)));
+    }
+    g.add(posts);
+  }
+
+  // 上端の帯（色は球場ごと）
+  const railMat = new THREE.MeshBasicMaterial({ color: ground?.rail ?? 0xeab308, side: THREE.DoubleSide });
+  if (stadiumSpec.fenceHeights) g.add(buildFenceRail(stadiumSpec, minPhi, maxPhi, railMat));
+  else g.add(new THREE.Mesh(createCurvedOutfieldStrip(stadiumSpec, 64, minPhi, maxPhi, fh, fh + 0.20, -0.05, -0.05), railMat));
 
   const sharedCrowdTex = createGrandstandCrowdTexture();
   sharedCrowdTex.wrapS = THREE.RepeatWrapping;
@@ -1685,34 +1783,53 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   }
 
   // 左右ファウルポール（stadiumSpec の両翼実寸位置に垂直配置）
-  const poleHeight = Math.max(14.0, fh + 6.0);
-  const poleGeo = new THREE.CylinderGeometry(0.14, 0.14, poleHeight, 12);
-  const poleMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const poleHeight = ground ? 17 : Math.max(14.0, fh + 6.0);
+  const poleGeo = new THREE.CylinderGeometry(ground ? 0.24 : 0.14, ground ? 0.24 : 0.14, poleHeight, 14);
+  const poleMat = ground
+    ? new THREE.MeshLambertMaterial({ color: ground.pole, emissive: ground.pole, emissiveIntensity: 0.35 })
+    : new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const leftPole = new THREE.Mesh(poleGeo, poleMat);
   leftPole.position.set(leftPoleX, poleHeight * 0.5, leftPoleZ);
   g.add(leftPole);
   const rightPole = new THREE.Mesh(poleGeo, poleMat);
   rightPole.position.set(rightPoleX, poleHeight * 0.5, rightPoleZ);
   g.add(rightPole);
+  if (ground) {
+    // ポールのフェア側に張り出した、はしご形の枠
+    for (const [px, pz, sign] of [[leftPoleX, leftPoleZ, 1], [rightPoleX, rightPoleZ, -1]]) {
+      const frame = new THREE.Group();
+      const bar = (y: number, x: number, w: number, h: number) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), poleMat);
+        b.position.set(x, y, 0);
+        frame.add(b);
+      };
+      const [lo, hi] = [fh + 2.2, poleHeight - 0.1];
+      bar((lo + hi) / 2, sign * 0.95, 0.08, hi - lo);
+      for (let y = lo; y <= hi + 0.01; y += (hi - lo) / 9) bar(y, sign * 0.48, 0.95, 0.06);
+      frame.position.set(px, 0, pz);
+      frame.rotation.y = sign * 0.5;
+      g.add(frame);
+    }
+  }
 
   // 一・三塁ファウル側壁・ダグアウト（ベンチ）・内野防球金網・一三塁〜アルプス観客席
   const foulOffset = bm.foulWallOffset;
   const sideWallH = bm.sideWallHeight; // 1.35m
-  const foulWallMat = new THREE.MeshStandardMaterial({
+  const foulWallMat = ground ? measuredWallMaterial(paddedWallTex) : new THREE.MeshStandardMaterial({
     map: paddedWallTex,
     roughness: 0.72,
     metalness: 0.08,
     side: THREE.DoubleSide,
   });
   const foulRailMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, side: THREE.DoubleSide });
-  const sideNetMat = new THREE.MeshBasicMaterial({
+  const sideNetMat = look ? meshNetMaterial() : new THREE.MeshBasicMaterial({
     color: 0x1e293b,
     wireframe: true,
     transparent: true,
     opacity: 0.26,
   });
   const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 });
-  const dugoutRoofMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75 });
+  const dugoutRoofMat = new THREE.MeshStandardMaterial({ color: ground?.dugout ?? 0x64748b, roughness: 0.75 });
   const dugoutInnerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9, side: THREE.DoubleSide });
   const dugoutBenchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
   const standExteriorMat = new THREE.MeshStandardMaterial({
@@ -1742,22 +1859,40 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
     const dugoutEndS = Math.min(endDist - 4.0, 26.5);
     const hasDugout = dugoutEndS - dugoutStartS >= 10.0;
 
+    /** 側壁の線を、まっすぐな小片に分ける（内野の先はポールへ向けて曲がる） */
+    const wallPieces = (s0: number, s1: number) => {
+      if (s1 - s0 <= 0.1) return [];
+      const cuts = [s0];
+      if (s1 > bm.foulBendS && bm.foulPoleGap !== foulOffset) {
+        for (let s = Math.max(s0, bm.foulBendS); s < s1 - 1; s += 4) if (s > s0) cuts.push(s);
+      }
+      cuts.push(s1);
+      return cuts.slice(1).map((b, i) => {
+        const at = (s: number) => {
+          const p = foulWallAt(bm, sign, s);
+          return [dirX * s + outX * p, dirZ * s + outZ * p];
+        };
+        const [m, n] = [at(cuts[i]), at(b)];
+        return {
+          cx: (m[0] + n[0]) / 2, cz: (m[1] + n[1]) / 2, len: Math.hypot(n[0] - m[0], n[1] - m[1]) + 0.02,
+          yaw: Math.atan2(-sign * (n[1] - m[1]), sign * (n[0] - m[0])),
+        };
+      });
+    };
+
     // A. ダグアウト前後のファウルラバー側壁（1.35m高）
     const addSideWallSegment = (s0: number, s1: number, wallH: number) => {
-      const len = s1 - s0;
-      if (len <= 0.1) return;
-      const mid = (s0 + s1) * 0.5;
-      const cx = dirX * mid + outX * foulOffset;
-      const cz = dirZ * mid + outZ * foulOffset;
-      const segMesh = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH), foulWallMat);
-      segMesh.position.set(cx, wallH * 0.5, cz);
-      segMesh.rotation.y = rotY;
-      g.add(segMesh);
+      for (const { cx, cz, len, yaw } of wallPieces(s0, s1)) {
+        const segMesh = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH), foulWallMat);
+        segMesh.position.set(cx, wallH * 0.5, cz);
+        segMesh.rotation.y = yaw;
+        g.add(segMesh);
 
-      const railMesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.18), foulRailMat);
-      railMesh.position.set(cx, wallH + 0.07, cz);
-      railMesh.rotation.y = rotY;
-      g.add(railMesh);
+        const railMesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.18), foulRailMat);
+        railMesh.position.set(cx, wallH + 0.07, cz);
+        railMesh.rotation.y = yaw;
+        g.add(railMesh);
+      }
     };
 
     if (hasDugout) {
@@ -1807,21 +1942,24 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
     }
 
     // C. 防球金網フェンス（学校グラウンドはポール際まで 5.55m 高、一般球場は内野 36m まで 3.45m 高）
-    const netEndS = stadiumSpec.isSchoolGround ? endDist : Math.min(endDist, 36.0);
-    const netTopY = stadiumSpec.isSchoolGround ? sideWallH + 4.2 : 3.45;
+    const netEndS = stadiumSpec.isSchoolGround ? endDist : Math.min(endDist, ground?.net?.reach ?? 36.0);
+    const netTopY = stadiumSpec.isSchoolGround ? sideWallH + 4.2 : ground?.net?.top ?? 3.45;
     if (netEndS > startDist + 1.0) {
       // ダグアウト区間は屋根上（2.55m）から、それ以外は側壁上（1.35m）から金網を張る
       const addNetSpan = (s0: number, s1: number, y0: number, y1: number) => {
-        const len = s1 - s0;
         const h = y1 - y0;
-        if (len <= 0.2 || h <= 0.15) return;
-        const mid = (s0 + s1) * 0.5;
-        const cx = dirX * mid + outX * foulOffset;
-        const cz = dirZ * mid + outZ * foulOffset;
-        const netMesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h, Math.max(4, Math.round(len / 2)), 4), sideNetMat);
-        netMesh.position.set(cx, (y0 + y1) * 0.5, cz);
-        netMesh.rotation.y = rotY;
-        g.add(netMesh);
+        if (s1 - s0 <= 0.2 || h <= 0.15) return;
+        for (const { cx, cz, len, yaw } of wallPieces(s0, s1)) {
+          const geo = new THREE.PlaneGeometry(len, h, look ? 1 : Math.max(4, Math.round(len / 2)), look ? 1 : 4);
+          if (look) {
+            const uv = geo.getAttribute('uv');
+            for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * len) / NET_TILE_M, (uv.getY(i) * h) / NET_TILE_M);
+          }
+          const netMesh = new THREE.Mesh(geo, sideNetMat);
+          netMesh.position.set(cx, (y0 + y1) * 0.5, cz);
+          netMesh.rotation.y = yaw;
+          g.add(netMesh);
+        }
       };
 
       if (hasDugout && netEndS > dugoutStartS) {
@@ -1838,7 +1976,8 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
       for (let sp = startDist; sp <= netEndS + 0.05; sp += 5.5) {
         const clampedS = Math.min(netEndS, sp);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, netTopY, 6), postMat);
-        post.position.set(dirX * clampedS + outX * (foulOffset + 0.06), netTopY * 0.5, dirZ * clampedS + outZ * (foulOffset + 0.06));
+        const postP = foulWallAt(bm, sign, clampedS) + 0.06;
+        post.position.set(dirX * clampedS + outX * postP, netTopY * 0.5, dirZ * clampedS + outZ * postP);
         g.add(post);
       }
     }
@@ -2490,9 +2629,7 @@ export function initMatch3D(
   }
 
   /** 土の上を走っているか（土煙を出す範囲） */
-  function isOnInfieldDirt(x: number, z: number): boolean {
-    return Math.hypot(x / 1.08, z + 18.5) < 23 || Math.hypot(x, z) < 4.2;
-  }
+  const isOnInfieldDirt = (x: number, z: number) => isOnDirt(currentStadiumSpec, x, z);
 
   // 打球着地予測マーカー（ネオンリング）
   const ringGeo = new THREE.RingGeometry(0.7, 0.95, 32);
@@ -2562,6 +2699,7 @@ export function initMatch3D(
   // 観客席：席と画角は固定で、首だけ振って打球を追う
   let seatView: CameraPlacement | null = null;
   let seatGaze: { yaw: number; pitch: number } | null = null;
+  let freeCamera: THREE.PerspectiveCamera | null = null;
 
   function updateSpectator(dtSec: number) {
     if (currentInPlayCameraStyle !== 'SPECTATOR' || !seatView || !isGameViewMode()) {
@@ -2808,7 +2946,7 @@ export function initMatch3D(
   }
 
   function updateFirstPerson(dtSec: number) {
-    const active = currentInPlayCameraStyle === 'FIRST_PERSON' && isGameViewMode();
+    const active = currentInPlayCameraStyle === 'FIRST_PERSON' && isGameViewMode() && !freeCamera;
     if (!active) {
       showHiddenHead();
       gazeReady = false;
@@ -3149,7 +3287,7 @@ export function initMatch3D(
       scaleBallForView();
     }
     camera.lookAt(cameraTarget);
-    renderer.render(scene, camera);
+    renderer.render(scene, freeCamera ?? camera);
   }
   animate();
 
@@ -5299,6 +5437,9 @@ export function initMatch3D(
     setDefenseShift,
     setStadium,
     setScoreboard,
+    setFreeCamera: (cam: THREE.PerspectiveCamera | null) => {
+      freeCamera = cam;
+    },
     getStadium: () => currentStadiumSpec,
     playCustomBattedBallTest,
     playRunnerFormPreview,

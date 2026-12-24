@@ -1,9 +1,14 @@
 import {
   computeStadiumBoundaryMetrics,
   fenceDistance,
+  fenceHeightAt,
+  foulWallAt,
+  foulWallNormal,
   getSideFenceTotalHeightAtS,
   type StadiumSpec,
 } from '../render/stadium';
+import { isOnDirt } from '../render/groundShape';
+import { standFloorAt } from '../render/standShape';
 
 export interface BattedBallSimInput {
   /** 打球初速 (km/h) */
@@ -69,19 +74,6 @@ const GRAVITY = 9.81;
 const BALL_RADIUS = 0.0375;
 
 /**
- * 座標が内野土エリアかどうかを判定する（土と外野芝で反発・転がり摩擦を分離するため）。
- * 実寸の内野土は本塁(0,0)〜約(0, -18)中心の楕円（外縁が本塁から約40〜42m付近）。
- */
-export function isOnInfieldDirt(x: number, z: number): boolean {
-  // ホーム周辺ダートサークル
-  if (Math.hypot(x, z - 0.2) <= 4.3) return true;
-  // 内野楕円ダート（中心 (0, -18.5)、X半径 24.8m、Z半径 23.0m）
-  const dx = x / 24.8;
-  const dz = (z + 18.5) / 23.0;
-  return dx * dx + dz * dz <= 1.0;
-}
-
-/**
  * リアルな3D野球打球物理シミュレータ（重力・空気抵抗・マグヌス揚力・土/芝の反発摩擦・フェンス衝突）。
  * Three.js座標系: +X 一塁側, +Y 上空, -Z センター奥。
  */
@@ -128,9 +120,6 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
   let firstWallOrStandTimeSec = Infinity;
   const isFoulDirection = Math.abs(input.sprayAngleDeg) > 45.0;
   const metrics = computeStadiumBoundaryMetrics(input.stadium);
-  const totalOutfieldWallH = input.stadium.isPrison
-    ? Math.max(20.0, metrics.fenceHeight)
-    : metrics.fenceHeight + metrics.outfieldNetHeight;
 
   let enteredOutfieldStands = false;
   let enteredFoulStands = false;
@@ -186,6 +175,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           const spanR = Math.max(1e-4, radialDist - prevRadial);
           const alpha = Math.max(0, Math.min(1, (localFenceDist - prevRadial) / spanR));
           const yAtFence = prevY + (y - prevY) * alpha;
+          const localFenceH = fenceHeightAt(input.stadium, clampedPhi);
+          const totalOutfieldWallH = input.stadium.isPrison ? Math.max(20.0, localFenceH) : localFenceH + metrics.outfieldNetHeight;
           const isFairPoleAngle = !isFoulDirection && Math.abs(curPhi) <= Math.PI / 4 + 0.018;
 
           if (yAtFence > totalOutfieldWallH) {
@@ -195,8 +186,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
             } else {
               enteredOutfieldStands = true;
             }
-          } else if (yAtFence > metrics.fenceHeight) {
-            // 外野フェンス上の防球金網ネットに直撃：網がたわんでエネルギーを吸収し手前へポトリと落下
+          } else if (yAtFence > Math.min(localFenceH, input.stadium.fenceSolid ?? Infinity)) {
+            // 外野フェンス上の防球金網ネット（またはフェンス上側の網）に直撃：網がたわんでエネルギーを吸収し手前へポトリと落下
             if (isFairPoleAngle) hitFenceWall = true;
             wallBouncedOnce = true;
             const nx = x / radialDist;
@@ -236,7 +227,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
       // -------------------------------------------------------------------
       // B. 一・三塁ファウル側壁 ＆ 内野防球ネット衝突判定
       // -------------------------------------------------------------------
-      const signX = x < 0 ? -1 : 1;
+      const signX: -1 | 1 = x < 0 ? -1 : 1;
       const absX = Math.abs(x);
       const sLine = (absX - z) * Math.SQRT1_2;
       const pFoul = (absX + z) * Math.SQRT1_2;
@@ -249,10 +240,12 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
         !enteredBackstopStands &&
         sLine >= metrics.sideWallStartS - 0.5 &&
         sLine <= sideEndS + 0.8 &&
-        pFoul >= metrics.foulWallOffset
+        pFoul >= foulWallAt(metrics, signX, sLine)
       ) {
-        const prevP = (Math.abs(prevX) + prevZ) * Math.SQRT1_2;
-        const alpha = Math.max(0, Math.min(1, (metrics.foulWallOffset - prevP) / Math.max(1e-4, pFoul - prevP)));
+        // 壁からの距離（内側が負）が 0 になる瞬間を求める
+        const prevGap = (Math.abs(prevX) + prevZ) * Math.SQRT1_2 - foulWallAt(metrics, signX, (Math.abs(prevX) - prevZ) * Math.SQRT1_2);
+        const gap = pFoul - foulWallAt(metrics, signX, sLine);
+        const alpha = Math.max(0, Math.min(1, -prevGap / Math.max(1e-4, gap - prevGap)));
         const yAtSide = prevY + (y - prevY) * alpha;
         const sAtSide = ((Math.abs(prevX) - prevZ) * Math.SQRT1_2) * (1 - alpha) + sLine * alpha;
         const sideH = getSideFenceTotalHeightAtS(input.stadium, sAtSide);
@@ -261,9 +254,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           // 側壁・防球ネットを越えて一・三塁内野スタンド／アルプス席へ飛び込み！
           enteredFoulStands = true;
         } else {
-          // 外向き法線 n = (signX / √2, +1 / √2)
-          const nx = signX * Math.SQRT1_2;
-          const nz = Math.SQRT1_2;
+          const { x: nx, z: nz } = foulWallNormal(metrics, signX, sAtSide);
           const dotOut = vx * nx + vz * nz;
           if (yAtSide > sideH.solidHeight) {
             // 内野防球金網ネットに直撃：勢いを吸収してファウルゾーンへ落下
@@ -284,7 +275,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
             vz *= 0.78;
             vy *= 0.58;
           }
-          const clampedP = metrics.foulWallOffset - 0.18;
+          const clampedP = foulWallAt(metrics, signX, sAtSide) - 0.18;
           x = signX * (sAtSide + clampedP) * Math.SQRT1_2;
           z = (-sAtSide + clampedP) * Math.SQRT1_2;
           y = Math.max(BALL_RADIUS, yAtSide);
@@ -365,7 +356,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
             ? BALL_RADIUS
             : metrics.fenceHeight + 0.15 + Math.max(0, Math.min(22, radialDist - fDist)) * (8.4 / 18.5);
         } else if (enteredFoulStands) {
-          const depthP = Math.max(0, pFoul - metrics.foulWallOffset);
+          const depthP = Math.max(0, pFoul - foulWallAt(metrics, signX, sLine));
           standFloorY = input.stadium.isSchoolGround
             ? Math.min(4.2, 0.2 + depthP * 0.35)
             : 1.45 + Math.min(26.0, depthP) * 0.65;
@@ -373,6 +364,12 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           const depthBs = Math.max(0, radialDist - metrics.backstopRadius);
           standFloorY = 3.5 + Math.min(30.0, depthBs) * (3.6 / 4.4);
         }
+
+        // 球場ごとの客席は、描いているのと同じ斜面に落とす
+        const shownFloor = standFloorAt(
+          input.stadium, clearedFenceHR || enteredOutfieldStands ? 'OUT' : enteredFoulStands ? 'SIDE' : 'BACK', x, z,
+        );
+        if (shownFloor !== null) standFloorY = shownFloor + BALL_RADIUS;
 
         if (y <= standFloorY && vy < 0) {
           y = standFloorY;
@@ -394,11 +391,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
       } else if (y <= BALL_RADIUS && vy < 0) {
         // 通常のフィールド内着地・バウンド判定
         y = BALL_RADIUS;
-        const inInfieldArea = isOnInfieldDirt(x, z);
-        const surfType = input.stadium.infieldSurface ?? 'DIRT';
-        const nearHomeOrMoundCutout = Math.hypot(x, z - 0.2) <= 4.3 || Math.hypot(x, z + 18.44) <= 3.0;
-        const onDirt = surfType === 'DIRT' ? inInfieldArea : nearHomeOrMoundCutout;
-        const onArtificialTurf = surfType === 'ARTIFICIAL_TURF';
+        const onDirt = isOnDirt(input.stadium, x, z);
+        const onArtificialTurf = input.stadium.infieldSurface === 'ARTIFICIAL_TURF';
         const surface: 'DIRT' | 'GRASS' = onDirt ? 'DIRT' : 'GRASS';
 
         if (firstImpactTimeSec < 0) {
@@ -424,11 +418,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
       }
     } else {
       // 転がりフェーズ（地面摩擦 ＋ 外野フェンス・ファウル側壁・バックネット壁での確実な反射）
-      const inInfieldArea = isOnInfieldDirt(x, z);
-      const surfType = input.stadium.infieldSurface ?? 'DIRT';
-      const nearHomeOrMoundCutout = Math.hypot(x, z - 0.2) <= 4.3 || Math.hypot(x, z + 18.44) <= 3.0;
-      const onDirt = surfType === 'DIRT' ? inInfieldArea : nearHomeOrMoundCutout;
-      const onArtificialTurf = surfType === 'ARTIFICIAL_TURF';
+      const onDirt = isOnDirt(input.stadium, x, z);
+      const onArtificialTurf = input.stadium.infieldSurface === 'ARTIFICIAL_TURF';
       const decel = onDirt ? 3.8 : onArtificialTurf ? 3.3 : 4.6;
       const hSpeed = Math.hypot(vx, vz);
       if (hSpeed <= 0.45) {
@@ -468,14 +459,13 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
       }
 
       // 2) 転がり中の一・三塁ファウル側壁反射
-      const signX = x < 0 ? -1 : 1;
+      const signX: -1 | 1 = x < 0 ? -1 : 1;
       const absX = Math.abs(x);
       const sLine = (absX - z) * Math.SQRT1_2;
       const pFoul = (absX + z) * Math.SQRT1_2;
       const sideEndS = signX < 0 ? metrics.leftSideWallEndS : metrics.rightSideWallEndS;
-      if (sLine >= metrics.sideWallStartS - 0.5 && sLine <= sideEndS + 0.8 && pFoul >= metrics.foulWallOffset) {
-        const nx = signX * Math.SQRT1_2;
-        const nz = Math.SQRT1_2;
+      if (sLine >= metrics.sideWallStartS - 0.5 && sLine <= sideEndS + 0.8 && pFoul >= foulWallAt(metrics, signX, sLine)) {
+        const { x: nx, z: nz } = foulWallNormal(metrics, signX, sLine);
         const dotOut = vx * nx + vz * nz;
         if (dotOut > 0) {
           vx -= 1.45 * dotOut * nx;
@@ -483,7 +473,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           vx *= 0.65;
           vz *= 0.65;
         }
-        const clampedP = metrics.foulWallOffset - 0.16;
+        const clampedP = foulWallAt(metrics, signX, sLine) - 0.16;
         x = signX * (sLine + clampedP) * Math.SQRT1_2;
         z = (-sLine + clampedP) * Math.SQRT1_2;
       }

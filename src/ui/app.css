@@ -1281,6 +1281,74 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
   background: #ef4444;
 }
 
+/* 球場を見るモード */
+.dev-stadium-viewer-btn {
+  padding: 9px;
+  border: 1px solid #34d399;
+  border-radius: 6px;
+  background: #047857;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.dev-stadium-viewer-btn:hover { background: #059669; }
+.stadium-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 500;
+  background: #0b1220;
+  overflow: hidden;
+  user-select: none;
+}
+.sv-canvas { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.sv-canvas:active { cursor: grabbing; }
+.sv-canvas canvas { display: block; }
+.sv-top, .sv-bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.sv-top { top: 12px; }
+.sv-bottom { bottom: 12px; }
+.sv-top > *, .sv-bottom > button { pointer-events: auto; }
+.stadium-viewer button, .stadium-viewer select, .sv-info, .sv-hint, .sv-note {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f1f5f9;
+  font-size: 13px;
+  font-weight: 700;
+}
+.stadium-viewer button { cursor: pointer; }
+.stadium-viewer button:hover { background: #1e3a5f; }
+.stadium-viewer button.on { background: #0369a1; border-color: #7dd3fc; }
+.stadium-viewer select { max-width: 380px; }
+.sv-info { display: flex; align-items: center; font-weight: 600; }
+.sv-close { margin-left: auto; }
+.sv-gap { flex: 1; }
+.sv-hint, .sv-note {
+  position: absolute;
+  left: 12px;
+  bottom: 56px;
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.sv-note { bottom: 88px; max-width: min(560px, 70%); padding: 4px 12px; }
+.sv-note[hidden] { display: none; }
+
 /* 開発用モーダル内：球種・弾道テストセクション */
 .dev-section-title {
   color: #cbd5e1;

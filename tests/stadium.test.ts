@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
+import { VENUES } from '../src/render/stadiumVenues';
 import { simulateBattedBall } from '../src/core/battedBallPhysics';
 import {
   DISTRICT_PREFECTURES,
@@ -175,8 +176,8 @@ describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
     }
 
     const catalog = getAllStadiumCatalog();
-    // 練習・レア(7) + 全国(2) + 北北海道(1) + 47都道府県×2(94) = 104
-    expect(catalog.length).toBe(104);
+    // 練習・レア(7) + 全国(2) + 北北海道(1) + 47都道府県×2(94) = 104、ほかに予選で使われた球場
+    expect(catalog.length).toBe(104 + VENUES.length);
     expect(PREFECTURE_STADIUMS['神奈川県'].main.fenceHeight).toBe(5.0);
     expect(PREFECTURE_STADIUMS['北海道'].main.backstopDistanceMeters).toBe(15.18);
     expect(STADIUMS.koshien.fenceHeight).toBe(2.6);

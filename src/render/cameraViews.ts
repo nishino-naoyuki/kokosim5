@@ -1,4 +1,6 @@
-import { computeStadiumBoundaryMetrics, fenceDistance, BASE_DISTANCE, MOUND_DISTANCE, type StadiumSpec } from './stadium';
+import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, BASE_DISTANCE, MOUND_DISTANCE, type StadiumSpec } from './stadium';
+import { getStadiumLook } from './stadiumLook';
+import { backStandY, outStandY, sideStandY } from './standShape';
 import type { Vec3Like } from './broadcastCamera';
 
 /**
@@ -99,17 +101,20 @@ const EYE_ABOVE_SEAT_M = 1.35;
 /** 席の位置（スタンドの斜面の上に座った人の目の高さ） */
 export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Vec3Like {
   const bm = computeStadiumBoundaryMetrics(spec);
+  const look = getStadiumLook(spec);
   if (seat === 'BACKNET') {
     const d = 6.0;
-    return { x: 0, y: 3.45 + (d - 0.25) * 0.695 + EYE_ABOVE_SEAT_M, z: bm.backstopRadius + d };
+    return { x: 0, y: (look ? backStandY(bm, look, d) : 3.45 + (d - 0.25) * 0.695) + EYE_ABOVE_SEAT_M, z: bm.backstopRadius + d };
   }
   if (seat === 'FIRST_BASE' || seat === 'THIRD_BASE') {
     const sign = seat === 'FIRST_BASE' ? 1 : -1;
     // ファウルグラウンドが狭い球場では、内野全体が見える高さまで上の段に座る
     const d = Math.min(spec.isSchoolGround ? 9.5 : 15, Math.max(8.5, 26 - bm.foulWallOffset));
     const s = 27;
-    const p = bm.foulWallOffset + d;
-    const slopeY = spec.isSchoolGround ? 4.2 + (d - 2.8) * 0.34 : 1.45 + d * 0.64 + 0.55;
+    const p = foulWallAt(bm, sign, s) + d;
+    const slopeY = look
+      ? sideStandY(spec, bm, look, sign, (s - bm.sideWallStartS) / ((sign < 0 ? bm.leftSideWallEndS : bm.rightSideWallEndS) - bm.sideWallStartS), d)
+      : spec.isSchoolGround ? 4.2 + (d - 2.8) * 0.34 : 1.45 + d * 0.64 + 0.55;
     return {
       x: (sign * (s + p)) / Math.SQRT2,
       y: Math.max(slopeY, 6.2) + EYE_ABOVE_SEAT_M,
@@ -117,12 +122,12 @@ export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Ve
     };
   }
   // 中堅は、正面のバックスクリーンを避けて少しレフト寄りに座る
-  const phi = (seat === 'RIGHT' ? 27 : seat === 'LEFT' ? -27 : -9.5) * DEG;
+  const phi = (seat === 'RIGHT' ? 27 : seat === 'LEFT' ? -27 : -10.5) * DEG;
   const d = 6.0;
   const r = fenceDistance(spec, phi) + d;
   return {
     x: r * Math.sin(phi),
-    y: Math.max(7.5, spec.fenceHeight + 0.15 + (d - 0.35) * 0.448 + EYE_ABOVE_SEAT_M),
+    y: Math.max(7.5, (look ? outStandY(spec, look, d) : spec.fenceHeight + 0.15 + (d - 0.35) * 0.448) + EYE_ABOVE_SEAT_M),
     z: -r * Math.cos(phi),
   };
 }

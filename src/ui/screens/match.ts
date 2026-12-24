@@ -48,6 +48,7 @@ import { actions, closeModal, go, openModal, registerActions, requestRender, she
 import { esc, HAND, POS_LONG } from '../format';
 import { calloutOverlay, type CalloutKind } from '../CalloutOverlay';
 import { describePlayCallout } from '../playCallout';
+import { isStadiumViewerOpen, openStadiumViewer } from '../stadiumViewer';
 
 export type MatchScreenState = 'PRE_ORDER' | 'LIVE_3D' | 'RESULT';
 
@@ -234,7 +235,7 @@ const DEV_STADIUM_CHOICES: { key: string; shortLabel: string; spec: StadiumSpec 
   { key: 'practiceB', shortLabel: '練習B (85/118)', spec: PRACTICE_STADIUMS.practiceB },
   { key: 'schoolGround', shortLabel: '学校G (88/116)', spec: PRACTICE_STADIUMS.schoolGround },
   { key: 'koshien', shortLabel: '甲子園 (95/118)', spec: STADIUMS.koshien },
-  { key: 'jingu', shortLabel: '神宮 (91.9/120)', spec: STADIUMS.jingu },
+  { key: 'jingu', shortLabel: '神宮 (97.5/120)', spec: STADIUMS.jingu },
   { key: 'rareWeird', shortLabel: '変形 (L100/R70)', spec: PRACTICE_STADIUMS.rareWeird },
   { key: 'rarePrison', shortLabel: '狭高塀 (70/100)', spec: PRACTICE_STADIUMS.rarePrison },
   { key: 'rareDeep', shortLabel: '広大 (120/126)', spec: PRACTICE_STADIUMS.rareDeep },
@@ -1079,6 +1080,15 @@ function toJapaneseScoreTile(outcome: string): { label: string; isRed: boolean }
 }
 
 /** 球場のスコアボードに出す内容（まだ始まっていない攻撃は空欄） */
+/** 守備番号と名字。打順の並び */
+function stadiumLineup(t: LiveMatchState['teamA']): NonNullable<ScoreboardData['lineupA']> {
+  const NUMBER: Record<string, string> = { P: '1', C: '2', '1B': '3', '2B': '4', '3B': '5', SS: '6', LF: '7', CF: '8', RF: '9' };
+  return {
+    batters: t.lineup.slice(0, 9).map((p, i) => ({ pos: NUMBER[t.lineupPositions[i]] ?? 'D', name: p.name.family })),
+    current: t.currentBatterIndex % Math.max(1, t.lineup.length),
+  };
+}
+
 function stadiumScoreboardData(m: LiveMatchState): ScoreboardData {
   const line = (runs: number[], bottom: boolean) =>
     runs.map((v, i) => {
@@ -1088,6 +1098,7 @@ function stadiumScoreboardData(m: LiveMatchState): ScoreboardData {
   const sum = (runs: number[]) => runs.reduce((a, v) => a + Math.max(0, v), 0);
   return {
     nameA: m.teamA.name, nameB: m.teamB.name, lineA: line(m.lineScoreA, false), lineB: line(m.lineScoreB, true),
+    lineupA: stadiumLineup(m.teamA), lineupB: stadiumLineup(m.teamB), batting: m.isBottom ? 'B' : 'A',
     totalA: sum(m.lineScoreA), totalB: sum(m.lineScoreB), balls: m.balls, strikes: m.strikes, outs: m.outs,
   };
 }
@@ -2256,6 +2267,8 @@ export function renderMatchScreen(): string {
           </button>
         </div>
 
+        <button class="dev-stadium-viewer-btn" data-act="open-stadium-viewer">🏟️ 球場を見る（全球場を選んで見て回る）</button>
+
         <!-- 投球モーション緩急（生体力学リアル化）切替トグル（安全弁） -->
         <div style="background:${isRealisticPitchEasingActive ? 'rgba(16,185,129,0.12)' : 'rgba(148,163,184,0.12)'};border:1.5px solid ${isRealisticPitchEasingActive ? '#10b981' : '#64748b'};padding:6px 10px;border-radius:6px;display:flex;align-items:center;justify-content:space-between">
           <div style="display:flex;flex-direction:column">
@@ -3238,7 +3251,8 @@ function applyDemoUniformPreset() {
 
 /** 3Dキャンバスの初期化マウント（既存の3Dシーンがあれば破棄せずDOM再接続で高速＆アニメ継続） */
 export function mountMatch3D(): void {
-  if (matchScreenState !== 'LIVE_3D') return;
+  // 球場を見ている間は3D画面を貸し出している。閉じたときに描き直して戻す
+  if (matchScreenState !== 'LIVE_3D' || isStadiumViewerOpen()) return;
 
   const container = document.getElementById('match-canvas-host');
   if (!container || !activeMatch) return;
@@ -3865,6 +3879,20 @@ registerActions({
     }
     requestRender();
     toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（甲子園効果音）');
+  },
+
+  'open-stadium-viewer': () => {
+    if (!match3d) return;
+    if (isAnimating) {
+      toast('プレーが終わってから開いてください');
+      return;
+    }
+    if (autoPlayTimer !== null) {
+      clearInterval(autoPlayTimer);
+      autoPlayTimer = null;
+    }
+    if (isFormEditorOpen) actions['toggle-form-editor'](document.body, new Event('click'));
+    openStadiumViewer(match3d, requestRender);
   },
 
   'toggle-form-editor': () => {

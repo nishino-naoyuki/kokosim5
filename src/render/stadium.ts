@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { Rng } from '../core/rng';
+import { DEFAULT_FOUL_BEND, DEFAULT_POLE_GAP, GROUND_PROFILES } from './groundProfile';
+import { getStadiumLook } from './stadiumLook';
+import { VENUES } from './stadiumVenues';
 
 export type InfieldSurfaceType = 'DIRT' | 'NATURAL_GRASS' | 'ARTIFICIAL_TURF';
 export type StadiumAreaSize = 'WIDE' | 'NORMAL' | 'NARROW';
@@ -17,6 +20,10 @@ export interface StadiumSpec {
   center: number;
   /** 外野フェンス高 m */
   fenceHeight: number;
+  /** 場所で高さが違うとき [左翼, 中堅, 右翼] m。fenceHeight は客席の始まる高さ（いちばん高い所） */
+  fenceHeights?: [number, number, number];
+  /** 上側が網になっているフェンスの、下のラバーの高さ m。省略時は全面ラバー */
+  fenceSolid?: number;
   /** 左右非対称時の左翼距離 m */
   leftFoulLine?: number;
   /** 左右非対称時の右翼距離 m */
@@ -41,6 +48,13 @@ export interface StadiumSpec {
   backstopDepthSize?: StadiumAreaSize;
   /** キャッチャー〜バックネットまでの基準距離 (m) */
   backstopDistanceMeters?: number;
+  /**
+   * 外野フェンスの曲線。[方角（度。左翼線 -45、中堅 0、右翼線 45）, 本塁からの距離 m] の並び。
+   * 両翼と中堅は書かなくてよい。省略時は、両翼と中堅を通る円弧に近い標準の曲線
+   */
+  fenceCurve?: [number, number][];
+  /** 収容人数 */
+  capacity?: number;
   /** 特徴・解説メモ */
   note?: string;
 }
@@ -54,11 +68,50 @@ export function toThree(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x, z, -y);
 }
 
+/** 点の間を、行き過ぎのない3次曲線でつなぐための傾き（単調3次補間） */
+function curveSlopes(p: [number, number][]): number[] {
+  const n = p.length;
+  const h = p.slice(1).map((q, i) => q[0] - p[i][0]);
+  const d = p.slice(1).map((q, i) => (q[1] - p[i][1]) / h[i]);
+  const m = new Array<number>(n).fill(0);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) continue;
+    const [a, b] = [2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]];
+    m[i] = (a + b) / (a / d[i - 1] + b / d[i]);
+  }
+  return m;
+}
+
+const curveCache = new WeakMap<[number, number][], Map<string, { p: [number, number][]; m: number[] }>>();
+
+function measuredFence(spec: StadiumSpec, curve: [number, number][], deg: number): number {
+  const [left, right] = [spec.leftFoulLine ?? spec.foulLine, spec.rightFoulLine ?? spec.foulLine];
+  const key = `${left}/${spec.center}/${right}`;
+  let bySize = curveCache.get(curve);
+  if (!bySize) curveCache.set(curve, (bySize = new Map()));
+  let c = bySize.get(key);
+  if (!c) {
+    const p = ([[-45, left], [0, spec.center], [45, right], ...curve] as [number, number][]).sort((a, b) => a[0] - b[0]);
+    bySize.set(key, (c = { p, m: curveSlopes(p) }));
+  }
+  const { p, m } = c;
+  let i = 0;
+  while (i < p.length - 2 && deg > p[i + 1][0]) i++;
+  const h = p[i + 1][0] - p[i][0];
+  const t = Math.max(0, Math.min(1, (deg - p[i][0]) / h));
+  const [t2, t3] = [t * t, t * t * t];
+  return (2 * t3 - 3 * t2 + 1) * p[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * p[i + 1][1] + (t3 - t2) * h * m[i + 1];
+}
+
 /**
  * フェアグラウンドの角度 φ（-45°〜+45°）におけるフェンスまでの距離。
+ * 左中間・右中間のふくらみを測ってある球場はその曲線を、ほかは円弧に近い標準の曲線を使う。
  * 左右非対称球場（ヘンテコ球場など）にも完全対応。
  */
 export function fenceDistance(spec: StadiumSpec, phiRad: number): number {
+  if (spec.fenceCurve) return measuredFence(spec, spec.fenceCurve, (phiRad * 180) / Math.PI);
   const left = spec.leftFoulLine ?? spec.foulLine;
   const right = spec.rightFoulLine ?? spec.foulLine;
   // phiRad: -PI/4 (Left line) 〜 0 (Center) 〜 +PI/4 (Right line)
@@ -214,7 +267,6 @@ const DIRT_ANTUCA = 0x9b4d32;       // 赤茶アンツーカー系土
 const FENCE_GREEN_DEEP = 0x14532d;  // 濃緑（甲子園・ほっともっと等）
 const FENCE_GREEN = 0x166534;       // 標準グリーン
 const FENCE_GREEN_DARK = 0x0f3d26;  // ダークグリーン（ZOZO等）
-const FENCE_DARK_GRAY = 0x2b323c;   // ダークグレー（エスコン）
 const FENCE_BLUE = 0x1d4ed8;        // ブルー（神宮・横浜・こまち・水戸等）
 const FENCE_BLUE_DARK = 0x1e40af;   // 濃青（新潟ECO・沖縄那覇）
 const FENCE_NAVY = 0x1e293b;        // 濃紺（山日YBS）
@@ -234,13 +286,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   北海道: {
     main: {
       name: 'エスコンフィールドHOKKAIDO',
-      foulLine: 100.0, center: 122.0, fenceHeight: 2.8, kind: 'OFFICIAL',
-      fenceColor: FENCE_DARK_GRAY, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_ANTUCA,
+      capacity: 35000,
+      foulLine: 97.0, center: 121.0, leftFoulLine: 97.0, rightFoulLine: 99.0, fenceHeight: 2.8, kind: 'OFFICIAL',
+      fenceColor: 0x24282b, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '天然芝（緑）＋赤褐色土', foulTerritorySize: 'NARROW', backstopDepthSize: 'NARROW', backstopDistanceMeters: 15.18,
       note: '天然芝＆約15.18mの極狭バックネット・左右非対称構造。',
     },
     sub: {
       name: '札幌市円山球場',
+      capacity: 25000,
       foulLine: 98.0, center: 117.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -249,12 +303,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   青森県: {
     main: {
       name: '弘前市運動公園はるか夢球場',
+      capacity: 15050,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑・アンツーカー色）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
+      fenceCurve: [[-29, 105], [-18, 110], [-7, 118]],
     },
     sub: {
       name: '青森県営野球場',
+      capacity: 21016,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -263,6 +320,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   岩手県: {
     main: {
       name: 'きたぎんボールパーク',
+      capacity: 20000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_PURPLE, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '人工芝（緑）＋黒土混合土', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -270,6 +328,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
     },
     sub: {
       name: '花巻球場',
+      capacity: 12000,
       foulLine: 97.6, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -278,6 +337,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   秋田県: {
     main: {
       name: 'こまちスタジアム',
+      capacity: 25000,
       foulLine: 98.5, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_BLUE, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_LIGHT,
       infieldSurfaceLabel: '土（クレー舗装・茶〜明茶）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -285,6 +345,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
     },
     sub: {
       name: 'さきがけ八橋球場',
+      capacity: 16421,
       foulLine: 92.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -293,6 +354,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   山形県: {
     main: {
       name: 'ヤマリョースタジアム山形',
+      capacity: 25000,
       foulLine: 91.4, center: 120.0, fenceHeight: 2.5, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -308,13 +370,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   宮城県: {
     main: {
       name: '楽天モバイルパーク宮城',
+      capacity: 31272,
       foulLine: 100.1, center: 122.0, fenceHeight: 2.0, kind: 'OFFICIAL',
-      fenceColor: FENCE_GREEN_DEEP, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_BLACK,
+      fenceColor: 0x1c4a3e, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '天然芝（緑）＋黒土', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.3,
-      note: '2026年改修後2.0m（一部1.8m）フェンス。全面天然芝。',
+      note: '2026年改修後2.0m（一部1.8m）フェンス・左中間110m／右中間112m。全面天然芝。',
+      fenceCurve: [[-33, 104.5], [-22.5, 110], [-13, 117], [13, 118], [22.5, 112], [33, 105.5]],
     },
     sub: {
       name: '仙台市民球場',
+      capacity: 10000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -323,12 +388,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   福島県: {
     main: {
       name: 'ヨークいわきスタジアム',
+      capacity: 30000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_LIGHT,
       infieldSurfaceLabel: '土（クレー舗装・明茶）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 19.5,
     },
     sub: {
       name: '福島県営あづま球場',
+      capacity: 30000,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -339,12 +406,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   茨城県: {
     main: {
       name: 'ノーブルホームスタジアム水戸',
+      capacity: 20000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_BLUE, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土・クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: 'J:COMスタジアム土浦',
+      capacity: 13240,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -353,12 +422,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   栃木県: {
     main: {
       name: 'エイジェックスタジアム',
+      capacity: 24000,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.5, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: '清原球場',
+      capacity: 30000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -367,12 +438,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   群馬県: {
     main: {
       name: '上毛新聞敷島球場',
+      capacity: 20934,
       foulLine: 98.6, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（深めの黒土・クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '高崎市城南球場',
+      capacity: 12000,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -381,13 +454,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   埼玉県: {
     main: {
       name: '埼玉県営大宮公園野球場',
+      capacity: 20500,
       foulLine: 99.0, center: 122.0, fenceHeight: 4.8, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土・クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
       note: '外野フェンス高4.8mの高壁地方球場。',
+      fenceCurve: [[-26, 105], [-18, 112], [15, 119], [29, 110]],
     },
     sub: {
       name: '上尾市民球場',
+      capacity: 5500,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -396,12 +472,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   千葉県: {
     main: {
       name: 'ZOZOマリンスタジアム',
+      capacity: 29645,
       foulLine: 99.5, center: 122.0, fenceHeight: 3.3, kind: 'OFFICIAL',
-      fenceColor: FENCE_GREEN_DARK, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
+      fenceColor: 0x1d3c6b, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑・アンツーカー色）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 19.0,
+      fenceCurve: [[-22.5, 112.3], [22.5, 112.3]],
     },
     sub: {
       name: 'ゼットエーボールパーク',
+      capacity: 9800,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -410,13 +489,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   東京都: {
     main: {
       name: '明治神宮野球場',
-      foulLine: 91.9, center: 120.0, fenceHeight: 3.3, kind: 'OFFICIAL',
-      fenceColor: FENCE_BLUE, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
+      capacity: 29943,
+      foulLine: 97.5, center: 120.0, fenceHeight: 3.3, kind: 'OFFICIAL',
+      fenceSolid: 1.8, fenceColor: 0x1d468c, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑＋赤土アンツーカー色）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
       note: '東・西東京決勝＆明治神宮大会の舞台。ラバー1.8m＋網1.5m。',
+      fenceCurve: [[-22.5, 112.3], [22.5, 112.3]],
     },
     sub: {
       name: 'スリーボンドスタジアム八王子',
+      capacity: 11289,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -425,13 +507,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   神奈川県: {
     main: {
       name: '横浜スタジアム',
+      capacity: 35250,
       foulLine: 94.2, center: 118.0, fenceHeight: 5.0, kind: 'OFFICIAL',
-      fenceColor: FENCE_BLUE, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
+      fenceSolid: 3, fenceColor: 0x1f3f80, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑ストライプ＋アンツーカー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 23.8,
       note: '横浜ブルーの5.0mフェンス＆広大な約23.8mバックネット。',
+      fenceCurve: [[-22.5, 111.4], [22.5, 111.4]],
     },
     sub: {
       name: 'サーティーフォー保土ケ谷球場',
+      capacity: 14817,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 19.0,
@@ -440,6 +525,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   山梨県: {
     main: {
       name: '山日YBS球場',
+      capacity: 19955,
       foulLine: 95.0, center: 122.0, fenceHeight: 2.5, kind: 'OFFICIAL',
       fenceColor: FENCE_NAVY, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（混合土・クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -456,12 +542,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   新潟県: {
     main: {
       name: 'HARD OFF ECOスタジアム新潟',
+      capacity: 30000,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.1, kind: 'OFFICIAL',
       fenceColor: FENCE_BLUE_DARK, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑・警告ゾーン赤）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '三条パール金属スタジアム',
+      capacity: 14800,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -470,12 +558,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   長野県: {
     main: {
       name: 'セキスイハイム松本スタジアム',
+      capacity: 25000,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: '長野オリンピックスタジアム',
+      capacity: 30000,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -484,12 +574,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   富山県: {
     main: {
       name: '富山市民球場アルペンスタジアム',
+      capacity: 30003,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.5, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（全面ロングパイル緑）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '高岡市営城光寺野球場',
+      capacity: 8600,
       foulLine: 92.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -498,12 +590,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   石川県: {
     main: {
       name: '石川県立野球場',
+      capacity: 17126,
       foulLine: 91.4, center: 122.0, fenceHeight: 3.15, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー舗装・黒土混合〜茶）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: '弁慶スタジアム',
+      capacity: 6000,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -512,6 +606,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   福井県: {
     main: {
       name: 'セーレン・ドリームスタジアム',
+      capacity: 22000,
       foulLine: 91.4, center: 122.0, fenceHeight: 1.85, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -527,12 +622,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   静岡県: {
     main: {
       name: '静岡草薙球場',
+      capacity: 21656,
       foulLine: 91.4, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN_DARK, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー舗装・黒土混合/茶）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 21.0,
+      fenceCurve: [[-27, 105], [-22, 111], [22, 111], [27, 105]],
     },
     sub: {
       name: '浜松球場',
+      capacity: 26000,
       foulLine: 91.4, center: 118.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -541,12 +639,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   愛知県: {
     main: {
       name: '岡崎レッドダイヤモンドスタジアム',
-      foulLine: 98.0, center: 122.0, fenceHeight: 2.8, kind: 'OFFICIAL',
+      capacity: 20000,
+      foulLine: 99.1, center: 126.0, fenceHeight: 2.8, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '熱田愛知時計120スタジアム',
+      capacity: 13000,
       foulLine: 91.4, center: 116.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -555,12 +655,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   岐阜県: {
     main: {
       name: 'ぎふしん長良川球場',
+      capacity: 22030,
       foulLine: 97.6, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '大垣市営北公園野球場',
+      capacity: 10000,
       foulLine: 92.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -569,12 +671,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   三重県: {
     main: {
       name: '津球場公園内野球場',
+      capacity: 8420,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GRAY, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土・クレー舗装）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '四日市市営霞ヶ浦第一野球場',
+      capacity: 7800,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -585,6 +689,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   滋賀県: {
     main: {
       name: 'マイネットスタジアム皇子山',
+      capacity: 15200,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -599,12 +704,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   京都府: {
     main: {
       name: 'わかさスタジアム京都',
+      capacity: 20000,
       foulLine: 91.4, center: 120.0, fenceHeight: 4.4, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー・黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 19.0,
     },
     sub: {
       name: '太陽が丘球場',
+      capacity: 8000,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -613,12 +720,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   大阪府: {
     main: {
       name: '大阪シティ信用金庫スタジアム',
+      capacity: 10000,
       foulLine: 97.0, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: '南港中央野球場',
+      capacity: 10000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'ARTIFICIAL_TURF', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '人工芝（緑）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -627,13 +736,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   兵庫県: {
     main: {
       name: 'ほっともっとフィールド神戸',
+      capacity: 35000,
       foulLine: 99.1, center: 122.0, fenceHeight: 2.4, kind: 'OFFICIAL',
-      fenceColor: FENCE_GREEN_DEEP, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_BLACK,
+      fenceColor: 0x1e4f3c, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '天然芝（緑）＋ベース黒土', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 21.0,
       note: '美しい全面天然芝＆広大なファウルグラウンド。',
+      fenceCurve: [[-22.5, 117], [22.5, 117]],
     },
     sub: {
       name: '明石トーカロ球場',
+      capacity: 12000,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -642,12 +754,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   奈良県: {
     main: {
       name: 'さとやくスタジアム',
+      capacity: 9347,
       foulLine: 93.0, center: 120.0, fenceHeight: 2.3, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土・クレー）', foulTerritorySize: 'NARROW', backstopDepthSize: 'NARROW', backstopDistanceMeters: 16.5,
     },
     sub: {
       name: '大和郡山市営球場',
+      capacity: 8310,
       foulLine: 91.4, center: 118.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.0,
@@ -656,6 +770,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   和歌山県: {
     main: {
       name: '紀三井寺公園野球場',
+      capacity: 15477,
       foulLine: 98.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土6:砂4混合土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -672,12 +787,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   鳥取県: {
     main: {
       name: 'ヤマタスポーツパーク野球場',
+      capacity: 11000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: 'どらドラパーク米子市民球場',
+      capacity: 14000,
       foulLine: 97.6, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -686,12 +803,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   島根県: {
     main: {
       name: '島根県立浜山公園野球場',
+      capacity: 12000,
       foulLine: 97.6, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '松江市営野球場',
+      capacity: 14951,
       foulLine: 92.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -700,6 +819,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   岡山県: {
     main: {
       name: '倉敷マスカットスタジアム',
+      capacity: 30494,
       foulLine: 99.1, center: 122.0, fenceHeight: 4.4, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合・クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -714,13 +834,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   広島県: {
     main: {
       name: 'MAZDA Zoom-Zoom スタジアム',
-      foulLine: 101.0, center: 122.0, leftFoulLine: 101.0, rightFoulLine: 100.0, fenceHeight: 3.1, kind: 'OFFICIAL',
-      fenceColor: FENCE_GREEN, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_ANTUCA,
+      capacity: 33000,
+      foulLine: 101.0, center: 122.0, leftFoulLine: 101.0, rightFoulLine: 100.0, fenceHeight: 3.6, fenceHeights: [3.6, 2.5, 3.3], kind: 'OFFICIAL',
+      fenceColor: 0x1f3a30, infieldSurface: 'NATURAL_GRASS', dirtColor: DIRT_ANTUCA,
       infieldSurfaceLabel: '天然芝（緑）＋赤茶アンツーカー', foulTerritorySize: 'NARROW', backstopDepthSize: 'NARROW', backstopDistanceMeters: 18.3,
       note: '天然芝＆極狭ファウル・バックネット近接・左3.6/中2.5/右3.3m壁。',
     },
     sub: {
       name: 'ぶんちゃんしまなみ球場',
+      capacity: 16000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -729,12 +851,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   山口県: {
     main: {
       name: '山口マツダ西京きずなスタジアム',
+      capacity: 15000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー舗装・黒〜茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: 'ユーピーアールスタジアム',
+      capacity: 13000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -743,12 +867,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   徳島県: {
     main: {
       name: 'むつみスタジアム',
-      foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
+      capacity: 15976,
+      foulLine: 100.0, center: 116.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_BLUE_DARK, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー舗装・茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: 'オロナミンC球場',
+      capacity: 18600,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -757,13 +883,16 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   香川県: {
     main: {
       name: 'レクザムスタジアム',
+      capacity: 22000,
       foulLine: 92.0, center: 122.0, fenceHeight: 2.65, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN_DEEP, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー舗装・黒〜茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
       note: '条例により外野フェンスを緑色に固定（2.65m）。',
+      fenceCurve: [[-22.5, 117], [22.5, 117]],
     },
     sub: {
       name: 'レクザムボールパーク丸亀',
+      capacity: 10000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -787,13 +916,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   高知県: {
     main: {
       name: '高知県立春野運動公園野球場',
+      capacity: 16000,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.7, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合・クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '高知市野球場',
-      foulLine: 91.4, center: 118.0, fenceHeight: 3.0, kind: 'OFFICIAL',
+      capacity: 6000,
+      foulLine: 96.0, center: 121.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
@@ -803,13 +934,15 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   福岡県: {
     main: {
       name: '北九州市民球場',
-      foulLine: 92.0, center: 120.0, fenceHeight: 5.2, kind: 'OFFICIAL',
+      capacity: 20000,
+      foulLine: 92.0, center: 119.0, fenceHeight: 5.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（混合土・茶〜黒土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
       note: '2014年嵩上げネット含め5.2mの超高フェンス。',
     },
     sub: {
       name: '春日公園野球場',
+      capacity: 10000,
       foulLine: 93.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -818,12 +951,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   佐賀県: {
     main: {
       name: 'さがみどりの森球場',
+      capacity: 16532,
       foulLine: 97.6, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_LIGHT,
       infieldSurfaceLabel: '土（プレミックスクレイ明茶）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '鳥栖市民球場',
+      capacity: 5300,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（クレー茶土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -838,6 +973,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
     },
     sub: {
       name: '佐世保市総合グラウンド野球場',
+      capacity: 12000,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -846,6 +982,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   熊本県: {
     main: {
       name: 'リブワーク藤崎台球場',
+      capacity: 24000,
       foulLine: 91.4, center: 120.0, fenceHeight: 1.8, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（クレー舗装・茶〜黒土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -861,6 +998,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   大分県: {
     main: {
       name: '別大興産スタジアム',
+      capacity: 15500,
       foulLine: 99.1, center: 122.0, fenceHeight: 2.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_LIGHT,
       infieldSurfaceLabel: '土（クレー舗装・明茶〜茶土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -875,12 +1013,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   宮崎県: {
     main: {
       name: 'ひなたサンマリンスタジアム宮崎',
+      capacity: 30000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.4, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN_DEEP, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（混合土：黒土・クレー）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
     },
     sub: {
       name: 'ひなたアイビースタジアム',
+      capacity: 11000,
       foulLine: 99.1, center: 122.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 19.0,
@@ -889,12 +1029,14 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   鹿児島県: {
     main: {
       name: '平和リース球場',
+      capacity: 21000,
       foulLine: 98.0, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合土）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
     },
     sub: {
       name: '鴨池市民球場',
+      capacity: 7000,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_CLAY_BROWN,
       infieldSurfaceLabel: '土（茶系クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -903,6 +1045,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   沖縄県: {
     main: {
       name: '沖縄セルラースタジアム那覇',
+      capacity: 30000,
       foulLine: 100.0, center: 122.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_BLUE_DARK, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK,
       infieldSurfaceLabel: '土（黒土7:砂3混合土）', foulTerritorySize: 'WIDE', backstopDepthSize: 'WIDE', backstopDistanceMeters: 20.0,
@@ -910,6 +1053,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
     },
     sub: {
       name: 'コザしんきんスタジアム',
+      capacity: 15000,
       foulLine: 96.0, center: 120.0, fenceHeight: 3.0, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -920,36 +1064,42 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
 export const STADIUMS = {
   koshien: {
     name: '阪神甲子園球場',
+    capacity: 47400,
     foulLine: 95.0,
     center: 118.0,
     fenceHeight: 2.6,
     kind: 'OFFICIAL',
     dirtColor: DIRT_BLACK_DEEP,
-    fenceColor: FENCE_GREEN_DEEP,
+    fenceColor: 0x1b4a4a,
     infieldSurface: 'DIRT',
     infieldSurfaceLabel: '土（特製濃い黒土）',
     foulTerritorySize: 'WIDE',
     backstopDepthSize: 'WIDE',
-    backstopDistanceMeters: 20.0,
+    backstopDistanceMeters: 18.0,
     note: '春・夏の全国大会開催。特製濃い黒土・濃緑フェンス・伝統の浜風。',
+    fenceCurve: [[-38, 102], [-31, 112], [-23, 116], [-15, 117], [15, 117], [23, 116], [31, 112], [38, 102]],
   },
   jingu: {
     name: '明治神宮野球場',
-    foulLine: 91.9,
+    capacity: 29943,
+    foulLine: 97.5,
     center: 120.0,
     fenceHeight: 3.3,
     kind: 'OFFICIAL',
     dirtColor: DIRT_ANTUCA,
-    fenceColor: FENCE_BLUE,
+    fenceSolid: 1.8,
+    fenceColor: 0x1d468c,
     infieldSurface: 'ARTIFICIAL_TURF',
     infieldSurfaceLabel: '人工芝（緑＋赤土アンツーカー色）',
     foulTerritorySize: 'NORMAL',
     backstopDepthSize: 'NORMAL',
     backstopDistanceMeters: 18.5,
     note: '秋季明治神宮野球大会＆東京決勝の舞台。学生野球の聖地。',
+    fenceCurve: [[-22.5, 112.3], [22.5, 112.3]],
   },
   asahikawa: {
     name: '旭川スタルヒン球場',
+    capacity: 25000,
     foulLine: 98.0,
     center: 120.0,
     fenceHeight: 3.0,
@@ -971,7 +1121,7 @@ export interface StadiumCatalogEntry {
   key: string;
   category: '練習・レア' | '全国聖地' | '北海道・東北' | '関東・東京' | '北信越・東海' | '近畿' | '中国・四国' | '九州・沖縄';
   prefecture: string;
-  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ';
+  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ' | '予選';
   spec: StadiumSpec;
 }
 
@@ -1019,6 +1169,10 @@ export function getAllStadiumCatalog(): StadiumCatalogEntry[] {
       roleLabel: 'サブ',
       spec: pair.sub,
     });
+    for (const venue of VENUES) {
+      if (venue.prefecture !== pref) continue;
+      entries.push({ key: `venue_${venue.spec.name}`, category, prefecture: pref, roleLabel: '予選', spec: venue.spec });
+    }
   }
 
   return entries;
@@ -1059,7 +1213,8 @@ export type MatchKind = 'OFFICIAL' | 'PRACTICE' | 'KOSHIEN' | 'DISTRICT' | 'JING
 
 /**
  * 試合タイプ・都道府県・ラウンドに応じた球場選定
- * - 春・夏・秋の県大会: その県のメイン球場（準決・決勝）またはサブ球場（1回戦〜準々決勝）
+ * - 春・夏・秋の県大会: その県のメイン球場（準決・決勝）またはサブ球場（1回戦〜準々決勝）。
+ *   earlyRound を渡すと（1〜4回戦）、サブ球場と、過去10年に予選で使われた県内の球場から選ぶ
  * - 夏・春の全国大会: 阪神甲子園球場
  * - 秋季地区大会: 地区内の県で持ち回り。当番県のメイン球場（準決・決勝）またはサブ球場
  * - 明治神宮野球大会: 明治神宮野球場
@@ -1072,6 +1227,7 @@ export function chooseMatchStadium(
   rng: Rng,
   schoolName?: string,
   hostPrefecture?: string,
+  earlyRound = false,
 ): StadiumSpec {
   if (kind === 'KOSHIEN') {
     return { ...STADIUMS.koshien };
@@ -1089,6 +1245,10 @@ export function chooseMatchStadium(
   }
   // OFFICIAL (地方予選)
   const pair = PREFECTURE_STADIUMS[prefecture] ?? PREFECTURE_STADIUMS['福岡県'];
+  if (earlyRound && !isFinalOrSemi) {
+    const pool = [pair.sub, ...VENUES.filter((v) => v.prefecture === prefecture).map((v) => v.spec)];
+    return { ...pool[Math.min(pool.length - 1, Math.floor(rng.float(0, pool.length)))] };
+  }
   return isFinalOrSemi ? { ...pair.main } : { ...pair.sub };
 }
 
@@ -1305,6 +1465,10 @@ export const FIELDER_CLEARANCE_BACKUP_M = 0.95;
 export interface StadiumBoundaryMetrics {
   backstopRadius: number;
   foulWallOffset: number;
+  /** ポールの横での、ファウルラインから側壁までの距離 m */
+  foulPoleGap: number;
+  /** 側壁がポールへ向けて狭まり始める位置（ライン沿い m） */
+  foulBendS: number;
   leftLineLen: number;
   rightLineLen: number;
   /** バックネット円筒と一・三塁側壁がピタリ接合するライン進行距離 s */
@@ -1334,6 +1498,8 @@ export function getBackstopRadius(spec: StadiumSpec): number {
 }
 
 export function getFoulWallOffset(spec: StadiumSpec): number {
+  const measured = GROUND_PROFILES[spec.name]?.foul.wide;
+  if (measured) return measured;
   if (spec.foulTerritorySize === 'WIDE') return 20.5;
   if (spec.foulTerritorySize === 'NARROW') return 11.0;
   return 15.5;
@@ -1348,14 +1514,18 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   const rightLineLen = spec.rightFoulLine ?? spec.foulLine;
 
   const sideWallStartS = Math.sqrt(Math.max(0, backstopRadius * backstopRadius - foulW * foulW));
-  const leftSideWallEndS = Math.sqrt(Math.max(25, leftLineLen * leftLineLen - foulW * foulW));
-  const rightSideWallEndS = Math.sqrt(Math.max(25, rightLineLen * rightLineLen - foulW * foulW));
+  // 公式戦球場の側壁は、内野の先からポールへ向けて狭まる。学校とレア球場はラインと平行
+  const profile = GROUND_PROFILES[spec.name]?.foul;
+  const foulPoleGap = !getStadiumLook(spec) ? foulW : Math.min(foulW, profile?.pole ?? DEFAULT_POLE_GAP[spec.foulTerritorySize ?? 'NORMAL']);
+  const foulBendS = Math.max(profile?.bend ?? DEFAULT_FOUL_BEND, sideWallStartS + 1);
+  const leftSideWallEndS = Math.sqrt(Math.max(25, leftLineLen * leftLineLen - foulPoleGap * foulPoleGap));
+  const rightSideWallEndS = Math.sqrt(Math.max(25, rightLineLen * rightLineLen - foulPoleGap * foulPoleGap));
 
   // 交点座標: x = sign * (s + foulW) / √2, z = (-s + foulW) / √2
-  const leftJoinX = -(leftSideWallEndS + foulW) * Math.SQRT1_2;
-  const leftJoinZ = (-leftSideWallEndS + foulW) * Math.SQRT1_2;
-  const rightJoinX = (rightSideWallEndS + foulW) * Math.SQRT1_2;
-  const rightJoinZ = (-rightSideWallEndS + foulW) * Math.SQRT1_2;
+  const leftJoinX = -(leftSideWallEndS + foulPoleGap) * Math.SQRT1_2;
+  const leftJoinZ = (-leftSideWallEndS + foulPoleGap) * Math.SQRT1_2;
+  const rightJoinX = (rightSideWallEndS + foulPoleGap) * Math.SQRT1_2;
+  const rightJoinZ = (-rightSideWallEndS + foulPoleGap) * Math.SQRT1_2;
 
   const outfieldMinPhi = Math.atan2(leftJoinX, -leftJoinZ);
   const outfieldMaxPhi = Math.atan2(rightJoinX, -rightJoinZ);
@@ -1368,12 +1538,15 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   const fenceHeight = spec.fenceHeight;
   const outfieldNetHeight = spec.isSchoolGround ? 5.5 : 0.0;
   const sideWallHeight = 1.35;
-  const backstopWallHeight = 3.4;
-  const backstopNetHeight = 12.0;
+  // 捕手の後ろの壁の高さは球場ごと。防球ネットの上端はどの球場も 15.4m
+  const backstopWallHeight = getStadiumLook(spec)?.backstop.h ?? 3.4;
+  const backstopNetHeight = 15.4 - backstopWallHeight;
 
   return {
     backstopRadius,
     foulWallOffset: foulW,
+    foulPoleGap,
+    foulBendS,
     leftLineLen,
     rightLineLen,
     sideWallStartS,
@@ -1390,6 +1563,32 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   };
 }
 
+/** ライン沿いの位置 s での、ファウルラインから側壁までの距離 m */
+export function foulWallAt(m: StadiumBoundaryMetrics, sign: -1 | 1, s: number): number {
+  const end = sign < 0 ? m.leftSideWallEndS : m.rightSideWallEndS;
+  if (s <= m.foulBendS || m.foulPoleGap === m.foulWallOffset) return m.foulWallOffset;
+  if (s >= end) return m.foulPoleGap;
+  // 折れ目の 12m はゆるやかに曲げ、その先はまっすぐ
+  const run = (t: number) => (t < 12 ? (t * t) / 24 : t - 6);
+  return m.foulWallOffset - (m.foulWallOffset - m.foulPoleGap) * (run(s - m.foulBendS) / run(end - m.foulBendS));
+}
+
+/** 側壁の外向きの法線 */
+export function foulWallNormal(m: StadiumBoundaryMetrics, sign: -1 | 1, s: number): { x: number; z: number } {
+  const slope = (foulWallAt(m, sign, s + 0.1) - foulWallAt(m, sign, s - 0.1)) / 0.2;
+  const len = Math.hypot(1, slope) * Math.SQRT2;
+  return { x: (sign * (1 - slope)) / len, z: (1 + slope) / len };
+}
+
+/** その方角の外野フェンスの高さ m */
+export function fenceHeightAt(spec: StadiumSpec, phiRad: number): number {
+  const h = spec.fenceHeights;
+  if (!h) return spec.fenceHeight;
+  const deg = (Math.abs(phiRad) * 180) / Math.PI;
+  const k = Math.max(0, Math.min(1, (deg - 14) / 6));
+  return h[1] + (h[phiRad < 0 ? 0 : 2] - h[1]) * k * k * (3 - 2 * k);
+}
+
 /**
  * 一・三塁ファウル側壁における指定ライン進行距離 s (m) での総壁高さ（側壁＋防球ネット）を返す。
  */
@@ -1403,7 +1602,8 @@ export function getSideFenceTotalHeightAtS(spec: StadiumSpec, sMeters: number): 
     return { solidHeight, netHeight: 4.2, totalHeight: solidHeight + 4.2 };
   }
   // 一般球場：ダグアウト〜内野カメラ席前（s <= 36m）は低い防球ネット(2.4m)あり、アルプス席前はラバー壁のみ
-  const netHeight = sMeters <= 36.0 ? 2.1 : 0.0;
+  const net = GROUND_PROFILES[spec.name]?.net ?? { top: 3.45, reach: 36 };
+  const netHeight = sMeters <= net.reach ? net.top - solidHeight : 0.0;
   return { solidHeight, netHeight, totalHeight: solidHeight + netHeight };
 }
 
@@ -1422,12 +1622,13 @@ export function clampFieldPositionToWalls(
   let clamped = false;
 
   // 1. 一・三塁ファウル側壁クランプ: p = (|x| + z)/√2 <= foulWallOffset - clearanceM
-  const maxP = Math.max(2.0, m.foulWallOffset - clearanceM);
   const signX = cx < 0 ? -1 : 1;
+  const maxPAt = (s: number) => Math.max(0.5, foulWallAt(m, signX, s) - clearanceM);
   const absX = Math.abs(cx);
   const sLine = (absX - cz) * Math.SQRT1_2;
   const pFoul = (absX + cz) * Math.SQRT1_2;
 
+  const maxP = maxPAt(sLine);
   if (sLine >= m.sideWallStartS * 0.7 && pFoul > maxP) {
     const nextAbsX = (sLine + maxP) * Math.SQRT1_2;
     const nextZ = (-sLine + maxP) * Math.SQRT1_2;
@@ -1467,10 +1668,11 @@ export function clampFieldPositionToWalls(
       const reAbsX = Math.abs(cx);
       const reS = (reAbsX - cz) * Math.SQRT1_2;
       const reP = (reAbsX + cz) * Math.SQRT1_2;
-      if (reP > maxP) {
+      const reMax = maxPAt(reS);
+      if (reP > reMax) {
         const sgn = cx < 0 ? -1 : 1;
-        cx = sgn * (reS + maxP) * Math.SQRT1_2;
-        cz = (-reS + maxP) * Math.SQRT1_2;
+        cx = sgn * (reS + reMax) * Math.SQRT1_2;
+        cz = (-reS + reMax) * Math.SQRT1_2;
       }
     }
   }
