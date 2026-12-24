@@ -1,3 +1,4 @@
+import type { ScoreboardData } from '../../render/stadiumParts';
 import { sfx } from '../../audio/sfx';
 import { calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity } from '../../core/abilities';
 import { calcFielderThrowMetrics, calcThrowScatterSigma } from '../../core/fieldingPhysics';
@@ -791,6 +792,7 @@ function syncMatch3DRunnerFromState(overridePlayer?: Player): void {
     });
     match3d.setFielderRunParams(fielderMap);
     match3d.setDefenseShift(activeMatch.defenseShift);
+    match3d.setScoreboard(stadiumScoreboardData(activeMatch));
   } else if (devPhysicsTest.applyDefenseToAllFielders) {
     match3d.setFielderRunParams(buildUniformLabFielderMap());
   }
@@ -1074,6 +1076,20 @@ function toJapaneseScoreTile(outcome: string): { label: string; isRed: boolean }
     case 'ERR': return { label: '失策', isRed: false };
     default: return { label: outcome, isRed: false };
   }
+}
+
+/** 球場のスコアボードに出す内容（まだ始まっていない攻撃は空欄） */
+function stadiumScoreboardData(m: LiveMatchState): ScoreboardData {
+  const line = (runs: number[], bottom: boolean) =>
+    runs.map((v, i) => {
+      const upcoming = i + 1 > m.inning || (bottom && !m.isBottom && i + 1 === m.inning);
+      return v === -1 ? 'X' : upcoming ? null : String(v);
+    });
+  const sum = (runs: number[]) => runs.reduce((a, v) => a + Math.max(0, v), 0);
+  return {
+    nameA: m.teamA.name, nameB: m.teamB.name, lineA: line(m.lineScoreA, false), lineB: line(m.lineScoreB, true),
+    totalA: sum(m.lineScoreA), totalB: sum(m.lineScoreB), balls: m.balls, strikes: m.strikes, outs: m.outs,
+  };
 }
 
 /** チェンジ後・イニング間に表示するTV中継風ランニングスコアボード */

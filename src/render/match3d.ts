@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getStadiumLook } from './stadiumLook';
+import { buildSky, buildStadiumSurroundings, buildTurf, type ScoreboardData, type ScoreboardPainter } from './stadiumParts';
 import { sfx } from '../audio/sfx';
 import {
   BASE_DISTANCE,
@@ -700,6 +702,8 @@ export interface Match3DScene {
   ) => void;
   setDefenseShift: (shift: DefenseShift) => void;
   setStadium: (spec: StadiumSpec) => void;
+  /** 球場のスコアボードに試合の経過を出す */
+  setScoreboard: (data: ScoreboardData) => void;
   getStadium: () => StadiumSpec;
   playCustomBattedBallTest: (opts: CustomBattedBallTestOptions) => void;
   playRunnerFormPreview: (angleMode?: 'SIDE' | 'FRONT_DIAG', onComplete?: () => void) => void;
@@ -961,6 +965,9 @@ function buildBackstopGrandstand(stadiumSpec: StadiumSpec): THREE.Group {
   const net = new THREE.Mesh(netGeo, netMat);
   net.position.set(0, bm.backstopWallHeight + bm.backstopNetHeight * 0.5, 0);
   group.add(net);
+
+  // 客席・屋根は球場ごとの外観データで作る（学校の球場とレア球場だけ従来の形）
+  if (getStadiumLook(stadiumSpec)) return group;
 
   // 3. すり鉢状バックネット裏スタンド（各段が一・三塁側スタンド斜面とマイター接合）
   const tiers = stadiumSpec.isSchoolGround ? 2 : 7;
@@ -1304,11 +1311,11 @@ function disposeObjectGroup(grp: THREE.Group) {
     const mesh = obj as THREE.Mesh;
     if (mesh.geometry) mesh.geometry.dispose();
     const mat = mesh.material;
-    if (Array.isArray(mat)) {
-      mat.forEach((m) => m.dispose());
-    } else if (mat) {
-      mat.dispose();
+    for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+      (m as THREE.MeshBasicMaterial).map?.dispose();
+      m.dispose();
     }
+    if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose();
   });
 }
 
@@ -1338,11 +1345,12 @@ function createDirtPathRibbon(
  */
 function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const g = new THREE.Group();
+  const look = getStadiumLook(stadiumSpec);
   const BASE_DIAG = BASE_DISTANCE / Math.SQRT2;
   const leftLen = stadiumSpec.leftFoulLine ?? stadiumSpec.foulLine;
   const rightLen = stadiumSpec.rightFoulLine ?? stadiumSpec.foulLine;
   const surfType = stadiumSpec.infieldSurface ?? 'DIRT';
-  const baseDirtHex = stadiumSpec.dirtColor
+  const baseDirtHex = look?.dirt ?? stadiumSpec.dirtColor
     ?? (stadiumSpec.name.includes('甲子園') || Boolean(stadiumSpec.isPrison) ? 0x4b3b2f : 0x7b5c3f);
 
   // 1. 全面ベース芝（人工芝は鮮やか・天然芝は自然な濃淡ストライプ、センター150m級でも切れない 380m×380m）
@@ -1371,10 +1379,14 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
 
   const turfGeo = new THREE.PlaneGeometry(380, 380);
   const turfMat = new THREE.MeshBasicMaterial({ map: turfTex });
-  const turf = new THREE.Mesh(turfGeo, turfMat);
-  turf.rotation.x = -Math.PI / 2;
-  turf.position.set(0, 0.002, -65);
-  g.add(turf);
+  if (look) {
+    g.add(buildTurf(stadiumSpec, isArtTurf, look.turf));
+  } else {
+    const turf = new THREE.Mesh(turfGeo, turfMat);
+    turf.rotation.x = -Math.PI / 2;
+    turf.position.set(0, 0.002, -65);
+    g.add(turf);
+  }
 
   // 2. 土・アンツーカーテクスチャ（指定 dirtColor から明暗グラデを動的生成）
   const dirtCanvas = document.createElement('canvas');
@@ -1391,10 +1403,11 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
 
   const grainLight = rgbOffsetCss(baseDirtHex, 48);
   const grainDark = rgbOffsetCss(baseDirtHex, -28);
-  for (let i = 0; i < 6000; i++) {
+  const grain = look ? { count: 16000, size: 1.6, alpha: 0.2 } : { count: 6000, size: 3, alpha: 0.28 };
+  for (let i = 0; i < grain.count; i++) {
     dCtx.fillStyle = i % 2 === 0 ? grainLight : grainDark;
-    dCtx.globalAlpha = 0.28;
-    dCtx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    dCtx.globalAlpha = grain.alpha;
+    dCtx.fillRect(Math.random() * 1024, Math.random() * 1024, grain.size, grain.size);
   }
   dCtx.globalAlpha = 1.0;
 
@@ -1652,7 +1665,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
     );
     roofTrim.position.set(-28, 13.4, -(stadiumSpec.center + 18));
     g.add(roofTrim);
-  } else {
+  } else if (!look) {
     const outStandGeo = createOutfieldGrandstandStrip(
       stadiumSpec,
       bm,
@@ -1831,9 +1844,17 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
     }
 
     // D. 一・三塁〜アルプス連続スタンド（学校グラウンドは芝生土手）
+    if (look) continue;
     const { standGeo, backWallGeo } = createFoulSideGrandstandGeometry(stadiumSpec, bm, sign);
     g.add(new THREE.Mesh(standGeo, foulStandMat));
     g.add(new THREE.Mesh(backWallGeo, standExteriorMat));
+  }
+
+  if (look) {
+    const around = buildStadiumSurroundings(stadiumSpec, look);
+    g.userData.paintScoreboard = around.userData.paintScoreboard;
+    g.add(around);
+    return g;
   }
 
   // バックスクリーン / スコアボード（実寸センター位置 Z = -(center + 0.8)m に設置）
@@ -1948,8 +1969,18 @@ export function initMatch3D(
 
   // 1. 球場フィールド（緑の芝生ターフ ＆ 明るい土 ＆ マウンド ＆ ファウルライン白線）
   let currentStadiumSpec: StadiumSpec = stadiumSpec;
+  scene.add(buildSky());
   let fieldGroup = buildBaseballField(currentStadiumSpec);
   scene.add(fieldGroup);
+  let scoreboardData: ScoreboardData | null = null;
+  let scoreboardKey = '';
+  function setScoreboard(data: ScoreboardData) {
+    const key = JSON.stringify(data);
+    if (key === scoreboardKey) return;
+    scoreboardKey = key;
+    scoreboardData = data;
+    (fieldGroup.userData.paintScoreboard as ScoreboardPainter | undefined)?.(data);
+  }
 
   // 2. バックネット裏の超巨大すり鉢状スタンド ＆ 球場銘板
   let grandstand = buildBackstopGrandstand(currentStadiumSpec);
@@ -2916,6 +2947,7 @@ export function initMatch3D(
     currentStadiumSpec = spec;
     fieldGroup = buildBaseballField(spec);
     scene.add(fieldGroup);
+    (fieldGroup.userData.paintScoreboard as ScoreboardPainter | undefined)?.(scoreboardData);
     grandstand = buildBackstopGrandstand(spec);
     scene.add(grandstand);
     updateFielderDefaultPositions(spec);
@@ -5266,6 +5298,7 @@ export function initMatch3D(
     setFielderRunParams,
     setDefenseShift,
     setStadium,
+    setScoreboard,
     getStadium: () => currentStadiumSpec,
     playCustomBattedBallTest,
     playRunnerFormPreview,
