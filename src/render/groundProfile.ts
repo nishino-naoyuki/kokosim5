@@ -1,11 +1,18 @@
+import { regionalGround } from './groundRegional';
+import type { StadiumSpec } from './stadium';
+
 /**
- * プロ野球でも使われる球場の、グラウンドの形と色。
+ * 球場のグラウンドの形と色。プロ野球の本拠地と、ドーム球場はここ、地方球場は groundRegional.ts。
  * 形は国土地理院の航空写真に実寸の目盛りを重ねて測り、色はテレビ中継・観戦動画のコマから拾った。
  * （バンテリンドームは屋根があり、エスコンは写真が工事中のため、形は動画からの推定）
  */
 export type InfieldShape =
   /** 甲子園：内野からファウルゾーンまで、卵形にまとまった土。まわりは芝 */
   | { k: 'EGG'; radius: number; centerZ: number; side: number; apex: number; mix: number }
+  /** 投手のあたりを中心にした円い土。まわりは芝 */
+  | { k: 'ROUND'; radius: number }
+  /** 円い土が、ファウル側の壁まで続く。reach＝ライン沿いの長さ m */
+  | { k: 'FULL'; radius: number; reach: number }
   /** 弧の形の土と、その内側の四角い芝 */
   | { k: 'SKIN'; radius: number; apron: number; path: number; home: number }
   /** 塁のまわりだけ土（弧は白線） */
@@ -26,8 +33,8 @@ export interface GroundProfile {
   track: { out: number; side: number; back: number; color: number; turf?: boolean };
   /** ファウルゾーンにある投球練習場 [s0, s1, p0, p1]（ライン沿いの位置と、ラインからの距離 m） */
   pens?: [number, number, number, number];
-  /** ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m） */
-  foul: { wide: number; pole: number; bend: number };
+  /** ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m）。省略時は球場データの広さの区分から */
+  foul?: { wide: number; pole: number; bend: number };
   /** フェンスの上端の色と、ポールの色 */
   rail: number;
   pole: number;
@@ -95,10 +102,39 @@ export const GROUND_PROFILES: Record<string, GroundProfile> = {
     track: { out: 4.6, side: 4.4, back: 4.4, color: 0xb0694a },
     foul: { wide: 11.5, pole: 1.4, bend: 27 }, rail: 0x20352c, pole: YELLOW, dugout: 0x23392f,
   },
+  // 次の3つは屋根があって航空写真では測れないので、形は動画からの推定
+  東京ドーム: {
+    infield: { k: 'CUTOUT', base: 3.7, home: 4.4 },
+    dirt: 0x9c5842, turf: 0x639a4b, mow: { k: 'NONE', w: 6, amp: 0 },
+    track: { out: 4.2, side: 0, back: 0, color: 0xb0683f },
+    foul: { wide: 14.5, pole: 3.2, bend: 27 }, rail: YELLOW, pole: YELLOW, dugout: 0x2a3f6a,
+  },
+  京セラドーム大阪: {
+    infield: { k: 'SKIN', radius: 29, apron: 2.4, path: 1.7, home: 4.6 },
+    dirt: 0xbf5a40, turf: 0x7f9660, mow: { k: 'NONE', w: 6, amp: 0 },
+    track: { out: 4.2, side: 3, back: 3, color: 0xb5553d },
+    foul: { wide: 16, pole: 3.6, bend: 28 }, rail: YELLOW, pole: YELLOW, dugout: 0x26457f,
+  },
+  ベルーナドーム: {
+    infield: { k: 'SKIN', radius: 29, apron: 2.4, path: 1.7, home: 4.6 },
+    dirt: 0xbc5a3e, turf: 0x5b9a47, mow: { k: 'NONE', w: 6, amp: 0 },
+    track: { out: 4.2, side: 3.6, back: 3.6, color: 0xb0543c },
+    foul: { wide: 17, pole: 3.6, bend: 28 }, rail: 0x20407c, pole: YELLOW, dugout: 0x1d3a33,
+  },
 };
+
+const regional = new WeakMap<StadiumSpec, GroundProfile>();
+
+/** グラウンドの形と色。学校の球場とレア球場は従来の作りのままなので undefined */
+export function groundProfileOf(spec: StadiumSpec): GroundProfile | undefined {
+  if (spec.isSchoolGround || spec.kind === 'RARE') return undefined;
+  const own = GROUND_PROFILES[spec.name];
+  if (own) return own;
+  let g = regional.get(spec);
+  if (!g) regional.set(spec, (g = regionalGround(spec)));
+  return g;
+}
 
 /** 上の表にない公式戦球場の、ポールでのファウルゾーンの幅 m（航空写真で見た球場の、だいたいの中ほど） */
 export const DEFAULT_POLE_GAP = { NARROW: 3, NORMAL: 5, WIDE: 6.5 } as const;
 export const DEFAULT_FOUL_BEND = 28;
-/** 上の表にない公式戦球場の、フェンスぎわの土の幅 m */
-export const DEFAULT_TRACK_M = 3.8;

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { chooseMatchStadium, computeStadiumBoundaryMetrics, fenceDistance, getAllStadiumCatalog, foulWallAt, PREFECTURE_STADIUMS } from '../src/render/stadium';
 import { getStadiumLook, STADIUM_LOOKS } from '../src/render/stadiumLook';
 import { VENUES } from '../src/render/stadiumVenues';
-import { isOnDirt } from '../src/render/groundShape';
+import { groundProfileOf, isOnDirt } from '../src/render/groundShape';
+import { REGIONAL_GROUNDS } from '../src/render/groundRegional';
 import { standFloorAt } from '../src/render/standShape';
 import { simulateBattedBall } from '../src/core/battedBallPhysics';
 import { Rng } from '../src/core/rng';
@@ -125,6 +126,36 @@ describe('球場の形と判定の一致', () => {
     expect(isOnDirt(mazda, 0, -119)).toBe(true);
     expect(isOnDirt(mazda, 0, -100)).toBe(false);
     expect(at(mazda, 24, 10)).toBe(true);
+  });
+
+  it('地方球場の土は、投手を中心にした円。ファウルゾーンまで土の球場だけ、壁まで続く', () => {
+    const at = (spec: (typeof specs)[number], s: number, p: number) => isOnDirt(spec, (s + p) * Math.SQRT1_2, (-s + p) * Math.SQRT1_2);
+    const byName = (n: string) => specs.find((s) => s.name.startsWith(n))!;
+    const [hachioji, maishima] = ['スリーボンドスタジアム八王子', '大阪シティ信用金庫'].map(byName);
+    expect(isOnDirt(hachioji, 0, 9)).toBe(true);
+    expect(isOnDirt(hachioji, 0, 13)).toBe(false);
+    expect(isOnDirt(hachioji, 0, -46)).toBe(true);
+    expect(isOnDirt(hachioji, 0, -49)).toBe(false);
+    expect(at(hachioji, 32, 12)).toBe(false);
+    expect(at(maishima, 32, 12)).toBe(true);
+  });
+
+  it('グラウンドの表の名前はすべて実在し、内野の種類と土の形が食い違わない', () => {
+    const names = new Set(specs.map((s) => s.name));
+    expect(Object.keys(REGIONAL_GROUNDS).filter((n) => !names.has(n))).toEqual([]);
+    for (const s of specs) {
+      const g = groundProfileOf(s);
+      expect(Boolean(g), s.name).toBe(getStadiumLook(s) !== null);
+      if (g) expect(['ROUND', 'FULL', 'EGG'].includes(g.infield.k), s.name).toBe((s.infieldSurface ?? 'DIRT') === 'DIRT');
+    }
+  });
+
+  it('捕手の後ろの壁は、写真で確かめた球場を除いて、白くない', () => {
+    const luma = (c: number) => 0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255);
+    for (const s of specs) {
+      const b = getStadiumLook(s)?.backstop;
+      if (b && !b.seen) expect(luma(b.color ?? s.fenceColor ?? 0xffffff), s.name).toBeLessThan(150);
+    }
   });
 
   it('公式戦球場のファウルゾーンはポールへ向けて狭まり、学校の球場は平行のまま', () => {

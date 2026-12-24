@@ -924,7 +924,7 @@ function buildBackstopGrandstand(stadiumSpec: StadiumSpec): THREE.Group {
   );
   const look = getStadiumLook(stadiumSpec);
   const wallTex = look ? backstopTexture(look, fenceBaseHex, wallArc * wallRadius) : createPaddedWallTexture(fenceBaseHex);
-  const wallMat = groundProfileOf(stadiumSpec) ? measuredWallMaterial(wallTex) : new THREE.MeshStandardMaterial({
+  const wallMat = look ? measuredWallMaterial(wallTex) : new THREE.MeshStandardMaterial({
     map: wallTex,
     roughness: 0.7,
     metalness: 0.1,
@@ -946,7 +946,7 @@ function buildBackstopGrandstand(stadiumSpec: StadiumSpec): THREE.Group {
     wallArc,
   );
   const topRailMat = new THREE.MeshStandardMaterial({
-    color: fenceBaseHex,
+    color: look?.backstop.frame ?? look?.backstop.color ?? fenceBaseHex,
     roughness: 0.5,
   });
   const topRail = new THREE.Mesh(topRailGeo, topRailMat);
@@ -1399,7 +1399,7 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const rightLen = stadiumSpec.rightFoulLine ?? stadiumSpec.foulLine;
   const surfType = stadiumSpec.infieldSurface ?? 'DIRT';
   const ground = groundProfileOf(stadiumSpec);
-  const baseDirtHex = ground?.dirt ?? look?.dirt ?? stadiumSpec.dirtColor
+  const baseDirtHex = ground?.dirt ?? stadiumSpec.dirtColor
     ?? (stadiumSpec.name.includes('甲子園') || Boolean(stadiumSpec.isPrison) ? 0x4b3b2f : 0x7b5c3f);
 
   // 1. 全面ベース芝（人工芝は鮮やか・天然芝は自然な濃淡ストライプ、センター150m級でも切れない 380m×380m）
@@ -1428,9 +1428,9 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
 
   const turfGeo = new THREE.PlaneGeometry(380, 380);
   const turfMat = new THREE.MeshBasicMaterial({ map: turfTex });
-  if (look) {
-    g.add(buildTurf(stadiumSpec, isArtTurf, look.turf));
-    g.add(buildTracks(stadiumSpec, baseDirtHex));
+  if (ground) {
+    g.add(buildTurf(stadiumSpec, ground, isArtTurf));
+    g.add(buildTracks(stadiumSpec, ground.track));
     g.add(buildInfieldDirt(stadiumSpec, baseDirtHex));
   } else {
     const turf = new THREE.Mesh(turfGeo, turfMat);
@@ -1650,7 +1650,8 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   const circleArc = new THREE.Mesh(circleArcGeo, lineMat);
   circleArc.rotation.x = -Math.PI / 2;
   circleArc.position.set(0, 0.026, 0.2);
-  if (!look) g.add(circleArc);
+  // 土の内野の球場では、本塁のまわりに石灰で円を引く
+  if (!look || ground?.infield.k === 'ROUND' || ground?.infield.k === 'FULL') g.add(circleArc);
 
   // 7. 左右バッターボックス ＆ キャッチャーボックス
   for (const sign of [-1, 1]) {

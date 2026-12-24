@@ -1,4 +1,4 @@
-import { DEFAULT_TRACK_M, GROUND_PROFILES, type GroundProfile } from './groundProfile';
+import { groundProfileOf } from './groundProfile';
 import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 import { getStadiumLook } from './stadiumLook';
 
@@ -9,10 +9,8 @@ import { getStadiumLook } from './stadiumLook';
 const HALF = Math.SQRT1_2;
 const BASE = 27.431;
 const MOUND_Z = -18.44;
-/** 土の内野の球場で、ファウルグラウンドの土が続く、ライン沿いの長さ m */
-export const FOUL_DIRT_REACH_M = 34;
 
-export const groundProfileOf = (spec: StadiumSpec): GroundProfile | undefined => GROUND_PROFILES[spec.name];
+export { groundProfileOf };
 
 const circle = (x: number, z: number, cx: number, cz: number, r: number) => Math.hypot(x - cx, z - cz) - r;
 
@@ -34,6 +32,8 @@ export function infieldDirtDistance(spec: StadiumSpec, x: number, z: number): nu
     const lines = roundMax(pr - shape.side, pl - shape.side, shape.apex);
     return roundMax(circle(x, z, 0, shape.centerZ, shape.radius), lines, shape.mix);
   }
+  if (shape?.k === 'ROUND') return circle(x, z, 0, MOUND_Z, shape.radius);
+  if (shape?.k === 'FULL') return Math.min(circle(x, z, 0, MOUND_Z, shape.radius), Math.max(-p, s - shape.reach));
   const diag = BASE * HALF;
   const bases = (r: number) => Math.min(circle(Math.abs(x), z, diag, -diag, r), circle(x, z, 0, -2 * diag, r));
   if (shape?.k === 'SKIN') {
@@ -48,11 +48,8 @@ export function infieldDirtDistance(spec: StadiumSpec, x: number, z: number): nu
     return Math.min(Math.max(bases(shape.base), p - 1.2), circle(x, z, 0, 0.2, shape.home), mound);
   }
   const home = circle(x, z, 0, 0.2, 4.3);
-  if ((spec.infieldSurface ?? 'DIRT') === 'DIRT') {
-    const oval = (Math.hypot(x / 24.8, (z + 18.5) / 23) - 1) * 23;
-    const foul = getStadiumLook(spec) ? Math.max(-(Math.abs(x) + z) * HALF, s - FOUL_DIRT_REACH_M) : Infinity;
-    return Math.min(oval, home, foul);
-  }
+  // ここから下は、学校の球場とレア球場
+  if ((spec.infieldSurface ?? 'DIRT') === 'DIRT') return Math.min((Math.hypot(x / 24.8, (z + 18.5) / 23) - 1) * 23, home);
   // 塁間の走路
   const alongLine = Math.max(Math.abs(p) - 0.78, s - BASE, -s);
   const alongBack = Math.max(Math.abs(Math.min(pr, pl) + BASE) - 0.78, p, -p - BASE);
@@ -61,8 +58,8 @@ export function infieldDirtDistance(spec: StadiumSpec, x: number, z: number): nu
 
 /** 壁ぎわの土の帯。ない球場では Infinity */
 function trackDistance(spec: StadiumSpec, x: number, z: number, bm: StadiumBoundaryMetrics): number {
-  const t = groundProfileOf(spec)?.track ?? { out: DEFAULT_TRACK_M, side: 0, back: 0, turf: false };
-  if (t.turf) return Infinity;
+  const t = groundProfileOf(spec)?.track;
+  if (!t || t.turf) return Infinity;
   const r = Math.hypot(x, z);
   const phi = Math.atan2(x, -z);
   let d = Infinity;

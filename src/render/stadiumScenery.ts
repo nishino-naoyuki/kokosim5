@@ -145,69 +145,79 @@ export function buildFacade(walls: WallSegment[], kind: Facade, color: number, r
 // ---------------------------------------------------------------------------
 // ネット裏の壁
 // ---------------------------------------------------------------------------
-/** 捕手の後ろの壁の絵。緩衝材かコンクリートに、記録室・放送室の窓が並ぶ */
+/** 捕手の後ろの壁の絵。色のついた壁に窓や格子が並び、足もとに緩衝材の帯がつく */
 export function backstopTexture(look: StadiumLook, fenceColor: number, arcMeters: number): THREE.CanvasTexture {
   const b = look.backstop;
-  const color = b.color ?? (b.pad ? fenceColor : 0xb4b1a7);
   const [W, H] = [4096, 256];
   const px = W / arcMeters;
   const py = H / b.h;
-  const base = new THREE.Color(color);
-  const css = (k: number) => base.clone().multiplyScalar(k).getStyle();
+  const css = (hex: number, k: number) => new THREE.Color(hex).multiplyScalar(k).getStyle();
+  const color = b.color ?? fenceColor;
+  const frame = css(b.frame ?? 0x6f777b, 1);
   return canvasTexture(W, H, (c) => {
-    c.fillStyle = css(1);
-    c.fillRect(0, 0, W, H);
-    if (b.pad) {
-      // 1.8m ごとの継ぎ目と、ふくらみの陰影
+    /** 1.8m ごとの継ぎ目と、ふくらみの陰影がある緩衝材 */
+    const pads = (hex: number, y: number, h: number) => {
       const step = 1.8 * px;
       for (let x = 0; x < W; x += step) {
         const g = c.createLinearGradient(x, 0, x + step, 0);
-        g.addColorStop(0, css(0.7));
-        g.addColorStop(0.08, css(1.05));
-        g.addColorStop(0.9, css(0.98));
-        g.addColorStop(1, css(0.72));
+        g.addColorStop(0, css(hex, 0.6));
+        g.addColorStop(0.05, css(hex, 1.08));
+        g.addColorStop(0.9, css(hex, 0.97));
+        g.addColorStop(1, css(hex, 0.64));
         c.fillStyle = g;
-        c.fillRect(x, 0, step + 1, H);
+        c.fillRect(x, y, step + 1, h);
       }
-    } else {
+      c.fillStyle = css(hex, 1.35);
+      c.fillRect(0, y, W, 4);
+      c.fillStyle = css(hex, 0.55);
+      c.fillRect(0, y + h - 8, W, 8);
+    };
+    if (b.pad && !b.low) pads(color, 0, H);
+    else {
+      c.fillStyle = css(color, 1);
+      c.fillRect(0, 0, W, H);
       // 型枠の目地と、雨だれのむら
       for (let i = 0; i < 260; i++) {
-        c.fillStyle = `rgba(60,58,50,${0.03 + ((i * 37) % 10) / 220})`;
+        c.fillStyle = `rgba(20,22,20,${0.02 + ((i * 37) % 10) / 170})`;
         c.fillRect((i * 977) % W, 0, 5 + ((i * 13) % 26), H * (0.3 + ((i * 29) % 70) / 100));
       }
-      c.fillStyle = css(0.8);
+      c.fillStyle = css(color, 0.72);
       for (let x = 0; x < W; x += 1.8 * px) c.fillRect(x, 0, 2, H);
-      c.fillStyle = css(1.14);
-      c.fillRect(0, 0, W, 10);
-      c.fillStyle = css(0.72);
-      c.fillRect(0, H - 14, W, 14);
+      c.fillStyle = css(color, 1.3);
+      c.fillRect(0, 0, W, 7);
     }
-    const pane = (center: number, width: number, bottom: number, height: number, frames: number) => {
-      const [x, y, w, h] = [W / 2 + (center - width / 2) * px, H - (bottom + height) * py, width * px, height * py];
-      c.fillStyle = '#8d949a';
-      c.fillRect(x - 7, y - 7, w + 14, h + 14);
+    const lowH = b.low?.h ?? 0;
+    if (b.low) pads(b.low.color, H - lowH * py, lowH * py);
+
+    const box = (center: number, width: number, bottom: number, height: number) =>
+      [W / 2 + (center - width / 2) * px, H - (bottom + height) * py, width * px, height * py] as const;
+    const pane = (center: number, width: number, bottom: number, height: number, frames: number, edge = 6) => {
+      const [x, y, w, h] = box(center, width, bottom, height);
+      c.fillStyle = frame;
+      c.fillRect(x - edge, y - edge, w + edge * 2, h + edge * 2);
       const g = c.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, '#0f171d');
-      g.addColorStop(0.65, '#22313a');
-      g.addColorStop(1, '#31424b');
+      g.addColorStop(0, '#12181b');
+      g.addColorStop(0.65, '#232d31');
+      g.addColorStop(1, '#30393b');
       c.fillStyle = g;
       c.fillRect(x, y, w, h);
-      // 中で記録をつけている人と机
+      // 中で記録をつけている人と机。暗くてはっきりとは見えない
+      const u = Math.min(px, py) * 0.24;
       for (let i = 0; i < frames; i++) {
+        if ((i * 7 + Math.round(center * 3)) % 3 === 1) continue;
         const cx = x + (w * (i + 0.5)) / frames;
-        const u = Math.min(px, py) * 0.24;
-        c.fillStyle = i % 2 ? '#b9c3c9' : '#dfe3e2';
+        c.fillStyle = i % 2 ? '#565f62' : '#6b7271';
         c.beginPath();
         c.ellipse(cx, y + h, u * 1.05, u * 1.3, 0, Math.PI, 0);
         c.fill();
-        c.fillStyle = '#a57c62';
+        c.fillStyle = '#5c4b3e';
         c.beginPath();
         c.arc(cx, y + h - u * 1.65, u * 0.5, 0, Math.PI * 2);
         c.fill();
       }
-      c.fillStyle = '#8d949a';
+      c.fillStyle = frame;
       for (let i = 1; i < frames; i++) c.fillRect(x + (w * i) / frames - 3, y, 6, h);
-      c.fillStyle = 'rgba(220,235,242,0.13)';
+      c.fillStyle = 'rgba(200,220,226,0.08)';
       c.beginPath();
       c.moveTo(x + w * 0.1, y);
       c.lineTo(x + w * 0.3, y);
@@ -215,20 +225,37 @@ export function backstopTexture(look: StadiumLook, fenceColor: number, arcMeters
       c.lineTo(x, y + h);
       c.fill();
     };
-    const sill = Math.min(1.0, b.h * 0.36);
-    const tall = Math.min(1.05, b.h - sill - 0.45);
-    if (b.windows === 'BAND') pane(0, 10.5, sill, tall, 6);
+    const sill = Math.max(Math.min(1.0, b.h * 0.36), lowH + 0.12);
+    const tall = Math.min(1.05, b.h - sill - 0.35);
+    // 壁いっぱいの大きな窓は、足もとの帯のすぐ上から天井ぎわまで
+    const [full0, fullH] = [Math.max(lowH, 0.5) + 0.06, b.h - Math.max(lowH, 0.5) - 0.38];
+    const reach = Math.min(arcMeters / 2 - 1.5, 15);
+    const bays = Math.max(3, Math.round((reach * 2) / 5) | 1);
+    const bay = (reach * 2) / bays;
+    if (b.windows === 'BAND') pane(0, 13.5, sill, tall, 8);
     if (b.windows === 'SLIT') for (const x of [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5]) pane(x, 1.7, sill + tall * 0.35, tall * 0.42, 1);
+    for (let i = 0; i < bays; i++) {
+      const at = -reach + bay * (i + 0.5);
+      if (b.windows === 'WIDE') pane(at, bay - 0.4, full0, fullH, 2, 4);
+      if (b.windows === 'SASH') pane(at, bay - 1, sill, tall, 4, 5);
+      if (b.windows === 'LOUVER') {
+        const [x, y, w, h] = box(at, bay - 0.35, full0, fullH);
+        c.fillStyle = '#171a19';
+        c.fillRect(x, y, w, h);
+        c.fillStyle = css(color, 0.5);
+        for (let k = 0; k < 13; k++) c.fillRect(x, y + (h * (k + 0.5)) / 13, w, h / 34);
+      }
+    }
     if (b.windows === 'ROOMS') {
       pane(0, 5.4, sill, tall, 3);
       for (const x of [-6.6, 6.6]) pane(x, 3.6, sill, tall, 2);
       // 両脇は用具室と通路の扉
       for (const x of [-11.2, 11.2]) {
-        const [w, h] = [1.5 * px, Math.min(2.05, b.h - 0.3) * py];
-        c.fillStyle = '#6d757b';
-        c.fillRect(W / 2 + x * px - w / 2, H - h, w, h);
-        c.fillStyle = '#4b5257';
-        c.fillRect(W / 2 + x * px - 2, H - h, 4, h);
+        const [dx, dy, w, h] = box(x, 1.5, 0, Math.min(2.05, b.h - 0.3));
+        c.fillStyle = css(color, 0.7);
+        c.fillRect(dx, dy, w, h);
+        c.fillStyle = css(color, 0.42);
+        c.fillRect(dx + w / 2 - 2, dy, 4, h);
       }
     }
   });
@@ -411,27 +438,126 @@ export function addScenery(g: THREE.Group, spec: StadiumSpec, look: StadiumLook,
       mesh.raycast = () => {};
       g.add(mesh);
     },
-    DOME: ({ color }) => {
-      // 客席の外を囲む壁と、その上の丸い屋根。外から見たときは手前側を描かない
-      const ribs = canvasTexture(1024, 512, (c) => {
-        c.fillStyle = new THREE.Color(color).getStyle();
-        c.fillRect(0, 0, 1024, 512);
-        c.fillStyle = 'rgba(70,72,74,0.35)';
-        for (let i = 0; i < 48; i++) c.fillRect((i * 1024) / 48, 0, 3, 512);
-        for (let i = 1; i < 9; i++) c.fillRect(0, (i * 512) / 9, 1024, 3);
+    DOME: ({ color, style, open }) => {
+      // 客席の外を囲む壁と、その上の丸い屋根。外から見たときは手前側を描かない。天井の絵は真上から見た形で描く
+      const ceiling = canvasTexture(2048, 2048, (c) => {
+        const R = 1024;
+        const k = (hex: number, m: number) => new THREE.Color(hex).multiplyScalar(m).getStyle();
+        c.fillStyle = k(color, 1);
+        c.fillRect(0, 0, 2048, 2048);
+        c.translate(R, R);
+        const spokes = (n: number, r0: number, r1: number, w: number) => {
+          c.lineWidth = w;
+          for (let i = 0; i < n; i++) {
+            const a = (i * Math.PI * 2) / n;
+            c.beginPath();
+            c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+            c.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+            c.stroke();
+          }
+        };
+        const ring = (r: number, w: number) => {
+          c.lineWidth = w;
+          c.beginPath();
+          c.arc(0, 0, r, 0, Math.PI * 2);
+          c.stroke();
+        };
+        if (style === 'MEMBRANE') {
+          // 空気で膨らんだ白い膜を、斜めの索が升目に押さえる
+          c.rotate(Math.PI / 4);
+          const q = 2048 / 15;
+          for (let i = -11; i < 11; i++) for (let j = -11; j < 11; j++) {
+            const g = c.createRadialGradient((i + 0.5) * q, (j + 0.5) * q, 0, (i + 0.5) * q, (j + 0.5) * q, q * 0.72);
+            g.addColorStop(0, k(color, 1.06));
+            g.addColorStop(1, k(color, 0.74));
+            c.fillStyle = g;
+            c.fillRect(i * q, j * q, q + 1, q + 1);
+          }
+          c.strokeStyle = k(color, 0.5);
+          c.lineWidth = 5;
+          for (let i = -11; i <= 11; i++) {
+            c.beginPath();
+            c.moveTo(i * q, -1500);
+            c.lineTo(i * q, 1500);
+            c.moveTo(-1500, i * q);
+            c.lineTo(1500, i * q);
+            c.stroke();
+          }
+          c.rotate(-Math.PI / 4);
+        }
+        if (style === 'RIBS') {
+          // 中央の膜屋根と、まわりの金属屋根。骨は放射状
+          c.fillStyle = k(color, 0.66);
+          c.beginPath();
+          c.arc(0, 0, R * 1.42, 0, Math.PI * 2);
+          c.arc(0, 0, R * 0.62, 0, Math.PI * 2, true);
+          c.fill();
+          c.strokeStyle = k(color, 0.45);
+          spokes(48, R * 0.07, R * 1.4, 7);
+          for (const r of [0.07, 0.25, 0.44, 0.62, 0.8]) ring(R * r, r === 0.62 ? 22 : 6);
+        }
+        if (style === 'RINGS') {
+          // 輪が何重にも下がる、鉄骨むき出しの天井
+          for (let i = 11; i >= 0; i--) {
+            c.fillStyle = k(color, 0.42 + (i % 2) * 0.42);
+            c.beginPath();
+            c.arc(0, 0, R * (0.13 + i * 0.08), 0, Math.PI * 2);
+            c.fill();
+          }
+          c.strokeStyle = k(color, 0.32);
+          spokes(36, R * 0.13, R * 1.4, 8);
+          for (let i = 0; i < 12; i++) ring(R * (0.13 + i * 0.08), 14);
+        }
+        if (style === 'LATTICE') {
+          // 三角形に組んだ鉄骨と、中央の明かり取り
+          c.fillStyle = '#c9d6dc';
+          c.beginPath();
+          c.arc(0, 0, R * 0.34, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = k(color, 0.42);
+          c.lineWidth = 9;
+          const q = 118;
+          for (let t = 0; t < 3; t++) {
+            c.save();
+            c.rotate((t * Math.PI) / 3);
+            for (let i = -14; i <= 14; i++) {
+              c.beginPath();
+              c.moveTo(-1500, i * q);
+              c.lineTo(1500, i * q);
+              c.stroke();
+            }
+            c.restore();
+          }
+        }
+        // 天井の照明の列
         c.fillStyle = '#ffffff';
-        for (let i = 0; i < 48; i++) for (const y of [230, 330]) c.fillRect((i * 1024) / 48 + 7, y, 8, 12);
+        for (let i = 0; i < 40; i++) {
+          const a = ((i + 0.5) * Math.PI * 2) / 40;
+          c.save();
+          c.rotate(a);
+          c.fillRect(R * 0.72, -13, 12, 26);
+          c.restore();
+        }
       });
       const outer = 34;
       const cz = -((spec.center + outer) - (bm.backstopRadius + outer)) / 2;
       const rz = (spec.center + bm.backstopRadius) / 2 + outer;
       const geo = new THREE.SphereGeometry(1, 72, 24, 0, Math.PI * 2, 0, Math.PI / 2);
-      const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: ribs, side: THREE.BackSide }));
+      const [pos, uv] = [geo.getAttribute('position'), geo.getAttribute('uv')];
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + pos.getX(i) / 2, 0.5 + pos.getZ(i) / 2);
+      const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: ceiling, side: THREE.BackSide, toneMapped: false }));
       dome.scale.set(rz * 1.06, 40, rz);
       dome.position.set(0, 21, cz);
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 22, 72, 1, true), new THREE.MeshBasicMaterial({ color: tone(color, 0.62), side: THREE.BackSide }));
+      // 横が開いたドームは、低い壁と柱だけ
+      const wallH = open ? 9 : 22;
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, wallH, 72, 1, true), new THREE.MeshBasicMaterial({ color: tone(color, 0.5), side: THREE.BackSide }));
       ring.scale.set(rz * 1.06, 1, rz);
-      ring.position.set(0, 10.5, cz);
+      ring.position.set(0, wallH / 2 - 0.5, cz);
+      if (open) for (let i = 0; i < 24; i++) {
+        const a = ((i + 0.5) * Math.PI) / 12;
+        const at = (k: number, y: number): P3 => [Math.sin(a) * rz * 1.06 * k, y, cz + Math.cos(a) * rz * k];
+        lit.beam(at(1.03, 0), at(0.99, 21.5), 1.5, 0xb9b6ac);
+      }
       const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.MeshBasicMaterial({ color: 0x5b5f63 }));
       floor.rotation.x = -Math.PI / 2;
       floor.scale.set(rz * 1.06, rz, 1);

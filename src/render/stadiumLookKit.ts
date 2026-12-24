@@ -55,10 +55,17 @@ export type Facade = 'PANEL' | 'IVY' | 'BRICK' | 'ARCH' | 'GLASS';
 export interface BackstopLook {
   /** 壁の高さ m（この上に防球ネットが張られる） */
   h: number;
-  /** ROOMS＝記録室・放送室・本部室の窓が並ぶ／BAND＝横長の窓が1本／SLIT＝細いのぞき窓／NONE＝窓なし */
-  windows: 'ROOMS' | 'BAND' | 'SLIT' | 'NONE';
-  /** 壁の色（省略時は外野フェンスと同じ） */
+  /**
+   * ROOMS＝記録室・放送室・本部室の窓が並ぶ／BAND＝横長の窓が1本／SLIT＝細いのぞき窓／NONE＝窓なし
+   * WIDE＝壁いっぱいの大きな窓を柱で区切る／SASH＝引き違いの窓が何組も並ぶ／LOUVER＝横桟の格子
+   */
+  windows: 'ROOMS' | 'BAND' | 'SLIT' | 'WIDE' | 'SASH' | 'LOUVER' | 'NONE';
+  /** 壁の色（省略時は stadiumBackstops.ts が決める） */
   color?: number;
+  /** 足もとの帯（緩衝材か、塗り分け）の高さ m と色 */
+  low?: { h: number; color: number };
+  /** 窓枠と柱の色 */
+  frame?: number;
   /** ゴムの緩衝材で覆われている（false はコンクリートの壁） */
   pad: boolean;
   /** 写真で確かめたもの。false は球場の規模からの推定 */
@@ -79,7 +86,8 @@ export type Scenery =
   | { k: 'WOODS'; from: number; to: number; near?: number }
   | { k: 'HOUSES'; from: number; to: number }
   | { k: 'NET'; from: number; to: number; h: number; color: number }
-  | { k: 'DOME'; color: number };
+  /** style＝天井の作り。open＝屋根と客席のあいだが開いていて、外の緑が見える */
+  | { k: 'DOME'; color: number; style: 'MEMBRANE' | 'RIBS' | 'RINGS' | 'LATTICE'; open?: boolean };
 
 export interface StadiumLook {
   /** 内野席の色（下段から上段へ） */
@@ -113,20 +121,17 @@ export interface StadiumLook {
   /** スタンド外壁の色と仕上げ */
   wall?: number;
   facade?: Facade;
-  /** 芝・土の見た目の色（省略時は球場データから） */
-  turf?: number;
-  dirt?: number;
   source: LookSource;
 }
 
 export const C = {
-  navy: 0x24365e, blue: 0x2c62b4, sky: 0x74aed0, aqua: 0x6fc0b8, mint: 0x82c3a4, green: 0x2f7a4c, deepGreen: 0x1f5238, teal: 0x2f8f86,
-  red: 0xb23a34, orange: 0xd4683a, coral: 0xc9604f, pink: 0xc98d86, yellow: 0xd9b44a, white: 0xdadfe2, gray: 0x9aa1a6,
+  navy: 0x43598a, blue: 0x4a74ad, sky: 0x74aed0, aqua: 0x6fc0b8, mint: 0x82c3a4, green: 0x47805c, deepGreen: 0x33604a, teal: 0x4a8f88,
+  red: 0xa94c45, orange: 0xc8774f, coral: 0xc07262, pink: 0xc98d86, yellow: 0xd9b44a, white: 0xdadfe2, gray: 0x9aa1a6,
   dark: 0x343a42, black: 0x1a1d21, concrete: 0xb0aca2, beige: 0xc9bb9f, brown: 0x6d4a38, steel: 0xaab4bb, redPole: 0x9c4a3c,
   boardBlack: 0x15181b, boardGreen: 0x1d4634, boardNavy: 0x1a2c4e, boardBlue: 0x27508c, dryGrass: 0xa79a5e,
 } as const;
 
-/** 市民球場でいちばん多い形：コンクリートの壁に、記録室・放送室の窓 */
+/** 市民球場の形：記録室・放送室の窓がある壁（色と窓の並びは stadiumBackstops.ts が球場ごとに決める） */
 export const ROOMS: BackstopLook = { h: 2.9, windows: 'ROOMS', pad: false };
 /** 小さい球場：腰より少し高い壁だけ */
 export const LOW_WALL: BackstopLook = { h: 1.5, windows: 'NONE', pad: false };

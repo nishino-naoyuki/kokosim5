@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { DEFAULT_TRACK_M, type Mow } from './groundProfile';
-import { groundProfileOf, paintedDirtDistance } from './groundShape';
+import type { GroundProfile, Mow } from './groundProfile';
+import { paintedDirtDistance } from './groundShape';
 import { canvasTexture, seeded } from './meshKit';
 import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 
@@ -61,8 +61,7 @@ const MOW_GLSL: Record<Mow, string> = {
 };
 
 /** 壁とフェンスの内側だけを覆う芝生 */
-export function buildTurf(spec: StadiumSpec, artificial: boolean, tint: number | undefined): THREE.Mesh {
-  const profile = groundProfileOf(spec);
+export function buildTurf(spec: StadiumSpec, profile: GroundProfile, artificial: boolean): THREE.Mesh {
   const bm = computeStadiumBoundaryMetrics(spec);
   const shape = new THREE.Shape();
   const N = 72;
@@ -74,7 +73,7 @@ export function buildTurf(spec: StadiumSpec, artificial: boolean, tint: number |
   }
   for (const [x, z] of foulEdge(bm, -0.3)) shape.lineTo(x, -z);
 
-  const base = new THREE.Color(profile?.turf ?? tint ?? (artificial ? 0x35834c : 0x568a43));
+  const base = new THREE.Color(profile.turf);
   const rnd = seeded('turf');
   // 1枚で 24m 四方
   const tex = canvasTexture(1024, 1024, (c) => {
@@ -91,11 +90,11 @@ export function buildTurf(spec: StadiumSpec, artificial: boolean, tint: number |
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1 / 24, 1 / 24);
   tex.anisotropy = 16;
-  const mow = profile?.mow ?? { k: 'ROWS' as Mow, w: 6, amp: 0.055 };
-  const foul = new THREE.Color(profile?.foulTurf ?? 0xffffff);
-  const tintBy = profile?.foulTurf ? new THREE.Vector3(foul.r / base.r, foul.g / base.g, foul.b / base.b) : new THREE.Vector3(1, 1, 1);
+  const mow = profile.mow;
+  const foul = new THREE.Color(profile.foulTurf ?? 0xffffff);
+  const tintBy = profile.foulTurf ? new THREE.Vector3(foul.r / base.r, foul.g / base.g, foul.b / base.b) : new THREE.Vector3(1, 1, 1);
   // 動画から拾った色は、階調の変換をかけずにそのまま出す（ほかの面も同じ）
-  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: !profile });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uMow: { value: new THREE.Vector2(mow.w, mow.amp) }, uFoulTint: { value: tintBy }, uPatch: { value: artificial ? 0.025 : 0.085 } });
     shader.vertexShader = shader.vertexShader
@@ -163,11 +162,10 @@ function strip(inner: XZ[], outer: XZ[]): THREE.BufferGeometry {
 }
 
 /** 壁ぎわの帯（土、または甲子園の人工芝） */
-export function buildTracks(spec: StadiumSpec, dirtColor: number): THREE.Group {
+export function buildTracks(spec: StadiumSpec, t: GroundProfile['track']): THREE.Group {
   const g = new THREE.Group();
-  const t = groundProfileOf(spec)?.track ?? { out: DEFAULT_TRACK_M, side: 0, back: 0, color: dirtColor, turf: false };
   const bm = computeStadiumBoundaryMetrics(spec);
-  const mat = new THREE.MeshBasicMaterial({ map: dirtTexture(t.color, Boolean(t.turf)), toneMapped: !groundProfileOf(spec) });
+  const mat = new THREE.MeshBasicMaterial({ map: dirtTexture(t.color, Boolean(t.turf)), toneMapped: false });
   const arc = (inset: number): XZ[] => Array.from({ length: 97 }, (_, i) => {
     const phi = bm.outfieldMinPhi + ((bm.outfieldMaxPhi - bm.outfieldMinPhi) * i) / 96;
     const r = fenceDistance(spec, clampPhi(phi)) - inset;
@@ -250,5 +248,5 @@ export function buildInfieldDirt(spec: StadiumSpec, color: number): THREE.Mesh {
   for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
   geo.translate(0, -(z0 + SIZE / 2), 0);
   // 半透明として扱うと白線より後に描かれて隠してしまうので、不透明の順番のまま縁だけ混ぜる
-  return lay(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: !groundProfileOf(spec), blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), -1);
+  return lay(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), -1);
 }

@@ -2,6 +2,7 @@ import type { StadiumSpec } from './stadium';
 import {
   BASE, board, C, lights, look, LOW_WALL, PAD_BAND, PRO_PAD, roof, type StadiumLook,
 } from './stadiumLookKit';
+import { backstopFor } from './stadiumBackstops';
 import { VENUES } from './stadiumVenues';
 
 /**
@@ -50,7 +51,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
   }),
   きたぎんボールパーク: look({
     seats: [C.navy, 0x3b4a6b], depth: 20, reach: 62, berm: C.dryGrass, roof: roof('TRUSS', C.white, 22), lights: lights(6, 'POLE', C.dark),
-    board: board('TOP_HEAVY', C.boardNavy, 26), backdrop: ['MOUNTAINS'], dirt: 0xa8422f, crowd: 0.45, wall: 0x5a4250, backstop: PAD_BAND,
+    board: board('TOP_HEAVY', C.boardNavy, 26), backdrop: ['MOUNTAINS'], crowd: 0.45, wall: 0x5a4250, backstop: PAD_BAND,
   }),
   花巻球場: look({
     seats: [C.green], depth: 15, reach: 60, lights: lights(6, 'LATTICE', C.gray), backdrop: ['TREES', 'MOUNTAINS'], source: 'OUTSIDE', wall: 0xa5573f,
@@ -83,7 +84,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
   }),
   福島県営あづま球場: look({
     depth: 20, reach: 66, roof: roof('ARC', C.concrete, 18), lights: lights(6, 'POLE', C.gray), board: board('TOP_HEAVY', 0x5a8f9c, 28),
-    backdrop: ['TREES', 'MOUNTAINS'], wall: C.concrete, seats: [C.orange, C.blue], dirt: 0xa0523a, outDepth: 26,
+    backdrop: ['TREES', 'MOUNTAINS'], wall: C.concrete, seats: [C.sky, C.blue], outDepth: 26,
     scenery: [{ k: 'WOODS', from: -100, to: 100 }],
   }),
   // --- 関東・東京 ---
@@ -150,7 +151,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
   // --- 北信越・東海 ---
   'HARD OFF ECOスタジアム新潟': look({
     seats: [C.navy, 0x33507f], depth: 25, reach: 90, roof: roof('ARC', C.white, 46), lights: lights(6, 'POLE', C.dark),
-    board: board('TOP_HEAVY', C.boardBlack, 30), backdrop: ['TREES'], dirt: 0xa84f3a, crowd: 0.35, wall: C.white, backstop: PAD_BAND,
+    board: board('TOP_HEAVY', C.boardBlack, 30), backdrop: ['TREES'], crowd: 0.35, wall: C.white, backstop: PAD_BAND,
     tier: { d: 13, step: 2.2 }, scenery: [{ k: 'WATER', from: -60, to: 40, near: 90, far: 260 }],
   }),
   三条パール金属スタジアム: look({
@@ -164,7 +165,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
     backdrop: ['TREES', 'MOUNTAINS'], seats: [C.white, 0xe7dfe4], backstop: PAD_BAND, wall: 0xe8dfe2,
   }),
   '富山市民球場アルペンスタジアム': look({
-    depth: 22, reach: 82, lights: lights(6, 'TWIN', C.dark), board: board('TOP_HEAVY', 0x35304a, 26), backdrop: ['TREES', 'MOUNTAINS'], turf: 0x2f9a80,
+    depth: 22, reach: 82, lights: lights(6, 'TWIN', C.dark), board: board('TOP_HEAVY', 0x35304a, 26), backdrop: ['TREES', 'MOUNTAINS'],
     crowd: 0.4, wall: C.white, seats: [C.coral, C.white], outfield: 'BENCH', outerSeats: C.gray, outDepth: 20, backstop: PAD_BAND,
   }),
   高岡市営城光寺野球場: look({
@@ -264,7 +265,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
   松江市営野球場: look({ seats: [C.green], depth: 13, reach: 52, backdrop: ['TREES', 'HILLS'], source: 'NONE' }),
   倉敷マスカットスタジアム: look({
     depth: 25, reach: 96, roof: roof('ARC', 0x5a7280, 44), lights: lights(6, 'TWIN', C.gray), board: board('WIDE', 0x1d3f4a, 34),
-    backdrop: ['TREES', 'HILLS'], crowd: 0.45, seats: [C.blue, C.orange], outfield: 'BENCH', outerSeats: 0xcac7bd, outDepth: 24, backstop: PAD_BAND,
+    backdrop: ['TREES', 'HILLS'], crowd: 0.45, seats: [0x5c9db3, 0x86b9c9], outfield: 'BENCH', outerSeats: 0xcac7bd, outDepth: 24, backstop: PAD_BAND,
   }),
   エイコンスタジアム: look({
     seats: [C.mint, C.white], depth: 14, reach: 60, berm: C.dryGrass, lights: lights(6, 'LATTICE', C.steel), board: board('SLAB', C.boardGreen, 20), backdrop: ['TREES', 'CITY'], crowd: 0.2,
@@ -363,7 +364,7 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
     backdrop: ['TREES', 'HILLS'], facade: 'IVY', wall: 0xa9a294, scenery: [{ k: 'PALMS', from: -80, to: 80, dist: 28, n: 16 }],
   }),
   平和リース球場: look({
-    seats: [C.sky, C.blue], depth: 20, reach: 78, lights: lights(6, 'LATTICE', C.dark), board: board('SLAB', 0x2f4a4a, 26), source: 'OUTSIDE',
+    seats: [C.coral, C.pink], depth: 20, reach: 78, lights: lights(6, 'LATTICE', C.dark), board: board('SLAB', 0x2f4a4a, 26), source: 'OUTSIDE',
     outDepth: 14, backdrop: ['TREES', 'CITY', 'MOUNTAINS'],
   }),
   鴨池市民球場: look({ seats: [C.sky], depth: 12, reach: 48, roof: roof('FLAT', C.dark, 10), lights: undefined, backdrop: ['TREES', 'CITY'], source: 'OUTSIDE', wall: C.beige }),
@@ -378,13 +379,15 @@ const MAIN_LOOKS: Record<string, StadiumLook> = {
   }),
 };
 
+const withBackstop = (name: string, l: StadiumLook, fence: number): StadiumLook => ({ ...l, backstop: backstopFor(name, l.backstop, fence) });
+
 export const STADIUM_LOOKS: Record<string, StadiumLook> = {
-  ...MAIN_LOOKS,
-  ...Object.fromEntries(VENUES.map((v) => [v.spec.name, v.look])),
+  ...Object.fromEntries(Object.entries(MAIN_LOOKS).map(([name, l]) => [name, withBackstop(name, l, 0)])),
+  ...Object.fromEntries(VENUES.map((v) => [v.spec.name, withBackstop(v.spec.name, v.look, v.spec.fenceColor ?? 0)])),
 };
 
-const PRACTICE_A = look({ seats: [C.sky], depth: 12, reach: 48, lights: lights(4, 'POLE', C.gray), backdrop: ['TREES', 'HILLS'], crowd: 0.12, source: 'NONE' });
-const PRACTICE_B = look({ seats: [C.green], depth: 11, reach: 42, lights: undefined, board: board('SLAB', C.boardGreen, 16), backdrop: ['TREES', 'CITY'], crowd: 0.1, source: 'NONE' });
+const PRACTICE_A = withBackstop('練習A', look({ seats: [C.sky], depth: 12, reach: 48, lights: lights(4, 'POLE', C.gray), backdrop: ['TREES', 'HILLS'], crowd: 0.12, source: 'NONE' }), 0);
+const PRACTICE_B = withBackstop('練習B', look({ seats: [C.green], depth: 11, reach: 42, lights: undefined, board: board('SLAB', C.boardGreen, 16), backdrop: ['TREES', 'CITY'], crowd: 0.1, source: 'NONE' }), 0);
 
 /** 外観データ。学校の球場とレア球場は従来の作りのままなので null */
 export function getStadiumLook(spec: StadiumSpec): StadiumLook | null {
