@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
-  batterCloseUpPlacement, resolveGaze, SPECTATOR_SEATS, spectatorPlacement, tvPitchPlacement, type CameraPlacement,
+  batterCloseUpPlacement, resolveGaze, SPECTATOR_SEATS, spectatorGaze, spectatorPlacement, tvPitchPlacement, type CameraPlacement,
 } from '../src/render/cameraViews';
 import { computeStadiumBoundaryMetrics, fenceDistance, getAllStadiumCatalog } from '../src/render/stadium';
 
@@ -45,6 +45,24 @@ describe('試合画面の視点', () => {
     expect(x('THIRD_BASE')).toBeLessThan(-20);
     expect(x('RIGHT')).toBeGreaterThan(20);
     expect(x('LEFT')).toBeLessThan(-20);
+  });
+
+  it('観客席の首振りで、フェアの打球がどこへ飛んでも画面に入る', () => {
+    for (const spec of specs) for (const { id } of SPECTATOR_SEATS) {
+      const c = spectatorPlacement(spec, id, 16 / 9);
+      for (const deg of [-40, -20, 0, 20, 40]) for (const r of [25, 60, 85]) {
+        const a = (deg * Math.PI) / 180;
+        const ball = { x: r * Math.sin(a), y: 2, z: -r * Math.cos(a) };
+        if (Math.hypot(ball.x - c.pos.x, ball.z - c.pos.z) < 20) continue;
+        const g = spectatorGaze(c, ball);
+        const look = {
+          x: c.pos.x + Math.sin(g.yaw) * Math.cos(g.pitch), y: c.pos.y + Math.sin(g.pitch), z: c.pos.z + Math.cos(g.yaw) * Math.cos(g.pitch),
+        };
+        const s = project({ ...c, lookAt: look }, 16 / 9, [ball.x, ball.y, ball.z]);
+        expect(Math.max(Math.abs(s.x), Math.abs(s.y)), `${spec.name} ${id} ${deg} ${r}`).toBeLessThan(1);
+        expect(s.z).toBeLessThan(1);
+      }
+    }
   });
 
   it('TV中継の投球画面は、投手が左・捕手が右で、ほぼ同じ大きさに写る', () => {

@@ -80,6 +80,7 @@ import {
   batterCloseUpPlacement,
   BATTER_INTRO_SEC,
   resolveGaze,
+  spectatorGaze,
   spectatorPlacement,
   tvPitchPlacement,
   type CameraPlacement,
@@ -2527,6 +2528,30 @@ export function initMatch3D(
   camera.position.set(-1.85, 3.38, -33.2);
   camera.lookAt(cameraTarget);
 
+  // 観客席：席と画角は固定で、首だけ振って打球を追う
+  let seatView: CameraPlacement | null = null;
+  let seatGaze: { yaw: number; pitch: number } | null = null;
+
+  function updateSpectator(dtSec: number) {
+    if (currentInPlayCameraStyle !== 'SPECTATOR' || !seatView || !isGameViewMode()) {
+      seatGaze = null;
+      return;
+    }
+    const want = spectatorGaze(seatView, currentCameraMode === 'IN_PLAY_WIDE' && ball.visible ? ball.position : null);
+    seatGaze = seatGaze
+      ? {
+          yaw: approachAngle(seatGaze.yaw, want.yaw, 4.5, dtSec),
+          pitch: approachAngle(seatGaze.pitch, want.pitch, 4.5, dtSec),
+        }
+      : want;
+    const cp = Math.cos(seatGaze.pitch);
+    cameraTarget.set(
+      seatView.pos.x + Math.sin(seatGaze.yaw) * cp * 10,
+      seatView.pos.y + Math.sin(seatGaze.pitch) * 10,
+      seatView.pos.z + Math.cos(seatGaze.yaw) * cp * 10,
+    );
+  }
+
   function placeCamera(p: CameraPlacement, near = 0.5) {
     camera.near = near;
     camera.fov = p.fov;
@@ -2539,7 +2564,8 @@ export function initMatch3D(
     camera.near = 0.5;
     const isGameView = mode === 'PITCH_VIEW' || mode === 'IN_PLAY_WIDE';
     if (isGameView && currentInPlayCameraStyle === 'SPECTATOR') {
-      placeCamera(spectatorPlacement(currentStadiumSpec, currentSpectatorSeat, camera.aspect));
+      seatView = spectatorPlacement(currentStadiumSpec, currentSpectatorSeat, camera.aspect);
+      placeCamera(seatView);
       pitcher.setViewAngle?.('PITCH_VIEW');
     } else if (mode === 'PITCH_VIEW' && currentInPlayCameraStyle === 'TV_BROADCAST') {
       placeCamera(tvPitchPlacement(currentStadiumSpec), 4);
@@ -2643,6 +2669,7 @@ export function initMatch3D(
   function refreshCameraView() {
     if (currentInPlayCameraStyle !== 'TV_BROADCAST') endBatterIntro();
     gazeReady = false;
+    seatGaze = null;
     if (isGameViewMode()) setCameraMode(currentCameraMode);
   }
 
@@ -3085,6 +3112,7 @@ export function initMatch3D(
     updateWaitingActors(dtSec);
     updateBatterIntro(dtSec);
     updateFirstPerson(dtSec);
+    updateSpectator(dtSec);
     if (ball.visible && isGameViewMode() && (currentInPlayCameraStyle === 'SPECTATOR' || currentInPlayCameraStyle === 'FIRST_PERSON')) {
       scaleBallForView();
     }

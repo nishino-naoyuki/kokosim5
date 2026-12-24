@@ -127,28 +127,39 @@ export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Ve
   };
 }
 
-/** 観客席モード：席も向きも画角も動かさない */
+/** 観客席モードの、投球を待つ間の画。席と画角はこのまま固定で、打球中は spectatorGaze で首だけ振る */
 export function spectatorPlacement(spec: StadiumSpec, seat: SpectatorSeat, aspect: number): CameraPlacement {
-  const pos = spectatorEyePosition(spec, seat);
-  const home = { x: 0, y: 0, z: 1.5 };
-  const bases = [
-    { x: DIAG, y: 0, z: -DIAG },
-    { x: 0, y: 0, z: -DIAG * 2 },
-    { x: -DIAG, y: 0, z: -DIAG },
-  ];
-  const fenceAt = (phiDeg: number, y: number) => {
-    const r = fenceDistance(spec, phiDeg * DEG);
-    return { x: r * Math.sin(phiDeg * DEG), y, z: -r * Math.cos(phiDeg * DEG) };
+  const outfield = seat === 'RIGHT' || seat === 'CENTER' || seat === 'LEFT';
+  return fitPlacement(
+    spectatorEyePosition(spec, seat),
+    [
+      { x: 0, y: outfield ? 3 : 0, z: outfield ? 4 : 2.5 },
+      { x: DIAG, y: 0, z: -DIAG },
+      { x: 0, y: 1.8, z: -DIAG * 2 },
+      { x: -DIAG, y: 0, z: -DIAG },
+    ],
+    aspect,
+    1.12,
+  );
+}
+
+/** 観客席の首振り：打球のほうへ向くが、少し手前で止めて内野も視界に残す。ball が null なら元の向き */
+export function spectatorGaze(rest: CameraPlacement, ball: Vec3Like | null): { yaw: number; pitch: number } {
+  const angles = (t: Vec3Like) => {
+    const dx = t.x - rest.pos.x;
+    const dz = t.z - rest.pos.z;
+    return { yaw: Math.atan2(dx, dz), pitch: Math.atan2(t.y - rest.pos.y, Math.hypot(dx, dz)) };
   };
-  if (seat === 'BACKNET') {
-    return fitPlacement(pos, [home, ...bases, fenceAt(-30, 6), fenceAt(0, 8), fenceAt(30, 6)], aspect, 1.0);
-  }
-  if (seat === 'FIRST_BASE' || seat === 'THIRD_BASE') {
-    const sign = seat === 'FIRST_BASE' ? 1 : -1;
-    // 本塁から、向かい側の外野の奥まで
-    return fitPlacement(pos, [{ x: 0, y: 0, z: 3 }, ...bases, fenceAt(-sign * 32, 4), fenceAt(sign * 6, 4)], aspect, 1.02);
-  }
-  return fitPlacement(pos, [{ x: 0, y: 3, z: 4 }, ...bases, { x: DIAG + 6, y: 0, z: -DIAG }, { x: -DIAG - 6, y: 0, z: -DIAG }], aspect, 1.12);
+  const home = angles(rest.lookAt);
+  if (!ball) return home;
+  const to = angles(ball);
+  // 手前で止める量は、球が画面から外れない範囲（画角の1/4）まで
+  const slack = rest.fov * DEG * 0.25;
+  const follow = (d: number, ratio: number) => d - clamp(d * ratio, -slack, slack);
+  return {
+    yaw: wrap(home.yaw + clamp(follow(wrap(to.yaw - home.yaw), 0.15), -1.75, 1.75)),
+    pitch: clamp(home.pitch + follow(to.pitch - home.pitch, 0.3), -50 * DEG, 42 * DEG),
+  };
 }
 
 /**

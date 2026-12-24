@@ -65,7 +65,7 @@ const CAMERA_MODES: ReadonlyArray<{ id: InPlayCameraStyle; icon: string; label: 
   { id: 'TV_BROADCAST', icon: '📺', label: 'TV中継', note: '打者アップ → センターからの投球 → 打球の順に、中継と同じ流れで見る' },
   { id: 'DYNAMIC', icon: '🎬', label: 'ダイナミック', note: 'いろいろな角度とズームに切り替わる' },
   { id: 'FIRST_PERSON', icon: '👁️', label: '一人称', note: '選んだ人の目線で見る' },
-  { id: 'SPECTATOR', icon: '🏟️', label: '観客席', note: '選んだ席から、動かない画面で見る' },
+  { id: 'SPECTATOR', icon: '🏟️', label: '観客席', note: '選んだ席に座り、首を振って打球を追う' },
 ];
 
 const CAMERA_SETTINGS_KEY = 'kokosim5.camera.v1';
