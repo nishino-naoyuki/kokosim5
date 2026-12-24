@@ -495,12 +495,7 @@ describe('TV broadcast camera director (foul tracking, zoom & cut switching)', (
     const relayShot = evaluateBroadcastCameraTarget({ ...baseCtx, simSec: 3.1 });
     expect(relayShot.camId).toBe('DUGOUT_1B'); // 返球時はランナー二塁突入カメラへカット切替
 
-    // 3モード比較テスト（FIXED_WIDE / TV_BROADCAST / DYNAMIC）
-    const fixedOutfield = evaluateInPlayCameraByStyle('FIXED_WIDE', { ...baseCtx, simSec: 1.8 });
-    expect(fixedOutfield.camId).toBe('WIDE_NET');
-    expect(fixedOutfield.fov).toBe(43.0);
-    expect(Math.abs(fixedOutfield.lookAt.x)).toBeLessThanOrEqual(7.2); // 左右に小さく動くだけ
-
+    // TV中継とダイナミックの比較
     const tvOutfield = evaluateInPlayCameraByStyle('TV_BROADCAST', { ...baseCtx, simSec: 1.8 });
     const tvRelay = evaluateInPlayCameraByStyle('TV_BROADCAST', { ...baseCtx, simSec: 3.2 });
     expect(tvOutfield.camId).toBe('HIGH_HOME');

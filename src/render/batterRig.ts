@@ -9,15 +9,24 @@ import {
   createPantsTexture,
   createSocksTexture,
 } from './matchPlayers';
+import type { RunnerPosture } from './playDirector';
 import { CHATGPT_BATTER_96_FRAMES } from './batterBoneData';
 
 export interface AnimatedBatter3D {
   group: THREE.Group;
+  /** 頭（一人称視点の目の位置に使う） */
+  headGroup: THREE.Group;
   setFrame: (frameIndex: number) => void;
   setKeyframe: (keyframeIndex: number) => void;
   setPhase: (progress: number) => void;
   setSwingTarget: (plateX: number, plateY: number) => void;
   setRunCycle: (cyclePhase: number, leanRad?: number, strideScale?: number) => void;
+  /** 走者としての動き（走る・リード・滑り込み・塁上）。姿勢が変わるときは自動でなめらかにつなぐ */
+  setRunnerMotion: (motion: RunnerMotion) => void;
+  /** バントの構え。w=0 で今の構えのまま、w=1 で構え切る（連続して呼ぶ） */
+  setBuntPose: (w: number) => void;
+  /** 今のバットの位置と向き（ワールド座標） */
+  getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => void;
   setBatVisible: (visible: boolean) => void;
   setHandedness: (hands: 'R' | 'L') => void;
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
@@ -25,7 +34,30 @@ export interface AnimatedBatter3D {
   dispose: () => void;
 }
 
+export interface RunnerMotion {
+  posture: RunnerPosture;
+  cycleRad: number;
+  speedMps: number;
+  slideP?: number;
+  /** 顔を向ける方向（体の正面からの左右の角度 rad） */
+  headYaw?: number;
+  /** 0 を渡すと補間せずその姿勢にする */
+  dtSec: number;
+}
+
 type Vec3Arr = [number, number, number];
+
+/** 全身の関節位置と各パーツの向き（リグ座標） */
+interface BodyPose {
+  pos: Record<
+    | 'pelvis' | 'torso' | 'head'
+    | 'rHip' | 'rKnee' | 'rAnkle' | 'lHip' | 'lKnee' | 'lAnkle'
+    | 'rSh' | 'rEl' | 'rWr' | 'lSh' | 'lEl' | 'lWr'
+    | 'rCleat' | 'lCleat',
+    Vec3Arr
+  >;
+  rot: Record<'pelvis' | 'torso' | 'head' | 'rCleat' | 'lCleat', THREE.Quaternion>;
+}
 const DEG = Math.PI / 180;
 
 /**
@@ -389,7 +421,13 @@ function createDynamicContinuousLimb(
   const _tan1 = new THREE.Vector3();
   const _tan2 = new THREE.Vector3();
 
+  /** 直近に描いた [付け根, 関節, 先端] */
+  const last: [Vec3Arr, Vec3Arr, Vec3Arr] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
   function update(start: Vec3Arr, mid: Vec3Arr, end: Vec3Arr) {
+    last[0] = [...start];
+    last[1] = [...mid];
+    last[2] = [...end];
     _vA.set(start[0], start[1], start[2]);
     _vB.set(mid[0], mid[1], mid[2]);
     _vC.set(end[0], end[1], end[2]);
@@ -491,6 +529,7 @@ function createDynamicContinuousLimb(
   return {
     group: meshGroup,
     geo,
+    last,
     update,
     dispose: () => {
       geo.dispose();
@@ -1408,15 +1447,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
    * @param leanRad 上体の前傾角度（ラジアン、全力疾走標準 ~0.30、減速ジョグ ~0.12）
    * @param strideScale ストライド幅倍率（全力疾走 1.0〜1.08、ジョグ 0.55）
    */
-  function applyRunPose(cyclePhase: number, leanRad = 0.30, strideScale = 1.0) {
-    if (!isRunningPose) {
-      isRunningPose = true;
-      rigRoot.rotation.y = 0;
-      rigRoot.scale.x = 1;
-      torsoMat.uniforms.uMap.value = torsoTexRight;
-      earflapGroup.position.x = 0;
-    }
-
+  function computeRunPose(cyclePhase: number, leanRad = 0.30, strideScale = 1.0): BodyPose {
     const TWO_PI = Math.PI * 2;
     const rawU = ((cyclePhase % TWO_PI) + TWO_PI) % TWO_PI;
     const uL = rawU / TWO_PI; // 0..1
@@ -1443,16 +1474,6 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
     const twist = sL * 0.16 * Math.min(1.0, strideClamped);
 
-    pelvisGroup.position.set(torsoDx, pelvisY, 0.01);
-    pelvisGroup.rotation.set(leanRad * 0.42, -twist * 0.65, 0);
-
-    torsoGroup.position.set(torsoDx, (pelvisY + chestY) * 0.5, chestZ * 0.5);
-    torsoGroup.rotation.set(leanRad, twist, 0);
-
-    // 頭部・ヘルメット：進行方向(+Z)を真っ直ぐ睨む
-    headGroup.position.set(0, headY - 0.02, headZ);
-    headGroup.rotation.set(-0.04, twist * 0.18, 0);
-    headMat.uniforms.uMap.value = headTexFocused;
 
     // 非対称スプリント足首ターゲットキーフレーム (u: 0..1)
     // 0.00-0.36: 接地・支持・後方蹴り出し期 / 0.36-1.00: 跳ね上げ・折り畳み通過・膝ドライブ・前伸ばし
@@ -1528,14 +1549,6 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
     const legL = solveLegIK(uL, 0.125);
     const legR = solveLegIK(uR, -0.125);
-    rLegHelper.update(legR.hip, legR.knee, legR.ankle);
-    lLegHelper.update(legL.hip, legL.knee, legL.ankle);
-
-    // スパイク靴の配置と傾き（符号修正済み：+X回転で爪先下＝後方蹴り）
-    rCleatGroup.position.set(legR.ankle[0], Math.max(0.042, legR.ankle[1] - 0.018), legR.ankle[2] + 0.04);
-    rCleatGroup.rotation.set(legR.cleatRotX, 0, 0);
-    lCleatGroup.position.set(legL.ankle[0], Math.max(0.042, legL.ankle[1] - 0.018), legL.ankle[2] + 0.04);
-    lCleatGroup.rotation.set(legL.cleatRotX, 0, 0);
 
     // 定長角度ベース腕振り計算（上腕 0.29m, 前腕 0.26m、後方にしっかり肘を引き、前方は胸前〜顎高さへ振り上げ）
     const upperLen = 0.29;
@@ -1567,21 +1580,341 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     // 左脚前(sL > 0)のとき右腕前(sL)、左腕後ろ(sR)
     const armR = calcArmByAngle(sL, -1);
     const armL = calcArmByAngle(-sL, 1);
-    rArmHelper.update(armR.sh, armR.el, armR.wr);
-    lArmHelper.update(armL.sh, armL.el, armL.wr);
+    return {
+      pos: {
+        pelvis: [torsoDx, pelvisY, 0.01],
+        torso: [torsoDx, (pelvisY + chestY) * 0.5, chestZ * 0.5],
+        head: [0, headY - 0.075, headZ - 0.01],
+        rHip: legR.hip, rKnee: legR.knee, rAnkle: legR.ankle,
+        lHip: legL.hip, lKnee: legL.knee, lAnkle: legL.ankle,
+        rSh: armR.sh, rEl: armR.el, rWr: armR.wr,
+        lSh: armL.sh, lEl: armL.el, lWr: armL.wr,
+        rCleat: [legR.ankle[0], Math.max(0.042, legR.ankle[1] - 0.018), legR.ankle[2] + 0.04],
+        lCleat: [legL.ankle[0], Math.max(0.042, legL.ankle[1] - 0.018), legL.ankle[2] + 0.04],
+      },
+      rot: {
+        pelvis: quatOf(leanRad * 0.42, -twist * 0.65, 0),
+        torso: quatOf(leanRad, twist, 0),
+        head: quatOf(-0.04, twist * 0.18, 0),
+        rCleat: quatOf(legR.cleatRotX, 0, 0),
+        lCleat: quatOf(legL.cleatRotX, 0, 0),
+      },
+    };
+  }
 
-    rHandGroup.position.set(armR.wr[0], armR.wr[1], armR.wr[2]);
-    lHandGroup.position.set(armL.wr[0], armL.wr[1], armL.wr[2]);
+  function quatOf(x: number, y: number, z: number): THREE.Quaternion {
+    return new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+  }
+
+  interface PostureSpec {
+    pelvis: Vec3Arr;
+    /** 上体の前傾（負で後ろへ倒れる） */
+    lean: number;
+    roll?: number;
+    pelvisPitch?: number;
+    headPitch?: number;
+    headYaw?: number;
+    ankleR: Vec3Arr;
+    ankleL: Vec3Arr;
+    kneeR: Vec3Arr;
+    kneeL: Vec3Arr;
+    wristR: Vec3Arr;
+    wristL: Vec3Arr;
+    elbowR: Vec3Arr;
+    elbowL: Vec3Arr;
+    footR?: [number, number];
+    footL?: [number, number];
+  }
+
+  /** 手足の先の位置から全身を組み立てる（膝・肘は曲がる向きだけ指定） */
+  function buildPosture(sp: PostureSpec): BodyPose {
+    const roll = sp.roll ?? 0;
+    const up = new THREE.Vector3(-Math.sin(roll), Math.cos(sp.lean) * Math.cos(roll), Math.sin(sp.lean)).normalize();
+    const at = (d: number): Vec3Arr => [sp.pelvis[0] + up.x * d, sp.pelvis[1] + up.y * d, sp.pelvis[2] + up.z * d];
+    const chest = at(0.46);
+    const sideX = Math.cos(roll);
+    const sideY = Math.sin(roll);
+    const rSh: Vec3Arr = [chest[0] - 0.195 * sideX, chest[1] - 0.195 * sideY, chest[2]];
+    const lSh: Vec3Arr = [chest[0] + 0.195 * sideX, chest[1] + 0.195 * sideY, chest[2]];
+    const rHip: Vec3Arr = [sp.pelvis[0] - 0.115, sp.pelvis[1] - 0.02, sp.pelvis[2]];
+    const lHip: Vec3Arr = [sp.pelvis[0] + 0.115, sp.pelvis[1] - 0.02, sp.pelvis[2]];
+    const rAnkle: Vec3Arr = [...sp.ankleR];
+    const lAnkle: Vec3Arr = [...sp.ankleL];
+    const rWr: Vec3Arr = [...sp.wristR];
+    const lWr: Vec3Arr = [...sp.wristL];
+    const rKnee = solveTwoBone(rHip, rAnkle, sp.kneeR, 0.43, 0.43);
+    const lKnee = solveTwoBone(lHip, lAnkle, sp.kneeL, 0.43, 0.43);
+    const rEl = solveTwoBone(rSh, rWr, sp.elbowR, 0.29, 0.26);
+    const lEl = solveTwoBone(lSh, lWr, sp.elbowL, 0.29, 0.26);
+    const [frP, frY] = sp.footR ?? [0, 0];
+    const [flP, flY] = sp.footL ?? [0, 0];
+    const cleat = (a: Vec3Arr, pitch: number, yaw: number): Vec3Arr => [
+      a[0] + Math.sin(yaw) * 0.05 * Math.cos(pitch),
+      Math.max(0.042, a[1] - 0.018 - Math.sin(pitch) * 0.04),
+      a[2] + Math.cos(yaw) * 0.05 * Math.cos(pitch),
+    ];
+    return {
+      pos: {
+        pelvis: sp.pelvis, torso: at(0.2), head: at(0.7),
+        rHip, rKnee, rAnkle, lHip, lKnee, lAnkle, rSh, rEl, rWr, lSh, lEl, lWr,
+        rCleat: cleat(rAnkle, frP, frY), lCleat: cleat(lAnkle, flP, flY),
+      },
+      rot: {
+        pelvis: quatOf(sp.pelvisPitch ?? sp.lean * 0.5, 0, roll * 0.5),
+        torso: quatOf(sp.lean, 0, roll),
+        head: quatOf(sp.headPitch ?? 0, sp.headYaw ?? 0, 0),
+        rCleat: quatOf(frP, frY, 0),
+        lCleat: quatOf(flP, flY, 0),
+      },
+    };
+  }
+
+  function computePosture(m: RunnerMotion): BodyPose {
+    const headYaw = Math.max(-1.25, Math.min(1.25, m.headYaw ?? 0));
+    if (m.posture === 'RUN') {
+      const v = Math.max(0, m.speedMps);
+      const stride = Math.min(1.06, 0.14 + (v / 8.4) * 0.9);
+      // 加速中ほど深く、流して走るほど上体を起こす
+      return computeRunPose(m.cycleRad, 0.05 + 0.25 * Math.min(1, v / 8), stride);
+    }
+    if (m.posture === 'SLIDE') {
+      // 足からの滑り込み：右足を塁へ伸ばし、左足は折って尻の下、両手は上げる
+      const p = Math.max(0, Math.min(1, m.slideP ?? 1));
+      const down = Math.min(1, p / 0.34);
+      const e = down * down * (3 - 2 * down);
+      const py = 0.74 - 0.56 * e;
+      return buildPosture({
+        pelvis: [0, py, -0.06 * e], lean: 0.1 - 1.02 * e, roll: 0.1 * e, pelvisPitch: -0.62 * e,
+        headPitch: 0.1 + 0.2 * e, headYaw: 0,
+        ankleR: [-0.1, 0.12 + 0.06 * Math.sin(p * Math.PI), 0.42 + 0.36 * e], kneeR: [-0.12, 1.0, 0.4],
+        ankleL: [-0.14 * e + 0.1 * (1 - e), 0.09, 0.2 + 0.12 * e], kneeL: [0.9, 0.2, 0.45],
+        wristR: [-0.62, py + 0.4 + 0.12 * e, -0.3], elbowR: [-0.7, py, -0.5],
+        wristL: [0.52, py + 0.3 + 0.2 * e, -0.3], elbowL: [0.6, py, -0.5],
+        footR: [-0.75 * e, 0], footL: [0.5 * e, 1.1 * e],
+      });
+    }
+    if (m.posture === 'LEAD' || m.posture === 'SHUFFLE') {
+      // 膝を曲げて手を前に垂らす。横歩きでは左右の足を交互に寄せて開く
+      const step = m.posture === 'SHUFFLE' ? Math.sin(m.cycleRad) : 0;
+      const sway = m.posture === 'LEAD' ? Math.sin(m.cycleRad * 0.8) * 0.02 : 0;
+      const open = 0.36 + step * 0.13;
+      const hop = m.posture === 'SHUFFLE' ? Math.max(0, Math.cos(m.cycleRad)) * 0.05 : 0;
+      return buildPosture({
+        pelvis: [sway, 0.71 + hop * 0.5, -0.1], lean: 0.62, pelvisPitch: 0.34, headPitch: 0.02, headYaw,
+        ankleR: [-open, 0.055 + hop, 0], ankleL: [open, 0.055 + hop * 0.4, 0],
+        kneeR: [-0.45, 0.5, 0.9], kneeL: [0.45, 0.5, 0.9],
+        wristR: [-0.24 - step * 0.05, 0.6, 0.36], wristL: [0.24 + step * 0.05, 0.6, 0.36],
+        elbowR: [-0.6, 0.8, -0.1], elbowL: [0.6, 0.8, -0.1],
+        footR: [0, -0.3], footL: [0, 0.3],
+      });
+    }
+    if (m.posture === 'TAG_UP') {
+      // 塁に後ろ足を掛け、打球を肩越しに見る
+      return buildPosture({
+        pelvis: [0, 0.74, 0.08], lean: 0.56, pelvisPitch: 0.3, headPitch: -0.12, headYaw,
+        ankleR: [-0.12, 0.12, -0.34], ankleL: [0.12, 0.055, 0.34],
+        kneeR: [-0.14, 0.4, 0.8], kneeL: [0.14, 0.6, 1.2],
+        wristR: [-0.3, 0.86, 0.36], wristL: [0.28, 0.78, -0.24],
+        elbowR: [-0.5, 0.7, -0.1], elbowL: [0.5, 0.9, -0.6],
+        footR: [0.55, -0.1], footL: [0, 0.05],
+      });
+    }
+    // STAND：腰に手を当てて息を整える
+    const breath = Math.sin(m.cycleRad) * 0.006;
+    return buildPosture({
+      pelvis: [0.02, 0.885 + breath, 0], lean: 0.07, headPitch: -0.02, headYaw,
+      ankleR: [-0.17, 0.055, 0.02], ankleL: [0.16, 0.055, -0.03],
+      kneeR: [-0.2, 0.5, 0.6], kneeL: [0.2, 0.5, 0.6],
+      wristR: [-0.21, 0.97 + breath, 0.05], wristL: [0.21, 0.97 + breath, 0.05],
+      elbowR: [-0.75, 1.05, -0.25], elbowL: [0.75, 1.05, -0.25],
+      footR: [0, -0.2], footL: [0, 0.2],
+    });
+  }
+
+  function enterRunningRig() {
+    if (isRunningPose) return;
+    isRunningPose = true;
+    rigRoot.rotation.y = 0;
+    rigRoot.scale.x = 1;
+    torsoMat.uniforms.uMap.value = torsoTexRight;
+    earflapGroup.position.x = 0;
+  }
+
+  /** いま画面に出ている姿勢を、走者用の座標系（group 直下）で写し取る */
+  function captureBodyPose(): BodyPose {
+    const m = rigRoot.matrix.compose(rigRoot.position, rigRoot.quaternion, rigRoot.scale);
+    const mirrored = rigRoot.scale.x < 0;
+    const pt = (v: Vec3Arr): Vec3Arr => {
+      const q = new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(m);
+      return [q.x, q.y, q.z];
+    };
+    const qt = (q: THREE.Quaternion): THREE.Quaternion => {
+      const local = mirrored ? new THREE.Quaternion(q.x, -q.y, -q.z, q.w) : q.clone();
+      return local.premultiply(rigRoot.quaternion);
+    };
+    const v3 = (o: THREE.Object3D): Vec3Arr => [o.position.x, o.position.y, o.position.z];
+    // 左打席は鏡映しなので、左右の手足を入れ替えて読む
+    const [ra, la] = mirrored ? [lArmHelper, rArmHelper] : [rArmHelper, lArmHelper];
+    const [rl, ll] = mirrored ? [lLegHelper, rLegHelper] : [rLegHelper, lLegHelper];
+    const [rc, lc] = mirrored ? [lCleatGroup, rCleatGroup] : [rCleatGroup, lCleatGroup];
+    return {
+      pos: {
+        pelvis: pt(v3(pelvisGroup)), torso: pt(v3(torsoGroup)), head: pt(v3(headGroup)),
+        rHip: pt(rl.last[0]), rKnee: pt(rl.last[1]), rAnkle: pt(rl.last[2]),
+        lHip: pt(ll.last[0]), lKnee: pt(ll.last[1]), lAnkle: pt(ll.last[2]),
+        rSh: pt(ra.last[0]), rEl: pt(ra.last[1]), rWr: pt(ra.last[2]),
+        lSh: pt(la.last[0]), lEl: pt(la.last[1]), lWr: pt(la.last[2]),
+        rCleat: pt(v3(rc)), lCleat: pt(v3(lc)),
+      },
+      rot: {
+        pelvis: qt(pelvisGroup.quaternion), torso: qt(torsoGroup.quaternion), head: qt(headGroup.quaternion),
+        rCleat: qt(rc.quaternion), lCleat: qt(lc.quaternion),
+      },
+    };
+  }
+
+  /** 2つの姿勢の中間。手足は骨の長さを保つように膝・肘を解き直す */
+  function mixBodyPose(a: BodyPose, b: BodyPose, w: number): BodyPose {
+    const pos = {} as BodyPose['pos'];
+    for (const k of Object.keys(b.pos) as Array<keyof BodyPose['pos']>) {
+      pos[k] = [0, 1, 2].map((i) => a.pos[k][i] + (b.pos[k][i] - a.pos[k][i]) * w) as Vec3Arr;
+    }
+    pos.rKnee = solveTwoBone(pos.rHip, pos.rAnkle, pos.rKnee, 0.43, 0.43);
+    pos.lKnee = solveTwoBone(pos.lHip, pos.lAnkle, pos.lKnee, 0.43, 0.43);
+    pos.rEl = solveTwoBone(pos.rSh, pos.rWr, pos.rEl, 0.285, 0.258);
+    pos.lEl = solveTwoBone(pos.lSh, pos.lWr, pos.lEl, 0.285, 0.258);
+    const rot = {} as BodyPose['rot'];
+    for (const k of Object.keys(b.rot) as Array<keyof BodyPose['rot']>) rot[k] = a.rot[k].clone().slerp(b.rot[k], w);
+    return { pos, rot };
+  }
+
+  function writeBodyPose(p: BodyPose) {
+    enterRunningRig();
+    const set = (o: THREE.Object3D, v: Vec3Arr) => o.position.set(v[0], v[1], v[2]);
+    set(pelvisGroup, p.pos.pelvis);
+    pelvisGroup.quaternion.copy(p.rot.pelvis);
+    set(torsoGroup, p.pos.torso);
+    torsoGroup.quaternion.copy(p.rot.torso);
+    set(headGroup, p.pos.head);
+    headGroup.quaternion.copy(p.rot.head);
+    headMat.uniforms.uMap.value = headTexFocused;
+    rLegHelper.update(p.pos.rHip, p.pos.rKnee, p.pos.rAnkle);
+    lLegHelper.update(p.pos.lHip, p.pos.lKnee, p.pos.lAnkle);
+    rArmHelper.update(p.pos.rSh, p.pos.rEl, p.pos.rWr);
+    lArmHelper.update(p.pos.lSh, p.pos.lEl, p.pos.lWr);
+    set(rCleatGroup, p.pos.rCleat);
+    rCleatGroup.quaternion.copy(p.rot.rCleat);
+    set(lCleatGroup, p.pos.lCleat);
+    lCleatGroup.quaternion.copy(p.rot.lCleat);
+    set(rHandGroup, p.pos.rWr);
+    set(lHandGroup, p.pos.lWr);
     rHandGroup.rotation.set(0, 0, 0);
     lHandGroup.rotation.set(0, 0, 0);
-
     elbowGuardGroup.visible = false;
     legGuardGroup.visible = false;
-
-    shadowMesh.position.set(0, 0.015, 0.04);
+    shadowMesh.position.set(p.pos.pelvis[0], 0.015, p.pos.pelvis[2]);
     batGroup.visible = false;
     swingTrail.update([], [], 0.0);
     impactFX.setIntensity(0, new THREE.Vector3());
+  }
+
+  function applyRunPose(cyclePhase: number, leanRad = 0.30, strideScale = 1.0) {
+    lastPosture = null;
+    writeBodyPose(computeRunPose(cyclePhase, leanRad, strideScale));
+  }
+
+  let lastPosture: RunnerPosture | null = null;
+  let blendFrom: BodyPose | null = null;
+  let blendFromYaw = 0;
+  let blendT = 0;
+  let blendSec = 0.2;
+
+  function setRunnerMotion(m: RunnerMotion) {
+    if (m.posture === 'BATTING') return;
+    const target = computePosture(m);
+    if (m.dtSec <= 0) {
+      lastPosture = m.posture;
+      blendFrom = null;
+      prevGroupYaw = rootGroup.rotation.y;
+      writeBodyPose(target);
+      return;
+    }
+    if (m.posture !== lastPosture) {
+      // 打ち終わりから走り出すときは長めに、滑り込みは素早くつなぐ
+      blendSec = !isRunningPose ? 0.34 : m.posture === 'SLIDE' ? 0.12 : 0.24;
+      blendFrom = captureBodyPose();
+      blendFromYaw = prevGroupYaw;
+      blendT = 0;
+      lastPosture = m.posture;
+    }
+    if (blendFrom) {
+      blendT += m.dtSec / blendSec;
+      if (blendT >= 1) {
+        blendFrom = null;
+      } else {
+        const e = blendT * blendT * (3 - 2 * blendT);
+        // 体の向きが変わっていく間も、写し取った姿勢は元の向きのまま残す
+        const from = rotateBodyPose(blendFrom, blendFromYaw - rootGroup.rotation.y);
+        writeBodyPose(mixBodyPose(from, target, e));
+        prevGroupYaw = rootGroup.rotation.y;
+        return;
+      }
+    }
+    writeBodyPose(target);
+    prevGroupYaw = rootGroup.rotation.y;
+  }
+  let prevGroupYaw = 0;
+
+  let buntFrom: BodyPose | null = null;
+  let buntBatFrom: THREE.Quaternion | null = null;
+  /** 投手に正対し、バットを寝かせて打点の高さに出す */
+  function setBuntPose(w: number) {
+    if (!buntFrom) {
+      buntFrom = captureBodyPose();
+      buntBatFrom = batGroup.getWorldQuaternion(new THREE.Quaternion())
+        .premultiply(rootGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
+    }
+    const boxX = isLefty ? 0.92 : -0.92;
+    // 体の正面（投手方向 -Z）を +Z とみなした座標で組み立て、最後に半回転させる
+    const sideOut = isLefty ? 1 : -1;
+    const h = Math.max(0.55, Math.min(1.15, targetPlateY));
+    const px = -(boxX * 0.18);
+    const barrel: Vec3Arr = [-(targetPlateX - boxX), h, 0.5];
+    const grip: Vec3Arr = [barrel[0] - sideOut * 0.62, h - 0.05, 0.36];
+    const mid: Vec3Arr = [barrel[0] - sideOut * 0.26, h - 0.03, 0.43];
+    const rightIsTop = !isLefty;
+    const target = rotateBodyPose(buildPosture({
+      pelvis: [px, 0.7, -0.06], lean: 0.42 + (0.85 - h) * 0.5, pelvisPitch: 0.2, headPitch: 0.12, headYaw: 0,
+      ankleR: [px - 0.27, 0.055, rightIsTop ? 0.02 : 0.12], ankleL: [px + 0.27, 0.055, rightIsTop ? 0.12 : 0.02],
+      kneeR: [px - 0.35, 0.5, 0.9], kneeL: [px + 0.35, 0.5, 0.9],
+      wristR: rightIsTop ? mid : grip, wristL: rightIsTop ? grip : mid,
+      elbowR: [px - 0.6, 0.7, 0.0], elbowL: [px + 0.6, 0.7, 0.0],
+      footR: [0, -0.15], footL: [0, 0.15],
+    }), Math.PI);
+    const e = w * w * (3 - 2 * w);
+    writeBodyPose(mixBodyPose(buntFrom, target, e));
+    lastPosture = null;
+    const dir = new THREE.Vector3(-(barrel[0] - grip[0]), barrel[1] - grip[1], -(barrel[2] - grip[2])).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    batGroup.quaternion.copy(buntBatFrom!).slerp(q, e);
+    const lower = rightIsTop ? lHandGroup.position : rHandGroup.position;
+    batGroup.position.copy(lower).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(batGroup.quaternion), -0.1);
+    batGroup.visible = batVisibleFlag;
+    prevGroupYaw = rootGroup.rotation.y;
+  }
+
+  function rotateBodyPose(p: BodyPose, yaw: number): BodyPose {
+    const c = Math.cos(yaw);
+    const si = Math.sin(yaw);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const pos = {} as BodyPose['pos'];
+    for (const k of Object.keys(p.pos) as Array<keyof BodyPose['pos']>) {
+      const [x, y, z] = p.pos[k];
+      pos[k] = [x * c + z * si, y, -x * si + z * c];
+    }
+    const rot = {} as BodyPose['rot'];
+    for (const k of Object.keys(p.rot) as Array<keyof BodyPose['rot']>) rot[k] = p.rot[k].clone().premultiply(q);
+    return { pos, rot };
   }
 
   updateHandedness();
@@ -1591,6 +1924,10 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     if (isRunningPose) {
       updateHandedness();
     }
+    lastPosture = null;
+    blendFrom = null;
+    buntFrom = null;
+    prevGroupYaw = rootGroup.rotation.y;
     batGroup.visible = batVisibleFlag;
     const clamped = Math.max(0, Math.min(1.0, progress));
     lastProgress = clamped;
@@ -1641,6 +1978,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   return {
     group: rootGroup,
+    headGroup,
     setFrame: (frameIndex: number) => {
       if (isRunningPose) {
         updateHandedness();
@@ -1663,6 +2001,12 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     },
     setRunCycle: (cyclePhase: number, leanRad = 0.30, strideScale = 1.0) => {
       applyRunPose(cyclePhase, leanRad, strideScale);
+    },
+    setRunnerMotion,
+    setBuntPose,
+    getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => {
+      batGroup.updateWorldMatrix(true, false);
+      batGroup.matrixWorld.decompose(pos, quat, new THREE.Vector3());
     },
     setBatVisible: (visible: boolean) => {
       batVisibleFlag = visible;

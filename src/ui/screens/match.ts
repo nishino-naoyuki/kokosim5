@@ -14,9 +14,14 @@ import {
   type Match3DScene,
   isRealisticPitchEasingActive,
   setRealisticPitchEasing,
+  currentFirstPersonRole,
   currentInPlayCameraStyle,
-  setInPlayCameraStyle,
+  currentSpectatorSeat,
+  setCameraSettings,
+  type FirstPersonRole,
+  type SpectatorSeat,
 } from '../../render/match3d';
+import { FIRST_PERSON_ROLES, SPECTATOR_SEATS } from '../../render/cameraViews';
 import type { PitchingFormType } from '../../render/matchPlayers';
 import {
   choosePracticeStadium,
@@ -39,8 +44,9 @@ import {
 } from '../../match/engine';
 import type { DefenseShift, LiveBases, LiveMatchState, OffenseTactic, PitchOutcome } from '../../match/types';
 import { actions, closeModal, go, openModal, registerActions, requestRender, shell, toast } from '../core';
-import { esc } from '../format';
+import { esc, HAND, POS_LONG } from '../format';
 import { calloutOverlay, type CalloutKind } from '../CalloutOverlay';
+import { describePlayCallout } from '../playCallout';
 
 export type MatchScreenState = 'PRE_ORDER' | 'LIVE_3D' | 'RESULT';
 
@@ -51,6 +57,111 @@ let isAnimating = false;
 let pendingCalloutPromise: Promise<void> | null = null;
 let autoPlayTimer: number | null = null;
 let isTacticsDrawerOpen = false;
+let isCameraPanelOpen = false;
+/** 打者アップを出し終えた打席（同じ打席で繰り返さない） */
+let introducedPlateAppearance = '';
+
+const CAMERA_MODES: ReadonlyArray<{ id: InPlayCameraStyle; icon: string; label: string; note: string }> = [
+  { id: 'TV_BROADCAST', icon: '📺', label: 'TV中継', note: '打者アップ → センターからの投球 → 打球の順に、中継と同じ流れで見る' },
+  { id: 'DYNAMIC', icon: '🎬', label: 'ダイナミック', note: 'いろいろな角度とズームに切り替わる' },
+  { id: 'FIRST_PERSON', icon: '👁️', label: '一人称', note: '選んだ人の目線で見る' },
+  { id: 'SPECTATOR', icon: '🏟️', label: '観客席', note: '選んだ席から、動かない画面で見る' },
+];
+
+const CAMERA_SETTINGS_KEY = 'kokosim5.camera.v1';
+
+function saveCameraSettings(): void {
+  try {
+    localStorage.setItem(CAMERA_SETTINGS_KEY, JSON.stringify({
+      style: currentInPlayCameraStyle, firstPersonRole: currentFirstPersonRole, spectatorSeat: currentSpectatorSeat,
+    }));
+  } catch {
+    // 保存できない環境では、その場の設定だけ使う
+  }
+}
+
+function loadCameraSettings(): void {
+  try {
+    const v = JSON.parse(localStorage.getItem(CAMERA_SETTINGS_KEY) ?? '{}') as Record<string, unknown>;
+    setCameraSettings({
+      style: CAMERA_MODES.find((x) => x.id === v.style)?.id,
+      firstPersonRole: FIRST_PERSON_ROLES.find((x) => x.id === v.firstPersonRole)?.id,
+      spectatorSeat: SPECTATOR_SEATS.find((x) => x.id === v.spectatorSeat)?.id,
+    });
+  } catch {
+    // 読めない設定は無視して既定（TV中継）で始める
+  }
+}
+loadCameraSettings();
+
+/** ボタンに出す、今のカメラの名前 */
+function cameraLabel(): string {
+  const mode = CAMERA_MODES.find((x) => x.id === currentInPlayCameraStyle) ?? CAMERA_MODES[0];
+  const detail =
+    mode.id === 'FIRST_PERSON'
+      ? `：${FIRST_PERSON_ROLES.find((x) => x.id === currentFirstPersonRole)?.label ?? ''}`
+      : mode.id === 'SPECTATOR'
+        ? `：${SPECTATOR_SEATS.find((x) => x.id === currentSpectatorSeat)?.label ?? ''}`
+        : '';
+  return `${mode.icon} ${mode.label}${detail}`;
+}
+
+function renderCameraPanelHtml(): string {
+  if (!isCameraPanelOpen) return '';
+  const cur = CAMERA_MODES.find((x) => x.id === currentInPlayCameraStyle) ?? CAMERA_MODES[0];
+  const hasRunner = Boolean(activeMatch && (activeMatch.bases.b1 || activeMatch.bases.b2 || activeMatch.bases.b3));
+  const chip = (act: string, val: string, label: string, on: boolean) =>
+    `<button class="cam-chip ${on ? 'on' : ''}" data-act="${act}" data-val="${val}">${label}</button>`;
+  const sub =
+    cur.id === 'FIRST_PERSON'
+      ? (['攻撃', '守備', '審判'] as const)
+          .map((g) => `<div class="cam-group"><span>${g}</span><div>${FIRST_PERSON_ROLES.filter((r) => r.group === g)
+            .map((r) => chip('set-first-person', r.id, r.label, r.id === currentFirstPersonRole)).join('')}</div></div>`)
+          .join('') +
+        (currentFirstPersonRole === 'RUNNER' && !hasRunner ? '<p class="cam-note">走者が出るまでは、打者の目線で見ます。</p>' : '')
+      : cur.id === 'SPECTATOR'
+        ? `<div class="cam-seats">${SPECTATOR_SEATS.map((x) => chip('set-spectator-seat', x.id, x.label, x.id === currentSpectatorSeat)).join('')}</div>`
+        : '';
+  return `
+    <div class="tv-camera-panel" role="dialog" aria-label="カメラの切り替え">
+      <div class="cam-head"><b>カメラ</b><button data-act="toggle-camera-panel" aria-label="閉じる">✕</button></div>
+      <div class="cam-modes">${CAMERA_MODES.map((x) => chip('set-camera-style', x.id, `${x.icon} ${x.label}`, x.id === cur.id)).join('')}</div>
+      <p class="cam-note">${cur.note}</p>
+      ${sub}
+    </div>`;
+}
+
+function applyCameraSettings(next: Parameters<typeof setCameraSettings>[0]): void {
+  setCameraSettings(next);
+  saveCameraSettings();
+  match3d?.refreshCameraView();
+  // TV中継を選んだら、今の打者のアップから見せる
+  if (next.style === 'TV_BROADCAST') introducedPlateAppearance = '';
+  requestRender();
+}
+
+function setBatterCaptionVisible(on: boolean): void {
+  document.getElementById('tv-batter-caption')?.classList.toggle('visible', on);
+}
+
+/** TV中継で打者が替わっていたら、打者アップを始める。上映中なら true */
+function runBatterIntroIfNeeded(): boolean {
+  if (!match3d || !activeMatch || matchScreenState !== 'LIVE_3D') return false;
+  if (match3d.isBatterIntroActive()) {
+    setBatterCaptionVisible(true);
+    return true;
+  }
+  if (isAnimating || inningChangeBoard || activeMatch.isGameOver || isFormEditorOpen || isBatterDemoActive()) return false;
+  const team = activeMatch.isBottom ? activeMatch.teamB : activeMatch.teamA;
+  const batter = team.lineup[team.currentBatterIndex % team.lineup.length];
+  const key = `${activeMatch.inning}-${activeMatch.isBottom}-${team.currentBatterIndex}-${batter.id}`;
+  if (key === introducedPlateAppearance) return false;
+  introducedPlateAppearance = key;
+  if (currentInPlayCameraStyle !== 'TV_BROADCAST') return false;
+  match3d.playBatterIntro(() => setBatterCaptionVisible(false));
+  setBatterCaptionVisible(true);
+  return true;
+}
 let selectedSubCandidateId: string | null = null;
 let inningChangeBoard: {
   endedInning: number;
@@ -870,7 +981,15 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
   if (outcome.runsScored > 0) {
     const isPushOut = outcome.description.includes('四球') || outcome.ballResult === 'INTENTIONAL_WALK';
     const isHR = outcome.ballResult === 'IN_PLAY' && outcome.inPlayOutcome === 'HR';
-    const badgeText = isPushOut ? '押し出し得点！' : isHR ? 'ホームラン得点！' : 'タイムリー得点！';
+    const badgeText = isPushOut
+      ? '押し出し得点！'
+      : isHR
+        ? 'ホームラン得点！'
+        : outcome.inPlayOutcome === 'SAC_FLY'
+          ? '犠牲フライ得点！'
+          : outcome.inPlayOutcome === '1B' || outcome.inPlayOutcome === '2B' || outcome.inPlayOutcome === '3B'
+            ? 'タイムリー得点！'
+            : '得点！';
 
     await calloutOverlay.showBigScore({
       teamAName: activeMatch ? activeMatch.teamA.name : '九工大',
@@ -883,8 +1002,14 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
   } else {
     let kind: CalloutKind = 'STRIKE';
     let sub = '';
+    let main: string | undefined;
 
-    if (
+    const play = describePlayCallout(outcome);
+    if (play) {
+      kind = play.kind;
+      sub = play.sub;
+      main = play.main;
+    } else if (
       outcome.description.includes('三振') ||
       (outcome.outsAdded > 0 && (outcome.ballResult === 'SWINGING_STRIKE' || outcome.ballResult === 'CALLED_STRIKE'))
     ) {
@@ -896,34 +1021,6 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
     } else if (outcome.description.includes('死球') || outcome.description.includes('デッドボール')) {
       kind = 'DEADBALL';
       sub = '死球で出塁！';
-    } else if (outcome.ballResult === 'IN_PLAY') {
-      if (outcome.inPlayOutcome === 'HR') {
-        kind = 'HOMERUN';
-        sub = '甲子園スタンド直撃 本塁打!!';
-      } else if (outcome.inPlayOutcome === '3B') {
-        kind = 'TRIPLE';
-        sub = '右中間を深々と破る三塁打!';
-      } else if (outcome.inPlayOutcome === '2B') {
-        kind = 'DOUBLE';
-        sub = '左中間・右中間を破る二塁打!';
-      } else if (outcome.inPlayOutcome === '1B') {
-        kind = 'HIT';
-        sub = 'クリーンヒット!';
-      } else if (outcome.inPlayOutcome === 'DOUBLE_PLAY') {
-        kind = 'DOUBLE_PLAY';
-        sub = '電光石火の併殺打 4-6-3!!';
-      } else if (outcome.inPlayOutcome === 'SAC_BUNT') {
-        kind = 'SAC_BUNT';
-        sub = '手堅い送りバント成功';
-      } else if (outcome.inPlayOutcome === 'ERROR') {
-        kind = 'HIT';
-        sub = '相手失策による出塁!';
-      } else {
-        kind = 'OUT';
-        sub = outcome.inPlayOutcome === 'FLYOUT' || outcome.inPlayOutcome === 'LINEOUT' || outcome.inPlayOutcome === 'SAC_FLY'
-          ? '捕球アウト！'
-          : '送球アウト！';
-      }
     } else if (outcome.ballResult === 'SWINGING_STRIKE') {
       kind = 'SWINGING_STRIKE';
       sub = '豪快な空振りストライク！';
@@ -938,7 +1035,7 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
       sub = '見送ってボール';
     }
 
-    await calloutOverlay.showCallout(kind, { subText: sub });
+    await calloutOverlay.showCallout(kind, { subText: sub, mainText: main });
   }
 }
 
@@ -1198,6 +1295,8 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
   }
   isAnimating = false;
   isTacticsDrawerOpen = false;
+  isCameraPanelOpen = false;
+  introducedPlateAppearance = '';
   inningChangeBoard = null;
   if (inningChangeAutoTimer !== null) {
     clearTimeout(inningChangeAutoTimer);
@@ -1867,6 +1966,22 @@ export function renderMatchScreen(): string {
     tiles.push({ label: '—', kind: 'empty' });
   }
 
+  const orderNo = (battingTeam.currentBatterIndex % battingTeam.lineup.length) + 1;
+  const batterPos = (battingTeam.lineupPositions[orderNo - 1] || batter.position) as Player['position'];
+  const batterCaptionHtml = `
+    <div id="tv-batter-caption" class="tv-batter-caption">
+      <div class="bc-main">
+        <span class="bc-order">${orderNo}<small>番</small></span>
+        <span class="bc-name">${esc(batter.name.family)} ${esc(batter.name.given)}</span>
+        <span class="bc-pos">${POS_LONG[batterPos] ?? batterPos}</span>
+      </div>
+      <div class="bc-sub">
+        <span>${batter.grade}年</span><span>${HAND(batter)}</span>
+        <span>${ab > 0 ? `今日 ${ab}打数${hitsToday}安打` : history.length > 0 ? '今日 0打数' : '第1打席'}</span>
+        ${recentHistory.map((h) => { const t = toJapaneseScoreTile(h); return `<i class="${t.isRed ? 'hit' : ''}">${t.label}</i>`; }).join('')}
+      </div>
+    </div>`;
+
   const tilesHtml = tiles
     .map((t) => `<div class="tv-pa-tile ${t.kind}">${t.label}</div>`)
     .join('');
@@ -2040,6 +2155,8 @@ export function renderMatchScreen(): string {
       <div class="tv-pa-tiles-row">${tilesHtml}</div>
     </aside>
 
+    ${batterCaptionHtml}
+
     <!-- 4.5. テレビ中継演出：コールアウトバナー ＆ スピードガンHUD -->
     <div id="tv-call-banner" class="tv-call-banner hidden"></div>
     ${
@@ -2069,10 +2186,9 @@ export function renderMatchScreen(): string {
               : ''
       }
       ${renderLiveRunnerCardHtml(m.bases)}
+      ${renderCameraPanelHtml()}
       <div class="tv-actions-row">
-        <button class="tv-sound-btn" data-act="cycle-camera-style" title="打球カメラ演出を切り替える（固定俯瞰 / TV中継 / ダイナミック）" style="width:auto;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:800;gap:4px;display:inline-flex;align-items:center">
-          🎥 ${currentInPlayCameraStyle === 'FIXED_WIDE' ? '固定俯瞰' : currentInPlayCameraStyle === 'TV_BROADCAST' ? 'TV中継' : 'ダイナミック'}
-        </button>
+        <button class="tv-sound-btn tv-camera-btn" data-act="toggle-camera-panel" title="カメラを切り替える">${cameraLabel()}</button>
         <button class="tv-sound-btn" data-act="toggle-sound" title="${sfx.getMuted() ? '音声をオンにする' : '音声をミュートする'}">
           ${sfx.getMuted() ? '🔇' : '🔊'}
         </button>
@@ -2464,29 +2580,6 @@ export function renderMatchScreen(): string {
           </div>
         ` : devModalActiveTab === 'PHYSICS_LAB' ? renderPhysicsLabPanel(match3d?.getStadium() ?? m.stadium) : `
           <!-- 【タブ3】演出テスト -->
-          <div style="background:rgba(15,23,42,0.92);padding:8px 10px;border-radius:6px;border:1px solid #0ea5e9;margin-bottom:6px">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
-              <span style="font-size:11px;font-weight:900;color:#7dd3fc">🎥 打球カメラ演出モード (3種類選択):</span>
-              <span style="font-size:9.5px;color:#cbd5e1">
-                ${currentInPlayCameraStyle === 'FIXED_WIDE'
-                  ? 'バックネット俯瞰＋左右に小さく追従'
-                  : currentInPlayCameraStyle === 'TV_BROADCAST'
-                    ? 'バックネット基準＋左右追従＋外野で少しアップ'
-                    : '局面ごとに複数カメラをスイッチ'}
-              </span>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">
-              <button data-act="set-camera-style" data-style="FIXED_WIDE" style="padding:5px 4px;border-radius:5px;border:1px solid ${currentInPlayCameraStyle === 'FIXED_WIDE' ? '#38bdf8' : '#475569'};background:${currentInPlayCameraStyle === 'FIXED_WIDE' ? '#0369a1' : '#0f172a'};color:#fff;font-size:10.5px;font-weight:800;cursor:pointer">
-                🏟️ 固定俯瞰
-              </button>
-              <button data-act="set-camera-style" data-style="TV_BROADCAST" style="padding:5px 4px;border-radius:5px;border:1px solid ${currentInPlayCameraStyle === 'TV_BROADCAST' ? '#38bdf8' : '#475569'};background:${currentInPlayCameraStyle === 'TV_BROADCAST' ? '#0369a1' : '#0f172a'};color:#fff;font-size:10.5px;font-weight:800;cursor:pointer">
-                📺 TV中継
-              </button>
-              <button data-act="set-camera-style" data-style="DYNAMIC" style="padding:5px 4px;border-radius:5px;border:1px solid ${currentInPlayCameraStyle === 'DYNAMIC' ? '#38bdf8' : '#475569'};background:${currentInPlayCameraStyle === 'DYNAMIC' ? '#0369a1' : '#0f172a'};color:#fff;font-size:10.5px;font-weight:800;cursor:pointer">
-                🎬 ダイナミック
-              </button>
-            </div>
-          </div>
           <!-- コールアウト＆特大得点 演出テスト（ワンクリックプレビュー） -->
           <div style="background:rgba(30,41,59,0.85);padding:8px 10px;border-radius:6px;border:1px solid #eab308;box-shadow:0 0 12px rgba(234,179,8,0.25)">
             <div class="dev-section-title" style="color:#fef08a;font-weight:900">コールアウト＆特大得点 演出テスト (ワンクリック即時プレビュー):</div>
@@ -3169,6 +3262,7 @@ export function mountMatch3D(): void {
       syncMatch3DRunnerFromState();
     }
   }
+  runBatterIntroIfNeeded();
 
   // リアルタイムスライダーイベントのバインド
   const phaseSlider = document.getElementById('pb-phase-slider') as HTMLInputElement | null;
@@ -3482,8 +3576,9 @@ registerActions({
             await pendingCalloutPromise;
             pendingCalloutPromise = null;
           }
-          isAnimating = false;
+          // チェンジのスコア表を出し終えるまで、次の投球は受け付けない
           setTimeout(() => {
+            isAnimating = false;
             isTrackingVisible = false;
             updateTrackingCardDOM(false);
             isDramaticBannerVisible = false;
@@ -3545,8 +3640,9 @@ registerActions({
       pendingCalloutPromise = triggerResolvedCallout(outcome);
       pendingCalloutPromise.then(() => {
         pendingCalloutPromise = null;
-        isAnimating = false;
+        // チェンジのスコア表を出し終えるまで、次の投球は受け付けない
         setTimeout(() => {
+          isAnimating = false;
           isTrackingVisible = false;
           updateTrackingCardDOM(false);
           isDramaticBannerVisible = false;
@@ -3781,34 +3877,22 @@ registerActions({
     requestRender();
   },
 
-  'set-camera-style': (el: HTMLElement) => {
-    const raw = (el.getAttribute('data-style') || 'TV_BROADCAST') as InPlayCameraStyle;
-    setInPlayCameraStyle(raw);
-    match3d?.setInPlayCameraStyle(raw);
-    const label =
-      raw === 'FIXED_WIDE'
-        ? '🏟️ 固定俯瞰（バックネット俯瞰＋左右小パン）'
-        : raw === 'TV_BROADCAST'
-          ? '📺 TV中継（バックネット追従＋外野時少しアップ）'
-          : '🎬 ダイナミック（複数カメラスイッチ演出）';
-    toast(`カメラ演出を「${label}」に設定しました`);
+  'toggle-camera-panel': () => {
+    isCameraPanelOpen = !isCameraPanelOpen;
     requestRender();
   },
 
-  'cycle-camera-style': () => {
-    const order: InPlayCameraStyle[] = ['TV_BROADCAST', 'DYNAMIC', 'FIXED_WIDE'];
-    const idx = order.indexOf(currentInPlayCameraStyle);
-    const next = order[(idx + 1) % order.length];
-    setInPlayCameraStyle(next);
-    match3d?.setInPlayCameraStyle(next);
-    const label =
-      next === 'FIXED_WIDE'
-        ? '🏟️ 固定俯瞰'
-        : next === 'TV_BROADCAST'
-          ? '📺 TV中継'
-          : '🎬 ダイナミック';
-    toast(`カメラ演出: ${label}`);
-    requestRender();
+  'set-camera-style': (el: HTMLElement) => {
+    const style = CAMERA_MODES.find((x) => x.id === el.dataset.val)?.id;
+    if (style) applyCameraSettings({ style });
+  },
+
+  'set-first-person': (el: HTMLElement) => {
+    applyCameraSettings({ firstPersonRole: el.dataset.val as FirstPersonRole });
+  },
+
+  'set-spectator-seat': (el: HTMLElement) => {
+    applyCameraSettings({ spectatorSeat: el.dataset.val as SpectatorSeat });
   },
 
   'trigger-demo-foul-back': () => {
@@ -4306,7 +4390,7 @@ registerActions({
       if (activeMatch) activeMatch.autoPauseTrigger = null;
       const intervalMs = (1000 / (activeMatch?.speed ?? 1.5)) * 0.9;
       autoPlayTimer = window.setInterval(() => {
-        if (!activeMatch || activeMatch.isGameOver || isAnimating) return;
+        if (!activeMatch || activeMatch.isGameOver || isAnimating || runBatterIntroIfNeeded()) return;
         if (activeMatch.autoPauseTrigger && activeMatch.autoPauseEnabled) {
           clearInterval(autoPlayTimer!);
           autoPlayTimer = null;
@@ -4390,7 +4474,7 @@ registerActions({
       clearInterval(autoPlayTimer);
       const intervalMs = (1000 / sp) * 0.9;
       autoPlayTimer = window.setInterval(() => {
-        if (!activeMatch || activeMatch.isGameOver || isAnimating) return;
+        if (!activeMatch || activeMatch.isGameOver || isAnimating || runBatterIntroIfNeeded()) return;
         if (activeMatch.autoPauseTrigger && activeMatch.autoPauseEnabled) {
           clearInterval(autoPlayTimer!);
           autoPlayTimer = null;

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { physicsReleaseLocal, samplePitcherPose } from '../src/render/pitcherMotion';
+import {
+  PITCH_RELEASE_MS,
+  PITCH_TOTAL_MS,
+  physicsReleaseLocal,
+  pitcherPhaseAtMs,
+  samplePitcherPose,
+  throwingArmPoints,
+} from '../src/render/pitcherMotion';
 import type { PitchingFormType } from '../src/render/matchPlayers';
 
 const FORMS: PitchingFormType[] = ['OVERHAND_HIGH', 'OVERHAND_LOW', 'THREE_QUARTERS', 'SIDEARM', 'SUBMARINE'];
@@ -13,12 +20,7 @@ const rotX = (a: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Ve
 /** リグと同じ寸法で関節位置を求める */
 function joints(form: PitchingFormType, t: number) {
   const p = samplePitcherPose(form, t);
-  const chestQ = p.pelvisQ.clone().multiply(p.spineQ);
-  const spine = at(p.pelvisPos, p.pelvisQ, 0, 0.09, 0);
-  const shoulder = at(spine, chestQ, 0.16, 0.38, 0);
-  const upperQ = chestQ.clone().multiply(p.ballShoulderQ);
-  const elbow = at(shoulder, upperQ, 0, -0.225, 0);
-  const hand = at(elbow, upperQ.clone().multiply(rotX(p.ballElbow)), 0, -0.24, 0);
+  const { elbow, hand } = throwingArmPoints(p);
   const foot = (side: number, hipQ: THREE.Quaternion, knee: number, ankleQ: THREE.Quaternion) => {
     const hip = at(p.pelvisPos, p.pelvisQ, 0.084 * side, -0.04, 0);
     const thighQ = p.pelvisQ.clone().multiply(hipQ);
@@ -28,7 +30,6 @@ function joints(form: PitchingFormType, t: number) {
     return { knee: kneePos, ankle, ball: at(ankle, shinQ.clone().multiply(ankleQ), 0, -0.053, 0.11) };
   };
   return {
-    shoulder,
     elbow,
     hand,
     pivot: foot(1, p.pivotHipQ, p.pivotKnee, p.pivotAnkleQ),
@@ -62,16 +63,41 @@ describe('投手フォーム', () => {
 
   it.each(FORMS)('%s: 膝・手・足が地面にめり込まず、動きが飛ばない', (f) => {
     let prev = joints(f, 0);
-    for (let i = 1; i <= 400; i++) {
-      const cur = joints(f, i / 400);
+    for (let ms = 5; ms <= PITCH_TOTAL_MS; ms += 5) {
+      const cur = joints(f, pitcherPhaseAtMs(ms));
       for (const y of [cur.hand.y, cur.pivot.knee.y, cur.stride.knee.y]) expect(y).toBeGreaterThan(0.04);
       expect(Math.min(cur.pivot.ball.y, cur.stride.ball.y)).toBeGreaterThan(-0.02);
-      expect(cur.hand.distanceTo(prev.hand)).toBeLessThan(0.07);
-      expect(cur.elbow.distanceTo(prev.elbow)).toBeLessThan(0.035);
-      expect(cur.pivot.knee.distanceTo(prev.pivot.knee)).toBeLessThan(0.05);
-      expect(cur.stride.knee.distanceTo(prev.stride.knee)).toBeLessThan(0.05);
+      // 5ms あたりの移動量（m）。手は 28m/s、肘は 15m/s、膝は 14m/s まで
+      expect(cur.hand.distanceTo(prev.hand)).toBeLessThan(0.14);
+      expect(cur.elbow.distanceTo(prev.elbow)).toBeLessThan(0.075);
+      expect(cur.pivot.knee.distanceTo(prev.pivot.knee)).toBeLessThan(0.07);
+      expect(cur.stride.knee.distanceTo(prev.stride.knee)).toBeLessThan(0.07);
       prev = cur;
     }
+  });
+
+  it.each(FORMS)('%s: 途中で止まらず、腰 → 胸 → 手の順に速さの山が来て、手はリリース前後で最速になる', (f) => {
+    const peak = { hip: [0, 0], chest: [0, 0], hand: [0, 0] };
+    const state = (ms: number) => {
+      const p = samplePitcherPose(f, pitcherPhaseAtMs(ms));
+      return { p, chest: p.pelvisQ.clone().multiply(p.spineQ), hand: throwingArmPoints(p).hand };
+    };
+    let prev = state(0);
+    for (let ms = 10; ms <= 1560; ms += 10) {
+      const cur = state(ms);
+      const v = {
+        hip: cur.p.pelvisQ.angleTo(prev.p.pelvisQ),
+        chest: cur.chest.angleTo(prev.chest),
+        hand: cur.hand.distanceTo(prev.hand),
+      };
+      for (const k of ['hip', 'chest', 'hand'] as const) if (v[k] > peak[k][0]) peak[k] = [v[k], ms];
+      // 足上げ頂点から着地まで、体が固まる瞬間がない（10ms で 1mm 以上は動く）
+      if (ms > 600 && ms < 1312) expect(cur.p.pelvisPos.distanceTo(prev.p.pelvisPos)).toBeGreaterThan(0.001);
+      prev = cur;
+    }
+    expect(peak.hip[1]).toBeLessThan(peak.chest[1]);
+    expect(peak.chest[1]).toBeLessThan(peak.hand[1] + 30);
+    expect(Math.abs(peak.hand[1] - PITCH_RELEASE_MS)).toBeLessThan(35);
   });
 
   it('リリースの手の高さは オーバー > スリークォーター > サイド > アンダー', () => {

@@ -920,6 +920,80 @@ table.tbl.pl th.sortable:hover { background: #e2e8f0; }
   border-color: #38bdf8;
 }
 
+/* カメラの切り替え */
+.tv-camera-btn {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.tv-camera-panel {
+  width: 348px;
+  background: rgba(10, 18, 32, 0.95);
+  border: 1px solid #475569;
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  color: #e2e8f0;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.cam-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.cam-head button { background: none; border: 0; color: #cbd5e1; font-size: 14px; cursor: pointer; padding: 4px 6px; }
+.cam-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+.cam-seats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cam-note { margin: 8px 0; font-size: 11.5px; line-height: 1.5; color: #94a3b8; }
+.cam-group { display: grid; grid-template-columns: 34px 1fr; gap: 6px; margin-top: 6px; align-items: start; }
+.cam-group > span { font-size: 11px; color: #94a3b8; padding-top: 7px; }
+.cam-group > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.cam-chip {
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cam-chip:hover { border-color: #93c5fd; }
+.cam-chip.on { background: #0369a1; border-color: #7dd3fc; }
+.cam-chip:focus-visible, .tv-camera-btn:focus-visible { outline: 2px solid #fde047; outline-offset: 2px; }
+
+/* 打者アップのテロップ（TV中継） */
+.tv-batter-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 104px;
+  transform: translate(-50%, 14px);
+  z-index: 24;
+  min-width: 440px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease-out, transform 0.22s ease-out;
+  background: #f8fafc;
+  color: #0f172a;
+  border-bottom: 4px solid #b91c1c;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.tv-batter-caption.visible { opacity: 1; transform: translate(-50%, 0); }
+.bc-main { display: flex; align-items: center; gap: 14px; padding: 6px 16px 6px 0; }
+.bc-order { background: #0f172a; color: #fff; font-size: 26px; font-weight: 900; padding: 4px 12px; margin: -6px 0; align-self: stretch; display: flex; align-items: center; }
+.bc-order small { font-size: 13px; margin-left: 2px; }
+.bc-name { font-size: 27px; font-weight: 900; letter-spacing: 0.06em; white-space: nowrap; }
+.bc-pos { margin-left: auto; font-size: 14px; font-weight: 800; white-space: nowrap; }
+.bc-sub { display: flex; align-items: center; gap: 12px; background: #0f172a; color: #e2e8f0; padding: 5px 14px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.bc-sub i { font-style: normal; background: #334155; padding: 1px 7px; border-radius: 3px; }
+.bc-sub i.hit { background: #b91c1c; color: #fff; }
+/* 打者アップの間は、顔にかぶる左右のカードを下げる */
+.koshien-match-screen:has(.tv-batter-caption.visible) .tv-batter-card,
+.koshien-match-screen:has(.tv-batter-caption.visible) .tv-pitcher-card,
+.koshien-match-screen:has(.tv-batter-caption.visible) .tv-speed-gun {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* テレビ中継スピードガン（Radar Gun） */
 .tv-speed-gun {
   position: absolute;

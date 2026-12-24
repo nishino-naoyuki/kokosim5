@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { StadiumSpec } from './stadium';
 
-export type InPlayCameraStyle = 'FIXED_WIDE' | 'TV_BROADCAST' | 'DYNAMIC';
+/** 試合画面のカメラモード。打球中にカットを割るのは TV_BROADCAST と DYNAMIC だけ */
+export type InPlayCameraStyle = 'TV_BROADCAST' | 'DYNAMIC' | 'FIRST_PERSON' | 'SPECTATOR';
 
-export type BroadcastCamId = 'WIDE_NET' | 'HIGH_HOME' | 'DUGOUT_3B' | 'DUGOUT_1B';
+export type BroadcastCamId = 'HIGH_HOME' | 'DUGOUT_3B' | 'DUGOUT_1B' | 'HOME_LOW' | 'HOME_STAND';
 
 export interface Vec3Like {
   x: number;
@@ -12,10 +13,11 @@ export interface Vec3Like {
 }
 
 export interface BroadcastRigSet {
-  wideNet: Vec3Like;
   highHome: Vec3Like;
   dugout3B: Vec3Like;
   dugout1B: Vec3Like;
+  /** 一塁側スタンド下段。本塁と三塁線を一緒に収める */
+  homeStand: Vec3Like;
 }
 
 export interface BroadcastShotInput {
@@ -40,6 +42,8 @@ export interface BroadcastShotInput {
   throwEndSec: number;
   useCrucial1BCam: boolean;
   rigs: BroadcastRigSet;
+  /** 走者の生還を本塁近くのカメラで見せる（runnerPos に還ってくる走者を渡す） */
+  homeShot?: boolean;
 }
 
 export interface BroadcastShotTarget {
@@ -87,12 +91,6 @@ export function computeBroadcastRigPositions(spec: StadiumSpec, baseDiag: number
   const safeSideOffset = Math.max(5.2, Math.min(9.2, foulMargin - 1.4));
 
   return {
-    // 固定俯瞰用：バックネット裏上段全景ポジション
-    wideNet: {
-      x: 0,
-      y: 14.5,
-      z: Math.min(17.5, backstopR - 0.85),
-    },
     // TV中継・ダイナミック用：バックネット裏放送席ポジション
     highHome: {
       x: 0,
@@ -110,6 +108,12 @@ export function computeBroadcastRigPositions(spec: StadiumSpec, baseDiag: number
       x: baseDiag + safeSideOffset,
       y: 2.65,
       z: -(baseDiag - 7.2),
+    },
+    // TV中継用：生還の場面（一塁側スタンド下段から本塁と三塁線を見る）
+    homeStand: {
+      x: (6 + foulMargin + 3) / Math.SQRT2,
+      y: 7.6,
+      z: (-6 + foulMargin + 3) / Math.SQRT2,
     },
   };
 }
@@ -139,33 +143,7 @@ function calcAdaptiveBallScale(camPos: Vec3Like, ballPos: Vec3Like, fovDeg: numb
 }
 
 /**
- * ① 固定俯瞰モード（FIXED_WIDE）
- * バックネット裏上段から画角固定（FOV 43°）のまま、打球に合わせて左右に小さく首を振るだけ。
- */
-export function evaluateFixedWideCameraTarget(inp: BroadcastShotInput): BroadcastShotTarget {
-  const camPos = inp.rigs.wideNet;
-  const fov = 43.0;
-  // 打球（または送球中のボール）のX座標に応じて左右に小さくパン（最大 ±7.2m 相当）
-  const refX =
-    inp.hasInfieldThrow && inp.simSec >= inp.throwStartSec
-      ? inp.firstBasePos.x * 0.65
-      : inp.ballPos.x;
-  const panX = clampNum(refX * 0.20, -7.2, 7.2);
-  const panZ = -21.0 + clampNum((inp.ballPos.z + 21.0) * 0.06, -3.0, 3.5);
-
-  return {
-    camId: 'WIDE_NET',
-    camPos,
-    lookAt: { x: panX, y: 0.85, z: panZ },
-    fov,
-    panSpeed: 4.5,
-    zoomSpeed: 4.0,
-    ballVisualScale: 3.35,
-  };
-}
-
-/**
- * ② TV中継モード（TV_BROADCAST）
+ * TV中継モード（TV_BROADCAST）
  * 基本的にバックネット裏からの画角で通し（他視点への画面スイッチなし）、
  * 打球や送球に合わせて左右へ滑らかに動き、外野へ飛んだ際は外野が少しアップ（中望遠）になる。
  */
@@ -174,7 +152,6 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
   const {
     simSec,
     ballPos,
-    interceptPos,
     ballInterceptSec,
     runnerPos,
     primaryFielderPos,
@@ -192,14 +169,20 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
   // ファール時：バックネット裏から打球方向へ左右パンし、少し寄って着弾を見届ける
   if (isFoul) {
     const clampedZ = Math.min(4.5, ballPos.z); // 真後ろ過ぎる場合もカメラが裏返らないよう安全クランプ
+    // 落ちてくるにつれて、追う野手と落下点へ視線を下ろしながら寄る
+    const settle = ballInterceptSec > 0.4 ? clampNum(simSec / ballInterceptSec, 0, 1) : 1;
+    const settleW = settle * settle * (3 - 2 * settle);
+    const chase = settleW * 0.4;
     const focus: Vec3Like = {
-      x: clampNum(ballPos.x * 0.72, -38, 38),
-      y: Math.max(0.8, Math.min(11.0, ballPos.y * 0.65)),
-      z: clampedZ,
+      x: clampNum((ballPos.x * (1 - chase) + primaryFielderPos.x * chase) * 0.86, -46, 46),
+      y: Math.max(0.8, Math.min(9.0, ballPos.y * (0.55 - settleW * 0.15))),
+      z: Math.min(4.5, clampedZ * (1 - chase) + primaryFielderPos.z * chase),
     };
     const horizDist = Math.hypot(ballPos.x, ballPos.z);
-    const zoomT = clampNum((horizDist - 28) / 55, 0, 1);
-    const fov = 38.0 - zoomT * 9.5; // 38° 〜 28.5°（少しアップ）
+    const zoomT = clampNum((horizDist - 20) / 55, 0, 1);
+    // 高く上がっている間は引き、落下点が近づくほど寄る
+    const heightRoom = clampNum(ballPos.y - 8, 0, 14) * 0.5;
+    const fov = Math.min(34.0, 29.0 - zoomT * 5.0 - settleW * 6.0 + heightRoom);
     return {
       camId: 'HIGH_HOME',
       camPos,
@@ -223,10 +206,10 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
         camId: 'HIGH_HOME',
         camPos,
         lookAt: focus,
-        fov: 36.5,
+        fov: 24.0,
         panSpeed: 7.2,
         zoomSpeed: 4.0,
-        ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 36.5),
+        ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 24.0),
       };
     }
 
@@ -241,14 +224,14 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
         camId: 'HIGH_HOME',
         camPos,
         lookAt: focus,
-        fov: 34.5,
+        fov: 24.0,
         panSpeed: 8.0,
         zoomSpeed: 4.2,
-        ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 34.5),
+        ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 24.0),
       };
     }
 
-    // 一塁送球〜決着：一塁側へ気持ちよくパンしつつ内野全体の流れも見える画角(35°)
+    // 一塁送球〜決着：一塁側へパンしつつ、捕った野手から一塁までが入る画角
     const focus: Vec3Like = {
       x: firstBasePos.x * 0.58 + runnerPos.x * 0.16,
       y: 0.9,
@@ -258,43 +241,52 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
       camId: 'HIGH_HOME',
       camPos,
       lookAt: focus,
-      fov: 35.0,
+      fov: 25.0,
       panSpeed: 7.8,
       zoomSpeed: 4.0,
-      ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 35.0),
+      ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 25.0),
     };
   }
 
   // 外野への打球（フライ・ライナー・外野安打・長打・HR）：
   // 外野へ行くほど少しアップ（38° ➔ 24〜27°）になり、返球後は内野・ランナーへスムーズに引き戻す
-  const postCatchReturn = !isHR && !isOutOutcome && simSec > ballInterceptSec + 0.55;
+  const hasReturnThrow = throwEndSec > throwStartSec + 0.5 && simSec > throwStartSec + 0.4;
+  const postCatchReturn = !isHR && (isOutOutcome ? hasReturnThrow : simSec > ballInterceptSec + 0.55);
   if (postCatchReturn) {
-    // 安打・長打の返球フェーズ：カット切替せずバックネット裏のままズームを緩め、走者と中継陣を収める
+    // 安打・長打の返球フェーズ：カット切替せずバックネット裏のまま、走者と返ってくるボールを収める。
+    // 両者が塁上で近づくほど走者へ寄り、際どいタイミングを大きく見せる
+    const gap = Math.hypot(ballPos.x - runnerPos.x, ballPos.z - runnerPos.z);
+    const near = 1 - clampNum((gap - 6) / 34, 0, 1);
     const focus = mixVec(
-      { x: runnerPos.x * 0.72, y: 0.95, z: clampNum(runnerPos.z, -42, -14) },
-      { x: interceptPos.x * 0.35, y: 0.9, z: -28.0 },
-      0.40,
+      { x: runnerPos.x * (0.72 + 0.2 * near), y: 0.95, z: clampNum(runnerPos.z, -42, -14) },
+      { x: clampNum(ballPos.x, -22, 22) * 0.6, y: 0.9, z: clampNum(ballPos.z, -36, -14) },
+      0.4 - 0.2 * near,
     );
+    const fov = 28.0 - near * 6.0;
     return {
       camId: 'HIGH_HOME',
       camPos,
       lookAt: focus,
-      fov: 35.5,
+      fov,
       panSpeed: 6.2,
       zoomSpeed: 3.8,
-      ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, 35.5),
+      ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, fov),
     };
   }
 
   const ballRadial = Math.hypot(ballPos.x, ballPos.z);
   const outfieldDepthRatio = clampNum((ballRadial - 34.0) / 68.0, 0, 1);
-  // 内野付近は 38°、外野深部では 24.5° まで「少しアップ」に寄る
-  const fov = 38.0 - outfieldDepthRatio * 13.5;
+  // 内野付近は 30°、外野深部では 13.5° まで寄る（選手が豆粒にならない大きさを保つ）
+  const wideFov = 30.0 - outfieldDepthRatio * 16.5;
 
-  const wFielder = !isHR && simSec > ballInterceptSec ? 0.65 : !isHR ? 0.22 : 0.0;
+  // 捕球が近づくにつれて、打球から野手のアップへ滑らかに寄る（打球画面の第2段階）
+  const closeT = isHR ? 0 : clampNum((simSec - (ballInterceptSec - 1.5)) / 1.2, 0, 1) * clampNum((ballRadial - 30) / 25, 0, 1);
+  const close = closeT * closeT * (3 - 2 * closeT);
+  const wFielder = isHR ? 0.0 : Math.max(simSec > ballInterceptSec ? 0.65 : 0.22, 0.22 + 0.58 * close);
+  const fov = wideFov + (Math.min(wideFov, isOutOutcome ? 9.5 : 13.6) - wideFov) * close;
   const rawFocus: Vec3Like = {
-    x: (ballPos.x * (1 - wFielder) + primaryFielderPos.x * wFielder) * 0.78,
-    y: isHR ? Math.max(1.0, ballPos.y * 0.75) : Math.max(0.85, ballPos.y * 0.55),
+    x: (ballPos.x * (1 - wFielder) + primaryFielderPos.x * wFielder) * (0.78 + 0.22 * close),
+    y: isHR ? Math.max(1.0, ballPos.y * 0.75) : Math.max(0.85, ballPos.y * (0.55 - 0.2 * close)),
     z: clampNum(ballPos.z * (1 - wFielder) + primaryFielderPos.z * wFielder, -115, -18),
   };
 
@@ -310,7 +302,7 @@ export function evaluateTvBroadcastCameraTarget(inp: BroadcastShotInput): Broadc
 }
 
 /**
- * ③ ダイナミックモード（DYNAMIC）
+ * ダイナミックモード（DYNAMIC）
  * 局面ごとにバックネット裏望遠・一塁側カメラ席・三塁側カメラ席をスイッチする迫力演出モード。
  */
 export function evaluateBroadcastCameraTarget(inp: BroadcastShotInput): BroadcastShotTarget {
@@ -607,20 +599,41 @@ export function evaluateBroadcastCameraTarget(inp: BroadcastShotInput): Broadcas
   };
 }
 
-/**
- * 選択中のカメラスタイル（固定俯瞰 / TV中継 / ダイナミック）に応じてターゲットを評価する統合エントリ関数。
- */
+/** 一塁側ベンチ脇の低い位置から、三塁を回って還ってくる走者と本塁を収める */
+function evaluateHomePlateCameraTarget(inp: BroadcastShotInput): BroadcastShotTarget {
+  const camPos: Vec3Like = { x: 11.5, y: 2.5, z: 4.6 };
+  const near = clampNum(1 - Math.hypot(inp.runnerPos.x, inp.runnerPos.z) / 26, 0, 1);
+  const focus = mixVec({ x: inp.runnerPos.x, y: 0.95, z: inp.runnerPos.z }, { x: 0, y: 0.9, z: 0 }, 0.35);
+  const fov = calcBroadcastZoomFov(camPos, focus, 6.4 - near * 1.6, 12.0, 34.0);
+  return {
+    camId: 'HOME_LOW',
+    camPos,
+    lookAt: focus,
+    fov,
+    panSpeed: 9.0,
+    zoomSpeed: 3.5,
+    ballVisualScale: 1.0,
+  };
+}
+
+/** TV中継の生還シーン：一塁側スタンドから、三塁を回ってくる走者と本塁を望遠で収める */
+function evaluateTvHomeShot(inp: BroadcastShotInput): BroadcastShotTarget {
+  const camPos = inp.rigs.homeStand;
+  const near = clampNum(1 - Math.hypot(inp.runnerPos.x, inp.runnerPos.z) / 26, 0, 1);
+  const focus = mixVec({ x: inp.runnerPos.x, y: 1.0, z: inp.runnerPos.z }, { x: 0, y: 0.9, z: 0 }, 0.45);
+  const fov = calcBroadcastZoomFov(camPos, focus, 9.5 - near * 3.4, 9.0, 34.0);
+  return { camId: 'HOME_STAND', camPos, lookAt: focus, fov, panSpeed: 8.0, zoomSpeed: 3.0, ballVisualScale: 1.0 };
+}
+
+/** カットを割る2つのモード（TV中継 / ダイナミック）の、その瞬間の画 */
 export function evaluateInPlayCameraByStyle(
-  style: InPlayCameraStyle,
+  style: 'TV_BROADCAST' | 'DYNAMIC',
   inp: BroadcastShotInput,
 ): BroadcastShotTarget {
-  if (style === 'FIXED_WIDE') {
-    return evaluateFixedWideCameraTarget(inp);
-  }
   if (style === 'TV_BROADCAST') {
-    return evaluateTvBroadcastCameraTarget(inp);
+    return inp.homeShot ? evaluateTvHomeShot(inp) : evaluateTvBroadcastCameraTarget(inp);
   }
-  return evaluateBroadcastCameraTarget(inp);
+  return inp.homeShot ? evaluateHomePlateCameraTarget(inp) : evaluateBroadcastCameraTarget(inp);
 }
 
 export function createBroadcastCameraController() {

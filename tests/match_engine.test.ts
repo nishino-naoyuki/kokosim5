@@ -46,6 +46,22 @@ function createDummyRoster(teamPrefix: string): Player[] {
 }
 
 describe('3D試合進行 ＆ リアルタイム采配エンジン（Phase 3）', () => {
+  it('野手が9人に満たないチームでも、同じ選手が打順に二度入らない', () => {
+    const uniform = { capColor: '#000', shirtColor: '#fff', pantsColor: '#fff', underShirtColor: '#000' };
+    const team = (id: string) => ({
+      id, name: id, prefecture: '福岡県', isPlayerTeam: false, uniform,
+      roster: createDummyRoster(id).slice(0, 10), // 投手2・野手8
+    });
+    const match = createLiveMatch({
+      matchId: 'm-short', tournamentTitle: 't', roundName: 'r', stadium: PRACTICE_STADIUMS.practiceA,
+      teamA: team('A'), teamB: team('B'),
+    });
+    for (const t of [match.teamA, match.teamB]) {
+      expect(t.lineup).toHaveLength(9);
+      expect(new Set(t.lineup.map((p) => p.id)).size).toBe(9);
+    }
+  });
+
   it('初期試合状態の構築が仕様通り（両軍9人スタメン・投手スタミナ・0-0開始）', () => {
     const rosterA = createDummyRoster('青雲');
     const rosterB = createDummyRoster('九国大付');

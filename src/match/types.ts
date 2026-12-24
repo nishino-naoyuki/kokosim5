@@ -58,6 +58,17 @@ export type PaResultTile =
   | 'SAC_BUNT'
   | 'SAC_FLY';
 
+/** 1プレーで走者1人がどこからどこへ動いたか（0=本塁の打者, 1〜3=各塁, 4=本塁生還） */
+export interface RunnerMove {
+  from: 0 | 1 | 2 | 3;
+  /** 到達した塁。アウトのときはアウトになった塁 */
+  to: 1 | 2 | 3 | 4;
+  out: boolean;
+  speed: number;
+  accel: number;
+  reaction: number;
+}
+
 /**
  * トラッキングHUDデータ（TRK-STATS）
  */
@@ -71,6 +82,8 @@ export interface TrackingStats {
   plateZ?: number;
   /** 実寸ストライクゾーン内を通過したか */
   inStrikeZone?: boolean;
+  /** 投手の変化球キレ 0〜100（変化の大きさと曲がり始めの遅さ） */
+  pitchBreaking?: number;
   /** この投球時の打席左右 */
   batterSide?: 'R' | 'L';
   exitVelocityKmh?: number; // 打球初速（km/h）
@@ -83,6 +96,20 @@ export interface TrackingStats {
   interceptTimeSec?: number;
   interceptPos?: { x: number; y: number; z: number };
   hasInfieldThrow?: boolean;
+  /** 送球が塁に届いて捕球・触塁が済む時刻（インパクトからの秒） */
+  throwEndSec?: number;
+  /** 捕球した野手がボールを手から放す時刻（インパクトからの秒） */
+  throwReleaseSec?: number;
+  /** プレー開始時のアウトカウント */
+  outsBefore?: number;
+  /** このプレーでの全走者の動き。塁上に残った走者も from===to で含む */
+  runnerMoves?: RunnerMove[];
+  /** 犠飛の走者を刺す本塁返球（外野手が捕ってから放すまでの秒と、その後の中継計画） */
+  homeThrow?: { transferSec: number; plan: NonNullable<TrackingStats['outfieldRelay']> };
+  /** バントの打球か */
+  isBunt?: boolean;
+  /** 盗塁の企図 */
+  steal?: { from: 1 | 2; success: boolean };
   diveFielderRole?: string;
   divePos?: { x: number; z: number };
   defenseShift?: DefenseShift;
@@ -92,6 +119,8 @@ export interface TrackingStats {
     vertM: number;
     isOneHop: boolean;
     isWildError: boolean;
+    /** ズレを直して触塁するまでの遅れ (s) */
+    receiveDelaySec?: number;
   };
   /** 外野返球・中継リレー2段階軌道メタデータ */
   outfieldRelay?: {

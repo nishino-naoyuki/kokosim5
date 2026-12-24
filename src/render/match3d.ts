@@ -10,14 +10,12 @@ import {
   FIELDER_CLEARANCE_BACKUP_M,
   type StadiumSpec,
 } from './stadium';
-import type { DefenseShift, PitchOutcome } from '../match/types';
+import type { DefenseShift, PitchOutcome, RunnerMove } from '../match/types';
 import { PitchType, PitchParams, pitchPosition, flightTime } from '../core/pitch';
 import {
   buildRunnerSprintProfile,
-  evaluateSprintKinematics,
   solveSprintTimeForDistance,
   buildFielderMoveProfile,
-  evaluateFielderMovement,
   type FielderRunAttributes,
 } from '../core/abilities';
 import {
@@ -47,9 +45,25 @@ import {
   type PitchingFormType,
   type PitchFormModifiers,
   type PlayerStyleOptions,
+  type UmpirePose,
 } from './matchPlayers';
 import {
+  LEAD_POINTS,
+  RunnerTimeline,
+  linePath,
+  planBaseRunner,
+  planBatterRunner,
+  planSprint,
+  planStealRunner,
+  scatteredGoal,
+  throwPosition,
+  type PlayRunContext,
+  type RunnerSample,
+} from './playDirector';
+import { PITCH_RELEASE_MS, PITCH_TOTAL_MS, pitcherPhaseAtMs } from './pitcherMotion';
+import {
   createFielderAssetPool,
+  aimGloveAt,
   applyFielderRigMotion,
   calcHumanRunCadenceRadPerSec,
   type AnimatedFielder3D,
@@ -61,7 +75,18 @@ import {
   createBroadcastCameraController,
   type InPlayCameraStyle,
 } from './broadcastCamera';
-export type { InPlayCameraStyle };
+import {
+  approachAngle,
+  batterCloseUpPlacement,
+  BATTER_INTRO_SEC,
+  resolveGaze,
+  spectatorPlacement,
+  tvPitchPlacement,
+  type CameraPlacement,
+  type FirstPersonRole,
+  type SpectatorSeat,
+} from './cameraViews';
+export type { InPlayCameraStyle, FirstPersonRole, SpectatorSeat };
 
 export type CameraViewMode =
   | 'PITCH_VIEW'
@@ -598,6 +623,25 @@ export interface LiveRunProgress {
   crucialCameraActive?: boolean;
 }
 
+/** 投球画面から打球の再生へ渡す情報（時刻 0 = インパクト） */
+interface ImpactHandover {
+  /** インパクトの瞬間（performance.now の値） */
+  startTime: number;
+  contactPos: THREE.Vector3;
+  /** 投手の投げ終わりの動きを続ける（インパクトからの秒） */
+  continuePitcher: (tSec: number) => void;
+}
+
+/** 球種ごとの回転（ワールド座標の回転軸と速さ）。投球は +Z 方向へ進む */
+const PITCH_SPIN: Record<PitchType, { x: number; y: number; z: number; radPerSec: number }> = {
+  FOUR_SEAM: { x: -1, y: 0.15, z: 0, radPerSec: 230 },
+  SLIDER: { x: 0.2, y: 0.8, z: 0.6, radPerSec: 240 },
+  CURVE: { x: 0.95, y: 0.35, z: 0, radPerSec: 250 },
+  FORK: { x: -1, y: 0.1, z: 0, radPerSec: 75 },
+  CHANGEUP: { x: -0.8, y: -0.5, z: 0, radPerSec: 150 },
+  SINKER: { x: -0.6, y: -0.8, z: 0, radPerSec: 200 },
+};
+
 export interface Match3DScene {
   container: HTMLElement;
   renderer: THREE.WebGLRenderer;
@@ -660,10 +704,11 @@ export interface Match3DScene {
   playRunnerFormPreview: (angleMode?: 'SIDE' | 'FRONT_DIAG', onComplete?: () => void) => void;
   setRealisticPitchEasing: (enabled: boolean) => void;
   isRealisticPitchEasing: () => boolean;
-  setBroadcastCameraEnabled: (enabled: boolean) => void;
-  isBroadcastCameraEnabled: () => boolean;
-  setInPlayCameraStyle: (style: InPlayCameraStyle) => void;
-  getInPlayCameraStyle: () => InPlayCameraStyle;
+  /** カメラモード・一人称の相手・観客席の変更を、今の画面へすぐ反映する */
+  refreshCameraView: () => void;
+  /** 打者アップ（TV中継）。終わったとき・投球で打ち切られたときに onEnd を呼ぶ */
+  playBatterIntro: (onEnd: () => void) => void;
+  isBatterIntroActive: () => boolean;
   dispose: () => void;
   resize: () => void;
 }
@@ -675,11 +720,12 @@ export interface Match3DScene {
  */
 function mapPitchType(typeStr: string): PitchType {
   const upper = (typeStr || '').toUpperCase();
-  if (upper.includes('SLIDER') || (typeStr || '').includes('スライダー')) return 'SLIDER';
-  if (upper.includes('CURVE') || (typeStr || '').includes('カーブ')) return 'CURVE';
-  if (upper.includes('FORK') || (typeStr || '').includes('フォーク')) return 'FORK';
-  if (upper.includes('CHANGEUP') || (typeStr || '').includes('チェンジアップ')) return 'CHANGEUP';
-  if (upper.includes('SINKER') || (typeStr || '').includes('シンカー')) return 'SINKER';
+  const has = (...names: string[]) => names.some((n) => upper.includes(n));
+  if (has('SLIDER', 'スライダー', 'カット')) return 'SLIDER';
+  if (has('CURVE', 'カーブ')) return 'CURVE';
+  if (has('FORK', 'フォーク', 'スプリット', 'SFF')) return 'FORK';
+  if (has('CHANGEUP', 'チェンジアップ')) return 'CHANGEUP';
+  if (has('SINKER', 'シンカー', 'スクリュー', 'シュート', 'ツーシーム')) return 'SINKER';
   return 'FOUR_SEAM';
 }
 
@@ -1419,10 +1465,20 @@ function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   mCtx.fillStyle = mGrad;
   mCtx.fillRect(0, 0, 512, 512);
 
-  mCtx.fillStyle = 'rgba(20, 15, 10, 0.44)';
+  // 投手が踏み荒らした跡（縁のぼけた薄い土色。くっきり描くと穴や影に見える）
+  mCtx.save();
+  mCtx.translate(195, 250);
+  mCtx.rotate(-0.15);
+  mCtx.scale(1, 0.42);
+  const scuff = mCtx.createRadialGradient(0, 0, 4, 0, 0, 82);
+  scuff.addColorStop(0, 'rgba(40, 26, 14, 0.24)');
+  scuff.addColorStop(0.55, 'rgba(40, 26, 14, 0.13)');
+  scuff.addColorStop(1, 'rgba(40, 26, 14, 0)');
+  mCtx.fillStyle = scuff;
   mCtx.beginPath();
-  mCtx.ellipse(195, 250, 75, 22, -0.15, 0, Math.PI * 2);
+  mCtx.arc(0, 0, 82, 0, Math.PI * 2);
   mCtx.fill();
+  mCtx.restore();
 
   const moundTex = new THREE.CanvasTexture(moundCanvas);
   moundTex.colorSpace = THREE.SRGBColorSpace;
@@ -1840,66 +1896,24 @@ export function setRealisticPitchEasing(enabled: boolean): void {
   isRealisticPitchEasingActive = enabled;
 }
 
-/** 打球カメラ演出スタイル（固定俯瞰 / TV中継 / ダイナミック） */
+/** 試合画面のカメラモードと、その中の選択 */
 export let currentInPlayCameraStyle: InPlayCameraStyle = 'TV_BROADCAST';
-export let isBroadcastCameraActive = true;
+export let currentFirstPersonRole: FirstPersonRole = 'BATTER';
+export let currentSpectatorSeat: SpectatorSeat = 'BACKNET';
 
-export function setInPlayCameraStyle(style: InPlayCameraStyle): void {
-  currentInPlayCameraStyle = style;
-  isBroadcastCameraActive = style !== 'FIXED_WIDE';
+export function setCameraSettings(next: {
+  style?: InPlayCameraStyle;
+  firstPersonRole?: FirstPersonRole;
+  spectatorSeat?: SpectatorSeat;
+}): void {
+  if (next.style) currentInPlayCameraStyle = next.style;
+  if (next.firstPersonRole) currentFirstPersonRole = next.firstPersonRole;
+  if (next.spectatorSeat) currentSpectatorSeat = next.spectatorSeat;
 }
 
-export function setBroadcastCameraEnabled(enabled: boolean): void {
-  isBroadcastCameraActive = enabled;
-  currentInPlayCameraStyle = enabled ? 'DYNAMIC' : 'FIXED_WIDE';
-}
-
-export function calcBiomechanicsWindupPhase(u: number): number {
-  const t = Math.max(0, Math.min(1, u));
-  if (t <= 0.52) {
-    // 1. 足上げ〜頂点タメ: 0.00 -> 0.24
-    // じっくり時間をかけて足を高く上げ、頂点でバランスを取る「タメ」を作る
-    const s = t / 0.52;
-    const ease = Math.sin((s * Math.PI) / 2); // 頂点に向かって速度がゼロへ滑らかに収束するタメ
-    return 0.24 * ease;
-  } else {
-    // 2. 足を下ろし始めてから放球まで「一気呵成」: 0.24 -> 0.68
-    // 足を下ろし始めた瞬間から、重力落下と運動連鎖（キネティックチェーン）によって
-    // 途中で一切の減速・ブレーキ・ひっかかりなく、放球の瞬間まで単調加速で一気に駆け抜ける！
-    const s = (t - 0.52) / 0.48;
-    const ease = Math.pow(s, 1.35); // 緩やかに動き出し、放球一閃までブレーキなしの連続加速
-    return 0.24 + 0.44 * ease;
-  }
-}
-
-export function calcBiomechanicsFollowThroughPhase(p: number): number {
-  const t = Math.max(0, Math.min(1, p));
-  if (t <= 0.45) {
-    // 3. 放球直後の一気呵成なフォロースルー: 0.68 -> 0.88
-    // 放球の最高速度をそのまま引き継ぎ、一切引っかからずに左膝外側へダイナミックに巻きつき、右足を跳ね上げる！
-    const s = t / 0.45;
-    const ease = 1 - Math.pow(1 - s, 1.5);
-    return 0.68 + 0.20 * ease;
-  } else {
-    // 4. 減速フィニッシュ・守備構え: 0.88 -> 1.00
-    // 振り抜いた勢いを自然に吸収し、両足で正対して捕球体勢へ滑らかに収まる
-    const s = (t - 0.45) / 0.55;
-    const ease = Math.sin((s * Math.PI) / 2);
-    return 0.88 + 0.12 * ease;
-  }
-}
-
-// フォームエディタプレビュー用（全0.0〜1.0）
+/** フォームプレビュー用（0〜1 で構えから守備姿勢まで） */
 export function calcFullPitchSequencePhase(p: number): number {
-  const t = Math.max(0, Math.min(1, p));
-  const splitT = 0.58; // 0.00〜0.58がワインドアップ、0.58〜1.00がフォロースルー
-  if (t <= splitT) {
-    const u = t / splitT;
-    return calcBiomechanicsWindupPhase(u);
-  } else {
-    const v = (t - splitT) / (1 - splitT);
-    return calcBiomechanicsFollowThroughPhase(v);
-  }
+  return pitcherPhaseAtMs(p * PITCH_TOTAL_MS);
 }
 
 /**
@@ -2007,6 +2021,102 @@ export function initMatch3D(
   umpireMesh.rotation.y = Math.PI; // カメラ（-Z）に正対
   umpireMesh.userData.setPose?.('STAND'); // 初期は直立立ち姿勢
   scene.add(umpireMesh);
+  const UMPIRE_RUN = { vMax: 5.6, tau: 0.5, tReact: 0, effectiveFirstBaseDist: 27.431 };
+
+  // 塁審（一塁・二塁・三塁）。umpires[0] は球審
+  interface UmpireActor {
+    group: THREE.Group;
+    home: { x: number; z: number };
+    tl: RunnerTimeline | null;
+    clock: number;
+  }
+  const umpires: THREE.Group[] = [umpireMesh];
+  const umpireActors: UmpireActor[] = [{ group: umpireMesh, home: { x: -0.16, z: 1.95 }, tl: null, clock: 0 }];
+  const UMP_DIAG = BASE_DISTANCE / Math.SQRT2;
+  for (const home of [
+    { x: UMP_DIAG + 3.9, z: -(UMP_DIAG + 2.4) },
+    { x: 4.4, z: -(UMP_DIAG * 2 + 3.8) },
+    { x: -(UMP_DIAG + 3.9), z: -(UMP_DIAG + 2.4) },
+  ]) {
+    const u = createRealisticOfficial('BASE_UMPIRE', { capColor: 0x1e293b, shirtColor: 0x7fb2dd, pantsColor: 0x475569 });
+    u.position.set(home.x, 0.02, home.z);
+    u.rotation.y = Math.atan2(-home.x, -home.z);
+    u.visible = false;
+    scene.add(u);
+    umpires.push(u);
+    umpireActors.push({ group: u, home, tl: null, clock: 0 });
+  }
+
+  function resetUmpires() {
+    umpireActors.forEach((u, i) => {
+      u.tl = null;
+      u.group.position.set(u.home.x, 0.02, u.home.z);
+      u.group.rotation.set(0, i === 0 ? Math.PI : Math.atan2(-u.home.x, -u.home.z), 0);
+      if (i > 0) u.group.userData.resetPose?.();
+      u.group.userData.setPose?.(i === 0 ? 'STAND' : 'SET');
+    });
+  }
+
+  /** 打球が飛んだ瞬間に、4人の審判を判定しやすい位置へ動かす */
+  function sendUmpiresToPlay(p: {
+    ballX: number;
+    ballZ: number;
+    isAirBall: boolean;
+    hasHomePlay: boolean;
+    playBases: number[];
+    delaySec: number;
+  }) {
+    const deep = Math.hypot(p.ballX, p.ballZ) > 48;
+    const chaser = !p.isAirBall || !deep ? 0 : p.ballX > 22 ? 1 : p.ballX < -22 ? 3 : 2;
+    const goals: Array<{ x: number; z: number }> = [
+      // 球審：打者走者と捕手の邪魔にならない横へ出る
+      p.hasHomePlay ? { x: -3.1, z: 1.3 } : { x: -1.9, z: 1.2 },
+      { x: UMP_DIAG - 0.9, z: -(UMP_DIAG + 4.6) },
+      { x: 3.4, z: -(UMP_DIAG * 2 - 3.4) },
+      p.playBases.includes(3) ? { x: -(UMP_DIAG + 3.0), z: -(UMP_DIAG - 1.2) } : { x: -(UMP_DIAG + 1.6), z: -(UMP_DIAG + 2.8) },
+    ];
+    umpireActors.forEach((u, i) => {
+      const from = { x: u.group.position.x, z: u.group.position.z };
+      let goal = goals[i];
+      if (chaser === i) {
+        // 外野フライを追って、打球の方へ走り出る
+        const dx = p.ballX - from.x;
+        const dz = p.ballZ - from.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const run = Math.min(15, d * 0.4);
+        goal = { x: from.x + (dx / d) * run, z: from.z + (dz / d) * run };
+      }
+      const tl = new RunnerTimeline();
+      tl.hold(p.delaySec + 0.22 + i * 0.05, from, -from.x, -from.z || -1, 'STAND');
+      const path = linePath(from, goal);
+      if (path.length > 0.3) tl.run(path, { ...UMPIRE_RUN, vMax: i === 0 ? 3.2 : 5.6 }, 'STOP');
+      tl.hold(60, goal, -goal.x, -goal.z || -1, 'STAND');
+      u.tl = tl;
+      u.clock = 0;
+    });
+  }
+
+  function updateUmpires(dtSec: number) {
+    for (const u of umpireActors) {
+      let speed = 0;
+      if (u.tl) {
+        u.clock += dtSec;
+        const s = u.tl.sample(u.clock);
+        speed = s.speedMps;
+        u.group.position.set(s.x, 0.02, s.z);
+        // 止まっている間はボールへ正対する
+        const yaw = speed > 0.6 ? Math.atan2(s.dirX, s.dirZ) : Math.atan2(ball.position.x - s.x, ball.position.z - s.z);
+        const cur = u.group.rotation.y;
+        const diff = Math.atan2(Math.sin(yaw - cur), Math.cos(yaw - cur));
+        u.group.rotation.y = cur + diff * (1 - Math.exp(-dtSec * 8));
+        const pose = u.group.userData.getPose?.() as UmpirePose | undefined;
+        if (pose === 'STAND' || pose === 'SET' || pose === 'RUN' || pose === 'CROUCH') {
+          u.group.userData.setPose?.(speed > 0.6 ? 'RUN' : 'SET');
+        }
+      }
+      u.group.userData.update?.(dtSec, speed);
+    }
+  }
 
   // 7.5. 守備陣形フィールド野手（1B, 2B, SS, 3B, LF, CF, RF）
   // カメラ正対リボンメッシュ生成（GPU線幅制限に影響されない高輝度トレーサー帯）
@@ -2143,63 +2253,35 @@ export function initMatch3D(
   scene.add(inPlayCatcher.group);
 
   // 出塁済みランナー（一塁・二塁・三塁）の3D人形（攻撃側チームユニフォームで常駐表示）
-  const baseRunnerAssetPool = createFielderAssetPool({
-    capColor: capB,
-    shirtColor: 0xf8fafc,
-    pantsColor: 0xf8fafc,
-    undershirtColor: capB,
-    accentColor: capB,
-    uniformPattern: 'ACCENT_LINE',
-  });
   let currentBaseRunners: { b1: boolean; b2: boolean; b3: boolean } = {
     b1: false,
     b2: false,
     b3: false,
   };
-  const BASE_DIAG_M = 27.431 / Math.SQRT2; // 19.397m
-  const BASE_RUNNER_LEADS: Record<'b1' | 'b2' | 'b3', { pos: THREE.Vector3; rotY: number; startBase: number }> = {
-    // 一塁ランナー：一塁ベース(19.4, -19.4)から二塁方向へリード、投手・本塁方向を注視
-    b1: {
-      pos: new THREE.Vector3(BASE_DIAG_M - 2.1, 0.02, -BASE_DIAG_M - 2.1),
-      rotY: Math.atan2(-(BASE_DIAG_M - 2.1), BASE_DIAG_M + 2.1 - MOUND_DISTANCE),
-      startBase: 1,
-    },
-    // 二塁ランナー：二塁ベース(0, -38.8)から三塁方向へリード、本塁方向を注視
-    b2: {
-      pos: new THREE.Vector3(-2.3, 0.02, -(BASE_DIAG_M * 2) + 2.0),
-      rotY: Math.atan2(2.3, BASE_DIAG_M * 2 - 2.0),
-      startBase: 2,
-    },
-    // 三塁ランナー：三塁ベース(-19.4, -19.4)から本塁方向へリード、投手・本塁方向を注視
-    b3: {
-      pos: new THREE.Vector3(-BASE_DIAG_M + 2.0, 0.02, -BASE_DIAG_M + 2.0),
-      rotY: Math.atan2(BASE_DIAG_M - 2.0, BASE_DIAG_M - 2.0),
-      startBase: 3,
-    },
+  const createBaseRunner = (jerseyNumber: number): AnimatedBatter3D => {
+    const rig = createAnimatedBatter({
+      capColor: capB, shirtColor: 0xf8fafc, pantsColor: 0xf8fafc, undershirtColor: capB, jerseyNumber,
+    });
+    rig.setBatVisible(false);
+    rig.group.visible = false;
+    scene.add(rig.group);
+    return rig;
   };
-  const baseRunners: Record<'b1' | 'b2' | 'b3', AnimatedFielder3D> = {
-    b1: baseRunnerAssetPool.createFielder('R1'),
-    b2: baseRunnerAssetPool.createFielder('R2'),
-    b3: baseRunnerAssetPool.createFielder('R3'),
+  const baseRunners: Record<'b1' | 'b2' | 'b3', AnimatedBatter3D> = {
+    b1: createBaseRunner(6),
+    b2: createBaseRunner(8),
+    b3: createBaseRunner(9),
   };
-  for (const key of ['b1', 'b2', 'b3'] as const) {
-    const r = baseRunners[key];
-    const lead = BASE_RUNNER_LEADS[key];
-    r.group.position.copy(lead.pos);
-    r.group.rotation.set(0, lead.rotY, 0);
-    r.group.visible = false;
-    scene.add(r.group);
-  }
 
   function syncBaseRunnersToLeadPositions() {
     const hideForPreview = currentCameraMode === 'RUNNER_SIDE_VIEW';
-    for (const key of ['b1', 'b2', 'b3'] as const) {
-      const r = baseRunners[key];
-      const lead = BASE_RUNNER_LEADS[key];
-      r.group.position.copy(lead.pos);
-      r.group.rotation.set(0, lead.rotY, 0);
-      r.resetReady();
-      r.group.visible = !hideForPreview && currentBaseRunners[key];
+    for (const b of [1, 2, 3] as const) {
+      const r = baseRunners[`b${b}`];
+      const lead = LEAD_POINTS[b];
+      r.group.position.set(lead.x, 0.02, lead.z);
+      r.group.rotation.set(0, Math.atan2(-lead.x, -lead.z), 0);
+      r.setRunnerMotion({ posture: 'LEAD', cycleRad: 0, speedMps: 0, dtSec: 0 });
+      r.group.visible = !hideForPreview && currentBaseRunners[`b${b}`];
     }
   }
 
@@ -2306,7 +2388,6 @@ export function initMatch3D(
     );
     droppedBatGroup.add(dBarrel, dGrip, dKnob);
   }
-  droppedBatGroup.scale.setScalar(1.28);
   droppedBatGroup.visible = false;
   scene.add(droppedBatGroup);
 
@@ -2316,13 +2397,14 @@ export function initMatch3D(
     mat: THREE.MeshBasicMaterial;
     bornAt: number;
     lifeMs: number;
+    scale: number;
     vx: number;
     vz: number;
     active: boolean;
   }
   const dirtPuffs: DirtPuff[] = [];
   const dirtPuffGeo = new THREE.SphereGeometry(0.34, 10, 8);
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 64; i++) {
     const pMat = new THREE.MeshBasicMaterial({
       color: 0xd6b88d,
       transparent: true,
@@ -2332,7 +2414,7 @@ export function initMatch3D(
     const pMesh = new THREE.Mesh(dirtPuffGeo, pMat);
     pMesh.visible = false;
     scene.add(pMesh);
-    dirtPuffs.push({ mesh: pMesh, mat: pMat, bornAt: 0, lifeMs: 520, vx: 0, vz: 0, active: false });
+    dirtPuffs.push({ mesh: pMesh, mat: pMat, bornAt: 0, lifeMs: 520, scale: 1, vx: 0, vz: 0, active: false });
   }
   let dirtPuffCursor = 0;
   function spawnDirtPuff(x: number, z: number, now: number, scale = 1.0) {
@@ -2340,12 +2422,14 @@ export function initMatch3D(
     dirtPuffCursor = (dirtPuffCursor + 1) % dirtPuffs.length;
     p.active = true;
     p.bornAt = now;
-    p.lifeMs = 520;
+    // 大きな土煙（滑り込みなど）ほど長く漂う
+    p.lifeMs = scale > 0.8 ? 1250 : 480;
+    p.scale = scale;
     p.vx = (Math.random() - 0.5) * 0.8;
     p.vz = (Math.random() - 0.5) * 0.8;
     p.mesh.position.set(x + (Math.random() - 0.5) * 0.25, 0.14, z + (Math.random() - 0.5) * 0.25);
     p.mesh.scale.set(0.6 * scale, 0.4 * scale, 0.6 * scale);
-    p.mat.opacity = 0.72;
+    p.mat.opacity = scale > 0.8 ? 0.4 : 0.34;
     p.mesh.visible = true;
   }
   function updateDirtPuffs(now: number) {
@@ -2359,11 +2443,11 @@ export function initMatch3D(
       }
       const k = age / p.lifeMs;
       p.mesh.position.x += p.vx * 0.016;
-      p.mesh.position.y = 0.14 + k * 0.52;
+      p.mesh.position.y = 0.1 + k * 0.45 * p.scale;
       p.mesh.position.z += p.vz * 0.016;
-      const s = 0.65 + k * 1.65;
+      const s = (0.5 + Math.sqrt(k) * 1.6) * p.scale;
       p.mesh.scale.set(s, s * 0.68, s);
-      p.mat.opacity = 0.72 * (1 - k) * (1 - k);
+      p.mat.opacity = (p.scale > 0.8 ? 0.4 : 0.34) * (1 - k) * (1 - k);
     }
   }
   function clearDirtPuffs() {
@@ -2371,6 +2455,11 @@ export function initMatch3D(
       p.active = false;
       p.mesh.visible = false;
     }
+  }
+
+  /** 土の上を走っているか（土煙を出す範囲） */
+  function isOnInfieldDirt(x: number, z: number): boolean {
+    return Math.hypot(x / 1.08, z + 18.5) < 23 || Math.hypot(x, z) < 4.2;
   }
 
   // 打球着地予測マーカー（ネオンリング）
@@ -2405,7 +2494,26 @@ export function initMatch3D(
 
   // 8. 投球ボール（硬式野球公認球サイズ：半径0.0375m＝直径7.5cm、打球画面では視認性向上のためスケール拡大）
   const ballGeo = new THREE.SphereGeometry(0.0375, 16, 16);
-  const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const seamCanvas = document.createElement('canvas');
+  seamCanvas.width = 256;
+  seamCanvas.height = 128;
+  {
+    const c = seamCanvas.getContext('2d')!;
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, 256, 128);
+    c.strokeStyle = '#c8322b';
+    c.lineWidth = 5;
+    for (const sign of [1, -1]) {
+      c.beginPath();
+      for (let x = 0; x <= 256; x += 4) {
+        const y = 64 + sign * (30 + 16 * Math.cos((x / 256) * Math.PI * 4 + (sign > 0 ? 0 : Math.PI)));
+        if (x === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+  }
+  const ballMat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(seamCanvas), emissive: 0x333333 });
   const ball = new THREE.Mesh(ballGeo, ballMat);
   ball.position.set(0.18, 1.82, -MOUND_DISTANCE + 1.2);
   ball.visible = false;
@@ -2419,9 +2527,24 @@ export function initMatch3D(
   camera.position.set(-1.85, 3.38, -33.2);
   camera.lookAt(cameraTarget);
 
+  function placeCamera(p: CameraPlacement, near = 0.5) {
+    camera.near = near;
+    camera.fov = p.fov;
+    camera.position.set(p.pos.x, p.pos.y, p.pos.z);
+    cameraTarget = new THREE.Vector3(p.lookAt.x, p.lookAt.y, p.lookAt.z);
+  }
+
   function setCameraMode(mode: CameraViewMode) {
     currentCameraMode = mode;
-    if (mode === 'PITCH_VIEW') {
+    camera.near = 0.5;
+    const isGameView = mode === 'PITCH_VIEW' || mode === 'IN_PLAY_WIDE';
+    if (isGameView && currentInPlayCameraStyle === 'SPECTATOR') {
+      placeCamera(spectatorPlacement(currentStadiumSpec, currentSpectatorSeat, camera.aspect));
+      pitcher.setViewAngle?.('PITCH_VIEW');
+    } else if (mode === 'PITCH_VIEW' && currentInPlayCameraStyle === 'TV_BROADCAST') {
+      placeCamera(tvPitchPlacement(currentStadiumSpec), 4);
+      pitcher.setViewAngle?.('PITCH_VIEW');
+    } else if (mode === 'PITCH_VIEW') {
       // koshien_pitch_final.jpg: バックスクリーン横センターからの超望遠画角
       camera.fov = 18.5;
       camera.position.set(-1.85, 3.38, -33.2);
@@ -2493,14 +2616,17 @@ export function initMatch3D(
       mode === 'IN_PLAY_WIDE' ||
       mode === 'INFIELD_CLOSEUP' ||
       mode === 'FIRST_BASE_CRUCIAL';
+    // マウンド背後から撮るダイナミックの投球画面だけは、手前に入る野手を出さない
+    const showWholeField = showFielders || (mode === 'PITCH_VIEW' && currentInPlayCameraStyle !== 'DYNAMIC');
     for (const f of fielders) {
-      f.group.visible = showFielders;
+      f.group.visible = showWholeField;
     }
     inPlayCatcher.group.visible = showFielders;
     const hideActorsForRunPreview = mode === 'RUNNER_SIDE_VIEW';
     pitcher.group.visible = !hideActorsForRunPreview;
     catcherMesh.visible = !hideActorsForRunPreview && !showFielders;
     umpireMesh.visible = !hideActorsForRunPreview;
+    for (const u of umpires.slice(1)) u.visible = showWholeField;
     for (const key of ['b1', 'b2', 'b3'] as const) {
       baseRunners[key].group.visible = !hideActorsForRunPreview && currentBaseRunners[key];
     }
@@ -2508,6 +2634,199 @@ export function initMatch3D(
 
   function getCameraMode(): CameraViewMode {
     return currentCameraMode;
+  }
+
+  function isGameViewMode(): boolean {
+    return currentCameraMode === 'PITCH_VIEW' || currentCameraMode === 'IN_PLAY_WIDE';
+  }
+
+  function refreshCameraView() {
+    if (currentInPlayCameraStyle !== 'TV_BROADCAST') endBatterIntro();
+    gazeReady = false;
+    if (isGameViewMode()) setCameraMode(currentCameraMode);
+  }
+
+  // 球は、引いた画でも見失わない最小限の大きさにだけ拡大する
+  function scaleBallForView() {
+    const viewH = 2 * camera.position.distanceTo(ball.position) * Math.tan((camera.fov * Math.PI) / 360);
+    // 一人称は空だけが背景になることが多いので、少し大きめに見せる
+    const [ratio, max] = currentInPlayCameraStyle === 'FIRST_PERSON' ? [0.0042, 5] : [0.0027, 3];
+    ball.scale.setScalar(THREE.MathUtils.clamp((viewH * ratio) / 0.0375, 1, max));
+  }
+
+  // 投球画面にも守備や走者が写るモードで、待っている間の自然な動き
+  //（IDLE＝間合い、ALERT＝投球動作中の構え、PLAY＝打球の再生側が動かす）
+  let fieldState: 'IDLE' | 'ALERT' | 'PLAY' = 'IDLE';
+  let idleClock = 0;
+  function updateWaitingActors(dtSec: number) {
+    if (fieldState === 'PLAY' || currentCameraMode !== 'PITCH_VIEW' || currentInPlayCameraStyle === 'DYNAMIC') return;
+    idleClock += dtSec;
+    fielders.forEach((f, i) => {
+      f.rig.setMotion({ mode: fieldState === 'ALERT' ? 'READY' : 'RELAX', cycleRad: idleClock * 1.9 + i * 1.3, dtSec });
+    });
+    for (const b of [1, 2, 3] as const) {
+      if (!currentBaseRunners[`b${b}`]) continue;
+      baseRunners[`b${b}`].setRunnerMotion({ posture: 'LEAD', cycleRad: idleClock * 3 + b, speedMps: 0, dtSec });
+    }
+  }
+
+  // -------------------------------------------------------------
+  // 打者アップ（TV中継で打者が替わったとき）
+  // -------------------------------------------------------------
+  let introSec: number | null = null;
+  let introEnd: (() => void) | null = null;
+  const introHead = new THREE.Vector3();
+
+  function playBatterIntro(onEnd: () => void) {
+    endBatterIntro();
+    batter.setPhase(0);
+    scene.updateMatrixWorld(true);
+    batter.headGroup.getWorldPosition(introHead);
+    introSec = 0;
+    introEnd = onEnd;
+  }
+
+  function endBatterIntro() {
+    if (introSec === null) return;
+    introSec = null;
+    batter.setPhase(0);
+    if (isGameViewMode()) setCameraMode(currentCameraMode);
+    const cb = introEnd;
+    introEnd = null;
+    cb?.();
+  }
+
+  function updateBatterIntro(dtSec: number) {
+    if (introSec === null) return;
+    introSec += dtSec;
+    if (introSec >= BATTER_INTRO_SEC) {
+      endBatterIntro();
+      return;
+    }
+    // 構えたまま、ゆっくり体を揺すって間合いを取る
+    batter.setPhase(0.035 * (1 - Math.cos((introSec / 1.7) * Math.PI * 2)) * 0.5);
+    placeCamera(batterCloseUpPlacement(introHead, currentBatterHandedness, introSec / BATTER_INTRO_SEC));
+    camera.updateProjectionMatrix();
+  }
+
+  // -------------------------------------------------------------
+  // 一人称：選んだ人の目の位置から、その人が見るはずの方向を見る
+  // -------------------------------------------------------------
+  let gazeReady = false;
+  let gazeYaw = 0;
+  let gazePitch = 0;
+  let hiddenHead: THREE.Object3D | null = null;
+  const eye = new THREE.Vector3();
+  const rawEye = new THREE.Vector3();
+  const prevRawEye = new THREE.Vector3();
+  const bodyVel = new THREE.Vector3();
+  const gazeTarget = new THREE.Vector3();
+
+  function firstPersonActor(): { role: FirstPersonRole; body: THREE.Object3D; head: THREE.Object3D } {
+    const role = currentFirstPersonRole;
+    const official = (g: THREE.Group) => ({ role, body: g, head: g.userData.head as THREE.Object3D });
+    if (role === 'RUNNER') {
+      const lead = (['b3', 'b2', 'b1'] as const).find((b) => currentBaseRunners[b]);
+      if (lead) return { role, body: baseRunners[lead].group, head: baseRunners[lead].headGroup };
+    } else if (role === 'P') {
+      if (pitcher.rigBones) return { role, body: pitcher.group, head: pitcher.rigBones.headBone };
+    } else if (role === 'C') {
+      return inPlayCatcher.group.visible
+        ? { role, body: inPlayCatcher.group, head: inPlayCatcher.bones.headBone }
+        : official(catcherMesh);
+    } else if (role.startsWith('UMP_')) {
+      return official(umpires[['UMP_HOME', 'UMP_1B', 'UMP_2B', 'UMP_3B'].indexOf(role)]);
+    } else {
+      const f = fielders.find((x) => x.role === role);
+      if (f) return { role, body: f.group, head: f.rig.bones.headBone };
+    }
+    // 走者がいないときは打者の視点で見る
+    return { role: 'BATTER', body: batter.group, head: batter.headGroup };
+  }
+
+  function showHiddenHead() {
+    if (hiddenHead) hiddenHead.visible = true;
+    hiddenHead = null;
+  }
+
+  function updateFirstPerson(dtSec: number) {
+    const active = currentInPlayCameraStyle === 'FIRST_PERSON' && isGameViewMode();
+    if (!active) {
+      showHiddenHead();
+      gazeReady = false;
+      return;
+    }
+    const { role, body, head } = firstPersonActor();
+    if (hiddenHead !== head) {
+      showHiddenHead();
+      head.visible = false;
+      hiddenHead = head;
+    }
+    head.updateWorldMatrix(true, false);
+    head.getWorldPosition(rawEye);
+    rawEye.y += 0.07;
+
+    const jumped = !gazeReady || rawEye.distanceTo(prevRawEye) > 2.5;
+    if (jumped) {
+      eye.copy(rawEye);
+      bodyVel.set(0, 0, 0);
+    } else if (dtSec > 0) {
+      const k = 1 - Math.exp(-dtSec * 8);
+      bodyVel.x += ((rawEye.x - prevRawEye.x) / dtSec - bodyVel.x) * k;
+      bodyVel.z += ((rawEye.z - prevRawEye.z) / dtSec - bodyVel.z) * k;
+      // 走りの上下動は、酔わない程度に残す
+      const kh = 1 - Math.exp(-dtSec * 22);
+      eye.x += (rawEye.x - eye.x) * kh;
+      eye.z += (rawEye.z - eye.z) * kh;
+      eye.y += (rawEye.y - eye.y) * (1 - Math.exp(-dtSec * 7));
+    }
+    prevRawEye.copy(rawEye);
+
+    const pitching = currentCameraMode === 'PITCH_VIEW';
+    const offense = role === 'BATTER' || role === 'RUNNER';
+    // 球が出ていない間は、投手は捕手を、ほかの人は投手を見る
+    if (role === 'P') gazeTarget.set(0, 0.95, 0.8);
+    else gazeTarget.set(pitcher.group.position.x, 1.55, pitcher.group.position.z);
+    if (ball.visible) {
+      const nearBall = Math.hypot(ball.position.x - eye.x, ball.position.z - eye.z) < 1.6;
+      if (pitching && (role === 'BATTER' || role === 'C' || role === 'UMP_HOME')) {
+        // 手元まで来た球は、本塁の前で目線を止めて見送る
+        gazeTarget.copy(ball.position);
+        gazeTarget.z = Math.min(gazeTarget.z, -1.4);
+      } else if (!nearBall) {
+        gazeTarget.copy(ball.position);
+      } else if (!pitching) {
+        // 自分が球を持っている（すぐそばにある）ときは、体の正面を見る
+        if (role === 'BATTER') gazeTarget.set(0, 1.2, -14);
+        else gazeTarget.set(0, -0.12, 1).applyQuaternion(body.quaternion).multiplyScalar(10).add(eye);
+      }
+    }
+    const speed = Math.hypot(bodyVel.x, bodyVel.z);
+    const moveYaw = speed > 2.2 ? Math.atan2(bodyVel.x, bodyVel.z) : null;
+    // 走者は走り出しだけ打球を目で追い、速度が乗ったら進む塁を視界に残す。野手は打球を肩越しにも追う
+    const neck = offense ? THREE.MathUtils.lerp(2.0, 0.7, THREE.MathUtils.clamp((speed - 3) / 3, 0, 1)) : 2.2;
+    const want = resolveGaze(eye, gazeTarget, moveYaw, neck);
+    const isOutfielder = role === 'LF' || role === 'CF' || role === 'RF';
+    const wantFov = !pitching ? 58 : isOutfielder ? 26 : role === 'P' || role === 'BATTER' ? 33 : 44;
+    if (jumped) {
+      gazeYaw = want.yaw;
+      gazePitch = want.pitch;
+      camera.fov = wantFov;
+    } else {
+      gazeYaw = approachAngle(gazeYaw, want.yaw, 9, dtSec);
+      gazePitch += (want.pitch - gazePitch) * (1 - Math.exp(-9 * dtSec));
+      camera.fov += (wantFov - camera.fov) * (1 - Math.exp(-4 * dtSec));
+    }
+    gazeReady = true;
+    const cp = Math.cos(gazePitch);
+    camera.near = 0.3;
+    camera.position.set(eye.x + Math.sin(gazeYaw) * 0.2, eye.y, eye.z + Math.cos(gazeYaw) * 0.2);
+    cameraTarget.set(
+      camera.position.x + Math.sin(gazeYaw) * cp * 10,
+      camera.position.y + Math.sin(gazePitch) * 10,
+      camera.position.z + Math.cos(gazeYaw) * cp * 10,
+    );
+    camera.updateProjectionMatrix();
   }
 
   let playbackSpeed = 1.0;
@@ -2573,9 +2892,7 @@ export function initMatch3D(
     grandstand = buildBackstopGrandstand(spec);
     scene.add(grandstand);
     updateFielderDefaultPositions(spec);
-    if (currentCameraMode === 'IN_PLAY_WIDE') {
-      setCameraMode('IN_PLAY_WIDE');
-    }
+    if (isGameViewMode()) setCameraMode(currentCameraMode);
   }
 
   function setPitcherForm(form: PitchingFormType) {
@@ -2607,7 +2924,7 @@ export function initMatch3D(
 
   function setBatterUniform(opts: Partial<PlayerStyleOptions>) {
     batter.setUniform(opts);
-    baseRunnerAssetPool.setTeamColors(opts);
+    for (const r of Object.values(baseRunners)) r.setUniform({ ...opts, jerseyNumber: undefined });
   }
 
   function setBatterSwingTarget(plateX: number, plateY: number) {
@@ -2681,7 +2998,7 @@ export function initMatch3D(
     if (currentTweenId !== null) cancelAnimationFrame(currentTweenId);
     ball.visible = false;
     pitcher.setPhase(0);
-    const totalDurationMs = 1950 / playbackSpeed;
+    const totalDurationMs = PITCH_TOTAL_MS / playbackSpeed;
     const startTime = performance.now();
 
     function loop(now: number) {
@@ -2758,8 +3075,19 @@ export function initMatch3D(
 
   // アニメーションループ
   let animId = 0;
+  let lastAnimMs = performance.now();
   function animate() {
     animId = requestAnimationFrame(animate);
+    const nowMs = performance.now();
+    const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastAnimMs) / 1000)) * playbackSpeed;
+    updateUmpires(dtSec);
+    lastAnimMs = nowMs;
+    updateWaitingActors(dtSec);
+    updateBatterIntro(dtSec);
+    updateFirstPerson(dtSec);
+    if (ball.visible && isGameViewMode() && (currentInPlayCameraStyle === 'SPECTATOR' || currentInPlayCameraStyle === 'FIRST_PERSON')) {
+      scaleBallForView();
+    }
     camera.lookAt(cameraTarget);
     renderer.render(scene, camera);
   }
@@ -2771,6 +3099,8 @@ export function initMatch3D(
   let pendingCallTimer: number | null = null;
 
   function resetPlaySceneState() {
+    endBatterIntro();
+    fieldState = 'IDLE';
     if (currentTweenId !== null) {
       cancelAnimationFrame(currentTweenId);
       currentTweenId = null;
@@ -2819,7 +3149,7 @@ export function initMatch3D(
     landingMarker.visible = false;
     ballGroundShadow.visible = false;
     clearDirtPuffs();
-    umpireMesh.userData.setPose?.('STAND');
+    resetUmpires();
   }
 
   function playPitchAnimation(
@@ -2834,6 +3164,7 @@ export function initMatch3D(
       currentTweenId = null;
     }
     resetPlaySceneState();
+    fieldState = 'ALERT';
 
     let impactFired = false;
 
@@ -2889,7 +3220,7 @@ export function initMatch3D(
         z: Math.max(0.32, releaseWorld.y),
       },
       target: { x: targetX, z: targetZ },
-      breaking: 80,
+      breaking: outcome.tracking.pitchBreaking ?? 80,
       throws: pitcher.getThrows(),
     };
 
@@ -2912,16 +3243,54 @@ export function initMatch3D(
     umpireMesh.userData.setPose?.('STAND');
     catcherMesh.userData.resetTarget?.();
 
+    const isBunt = Boolean(outcome.tracking.isBunt);
+    const steal = outcome.tracking.steal;
     const isSwing =
       outcome.ballResult === 'IN_PLAY' ||
       outcome.ballResult === 'SWINGING_STRIKE' ||
       outcome.ballResult === 'FOUL';
 
     const animStart = performance.now();
-    const windupDurationMs = 1250 / playbackSpeed; // ①構え(0.00) 〜 ⑪放球(0.68) までの連続モーション時間（実写プロ投手のリアルテンポ）
+    const windupDurationMs = PITCH_RELEASE_MS / playbackSpeed; // 構え 〜 リリース
     const flightDurationMs = flightMs;            // 放球 〜 ホームベース到達までの飛行時間
     // 空振り・ファウル・安打時のフォロースルー（インパクト〜背中巻き付きハイフィニッシュ）専用時間
     const followThroughMs = isSwing ? 380 / playbackSpeed : 0;
+
+    function setFollowThrough(elapsed: number) {
+      pitcher.setPhase(
+        isRealisticPitchEasingActive
+          ? pitcherPhaseAtMs(elapsed * playbackSpeed)
+          : Math.min(1, 0.68 + ((elapsed - windupDurationMs) / flightDurationMs) * 0.32),
+      );
+    }
+
+    /** 判定が出た後も、投手が立ち直るまで動かし続ける */
+    function pitcherRecoveryLoop(now: number) {
+      const elapsed = now - animStart;
+      setFollowThrough(elapsed);
+      const sinceCatchMs = (elapsed - windupDurationMs - flightDurationMs) * playbackSpeed;
+      if (!isSwing) {
+        // 見送った打者は、踏み込んだ足を戻しながら構え直す
+        const u = Math.max(0, Math.min(1, (sinceCatchMs - 330) / 560));
+        batter.setPhase(0.56 * (1 - u * u * (3 - 2 * u)));
+      }
+      currentTweenId =
+        elapsed * playbackSpeed < PITCH_TOTAL_MS || sinceCatchMs < 900 ? requestAnimationFrame(pitcherRecoveryLoop) : null;
+    }
+
+    // 球の回転：直球は後ろ回転、カーブは前回転、スライダーは横回転、フォークはほとんど回らない
+    const spin = PITCH_SPIN[pType];
+    const spinAxis = new THREE.Vector3(spin.x, spin.y * (pitcher.getThrows() === 'L' ? -1 : 1), spin.z).normalize();
+    const spinQ = new THREE.Quaternion();
+    let prevFlightSec = 0;
+    const buntReadyFrac = 0.62;
+
+    const impactMs = windupDurationMs + flightDurationMs;
+    const handoverAt = (): ImpactHandover => ({
+      startTime: animStart + impactMs,
+      contactPos: new THREE.Vector3(plateArrivalPos.x, plateArrivalPos.z, 0.2 - plateArrivalPos.y),
+      continuePitcher: (tSec) => setFollowThrough(impactMs + (tSec * 1000) / playbackSpeed),
+    });
 
     function pitchLoop(now: number) {
       const elapsed = now - animStart;
@@ -2933,7 +3302,7 @@ export function initMatch3D(
         // 投手：0.00 (①構え) -> 0.68 (⑪放球) まで生体力学緩急または線形補間
         const windupProgress = Math.min(1.0, elapsed / windupDurationMs);
         const pitchPhase = isRealisticPitchEasingActive
-          ? calcBiomechanicsWindupPhase(windupProgress)
+          ? pitcherPhaseAtMs(elapsed * playbackSpeed)
           : windupProgress * 0.68;
         pitcher.setPhase(pitchPhase);
         ball.visible = false;
@@ -2944,7 +3313,10 @@ export function initMatch3D(
         }
 
         // 打者：投手の足上げに合わせてトップを作り（0.00 ➔ 0.4316）、リリース直前に前足を踏み出し始める（➔ 0.54）
-        if (windupProgress < 0.74) {
+        if (isBunt && windupProgress >= buntReadyFrac) {
+          // 投手が踏み出すころにバットを寝かせる
+          batter.setBuntPose(Math.min(1, (windupProgress - buntReadyFrac) / 0.24));
+        } else if (windupProgress < 0.74) {
           const u = windupProgress / 0.74;
           const easeLoad = u * u * (3 - 2 * u);
           batter.setPhase(easeLoad * 0.4316);
@@ -2965,17 +3337,17 @@ export function initMatch3D(
       const progress = Math.min(1.0, flightElapsed / flightDurationMs);
       const curT = progress * realFlightSec;
 
-      // 投手：⑪放球(0.68) ➜ ⑭フォロースルー(0.88) ➜ ⑮フィニッシュ(1.00) まで生体力学緩急または線形補間
-      const followPhase = isRealisticPitchEasingActive
-        ? calcBiomechanicsFollowThroughPhase(progress)
-        : 0.68 + progress * 0.32;
-      pitcher.setPhase(followPhase);
+      // 投手：リリース後の振り抜き 〜 守備姿勢
+      // 球の飛行時間とは無関係に、投手自身の時間で動き続ける
+      setFollowThrough(elapsed);
 
       // ボール：src/core/pitch.ts の真の物理演算（重力＋マグヌス効果＋球種変化曲線）
       ball.visible = true;
       const pos = pitchPosition(pParams, curT);
       // Three.js 座標系: x = pos.x, y = pos.z (高さ), z = 0.2 - pos.y (距離)
       ball.position.set(pos.x, pos.z, 0.2 - pos.y).addScaledVector(handOffset, 1 - progress);
+      ball.quaternion.premultiply(spinQ.setFromAxisAngle(spinAxis, spin.radPerSec * Math.max(0, curT - prevFlightSec)));
+      prevFlightSec = curT;
 
       // 3D捕手：投球リリース後、コース高低・内外へ上体と左腕ミットを滑らかに連動させて捕球体勢（フレーミング）に入る
       const shiftStartFrac = 0.14;
@@ -2988,7 +3360,9 @@ export function initMatch3D(
       }
 
       // 打者：
-      if (!isSwing) {
+      if (isBunt) {
+        batter.setBuntPose(1);
+      } else if (!isSwing) {
         // 見送り：前足を着地させつつ手元をステイし、球筋を見極めてピタッと止まる人間らしい反応
         if (progress < 0.55) {
           const u = progress / 0.55;
@@ -3027,7 +3401,7 @@ export function initMatch3D(
         impactFired = true;
         onImpact?.(outcome);
 
-        if (!isBatted) {
+        if (!isBatted && !steal) {
           // 見送り・空振り時は、ミットに収まった「パシィン！」の余韻（約0.34秒）を置いてから
           // 球審が右腕を突き上げるのと同時にストライク／ボール／三振／四球コールを発動！
           const isStrike =
@@ -3037,9 +3411,7 @@ export function initMatch3D(
           const umpireCallDelayMs = Math.round(340 / playbackSpeed);
           pendingCallTimer = window.setTimeout(() => {
             pendingCallTimer = null;
-            if (isStrike) {
-              umpireMesh.userData.setPose?.('STRIKE');
-            }
+            umpireMesh.userData.setPose?.(isStrike ? 'STRIKE' : 'STAND');
             playOpts?.onPlayResolved?.(outcome);
           }, umpireCallDelayMs);
         } else {
@@ -3059,41 +3431,13 @@ export function initMatch3D(
         ball.position.set(finalPos.x, Math.max(0.26, finalPos.z), 0.83);
       }
 
-      // バッターが打った場合（フェア打球・ファール問わず）：
-      // TV中継モードでは約0.15秒だけセンターカメラで「スイング振り抜き＋打球の弾き返し飛び出し」を見せてから次カメラへカット切替！
+      // 打った瞬間から打球・野手・走者を1つの時計で動かし、続きはそちらに任せる
       if (isBatted) {
-        const hitHoldMs =
-          currentCameraMode === 'PITCH_VIEW'
-            ? currentInPlayCameraStyle === 'DYNAMIC'
-              ? 155 / playbackSpeed
-              : currentInPlayCameraStyle === 'TV_BROADCAST'
-                ? 105 / playbackSpeed
-                : 0
-            : 0;
-        const postHitElapsed = elapsed - (windupDurationMs + flightDurationMs);
-        if (postHitElapsed < hitHoldMs) {
-          const hProg = Math.min(1.0, Math.max(0, postHitElapsed / hitHoldMs));
-          const easeHit = 1 - Math.pow(1 - hProg, 2.0);
-          batter.setPhase(0.8368 + easeHit * (1.0 - 0.8368));
-          const dtHitSec = (postHitElapsed / 1000) * playbackSpeed;
-          const vExitMps = ((outcome.tracking?.exitVelocityKmh ?? 144) / 3.6);
-          const laRad = ((outcome.tracking?.launchAngleDeg ?? 12) * Math.PI) / 180;
-          const isFoulBall = outcome.ballResult === 'FOUL';
-          const dirZ = isFoulBall ? 0.35 : -1.0;
-          const dirX = isFoulBall ? (currentBatterHandedness === 'L' ? -0.85 : 0.85) : 0.08;
-          ball.visible = true;
-          ball.scale.setScalar(1.35);
-          ball.position.set(
-            finalPos.x + dirX * vExitMps * Math.cos(laRad) * dtHitSec,
-            finalPos.z + vExitMps * Math.sin(laRad) * dtHitSec,
-            (0.2 - finalPos.y) + dirZ * vExitMps * Math.cos(laRad) * dtHitSec
-          );
-          currentTweenId = requestAnimationFrame(pitchLoop);
-          return;
-        }
-        batter.setPhase(1.0); // 豪快なハイフィニッシュ姿勢
-        umpireMesh.userData.setPose?.('CROUCH');
-        playBattedBallAnimation(outcome, onComplete, onRunProgress, playOpts);
+        playBattedBallAnimation(outcome, onComplete, onRunProgress, playOpts, handoverAt());
+        return;
+      }
+      if (steal && currentBaseRunners[`b${steal.from}`]) {
+        playStealAnimation(outcome, onComplete, onRunProgress, playOpts, handoverAt());
         return;
       }
 
@@ -3120,12 +3464,13 @@ export function initMatch3D(
         batter.setPhase(0.56);
       }
 
-      const finishHoldMs = isSwing ? (920 / playbackSpeed) : (780 / playbackSpeed);
+      const finishHoldMs = isSwing ? (920 / playbackSpeed) : (900 / playbackSpeed);
       pendingResetTimer = window.setTimeout(() => {
         pendingResetTimer = null;
         resetPlaySceneState();
         if (onComplete) onComplete();
       }, finishHoldMs);
+      currentTweenId = requestAnimationFrame(pitcherRecoveryLoop);
     }
 
     currentTweenId = requestAnimationFrame(pitchLoop);
@@ -3172,45 +3517,7 @@ export function initMatch3D(
     playPitchAnimation(syntheticOutcome, onComplete, onImpact, onRunProgress, playOpts);
   }
 
-  function evalPolylineByDist(waypoints: THREE.Vector3[], distMeters: number): { pos: THREE.Vector3; dir: THREE.Vector3; totalLen: number } {
-    if (waypoints.length < 2) {
-      return {
-        pos: waypoints[0].clone(),
-        dir: new THREE.Vector3(1, 0, -1).normalize(),
-        totalLen: 0,
-      };
-    }
-    const segLens: number[] = [];
-    let totalLen = 0;
-    for (let i = 0; i < waypoints.length - 1; i++) {
-      const len = waypoints[i].distanceTo(waypoints[i + 1]);
-      segLens.push(len);
-      totalLen += len;
-    }
-    const targetDist = Math.max(0, Math.min(totalLen, distMeters));
-    let accum = 0;
-    for (let i = 0; i < segLens.length; i++) {
-      const len = segLens[i];
-      if (accum + len >= targetDist || i === segLens.length - 1) {
-        const localT = len > 1e-4 ? (targetDist - accum) / len : 1;
-        const clampedLocal = Math.max(0, Math.min(1, localT));
-        const pos = new THREE.Vector3().lerpVectors(waypoints[i], waypoints[i + 1], clampedLocal);
-        const dir = new THREE.Vector3().subVectors(waypoints[i + 1], waypoints[i]);
-        if (dir.lengthSq() > 1e-6) dir.normalize();
-        else dir.set(1, 0, -1).normalize();
-        return { pos, dir, totalLen };
-      }
-      accum += len;
-    }
-    const last = waypoints[waypoints.length - 1];
-    const prev = waypoints[waypoints.length - 2];
-    return {
-      pos: last.clone(),
-      dir: new THREE.Vector3().subVectors(last, prev).normalize(),
-      totalLen,
-    };
-  }
-
+  /** インパクトの瞬間を 0 秒とし、打球・送球・野手・走者・審判・カメラを同じ時計で動かす */
   function runBattedBallSequence(opts: {
     sim: BattedBallSimResult;
     outcome: PitchOutcome;
@@ -3226,99 +3533,87 @@ export function initMatch3D(
     divePos?: { x: number; z: number };
     ballInterceptSec: number;
     interceptPos: THREE.Vector3;
+    /** 投球画面から続けて再生するときの引き継ぎ（無ければ最初から打球画面で始める） */
+    handover?: ImpactHandover;
     onComplete?: (meta?: { usedCrucialCamera: boolean }) => void;
     onRunProgress?: (state: LiveRunProgress) => void;
     onPlayResolved?: (outcome: PitchOutcome) => void;
   }) {
     const {
-      sim,
-      outcome,
-      runParams,
-      sprintGoal,
-      hasInfieldThrow,
-      isDoublePlay,
-      isOutOutcome,
-      isFinalOut,
-      nearestFielder,
-      primaryFielderRoleOverride,
-      diveFielderRole,
-      divePos,
-      ballInterceptSec,
-      interceptPos,
-      onComplete,
-      onRunProgress,
-      onPlayResolved,
+      sim, outcome, runParams, sprintGoal, isDoublePlay, isOutOutcome, isFinalOut, nearestFielder,
+      primaryFielderRoleOverride, diveFielderRole, divePos, ballInterceptSec, interceptPos, handover,
+      onComplete, onRunProgress, onPlayResolved,
     } = opts;
+    fieldState = 'PLAY';
+    const trk = outcome.tracking;
+    const steal = trk?.steal;
+    const hasInfieldThrow = opts.hasInfieldThrow;
 
-    if (outcome.tracking?.defenseShift) {
-      setDefenseShift(outcome.tracking.defenseShift);
-    }
-
-    setCameraMode('IN_PLAY_WIDE');
-    ball.visible = true;
-    ball.scale.set(3.5, 3.5, 3.5);
+    if (trk?.defenseShift) setDefenseShift(trk.defenseShift);
 
     const inPlay = outcome.inPlayOutcome;
     const isFoul = outcome.ballResult === 'FOUL';
     const isError = inPlay === 'ERROR';
     const isFumbleError = isError && !hasInfieldThrow;
     const isWildThrowError = isError && hasInfieldThrow;
-    const throwScatter = outcome.tracking?.throwScatter;
     const isHR = sprintGoal === 'HR';
     const is3B = sprintGoal === 'TRIPLE';
     const is2B = sprintGoal === 'DOUBLE';
+    const throwScatter = trk?.throwScatter;
+    const isBunt = Boolean(trk?.isBunt);
 
-    const tracerColor = isFoul ? 0xf59e0b : 0x00f0ff;
-    tracerRibbonMat.color.setHex(tracerColor);
-    ringMat.color.setHex(tracerColor);
+    const v3 = (p: { x: number; y: number; z: number }) => new THREE.Vector3(p.x, p.y, p.z);
+    const attrsOf = (role: string): FielderFullAttributes => currentFielderAttributes[role] ?? defaultFielderAttr();
+    const catchPosOf: Record<1 | 2 | 3 | 4, THREE.Vector3> = {
+      1: new THREE.Vector3(BASE_DIAG - 0.25, 1.15, -(BASE_DIAG - 0.25)),
+      2: new THREE.Vector3(0.0, 1.1, -(BASE_DIAG * 2 - 0.5)),
+      3: new THREE.Vector3(-(BASE_DIAG - 0.25), 1.15, -(BASE_DIAG - 0.25)),
+      4: new THREE.Vector3(-0.35, 0.95, -0.25),
+    };
 
-    tracerPoints.length = 0;
-    tracerRibbonMesh.visible = false;
-    tracerCoreRibbonMesh.visible = false;
+    // -----------------------------------------------------------------------
+    // 1. 走者の動きの正本（エンジンの記録。デモ再生では結果から組み立てる）
+    // -----------------------------------------------------------------------
+    const defaultLegs = { speed: 50, accel: 50, reaction: 50 };
+    const batterLegs = { speed: runParams.speed, accel: runParams.accel, reaction: runParams.reaction };
+    const moves: RunnerMove[] = trk?.runnerMoves
+      ? trk.runnerMoves.map((m) => (m.from === 0 ? { ...m, ...batterLegs } : m))
+      : (() => {
+          const advance = isHR ? 4 : is3B ? 3 : is2B ? 2 : isFoul || (isOutOutcome && !isDoublePlay) || steal ? 0 : 1;
+          const list: RunnerMove[] = [
+            { from: 0, to: isHR ? 4 : is3B ? 3 : is2B ? 2 : 1, out: isOutOutcome, ...batterLegs },
+          ];
+          for (const b of [1, 2, 3] as const) {
+            if (!currentBaseRunners[`b${b}`]) continue;
+            if (isDoublePlay && b === 1) list.push({ from: 1, to: 2, out: true, ...defaultLegs });
+            else if (steal && steal.from === b) {
+              list.push({ from: b, to: (b + 1) as 2 | 3, out: !steal.success, ...defaultLegs });
+            } else {
+              list.push({ from: b, to: Math.min(4, b + advance) as 1 | 2 | 3 | 4, out: false, ...defaultLegs });
+            }
+          }
+          return list;
+        })();
 
-    throwTracerPoints.length = 0;
-    throwTracerMesh.visible = false;
-    throwCoreMesh.visible = false;
-
-    const markerX = isFoul ? sim.firstImpactPos.x : interceptPos.x;
-    const markerZ = isFoul ? sim.firstImpactPos.z : interceptPos.z;
-    landingMarker.position.set(markerX, 0.04, markerZ);
-    landingMarker.visible = !isHR;
-    ballGroundShadow.visible = true;
-
-    // 守備アクション計算（実寸ベース座標 BASE_DIAG）
-    const fielder2B = fielders.find((f) => f.role === '2B') || null;
-    const fielderSS = fielders.find((f) => f.role === 'SS') || null;
-
-    const firstBaseCatchPos = new THREE.Vector3(BASE_DIAG - 0.25, 1.15, -(BASE_DIAG - 0.25));
-    const secondBaseCatchPos = new THREE.Vector3(0.0, 1.10, -(BASE_DIAG * 2 - 0.5));
-
-    // 全守備野手（9ポジション）オフ・ザ・ボール連動計画の算出
+    // -----------------------------------------------------------------------
+    // 2. 守備の配置と役割
+    // -----------------------------------------------------------------------
     const initialPosMap: Record<string, [number, number, number]> = {
       P: [0.12, 0.25, -MOUND_DISTANCE],
       C: [0.05, 0.02, 1.22],
     };
-    for (const f of fielders) {
-      initialPosMap[f.role] = [f.initialPos.x, f.initialPos.y, f.initialPos.z];
-    }
-    const effectiveNearestRole =
+    for (const f of fielders) initialPosMap[f.role] = [f.initialPos.x, f.initialPos.y, f.initialPos.z];
+    const primaryRole =
       primaryFielderRoleOverride ??
       (isFoul && interceptPos.z > 1.5 && Math.abs(interceptPos.x) < 13.5
         ? 'C'
         : nearestFielder
           ? nearestFielder.role
           : 'SS');
-
-    const pivotFielder = isDoublePlay
-      ? effectiveNearestRole === 'SS' || effectiveNearestRole === '3B'
-        ? fielder2B
-        : fielderSS
-      : null;
-
-    const fielderActionPlans = computeInfieldFielderActions(
+    const plans = computeInfieldFielderActions(
       {
         interceptPos: { x: interceptPos.x, y: interceptPos.y, z: interceptPos.z },
-        nearestFielderRole: effectiveNearestRole,
+        nearestFielderRole: primaryRole,
         hasInfieldThrow,
         isDoublePlay,
         baseDiag: BASE_DIAG,
@@ -3327,1394 +3622,1078 @@ export function initMatch3D(
         diveFielderRole,
         divePos,
       },
-      initialPosMap
+      initialPosMap,
     );
+    if (steal) {
+      for (const [role, p] of Object.entries(initialPosMap)) {
+        plans[role] = { role, action: role === 'C' ? 'FIELDING' : 'HOLD', targetPos: { x: p[0], y: p[1], z: p[2] }, speedMultiplier: 1 };
+      }
+    }
+    const coverBase = (role: string, base: 1 | 2 | 3 | 4) => {
+      const p = catchPosOf[base];
+      plans[role] = { role, action: 'BASE_COVER', targetPos: { x: p.x, y: 0.02, z: p.z }, speedMultiplier: 1.0 };
+    };
 
-    // 捕球野手の実能力（反応速度・守備力・肩力）に基づく握り替え時間＆送球初速の算出（fieldingPhysics.ts と完全一致）
-    const primaryAttrs = currentFielderAttributes[effectiveNearestRole] ?? defaultFielderAttr();
-    const primaryMetrics = calcFielderThrowMetrics(primaryAttrs);
-    const primaryThrowSpeedMps = primaryMetrics.throwSpeedMps;
-    const pivotAttrs = pivotFielder
-      ? currentFielderAttributes[pivotFielder.role] ?? defaultFielderAttr()
-      : defaultFielderAttr();
-    const pivotMetrics = calcFielderThrowMetrics(pivotAttrs);
-    const pivotThrowSpeedMps = pivotMetrics.throwSpeedMps;
-
-    const clampedThrowOrigin = clampFieldPositionToWalls(
-      interceptPos.x,
-      interceptPos.z,
-      currentStadiumSpec,
-      FIELDER_CLEARANCE_CATCH_M
+    const primaryMetrics = calcFielderThrowMetrics(attrsOf(primaryRole));
+    const clampedOrigin = clampFieldPositionToWalls(
+      interceptPos.x, interceptPos.z, currentStadiumSpec, FIELDER_CLEARANCE_CATCH_M,
     );
-    const throwStartPos = new THREE.Vector3(clampedThrowOrigin.x, 1.25, clampedThrowOrigin.z);
-    const thirdBaseCatchPos = new THREE.Vector3(-(BASE_DIAG - 0.25), 1.15, -(BASE_DIAG - 0.25));
+    const throwOrigin = new THREE.Vector3(clampedOrigin.x, 1.7, clampedOrigin.z);
+    const catchSpot = new THREE.Vector3(clampedOrigin.x, 0.02, clampedOrigin.z);
 
+    // -----------------------------------------------------------------------
+    // 3. 送球（だれが・いつ放し・いつどこへ届くか）
+    // -----------------------------------------------------------------------
+    interface ThrowLeg {
+      thrower: string;
+      receiver: string;
+      base: 1 | 2 | 3 | 4 | null;
+      /** 手を離れる時刻・届く時刻・触塁やタッチが済む時刻 */
+      t0: number;
+      t1: number;
+      touchSec: number;
+      origin: THREE.Vector3;
+      goal: THREE.Vector3;
+      idealGoal: THREE.Vector3;
+      isOneHop: boolean;
+      isWild: boolean;
+      vertM: number;
+      originFixed: boolean;
+    }
+    const legs: ThrowLeg[] = [];
+    const addLeg = (
+      thrower: string, receiver: string, base: ThrowLeg['base'], t0: number, flightSec: number,
+      origin: THREE.Vector3, ideal: THREE.Vector3,
+      sc?: { sideM: number; vertM: number; isOneHop: boolean; isWildError?: boolean; receiveDelaySec?: number },
+    ) => {
+      const goal = v3(scatteredGoal(origin, ideal, sc));
+      legs.push({
+        thrower, receiver, base, t0, t1: t0 + flightSec, touchSec: t0 + flightSec + (sc?.receiveDelaySec ?? 0),
+        origin: origin.clone(), goal, idealGoal: ideal.clone(),
+        isOneHop: Boolean(sc?.isOneHop), isWild: Boolean(sc?.isWildError), vertM: sc?.vertM ?? 0, originFixed: false,
+      });
+    };
+
+    const forcedElsewhere = !isDoublePlay ? moves.find((m) => m.from !== 0 && m.out) : undefined;
     const is1BUnassisted =
-      hasInfieldThrow && !isDoublePlay && effectiveNearestRole === '1B' && throwStartPos.distanceTo(firstBaseCatchPos) < 4.2;
-    const throwTransferSec = isDoublePlay
-      ? primaryMetrics.transferSec * 0.84
-      : is1BUnassisted
-        ? 0.32
-        : primaryMetrics.transferSec;
+      hasInfieldThrow && !isDoublePlay && !forcedElsewhere && primaryRole === '1B' &&
+      Math.hypot(catchSpot.x - catchPosOf[1].x, catchSpot.z - catchPosOf[1].z) < 4.2;
 
-    const dpLeg1FlightSec = isDoublePlay
-      ? Math.max(0.24, calcThrowFlightTimeSec(throwStartPos.distanceTo(secondBaseCatchPos), primaryThrowSpeedMps))
-      : 0;
-    const dpRelayTurnSec = isDoublePlay ? pivotMetrics.relayTurnSec : 0;
-    const dpLeg2FlightSec = isDoublePlay
-      ? Math.max(0.28, calcThrowFlightTimeSec(secondBaseCatchPos.distanceTo(firstBaseCatchPos), pivotThrowSpeedMps))
-      : 0;
-
-    const throwFlightSec = hasInfieldThrow
-      ? isDoublePlay
-        ? dpLeg1FlightSec + dpRelayTurnSec + dpLeg2FlightSec
-        : is1BUnassisted
-          ? 0.28
-          : Math.max(0.32, calcThrowFlightTimeSec(throwStartPos.distanceTo(firstBaseCatchPos), primaryThrowSpeedMps))
-      : 0;
-    const throwStartSec = ballInterceptSec + throwTransferSec;
-    const wildOverthrowRollSec = isWildThrowError ? 0.82 : 0;
-    const throwEndSec = hasInfieldThrow ? throwStartSec + throwFlightSec : ballInterceptSec;
-
-    // 外野安打・長打時の返球（高校野球基準：肩の上限を超える距離や定位置以深は必ず中継マン SS/2B を経由する2段階リレー！）
-    const hasOutfieldReturnThrow = !hasInfieldThrow && !isOutOutcome && !isFoul && !isHR && !isError;
-    const outfieldReturnTargetPos = is3B ? thirdBaseCatchPos : secondBaseCatchPos;
-    const outfieldTransferSec = primaryMetrics.transferSec * 0.92;
-    const outfieldThrowStartSec = ballInterceptSec + outfieldTransferSec;
-
-    const activeOutfieldRelay = hasOutfieldReturnThrow
-      ? outcome.tracking?.outfieldRelay ??
-        planOutfieldReturnThrow({
-          retPos: { x: throwStartPos.x, y: 1.15, z: throwStartPos.z },
-          targetBasePos: {
-            x: outfieldReturnTargetPos.x,
-            y: outfieldReturnTargetPos.y,
-            z: outfieldReturnTargetPos.z,
-          },
-          ofRole: (effectiveNearestRole as DefenseRole) || 'CF',
-          ofAttrs: primaryAttrs,
-          relaySSAttrs: currentFielderAttributes['SS'] ?? defaultFielderAttr(),
-          relay2BAttrs: currentFielderAttributes['2B'] ?? defaultFielderAttr(),
-          receiverFielding: (currentFielderAttributes['SS'] ?? defaultFielderAttr()).fielding,
-          isDeepChase: Math.hypot(throwStartPos.x, throwStartPos.z) >= 74.0,
+    if (steal) {
+      const base = (steal.from + 1) as 2 | 3;
+      const receiver = base === 2 ? 'SS' : '3B';
+      coverBase(receiver, base);
+      if (base === 2) plans['2B'] = { role: '2B', action: 'THROW_BACKUP', targetPos: { x: 3.2, y: 0.02, z: -(BASE_DIAG * 2 + 3) }, speedMultiplier: 0.9 };
+      const origin = new THREE.Vector3(0.1, 1.75, 0.7);
+      const goal = catchPosOf[base].clone();
+      goal.y = 0.55;
+      const t0 = ballInterceptSec + primaryMetrics.transferSec * 0.78;
+      addLeg('C', receiver, base, t0, calcThrowFlightTimeSec(origin.distanceTo(goal), primaryMetrics.throwSpeedMps * 1.08), origin, goal);
+      legs[0].touchSec = legs[0].t1 + 0.12;
+    } else if (hasInfieldThrow && isDoublePlay) {
+      const pivotRole = primaryRole === 'SS' || primaryRole === '3B' ? '2B' : 'SS';
+      const pivot = calcFielderThrowMetrics(attrsOf(pivotRole));
+      const leg1 = Math.max(0.24, calcThrowFlightTimeSec(
+        Math.hypot(throwOrigin.x - catchPosOf[2].x, throwOrigin.z - catchPosOf[2].z), primaryMetrics.throwSpeedMps));
+      const leg2 = Math.max(0.28, calcThrowFlightTimeSec(BASE_DISTANCE, pivot.throwSpeedMps));
+      const natural0 = trk?.throwReleaseSec ?? ballInterceptSec + primaryMetrics.transferSec * 0.84;
+      // 判定上の完了時刻が分かっていれば、中継のターン時間で差を吸収して必ずその時刻に届かせる
+      const end = trk?.throwEndSec !== undefined ? trk.throwEndSec - (throwScatter?.receiveDelaySec ?? 0) : undefined;
+      const turn = end !== undefined ? Math.max(0.3, end - natural0 - leg1 - leg2) : pivot.relayTurnSec;
+      addLeg(primaryRole, pivotRole, 2, natural0, leg1, throwOrigin, catchPosOf[2]);
+      const o2 = catchPosOf[2].clone().setY(1.6);
+      addLeg(pivotRole, '1B', 1, natural0 + leg1 + turn, leg2, o2, catchPosOf[1], throwScatter);
+      if (primaryRole === '1B') legs[1].receiver = 'P';
+      else if (primaryRole !== 'P') {
+        plans.P = { role: 'P', action: 'THROW_BACKUP', targetPos: { x: 2.2, y: 0.02, z: -14.4 }, speedMultiplier: 0.6 };
+      }
+    } else if (hasInfieldThrow && !is1BUnassisted) {
+      const base = (forcedElsewhere?.to ?? 1) as 1 | 2 | 3 | 4;
+      const goal = catchPosOf[base];
+      const flight = Math.max(0.3, calcThrowFlightTimeSec(
+        Math.hypot(throwOrigin.x - goal.x, throwOrigin.z - goal.z), primaryMetrics.throwSpeedMps));
+      const t0 = trk?.throwReleaseSec ?? ballInterceptSec + primaryMetrics.transferSec;
+      let receiver = '1B';
+      if (base === 1) {
+        if (primaryRole !== '1B' && primaryRole !== 'P') {
+          // 一塁手が塁に入れるときは、投手は塁へ行かず打球側へ寄って次に備える
+          plans.P = {
+            role: 'P', action: 'THROW_BACKUP',
+            targetPos: catchSpot.x > 3 ? { x: 9.5, y: 0.02, z: -16.5 } : { x: -1.6, y: 0.02, z: -14.6 }, speedMultiplier: 0.6,
+          };
+        }
+        if (primaryRole === '1B') {
+          // 投手か二塁手のうち、一塁へ先に着ける方が入る
+          const eta = (role: string) => {
+            const p = initialPosMap[role];
+            return solveSprintTimeForDistance(
+              Math.hypot(p[0] - goal.x, p[2] - goal.z), buildFielderMoveProfile(attrsOf(role), 1, false)) + (role === 'P' ? 0.35 : 0);
+          };
+          receiver = eta('P') <= Math.max(eta('2B'), t0 + flight) ? 'P' : '2B';
+          if (receiver === '2B') {
+            coverBase('2B', 1);
+            plans.P = { role: 'P', action: 'THROW_BACKUP', targetPos: { x: 12, y: 0.02, z: -13.5 }, speedMultiplier: 0.9 };
+          } else {
+            coverBase('P', 1);
+          }
+        }
+      } else {
+        receiver = base === 2 ? (primaryRole === 'SS' || catchSpot.x < 0 ? '2B' : 'SS') : base === 3 ? (primaryRole === '3B' ? 'SS' : '3B') : (primaryRole === 'C' ? 'P' : 'C');
+        coverBase(receiver, base);
+      }
+      addLeg(primaryRole, receiver, base, t0, flight, throwOrigin, goal, base === 1 ? throwScatter : undefined);
+      if (base !== 1) legs[0].touchSec = legs[0].t1 + 0.1;
+    } else if (!isFoul && !isHR && !isError && !hasInfieldThrow) {
+      const home = trk?.homeThrow;
+      const isHit = !isOutOutcome;
+      if (home || isHit) {
+        const base: 2 | 3 | 4 = home ? 4 : is3B ? 3 : 2;
+        const goal = catchPosOf[base];
+        const plan = home?.plan ?? trk?.outfieldRelay ?? planOutfieldReturnThrow({
+          retPos: { x: throwOrigin.x, y: 1.15, z: throwOrigin.z },
+          targetBasePos: { x: goal.x, y: goal.y, z: goal.z },
+          ofRole: (primaryRole as DefenseRole) || 'CF',
+          ofAttrs: attrsOf(primaryRole),
+          relaySSAttrs: attrsOf('SS'),
+          relay2BAttrs: attrsOf('2B'),
+          receiverFielding: attrsOf('SS').fielding,
+          isDeepChase: Math.hypot(throwOrigin.x, throwOrigin.z) >= 74.0,
           pressureLevel: 0.48,
           rng: new Rng(`of-relay-fallback-${Date.now()}-${Math.random()}`),
-        })
-      : undefined;
-
-    // 3Dの中継マン（SSまたは2B）と二塁ベースカバーを物理中継座標へ完全同期（弱肩ほど外野側へ深く迎えに行く）
-    if (hasOutfieldReturnThrow && activeOutfieldRelay) {
-      const rRole = activeOutfieldRelay.relayRole;
-      const otherMidRole = rRole === 'SS' ? '2B' : 'SS';
-      const clampedRelay = clampFieldPositionToWalls(
-        activeOutfieldRelay.relayPos.x,
-        activeOutfieldRelay.relayPos.z,
-        currentStadiumSpec,
-        FIELDER_CLEARANCE_BACKUP_M
-      );
-      if (fielderActionPlans[rRole] && rRole !== effectiveNearestRole) {
-        fielderActionPlans[rRole] = {
-          role: rRole,
-          action: 'CUTOFF',
-          targetPos: { x: clampedRelay.x, y: 0.02, z: clampedRelay.z },
-          speedMultiplier: 0.99,
-        };
-      }
-      if (fielderActionPlans[otherMidRole] && otherMidRole !== effectiveNearestRole) {
-        fielderActionPlans[otherMidRole] = {
-          role: otherMidRole,
-          action: 'BASE_COVER',
-          targetPos: { x: 0.0, y: 0.02, z: -(BASE_DIAG * 2 - 0.5) },
-          speedMultiplier: 0.96,
-        };
+        });
+        const t0 = home
+          ? ballInterceptSec + home.transferSec
+          : trk?.throwReleaseSec ?? ballInterceptSec + primaryMetrics.transferSec * 0.92;
+        const relayRole = plan.relayRole;
+        const receiver = base === 4 ? 'C' : base === 3 ? '3B' : relayRole === 'SS' ? '2B' : 'SS';
+        if (receiver !== primaryRole) coverBase(receiver, base);
+        if (plan.useRelay && relayRole !== primaryRole) {
+          const rp = clampFieldPositionToWalls(plan.relayPos.x, plan.relayPos.z, currentStadiumSpec, FIELDER_CLEARANCE_BACKUP_M);
+          plans[relayRole] = { role: relayRole, action: 'CUTOFF', targetPos: { x: rp.x, y: 0.02, z: rp.z }, speedMultiplier: 1.0 };
+          const relayAt = new THREE.Vector3(rp.x, 1.35, rp.z);
+          addLeg(primaryRole, relayRole, null, t0, plan.leg1FlightSec, throwOrigin, relayAt, { ...plan.leg1Scatter, isWildError: false });
+          addLeg(relayRole, receiver, base, t0 + plan.leg1FlightSec + plan.relayTurnSec, plan.leg2FlightSec,
+            legs[0].goal.clone().setY(1.7), goal, plan.leg2Scatter);
+        } else {
+          addLeg(primaryRole, receiver, base, t0, plan.leg1FlightSec, throwOrigin, goal, plan.leg1Scatter);
+        }
+        if (base === 4) legs[legs.length - 1].touchSec += 0.12;
       }
     }
 
-    const relayCatchBasePos = activeOutfieldRelay
-      ? new THREE.Vector3(activeOutfieldRelay.relayPos.x, 1.15, activeOutfieldRelay.relayPos.z)
-      : secondBaseCatchPos.clone();
+    const lastLeg = legs[legs.length - 1] as ThrowLeg | undefined;
+    const unassistedTouchSec = is1BUnassisted
+      ? trk?.throwEndSec ?? ballInterceptSec + 0.6
+      : Infinity;
+    const throwStartSec = legs[0]?.t0 ?? ballInterceptSec;
+    const throwEndSec = is1BUnassisted ? unassistedTouchSec : lastLeg?.touchSec ?? ballInterceptSec;
+    const ballAtBase: Partial<Record<1 | 2 | 3 | 4, number>> = {};
+    for (const l of legs) if (l.base !== null && !l.isWild) ballAtBase[l.base] = l.touchSec;
+    if (is1BUnassisted) ballAtBase[1] = unassistedTouchSec;
 
-    // 1投目の横ズレを含めた実際の中継マン捕球位置（2投目の始点になる）
-    const computePerpShiftedPos = (
-      origin: THREE.Vector3,
-      idealGoal: THREE.Vector3,
-      sideM: number,
-      maxShiftM = 2.4
-    ): THREE.Vector3 => {
-      const dx = idealGoal.x - origin.x;
-      const dz = idealGoal.z - origin.z;
-      const len = Math.max(0.1, Math.hypot(dx, dz));
-      const px = -dz / len;
-      const pz = dx / len;
-      const s = THREE.MathUtils.clamp(sideM, -maxShiftM, maxShiftM);
-      return new THREE.Vector3(idealGoal.x + px * s, idealGoal.y, idealGoal.z + pz * s);
+    // -----------------------------------------------------------------------
+    // 4. 走者の時間割
+    // -----------------------------------------------------------------------
+    const batterProfile = buildRunnerSprintProfile(runParams.speed, runParams.accel, runParams.reaction, runParams.bats);
+    // バントは構えから走り出す分だけ遅れる。記録上アウトなら、送球より先には着かせない
+    const batterIsOut = moves.some((m) => m.from === 0 && m.out);
+    const naturalFirstSec = solveSprintTimeForDistance(batterProfile.effectiveFirstBaseDist, batterProfile);
+    const firstBaseArrivalSec =
+      batterIsOut && ballAtBase[1] !== undefined ? Math.max(naturalFirstSec, ballAtBase[1] + 0.08) : naturalFirstSec;
+    const runCtx: PlayRunContext = {
+      outcome: inPlay,
+      isFoul,
+      bats: runParams.bats,
+      firstBaseArrivalSec,
+      interceptSec: ballInterceptSec,
+      firstImpactSec: sim.firstImpactTimeSec,
+      hasInfieldThrow,
+      ballAtBase,
+      outsBefore: trk?.outsBefore ?? 0,
+      isAirBall: trk?.trajectoryType ? trk.trajectoryType !== 'GROUNDER' : sim.apexHeightM > 3,
     };
+    const batterMove = moves.find((m) => m.from === 0) ?? {
+      from: 0 as const, to: 1 as const, out: isOutOutcome, ...batterLegs,
+    };
+    interface RunnerActor {
+      rig: AnimatedBatter3D;
+      tl: RunnerTimeline;
+      move: RunnerMove;
+      cycleRad: number;
+      isBatter: boolean;
+      puffAt: number;
+      hopIn: boolean;
+    }
+    const runners: RunnerActor[] = [];
+    if (!steal) {
+      runners.push({
+        rig: batter, tl: planBatterRunner(runCtx, batterMove), move: batterMove, cycleRad: 0, isBatter: true, puffAt: 0, hopIn: false,
+      });
+    }
+    for (const m of moves) {
+      if (m.from === 0) continue;
+      const tl = steal && steal.from === m.from
+        ? planStealRunner(m, legs[0]?.touchSec ?? 2)
+        : planBaseRunner(steal ? { ...runCtx, isFoul: true } : runCtx, m);
+      runners.push({ rig: baseRunners[`b${m.from}`], tl, move: m, cycleRad: m.from * 1.4, isBatter: false, puffAt: 0, hopIn: false });
+    }
+    const batterTl = runners[0].tl;
+    const scorers = runners.filter((r) => r.move.to === 4 && !r.move.out);
+    const lastScoreSec = isHR ? 0 : Math.max(0, ...scorers.map((r) => r.tl.arriveSec));
 
-    const relayActualCatchPos =
-      activeOutfieldRelay && activeOutfieldRelay.useRelay
-        ? computePerpShiftedPos(
-            throwStartPos,
-            relayCatchBasePos,
-            activeOutfieldRelay.leg1Scatter.sideM,
-            2.8
-          )
-        : relayCatchBasePos;
+    if (scorers.length > 0 && !legs.some((l) => l.base === 4) && primaryRole !== 'C') {
+      // 返球の来ない生還では、捕手は走者の通り道を空ける
+      plans.C = { role: 'C', action: 'THROW_BACKUP', targetPos: { x: -1.0, y: 0.02, z: 1.9 }, speedMultiplier: 0.8 };
+    }
 
-    const ofLeg1FlightSec = activeOutfieldRelay ? activeOutfieldRelay.leg1FlightSec : 0;
-    const ofRelayTurnSec =
-      activeOutfieldRelay && activeOutfieldRelay.useRelay ? activeOutfieldRelay.relayTurnSec : 0;
-    const ofLeg2FlightSec =
-      activeOutfieldRelay && activeOutfieldRelay.useRelay ? activeOutfieldRelay.leg2FlightSec : 0;
-    const outfieldThrowFlightSec = hasOutfieldReturnThrow
-      ? ofLeg1FlightSec + ofRelayTurnSec + ofLeg2FlightSec
-      : 0;
-    const ofHasWildEnd = Boolean(
-      activeOutfieldRelay &&
-        (activeOutfieldRelay.useRelay
-          ? activeOutfieldRelay.leg2Scatter?.isWildError
-          : activeOutfieldRelay.leg1Scatter.isWildError)
-    );
-    const outfieldThrowEndSec = hasOutfieldReturnThrow
-      ? outfieldThrowStartSec + outfieldThrowFlightSec + (ofHasWildEnd ? 0.72 : 0)
-      : ballInterceptSec;
-
-    // 全9ポジションの物理移動プロファイル（反応・加速・走力）＆ 3Dボーンモーション状態トラック構築
-    const isGroundCatch = interceptPos.y < 0.72 || outcome.tracking?.trajectoryType === 'GROUNDER';
-    interface FielderRuntimeTrack {
+    // -----------------------------------------------------------------------
+    // 5. 野手の時間割
+    // -----------------------------------------------------------------------
+    const isAerial = !isFoul && isOutOutcome && !hasInfieldThrow && !steal;
+    const catchY = interceptPos.y;
+    const gloveAtIntercept = new THREE.Vector3(interceptPos.x, Math.max(0.08, catchY), interceptPos.z);
+    const isGroundCatch = !isAerial && catchY < 0.95;
+    type PrimaryStyle = 'SET' | 'RUNNING' | 'DIVE' | 'JUMP' | 'WALL';
+    interface FielderTrack {
       role: string;
       group: THREE.Group;
       setMotion: (p: FielderMotionParams) => void;
-      startPos: THREE.Vector3;
-      targetPos: THREE.Vector3;
-      moveDir: THREE.Vector3;
-      totalDist: number;
+      aimGlove: (target: THREE.Vector3, w: number) => void;
+      rig: AnimatedFielder3D | null;
       plan: FielderActionPlan;
-      profile: ReturnType<typeof buildFielderMoveProfile>;
-      minArriveSec?: number;
+      tl: RunnerTimeline;
       cycleRad: number;
       clearanceM: number;
-      wasWallClamped: boolean;
     }
+    let primaryStyle: PrimaryStyle = 'SET';
 
-    const buildTrack = (
-      role: string,
-      grp: THREE.Group,
-      setMotionFn: (p: FielderMotionParams) => void,
-      sPos: THREE.Vector3,
-      idxSeed: number
-    ): FielderRuntimeTrack => {
-      const rawPlan = fielderActionPlans[role] ?? {
-        role,
-        action: 'HOLD' as const,
-        targetPos: { x: sPos.x, y: sPos.y, z: sPos.z },
-        speedMultiplier: 1.0,
-      };
-      // ファール時は最寄り野手のみフェンス・ダグアウト手前まで全力で追い、他野手は定位置で打球を見送る
-      const effectivePlan: FielderActionPlan =
-        isFoul && rawPlan.action !== 'FIELDING'
-          ? {
-              role,
-              action: 'HOLD',
-              targetPos: { x: sPos.x, y: sPos.y, z: sPos.z },
-              speedMultiplier: 0.75,
-            }
-          : rawPlan;
+    const buildFielderTimeline = (role: string, plan: FielderActionPlan, start: THREE.Vector3): RunnerTimeline => {
+      const tl = new RunnerTimeline();
+      const from = { x: start.x, z: start.z };
+      const hold = (sec: number, p: { x: number; z: number }) => tl.hold(sec, p, -p.x, -p.z || 1, 'STAND');
+      const isPrimary = plan.action === 'FIELDING';
+      const attrs = attrsOf(role);
 
-      const isPrimary = effectivePlan.action === 'FIELDING';
-      const clearanceM = isPrimary ? FIELDER_CLEARANCE_CATCH_M : FIELDER_CLEARANCE_BACKUP_M;
-
-      // クランプ前の本来の目標座標と照合し、フェンス・側壁・バックネットに阻まれた打球（HR・スタンドインファウル）かを判定
-      const rawGoalX = isPrimary ? interceptPos.x : effectivePlan.targetPos.x;
-      const rawGoalZ = isPrimary ? interceptPos.z : effectivePlan.targetPos.z;
-      const clampedGoal = clampFieldPositionToWalls(rawGoalX, rawGoalZ, currentStadiumSpec, clearanceM);
-      const tPos = new THREE.Vector3(clampedGoal.x, effectivePlan.targetPos.y, clampedGoal.z);
-
-      const diff = new THREE.Vector3(tPos.x - sPos.x, 0, tPos.z - sPos.z);
-      const totalDist = diff.length();
-      const moveDir = totalDist > 1e-4 ? diff.clone().divideScalar(totalDist) : new THREE.Vector3(0, 0, 1);
-
-      const attrs = currentFielderAttributes[role] ?? defaultFielderAttr();
-      const profile = isPrimary
-        ? buildEffectiveFielderProfile(attrs, role, !isGroundCatch)
-        : buildFielderMoveProfile(attrs, effectivePlan.speedMultiplier, false);
-
-      let minArriveSec: number | undefined;
-      if (!isFoul) {
-        if (isPrimary && (isOutOutcome || hasInfieldThrow)) {
-          minArriveSec = Math.max(0.18, ballInterceptSec - 0.04);
-        } else if (isDoublePlay && pivotFielder && role === pivotFielder.role) {
-          minArriveSec = Math.max(0.45, throwStartSec + throwFlightSec * 0.40);
-        } else if (hasInfieldThrow && effectivePlan.action === 'BASE_COVER' && (role === '1B' || role === 'P')) {
-          minArriveSec = Math.max(0.65, throwEndSec - 0.18);
-        } else if (
-          hasOutfieldReturnThrow &&
-          activeOutfieldRelay?.useRelay &&
-          role === activeOutfieldRelay.relayRole
-        ) {
-          minArriveSec = Math.max(0.75, outfieldThrowStartSec + ofLeg1FlightSec * 0.65);
-        }
+      if (role === 'C' && steal) {
+        hold(60, from);
+        return tl;
+      }
+      if (isFoul && !isPrimary) {
+        hold(60, from);
+        return tl;
       }
 
-      return {
-        role,
-        group: grp,
-        setMotion: setMotionFn,
-        startPos: sPos.clone(),
-        targetPos: tPos,
-        moveDir,
-        totalDist,
-        plan: effectivePlan,
-        profile,
-        minArriveSec,
-        cycleRad: idxSeed * 0.85,
-        clearanceM,
-        wasWallClamped: clampedGoal.clamped,
-      };
+      if (isPrimary) {
+        const profile = buildEffectiveFielderProfile(attrs, role, !isGroundCatch);
+        const go = { ...profile, tReact: 0 };
+        const dx = catchSpot.x - from.x;
+        const dz = catchSpot.z - from.z;
+        const dist = Math.hypot(dx, dz);
+        const ux = dist > 0.01 ? dx / dist : 0;
+        const uz = dist > 0.01 ? dz / dist : -1;
+        if (isFoul) {
+          // 届かなくても打球を追い、落ちたのを見て足を緩める
+          primaryStyle = 'WALL';
+          hold(profile.tReact, from);
+          const chase = linePath(from, catchSpot);
+          if (chase.length > 0.3) tl.run(chase, go, 'STOP');
+          hold(60, tl.brakeAt(Math.max(profile.tReact + 0.4, ballInterceptSec + 0.1), 0.9));
+          return tl;
+        }
+        if (isHR) {
+          // 柵越え・スタンドへ入る打球：フェンス際まで追って見上げる
+          primaryStyle = 'WALL';
+          hold(profile.tReact, from);
+          tl.run(linePath(from, catchSpot), go, 'STOP');
+          hold(60, { x: catchSpot.x, z: catchSpot.z });
+          return tl;
+        }
+        // 球の少し後ろ（本塁から見て外側）に体を入れるのが基本
+        const r = Math.hypot(catchSpot.x, catchSpot.z) || 1;
+        const behind = isAerial ? 0.28 : 0.42;
+        const body = { x: catchSpot.x + (catchSpot.x / r) * behind, z: catchSpot.z + (catchSpot.z / r) * behind };
+        const setPath = linePath(from, body);
+        const setArrive = profile.tReact + (setPath.length > 0.05 ? planSprint(setPath.length, go, 'STOP').arriveSec : 0);
+        const slack = ballInterceptSec - setArrive;
+        if (catchY > 2.15 && !isFoul) primaryStyle = 'JUMP';
+        if (setPath.length < 0.05) {
+          hold(60, from);
+          return tl;
+        }
+        if (slack >= 0.12) {
+          hold(profile.tReact, from);
+          tl.run(setPath, go, 'STOP');
+          hold(60, body);
+          return tl;
+        }
+        // 追いつくのがやっと：走りながら捕るか、飛びつく
+        const needSec = profile.tReact + planSprint(Math.max(0.1, dist - 0.45), go, 'THROUGH').arriveSec;
+        // 判定は「追いつける最も早い地点」で捕るため、余裕の無さだけでは決めない。
+        // 体の正面から大きく横へ外れた打球（外野では長い距離を走った打球）に限って飛びつく
+        const inLen = Math.hypot(from.x, from.z) || 1;
+        const lateral = Math.abs(ux * (-from.z / inLen) + uz * (from.x / inLen));
+        const isOutfielder = role === 'LF' || role === 'CF' || role === 'RF';
+        const stretched = isBunt ? false : isOutfielder ? isAerial && dist > 13 : dist > 4.6 && lateral > 0.72;
+        const wantsDive = primaryStyle !== 'JUMP' && stretched && needSec > ballInterceptSec + 0.02 && catchY < 1.5 && !isFoul;
+        const reach = wantsDive ? 0.95 : 0.4;
+        if (wantsDive) primaryStyle = 'DIVE';
+        else if (primaryStyle !== 'JUMP') primaryStyle = 'RUNNING';
+        const stop = { x: catchSpot.x - ux * Math.min(reach, dist * 0.8), z: catchSpot.z - uz * Math.min(reach, dist * 0.8) };
+        const path = linePath(from, stop);
+        if (path.length < 0.05) {
+          hold(60, from);
+          return tl;
+        }
+        hold(Math.min(profile.tReact, ballInterceptSec * 0.4), from);
+        tl.run(path, go, 'THROUGH', ballInterceptSec);
+        const after = tl.brakeAt(ballInterceptSec - 0.002, wantsDive ? 0.28 : 0.7);
+        hold(60, after);
+        return tl;
+      }
+
+      if (plan.action === 'HOLD') {
+        hold(60, from);
+        return tl;
+      }
+
+      const profile = buildFielderMoveProfile(attrs, plan.speedMultiplier, false);
+      const go = { ...profile, tReact: 0 };
+      const target = clampFieldPositionToWalls(plan.targetPos.x, plan.targetPos.z, currentStadiumSpec, FIELDER_CLEARANCE_BACKUP_M);
+      const goal = { x: target.x, z: target.z };
+      const path = linePath(from, goal);
+      const recv = legs.find((l) => l.receiver === role);
+      // 投手は投げ終わりの体勢から立ち直ってから動く
+      const react = role === 'P' ? Math.max(0.55, profile.tReact) : profile.tReact;
+      hold(react, from);
+      if (plan.action === 'INTERCEPT_ATTEMPT') {
+        // 抜けていく打球へ飛びつくが届かない
+        const tl2 = tl.run(path, go, 'THROUGH');
+        const p = tl2.brakeAt(tl2.arriveSec - 0.002, 0.3);
+        hold(60, p);
+        return tl;
+      }
+      if (path.length > 0.1) {
+        const natural = tl.endSec + planSprint(path.length, go, 'STOP').arriveSec;
+        // 送球を受ける人は、できるだけ球より先に塁へ入る（常識外れの速さにはしない）
+        const deadline = recv ? recv.t1 - 0.08 : Infinity;
+        const fastest = tl.endSec + (natural - tl.endSec) / 1.18;
+        tl.run(path, go, 'STOP', natural > deadline ? Math.max(fastest, deadline) : natural);
+      }
+      if (recv) {
+        // 送球が横へ逸れたら、届く範囲を超える分だけ足を運ぶ
+        const sx = recv.goal.x - recv.idealGoal.x;
+        const sz = recv.goal.z - recv.idealGoal.z;
+        const side = Math.hypot(sx, sz);
+        const reachable = 0.62;
+        if (side > reachable && tl.endSec < recv.t1 - 0.12) {
+          const readAt = recv.t0 + (recv.t1 - recv.t0) * 0.25;
+          if (readAt > tl.endSec) hold(readAt - tl.endSec, goal);
+          // 塁に入っている人は、足を塁に残せる範囲までしか動かない
+          const shift = recv.isWild ? Math.min(side, 2.0) - reachable : Math.min(side - reachable, recv.base !== null ? 0.55 : 9);
+          const k = shift / side;
+          const to = { x: goal.x + sx * k, z: goal.z + sz * k };
+          const p = linePath(goal, to);
+          tl.run(p, { ...go, tau: 0.28 }, 'STOP', Math.max(recv.t1 - 0.03, tl.endSec + 0.25));
+          if (!recv.isWild && recv.base !== null) {
+            hold(0.2, to);
+            tl.jog(linePath(to, goal), 3.2);
+          } else {
+            hold(60, to);
+          }
+        }
+      }
+      const at = tl.sample(tl.endSec);
+      hold(60, { x: at.x, z: at.z });
+      return tl;
     };
 
-    const fielderTracks: FielderRuntimeTrack[] = [];
-    fielders.forEach((f, idx) => {
-      fielderTracks.push(
-        buildTrack(f.role, f.group, (p) => f.rig.setMotion(p), f.initialPos, idx + 1)
-      );
-    });
-    fielderTracks.push(
-      buildTrack(
-        'C',
-        inPlayCatcher.group,
-        (p) => inPlayCatcher.setMotion(p),
-        new THREE.Vector3(0.05, 0.02, 1.22),
-        8
-      )
-    );
-    if (pitcher.rigBones) {
-      const pBones = pitcher.rigBones;
-      fielderTracks.push(
-        buildTrack(
-          'P',
-          pitcher.group,
-          (p) => {
-            applyFielderRigMotion(pBones, p);
-            pitcher.applyHandedness();
-          },
-          new THREE.Vector3(0.12, 0.25, -MOUND_DISTANCE),
-          9
-        )
-      );
-    }
-
-    function updateAllFieldersAtTime(curSimSec: number, dtSec: number) {
-      for (const tr of fielderTracks) {
-        const mv = evaluateFielderMovement(curSimSec, tr.totalDist, tr.profile, tr.minArriveSec);
-        const curPos =
-          tr.totalDist > 0.06
-            ? tr.startPos.clone().addScaledVector(tr.moveDir, mv.dist)
-            : tr.startPos.clone();
-
-        // 送球が逸れた際、捕球担当野手（1B・中継マン・二/三塁ベースカバー）がボール着弾位置へ横移動して捕球に行くリアル動作
-        if (mv.arrived) {
-          if (
-            hasInfieldThrow &&
-            tr.plan.action === 'BASE_COVER' &&
-            (tr.role === '1B' || tr.role === 'P') &&
-            throwScatter &&
-            curSimSec >= throwStartSec
-          ) {
-            const srcPos = isDoublePlay && pivotFielder ? secondBaseCatchPos : throwStartPos;
-            const shifted = computePerpShiftedPos(srcPos, firstBaseCatchPos, throwScatter.sideM, 2.4);
-            const shiftAlpha = THREE.MathUtils.clamp(
-              (curSimSec - throwStartSec) / Math.max(0.22, throwFlightSec * 0.85),
-              0,
-              1
-            );
-            curPos.x = THREE.MathUtils.lerp(curPos.x, shifted.x, shiftAlpha);
-            curPos.z = THREE.MathUtils.lerp(curPos.z, shifted.z, shiftAlpha);
-          } else if (
-            hasOutfieldReturnThrow &&
-            activeOutfieldRelay?.useRelay &&
-            tr.role === activeOutfieldRelay.relayRole &&
-            curSimSec >= outfieldThrowStartSec
-          ) {
-            const shiftAlpha = THREE.MathUtils.clamp(
-              (curSimSec - outfieldThrowStartSec) / Math.max(0.22, ofLeg1FlightSec * 0.88),
-              0,
-              1
-            );
-            curPos.x = THREE.MathUtils.lerp(curPos.x, relayActualCatchPos.x, shiftAlpha);
-            curPos.z = THREE.MathUtils.lerp(curPos.z, relayActualCatchPos.z, shiftAlpha);
-          } else if (
-            hasOutfieldReturnThrow &&
-            tr.plan.action === 'BASE_COVER' &&
-            ((is3B && tr.role === '3B') || (!is3B && (tr.role === 'SS' || tr.role === '2B')))
-          ) {
-            const finalSc = activeOutfieldRelay?.useRelay
-              ? activeOutfieldRelay.leg2Scatter
-              : activeOutfieldRelay?.leg1Scatter;
-            const legStart = activeOutfieldRelay?.useRelay
-              ? outfieldThrowStartSec + ofLeg1FlightSec + ofRelayTurnSec
-              : outfieldThrowStartSec;
-            const legDur = activeOutfieldRelay?.useRelay ? ofLeg2FlightSec : ofLeg1FlightSec;
-            if (finalSc && curSimSec >= legStart) {
-              const src = activeOutfieldRelay?.useRelay ? relayActualCatchPos : throwStartPos;
-              const shifted = computePerpShiftedPos(src, outfieldReturnTargetPos, finalSc.sideM, 2.3);
-              const shiftAlpha = THREE.MathUtils.clamp(
-                (curSimSec - legStart) / Math.max(0.22, legDur * 0.85),
-                0,
-                1
-              );
-              curPos.x = THREE.MathUtils.lerp(curPos.x, shifted.x, shiftAlpha);
-              curPos.z = THREE.MathUtils.lerp(curPos.z, shifted.z, shiftAlpha);
-            }
-          }
-        }
-
-        // 移動途中のフレームでも湾曲バックネット・フェンス・ファウル側壁を絶対にすり抜けないよう毎フレームクランプ
-        const frameClamp = clampFieldPositionToWalls(curPos.x, curPos.z, currentStadiumSpec, tr.clearanceM);
-        curPos.x = frameClamp.x;
-        curPos.z = frameClamp.z;
-
-        if (tr.role === 'P') {
-          const dMound = Math.hypot(curPos.x, curPos.z + MOUND_DISTANCE);
-          curPos.y = dMound >= 2.7 ? 0.02 : 0.02 + 0.23 * Math.max(0, 1 - dMound / 2.7);
-        } else {
-          curPos.y = 0.02;
-        }
-        tr.group.position.copy(curPos);
-
-        const lookAtAngle = (tx: number, tz: number) => Math.atan2(tx - curPos.x, tz - curPos.z);
-        let desiredRotY = tr.group.rotation.y;
-        let motion: FielderMotionParams;
-
-        const isWatchingOverWall =
-          tr.plan.action === 'FIELDING' && (isHR || (isFoul && tr.wasWallClamped));
-        const playSettledTime =
-          (hasInfieldThrow
-            ? throwEndSec
-            : hasOutfieldReturnThrow
-              ? outfieldThrowEndSec
-              : ballInterceptSec) + 0.55;
-        const isPostPlayRelax = curSimSec >= playSettledTime && !isError;
-        const idleBreathPhase = curSimSec * 1.9 + tr.cycleRad * 0.25;
-
-        if (!mv.arrived && !mv.reacting && mv.velocity > 0.24) {
-          desiredRotY = Math.atan2(tr.moveDir.x, tr.moveDir.z);
-          tr.cycleRad += calcHumanRunCadenceRadPerSec(mv.velocity) * dtSec;
-          motion = {
-            mode: 'SPRINT',
-            cycleRad: tr.cycleRad,
-            speedMps: mv.velocity,
-            hasBall: false,
-          };
-        } else if (mv.reacting) {
-          desiredRotY = lookAtAngle(ball.position.x, ball.position.z);
-          motion = {
-            mode: 'READY',
-            cycleRad: idleBreathPhase,
-            hasBall: false,
-          };
-        } else if (isWatchingOverWall) {
-          // フェンス・ダグアウト手前 0.65m で立ち止まり、頭上を越えてスタンドへ入る打球を見上げる
-          desiredRotY = lookAtAngle(ball.position.x, ball.position.z);
-          motion = {
-            mode: 'LOOK_UP_WALL',
-            cycleRad: idleBreathPhase,
-            hasBall: false,
-          };
-        } else if (tr.plan.action === 'FIELDING' && !isHR) {
-          const willThrow = (hasInfieldThrow && !is1BUnassisted) || hasOutfieldReturnThrow;
-          const activeTransferSec = hasInfieldThrow ? throwTransferSec : outfieldTransferSec;
-          const activeCatchHoldSec = willThrow
-            ? Math.min(activeTransferSec * 0.34, primaryMetrics.catchHoldSec)
-            : 0.42;
-          const activeReleaseSec = hasInfieldThrow ? throwStartSec : outfieldThrowStartSec;
-
-          if (isFumbleError && curSimSec >= ballInterceptSec) {
-            desiredRotY = lookAtAngle(ball.position.x, ball.position.z);
-            motion = {
-              mode: 'CATCH_GROUND',
-              hasBall: false,
-            };
-          } else if (curSimSec < ballInterceptSec + activeCatchHoldSec) {
-            // 捕球インパクト＋勢い吸収の「溜め」時間（守備・反応が高いほど短く素早く次の動作へ移行）
-            const bDist = Math.hypot(ball.position.x - curPos.x, ball.position.z - curPos.z);
-            desiredRotY = bDist > 0.6 ? lookAtAngle(ball.position.x, ball.position.z) : lookAtAngle(0, 0);
-            motion = {
-              mode: isGroundCatch ? 'CATCH_GROUND' : 'CATCH_HIGH',
-              hasBall: !isFoul && !isFumbleError && curSimSec >= ballInterceptSec,
-            };
-          } else if (willThrow && curSimSec < activeReleaseSec + 0.46) {
-            // 両手胸前握り替え(0..0.24) → クロウホップ＆トップ引き上げ(0.24..0.55) → リリース＆フォロースルー(0.55..1.0)
-            const throwGoal = hasInfieldThrow
-              ? isDoublePlay && pivotFielder
-                ? secondBaseCatchPos
-                : firstBaseCatchPos
-              : activeOutfieldRelay?.useRelay
-                ? relayCatchBasePos
-                : outfieldReturnTargetPos;
-            desiredRotY = lookAtAngle(throwGoal.x, throwGoal.z);
-            const prepSpan = Math.max(0.12, activeReleaseSec - (ballInterceptSec + activeCatchHoldSec));
-            const tProg =
-              curSimSec <= activeReleaseSec
-                ? 0.55 * THREE.MathUtils.clamp((curSimSec - (ballInterceptSec + activeCatchHoldSec)) / prepSpan, 0, 1)
-                : 0.55 + 0.45 * THREE.MathUtils.clamp((curSimSec - activeReleaseSec) / 0.46, 0, 1);
-            motion = {
-              mode: 'THROW',
-              throwProgress: tProg,
-              hasBall: curSimSec < activeReleaseSec,
-            };
-          } else {
-            desiredRotY = hasInfieldThrow
-              ? lookAtAngle(firstBaseCatchPos.x, firstBaseCatchPos.z)
-              : lookAtAngle(0, -BASE_DIAG);
-            motion = {
-              mode: isPostPlayRelax ? 'RELAX' : 'READY',
-              cycleRad: idleBreathPhase,
-              hasBall: !isFoul && (!willThrow && isOutOutcome),
-            };
-          }
-        } else if (tr.plan.action === 'INTERCEPT_ATTEMPT') {
-          desiredRotY =
-            curSimSec < 1.85
-              ? lookAtAngle(tr.targetPos.x, tr.targetPos.z)
-              : lookAtAngle(ball.position.x, ball.position.z);
-          motion =
-            curSimSec < 1.85
-              ? { mode: 'CATCH_GROUND', hasBall: false }
-              : { mode: isPostPlayRelax ? 'RELAX' : 'READY', cycleRad: idleBreathPhase, hasBall: false };
-        } else if (isDoublePlay && pivotFielder && tr.role === pivotFielder.role) {
-          const leg1EndSec = throwStartSec + dpLeg1FlightSec;
-          const pivotReleaseSec = leg1EndSec + dpRelayTurnSec;
-          if (curSimSec < leg1EndSec) {
-            desiredRotY = lookAtAngle(throwStartPos.x, throwStartPos.z);
-            motion = { mode: 'CATCH_HIGH', hasBall: false };
-          } else if (curSimSec < pivotReleaseSec + 0.42) {
-            desiredRotY = lookAtAngle(firstBaseCatchPos.x, firstBaseCatchPos.z);
-            const pThrow =
-              curSimSec <= pivotReleaseSec
-                ? 0.55 * THREE.MathUtils.clamp((curSimSec - leg1EndSec) / Math.max(0.12, dpRelayTurnSec), 0, 1)
-                : 0.55 + 0.45 * THREE.MathUtils.clamp((curSimSec - pivotReleaseSec) / 0.42, 0, 1);
-            motion = { mode: 'THROW', throwProgress: pThrow, hasBall: curSimSec < pivotReleaseSec };
-          } else {
-            desiredRotY = lookAtAngle(firstBaseCatchPos.x, firstBaseCatchPos.z);
-            motion = { mode: isPostPlayRelax ? 'RELAX' : 'READY', cycleRad: idleBreathPhase, hasBall: false };
-          }
-        } else if (
-          hasInfieldThrow &&
-          tr.plan.action === 'BASE_COVER' &&
-          (tr.role === '1B' || tr.role === 'P')
-        ) {
-          const srcPos = isDoublePlay && pivotFielder ? secondBaseCatchPos : throwStartPos;
-          desiredRotY = lookAtAngle(srcPos.x, srcPos.z);
-          const scVert = throwScatter?.vertM ?? 0;
-          const isHighCatch = isWildThrowError || scVert > 0.48;
-          const isDirtScoop = Boolean(throwScatter?.isOneHop || scVert < -0.45);
-          if (curSimSec >= throwStartSec + throwFlightSec * 0.22 && curSimSec <= throwEndSec + 0.85) {
-            motion = {
-              mode: isHighCatch ? 'CATCH_HIGH' : isDirtScoop ? 'CATCH_GROUND' : 'STRETCH_1B',
-              hasBall: !isWildThrowError && curSimSec >= throwEndSec,
-            };
-          } else {
-            motion = {
-              mode: isPostPlayRelax ? 'RELAX' : 'READY',
-              cycleRad: idleBreathPhase,
-              hasBall: !isWildThrowError && curSimSec >= throwEndSec,
-            };
-          }
-        } else if (
-          hasOutfieldReturnThrow &&
-          activeOutfieldRelay?.useRelay &&
-          tr.role === activeOutfieldRelay.relayRole
-        ) {
-          // ■ 外野中継マン（SS / 2B）：1投目を捕球し、素早くターンして目標塁（2B/3B）へ2投目をリレー送球！
-          const ofLeg1EndSec = outfieldThrowStartSec + ofLeg1FlightSec;
-          const ofRelayReleaseSec = ofLeg1EndSec + ofRelayTurnSec;
-          const leg1Sc = activeOutfieldRelay.leg1Scatter;
-          const isLowHop1 = leg1Sc.isOneHop || leg1Sc.vertM < -0.42;
-          if (curSimSec < ofLeg1EndSec) {
-            desiredRotY = lookAtAngle(throwStartPos.x, throwStartPos.z);
-            motion = {
-              mode:
-                curSimSec >= outfieldThrowStartSec + ofLeg1FlightSec * 0.45 && isLowHop1
-                  ? 'CATCH_GROUND'
-                  : 'CATCH_HIGH',
-              hasBall: false,
-            };
-          } else if (curSimSec < ofRelayReleaseSec + 0.44) {
-            desiredRotY = lookAtAngle(outfieldReturnTargetPos.x, outfieldReturnTargetPos.z);
-            const rThrow =
-              curSimSec <= ofRelayReleaseSec
-                ? 0.55 * THREE.MathUtils.clamp((curSimSec - ofLeg1EndSec) / Math.max(0.14, ofRelayTurnSec), 0, 1)
-                : 0.55 + 0.45 * THREE.MathUtils.clamp((curSimSec - ofRelayReleaseSec) / 0.44, 0, 1);
-            motion = {
-              mode: 'THROW',
-              throwProgress: rThrow,
-              hasBall: curSimSec < ofRelayReleaseSec,
-            };
-          } else {
-            desiredRotY = lookAtAngle(outfieldReturnTargetPos.x, outfieldReturnTargetPos.z);
-            motion = { mode: isPostPlayRelax ? 'RELAX' : 'READY', cycleRad: idleBreathPhase, hasBall: false };
-          }
-        } else if (
-          hasOutfieldReturnThrow &&
-          tr.plan.action === 'BASE_COVER' &&
-          ((is3B && tr.role === '3B') || (!is3B && (tr.role === 'SS' || tr.role === '2B')))
-        ) {
-          // 二塁・三塁ベースカバーの内野手（中継マンまたは外野手からの返球を受ける）
-          const src = activeOutfieldRelay?.useRelay ? relayActualCatchPos : throwStartPos;
-          desiredRotY = lookAtAngle(src.x, src.z);
-          const finalSc = activeOutfieldRelay?.useRelay
-            ? activeOutfieldRelay.leg2Scatter
-            : activeOutfieldRelay?.leg1Scatter;
-          const legStart = activeOutfieldRelay?.useRelay
-            ? outfieldThrowStartSec + ofLeg1FlightSec + ofRelayTurnSec
-            : outfieldThrowStartSec;
-          const isWildEnd = Boolean(finalSc?.isWildError);
-          const isHighEnd = isWildEnd || (finalSc?.vertM ?? 0) > 0.45;
-          const isDirtEnd = Boolean(finalSc?.isOneHop || (finalSc?.vertM ?? 0) < -0.42);
-          if (curSimSec >= legStart && curSimSec <= outfieldThrowEndSec + 0.65) {
-            motion = {
-              mode: isHighEnd ? 'CATCH_HIGH' : isDirtEnd ? 'CATCH_GROUND' : 'READY',
-              cycleRad: idleBreathPhase,
-              hasBall: !isWildEnd && curSimSec >= outfieldThrowEndSec,
-            };
-          } else {
-            motion = {
-              mode: isPostPlayRelax ? 'RELAX' : 'READY',
-              cycleRad: idleBreathPhase,
-              hasBall: !isWildEnd && curSimSec >= outfieldThrowEndSec,
-            };
-          }
-        } else {
-          const bDist = Math.hypot(ball.position.x - curPos.x, ball.position.z - curPos.z);
-          desiredRotY = bDist > 0.8 ? lookAtAngle(ball.position.x, ball.position.z) : lookAtAngle(0, -BASE_DIAG);
-          motion = {
-            mode:
-              tr.plan.action === 'CUTOFF' && curSimSec >= ballInterceptSec && !isPostPlayRelax
-                ? 'CATCH_HIGH'
-                : isPostPlayRelax
-                  ? 'RELAX'
-                  : 'READY',
-            cycleRad: idleBreathPhase,
-            hasBall: false,
-          };
-        }
-
-        motion.dtSec = curSimSec <= 0.03 ? 0 : dtSec;
-
-        if (curSimSec <= 0.03) {
-          tr.group.rotation.y = desiredRotY;
-        } else {
-          const curY = tr.group.rotation.y;
-          const delta = Math.atan2(Math.sin(desiredRotY - curY), Math.cos(desiredRotY - curY));
-          tr.group.rotation.y = curY + delta * Math.min(1.0, Math.max(0.06, dtSec * 8.2));
-        }
-        tr.setMotion(motion);
-      }
-    }
-
-    // ドロップバット初期位置
-    const isLeftyBatter = runParams.bats === 'L';
-    const initialBatterPos = new THREE.Vector3(isLeftyBatter ? 0.92 : -0.92, 0.02, 0.18);
-    const batDropStart = new THREE.Vector3(isLeftyBatter ? 0.65 : -0.65, 0.95, 0.12);
-    const batDropEnd = new THREE.Vector3(isLeftyBatter ? 1.45 : -1.45, 0.045, -1.65);
-    droppedBatGroup.visible = true;
-    droppedBatGroup.position.copy(batDropStart);
-    droppedBatGroup.rotation.set(0, 0, 0);
-
-    // 走者ウェイポイント（実寸 27.431m / BASE_DIAG = 19.397m 基準）
-    const b1Spot = new THREE.Vector3(BASE_DIAG + 0.2, 0.02, -(BASE_DIAG + 0.2));
-    const b1Overrun = new THREE.Vector3(BASE_DIAG + 3.1, 0.02, -(BASE_DIAG + 3.1));
-    const b2Spot = new THREE.Vector3(0.4, 0.02, -(BASE_DIAG * 2 - 0.4));
-    const b3Spot = new THREE.Vector3(-(BASE_DIAG - 0.4), 0.02, -(BASE_DIAG - 0.4));
-
-    const runnerWaypoints: THREE.Vector3[] = [initialBatterPos.clone()];
-    if (sprintGoal === 'FOUL') {
-      runnerWaypoints.push(new THREE.Vector3(3.4, 0.02, -2.5));
-      runnerWaypoints.push(new THREE.Vector3(8.0, 0.02, -6.8));
-    } else if (sprintGoal === 'DOUBLE') {
-      runnerWaypoints.push(new THREE.Vector3(3.5, 0.02, -2.6));
-      runnerWaypoints.push(new THREE.Vector3(16.2, 0.02, -14.2));
-      runnerWaypoints.push(new THREE.Vector3(20.1, 0.02, -17.8));
-      runnerWaypoints.push(new THREE.Vector3(19.0, 0.02, -19.8));
-      runnerWaypoints.push(new THREE.Vector3(10.0, 0.02, -29.2));
-      runnerWaypoints.push(b2Spot);
-    } else if (sprintGoal === 'TRIPLE' || sprintGoal === 'HR') {
-      runnerWaypoints.push(new THREE.Vector3(3.5, 0.02, -2.6));
-      runnerWaypoints.push(new THREE.Vector3(16.2, 0.02, -14.2));
-      runnerWaypoints.push(new THREE.Vector3(20.1, 0.02, -17.8));
-      runnerWaypoints.push(new THREE.Vector3(19.0, 0.02, -19.8));
-      runnerWaypoints.push(new THREE.Vector3(10.0, 0.02, -29.2));
-      runnerWaypoints.push(b2Spot.clone());
-      runnerWaypoints.push(b3Spot.clone());
-      if (sprintGoal === 'HR') {
-        runnerWaypoints.push(new THREE.Vector3(-0.4, 0.02, -0.4));
-      }
-    } else {
-      // FIRST: 3フィートレーン沿いに一塁ベースを踏破・駆け抜け
-      runnerWaypoints.push(new THREE.Vector3(3.5, 0.02, -2.6));
-      runnerWaypoints.push(b1Spot.clone());
-      runnerWaypoints.push(b1Overrun.clone());
-    }
-
-    // ポリライン総延長と 1B到達時点の実ポリライン距離を算出
-    let polyTotalLen = 0;
-    let firstBasePolyDist = 0;
-    for (let i = 0; i < runnerWaypoints.length - 1; i++) {
-      const seg = runnerWaypoints[i].distanceTo(runnerWaypoints[i + 1]);
-      polyTotalLen += seg;
-      if (sprintGoal === 'FIRST' && i === 1) {
-        firstBasePolyDist = polyTotalLen;
-      }
-    }
-    if (sprintGoal !== 'FIRST') {
-      firstBasePolyDist = BASE_DISTANCE;
-    }
-
-    // バイオメカニクス準拠・リアルスプリント曲線
-    const sprintProfile = buildRunnerSprintProfile(
-      runParams.speed,
-      runParams.accel,
-      runParams.reaction,
-      runParams.bats
-    );
-    const firstBaseArrivalSec = solveSprintTimeForDistance(
-      sprintProfile.effectiveFirstBaseDist,
-      sprintProfile
-    );
-    const paceFactor = sprintGoal === 'HR' ? 0.78 : 1.0;
-    const scaledProfile = {
-      ...sprintProfile,
-      vMax: sprintProfile.vMax * paceFactor,
+    const tracks: FielderTrack[] = [];
+    const addTrack = (
+      role: string, group: THREE.Group, setMotion: FielderTrack['setMotion'], aimGlove: FielderTrack['aimGlove'], rig: AnimatedFielder3D | null, start: THREE.Vector3,
+    ) => {
+      const plan = plans[role] ?? {
+        role, action: 'HOLD' as const, targetPos: { x: start.x, y: start.y, z: start.z }, speedMultiplier: 1.0,
+      };
+      tracks.push({
+        role, group, setMotion, aimGlove, rig, plan, tl: buildFielderTimeline(role, plan, start), cycleRad: tracks.length * 0.85,
+        clearanceM: plan.action === 'FIELDING' ? FIELDER_CLEARANCE_CATCH_M : FIELDER_CLEARANCE_BACKUP_M,
+      });
     };
-
-    // 実ポリライン上の1塁座標に実測 firstBaseArrivalSec でちょうど届くよう距離換算比率を計算
-    const polyDistScale =
-      sprintProfile.effectiveFirstBaseDist > 0
-        ? firstBasePolyDist / sprintProfile.effectiveFirstBaseDist
-        : 1.0;
-
-    let sprintDurationSec: number;
-    if (sprintGoal === 'FOUL') {
-      sprintDurationSec = 1.65;
-    } else if (sprintGoal === 'HR') {
-      sprintDurationSec = Math.max(sim.firstImpactTimeSec + 0.6, 5.5);
-    } else {
-      sprintDurationSec = solveSprintTimeForDistance(polyTotalLen / polyDistScale, scaledProfile);
+    for (const f of fielders) addTrack(f.role, f.group, (p) => f.rig.setMotion(p), f.rig.aimGlove, f.rig, f.initialPos);
+    addTrack('C', inPlayCatcher.group, (p) => inPlayCatcher.setMotion(p), inPlayCatcher.aimGlove, inPlayCatcher, new THREE.Vector3(0.05, 0.02, 1.22));
+    let pitcherFielding = false;
+    const pBones = pitcher.rigBones;
+    if (pBones) {
+      const pitcherRig = {
+        ...pBones,
+        legLens: { hipDrop: Math.max(0, -pBones.rHipBone.position.y), thigh: 0.46, shin: 0.44, sole: 0.06 },
+      };
+      addTrack('P', pitcher.group, (p) => {
+        pitcherFielding = true;
+        applyFielderRigMotion(pitcherRig, p);
+        pitcher.blendIntoFielding(p.dtSec ?? 0.016);
+      }, (target, w) => aimGloveAt(pitcherRig, target, w), null, new THREE.Vector3(0.12, 0.25, -MOUND_DISTANCE));
     }
+    const trackOf = (role: string) => tracks.find((t) => t.role === role);
+    const primaryTrack = trackOf(primaryRole) ?? tracks[0];
 
-    const totalActionSec = Math.max(
-      ballInterceptSec,
-      hasInfieldThrow ? throwEndSec + wildOverthrowRollSec : 0,
-      hasOutfieldReturnThrow ? outfieldThrowEndSec + 0.35 : 0,
-      sprintDurationSec
-    );
-
-    // ステップ2: 重要場面（併殺打・最終アウト・一塁±0.16s接戦）のみ一塁寄りダイナミックカメラを発動
-    const closePlayMarginSec = hasInfieldThrow
-      ? Math.abs(throwEndSec - firstBaseArrivalSec)
-      : Infinity;
+    // -----------------------------------------------------------------------
+    // 6. カメラの割り付けと、プレー全体の長さ
+    // -----------------------------------------------------------------------
+    const closePlayMarginSec = hasInfieldThrow ? Math.abs(throwEndSec - firstBaseArrivalSec) : Infinity;
     const useCrucialCam = shouldTriggerFirstBaseCrucialCamera({
-      inPlayOutcome: inPlay,
-      hasInfieldThrow,
-      isDoublePlay,
-      isFinalOut,
-      closePlayMarginSec,
+      inPlayOutcome: inPlay, hasInfieldThrow, isDoublePlay, isFinalOut, closePlayMarginSec,
     });
     const broadcastRigs = computeBroadcastRigPositions(currentStadiumSpec, BASE_DIAG);
     const broadcastCtrl = createBroadcastCameraController();
-    const primaryTrack =
-      fielderTracks.find((t) => t.plan.action === 'FIELDING') ?? fielderTracks[0];
+    // 打った直後は投球画面のまま、振り抜きと走り出しを見せてから切り替える
+    const cutsBetweenCams = currentInPlayCameraStyle === 'TV_BROADCAST' || currentInPlayCameraStyle === 'DYNAMIC';
+    const cutSec = !handover || !cutsBetweenCams
+      ? 0
+      : steal
+        ? 0.12
+        : isBunt || (trk?.exitVelocityKmh ?? 120) < 75
+          ? 0.42
+          : currentInPlayCameraStyle === 'DYNAMIC'
+            ? 0.62
+            : 0.74;
+    // 走者が還ってくる場面は、送球が落ち着いたあと（または本塁のクロスプレー）で本塁寄りの画に切り替える
+    const homeThrowLeg = legs.find((l) => l.base === 4);
+    const wantsHomeShot =
+      cutsBetweenCams && !isHR && !isFoul &&
+      (homeThrowLeg !== undefined || (scorers.length > 0 && lastScoreSec > throwStartSec + 1.6));
+    const homeShotFrom = !wantsHomeShot
+      ? Infinity
+      : homeThrowLeg
+        ? Math.max(ballInterceptSec + 0.4, (scorers[0]?.tl.arriveSec ?? homeThrowLeg.t1) - 1.9)
+        : Math.max(
+            throwStartSec + 1.0,
+            Math.min(...scorers.map((r) => r.tl.arriveSec).filter((t) => t > throwStartSec + 1.6)) - 2.8,
+          );
+    // 本塁打は、打球がスタンドに入ったのを見届けたら、三塁を回って還ってくる場面へつなぐ
+    const hrCutSec = isHR ? sim.firstImpactTimeSec + 1.5 : Infinity;
+    //（1つの視点で見続けるモードでは、走者が瞬間移動して見えるので時間を飛ばさない）
+    const hrSkipSec = isHR && cutsBetweenCams ? Math.max(0, batterTl.arriveSec - 3.6 - hrCutSec) : 0;
+    const runnerClock = (t: number) => (t >= hrCutSec ? t + hrSkipSec : t);
 
-    function updateInPlayCameraAtTime(curSimSec: number, dtSec: number): boolean {
-      const pPos = primaryTrack ? primaryTrack.group.position : interceptPos;
+    let resolveSec: number;
+    if (steal) resolveSec = throwEndSec + 0.22;
+    else if (isFoul) resolveSec = Math.min(sim.firstImpactTimeSec + 0.14, 2.05);
+    else if (isHR) resolveSec = Math.max(1.55, sim.firstImpactTimeSec + 0.08);
+    else if (scorers.length > 0) resolveSec = Math.max(lastScoreSec, homeThrowLeg?.touchSec ?? 0) + 0.3;
+    else if (isOutOutcome && !hasInfieldThrow) resolveSec = ballInterceptSec + 0.16;
+    else if (hasInfieldThrow && (isOutOutcome || forcedElsewhere)) resolveSec = throwEndSec + 0.18;
+    else if (hasInfieldThrow) resolveSec = Math.max(firstBaseArrivalSec, throwEndSec + (isWildThrowError ? 0.35 : 0)) + 0.14;
+    else if (isFumbleError) resolveSec = Math.max(ballInterceptSec + 0.85, firstBaseArrivalSec * 0.88);
+    else if (is2B || is3B) {
+      // 返球が間に合いそうなときだけ、触塁との前後を見届けてから判定する
+      const closeCall = throwEndSec < batterTl.arriveSec + 1.0;
+      resolveSec = Math.max(batterTl.arriveSec, closeCall ? throwEndSec : 0) + 0.15;
+    }
+    else resolveSec = Math.max(sim.firstImpactTimeSec + 0.32, Math.min(ballInterceptSec + 0.22, firstBaseArrivalSec * 0.9));
+
+    const lastRunnerSec = Math.max(0, ...runners.filter((r) => r.move.to !== r.move.from && !isHR && !isFoul).map((r) => r.tl.arriveSec));
+    const actionSec = isHR
+      ? hrCutSec + 4.4
+      : isFoul
+        ? Math.max(resolveSec + 0.2, Math.min(ballInterceptSec, 4.2))
+        : Math.max(
+            resolveSec, isAerial && !homeThrowLeg ? ballInterceptSec + 0.4 : 0, lastRunnerSec,
+            // 走者が全員止まったあとの返球は、最後まで待たない
+            Math.min(throwEndSec, Math.max(lastRunnerSec, throwStartSec) + 1.6),
+          );
+    const totalSec = actionSec + (isFoul ? 1.0 : 1.75);
+
+    // -----------------------------------------------------------------------
+    // 7. 審判
+    // -----------------------------------------------------------------------
+    interface UmpCall { at: number; who: number; pose: UmpirePose; done: boolean }
+    const calls: UmpCall[] = [];
+    /** 0=球審, 1〜3=塁審 */
+    const call = (at: number, who: number, pose: UmpirePose) => calls.push({ at, who, pose, done: false });
+    const umpAt = (base: number) => (base === 4 ? 0 : base);
+    if (isFoul) {
+      const beyondBase = interceptPos.z < -14;
+      call(resolveSec, beyondBase ? (interceptPos.x > 0 ? 1 : 3) : 0, 'FOUL');
+    } else if (isHR) {
+      call(resolveSec, 2, 'HOMERUN');
+    } else if (isAerial) {
+      const who = interceptPos.z > -12 ? 0 : interceptPos.x > 14 ? 1 : interceptPos.x < -14 ? 3 : 2;
+      call(ballInterceptSec + 0.28, who, 'OUT');
+    }
+    if (!isFoul && !isHR && !isAerial && !steal && Math.abs(trk?.sprayAngleDeg ?? 0) > 38) {
+      call(Math.max(0.5, sim.firstImpactTimeSec + 0.1), (trk?.sprayAngleDeg ?? 0) > 0 ? 1 : 3, 'FAIR');
+    }
+    for (const r of runners) {
+      if (isAerial && r.isBatter) continue;
+      if (isFoul || isHR || (r.move.to === r.move.from && !r.move.out)) continue;
+      const ball = ballAtBase[r.move.to as 1 | 2 | 3 | 4];
+      if (r.move.out) call(Math.max(ball ?? 0, 0) + 0.2, umpAt(r.move.to), 'OUT');
+      else if (ball !== undefined && Math.abs(ball - r.tl.arriveSec) < 1.4) {
+        call(Math.max(ball, r.tl.arriveSec) + 0.16, umpAt(r.move.to), 'SAFE');
+      }
+    }
+    calls.sort((a, b) => a.at - b.at);
+    sendUmpiresToPlay({
+      ballX: interceptPos.x,
+      ballZ: interceptPos.z,
+      isAirBall: isAerial || isHR,
+      hasHomePlay: scorers.length > 0 || homeThrowLeg !== undefined,
+      playBases: runners.filter((r) => r.move.to !== r.move.from || r.move.out).map((r) => r.move.to),
+      delaySec: handover ? 0.25 : 0,
+    });
+
+    // -----------------------------------------------------------------------
+    // 8. 表示の初期化
+    // -----------------------------------------------------------------------
+    const tracerColor = isFoul ? 0xf59e0b : 0x00f0ff;
+    tracerRibbonMat.color.setHex(tracerColor);
+    ringMat.color.setHex(tracerColor);
+    tracerPoints.length = 0;
+    throwTracerPoints.length = 0;
+    for (const m of [tracerRibbonMesh, tracerCoreRibbonMesh, throwTracerMesh, throwCoreMesh]) m.visible = false;
+    landingMarker.position.set(
+      isFoul ? sim.firstImpactPos.x : interceptPos.x, 0.04, isFoul ? sim.firstImpactPos.z : interceptPos.z);
+    landingMarker.visible = false;
+    ballGroundShadow.visible = false;
+    droppedBatGroup.visible = false;
+
+    let wideOn = false;
+    const enterWide = () => {
+      wideOn = true;
+      setCameraMode('IN_PLAY_WIDE');
+      landingMarker.visible = !isHR && !steal && runCtx.isAirBall && currentInPlayCameraStyle !== 'FIRST_PERSON';
+    };
+    if (cutSec <= 0) enterWide();
+
+    const contactPos = handover?.contactPos;
+    const startTime = handover?.startTime ?? performance.now();
+    let prevSec = 0;
+    let batReleased = false;
+    let batReleaseSec = 0;
+    const batFrom = new THREE.Vector3();
+    const batQuat0 = new THREE.Quaternion();
+    const batQuat1 = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(Math.PI / 2, 0, runParams.bats === 'L' ? -2.2 : 2.2, 'YXZ'));
+    const batTo = new THREE.Vector3();
+    let wildRollFrom: THREE.Vector3 | null = null;
+    const bounced = new Set<number>();
+
+    /** ボールを今だれが持っているか（飛んでいる間は null） */
+    const holderAt = (t: number): string | null => {
+      if (isFoul || isHR || isFumbleError) return null;
+      if (t < ballInterceptSec) return null;
+      if (legs.length === 0) return primaryRole;
+      for (const l of legs) {
+        if (t < l.t0) return l.thrower;
+        if (t < l.t1) return null;
+      }
+      return lastLeg && !lastLeg.isWild ? lastLeg.receiver : null;
+    };
+
+    const placeBall = (p: { x: number; y: number; z: number }) => {
+      ball.visible = true;
+      ball.position.set(p.x, p.y, p.z);
+      ball.rotation.x -= 0.6;
+      ball.rotation.z += 0.23;
+      ballGroundShadow.visible = wideOn;
+      ballGroundShadow.position.set(p.x, 0.035, p.z);
+      ballGroundShadow.scale.setScalar(THREE.MathUtils.clamp(0.62 - p.y * 0.012, 0.3, 0.62));
+    };
+
+    const now0 = () => performance.now();
+
+    function updateBallAt(t: number) {
+      if (!steal && t <= ballInterceptSec) {
+        const s = sampleBattedBallAtTime(sim, t);
+        const p = { x: s.x, y: s.y, z: s.z };
+        if (contactPos && t < 0.16) {
+          // 計算上の打点と実際に当たった位置の差を、飛び出しの一瞬で吸収する
+          const w = 1 - t / 0.16;
+          p.x += contactPos.x * w;
+          p.y += (contactPos.y - 0.9) * w;
+          p.z += (contactPos.z - 0.2) * w;
+        }
+        placeBall(p);
+        sim.bounces.forEach((b, i) => {
+          if (!bounced.has(i) && t >= b.t) {
+            bounced.add(i);
+            if (wideOn && b.surface === 'DIRT' && i < 3) spawnDirtPuff(b.x, b.z, now0(), 0.5);
+          }
+        });
+        return;
+      }
+      if (isFumbleError && !isFoul) {
+        // こぼして足元の横へ転がる
+        const u = Math.min(1, (t - ballInterceptSec) / 0.9);
+        const e = 1 - (1 - u) * (1 - u);
+        placeBall({
+          x: catchSpot.x + (catchSpot.x >= 0 ? 1.6 : -1.6) * e,
+          y: 0.045 + Math.abs(Math.sin(u * Math.PI * 2)) * 0.25 * (1 - u) + Math.max(0, catchY - 0.2) * (1 - Math.min(1, u * 3)),
+          z: catchSpot.z + 1.3 * e,
+        });
+        return;
+      }
+      for (const [i, l] of legs.entries()) {
+        if (t < l.t0) break;
+        if (t >= l.t1) continue;
+        if (!l.originFixed) {
+          // 実際に腕を振った手の位置から放す
+          l.originFixed = true;
+          const tr = trackOf(l.thrower);
+          if (tr?.rig) tr.rig.getThrowHandWorldPosition(l.origin);
+          else l.origin.set(tr?.group.position.x ?? l.origin.x, 1.7, tr?.group.position.z ?? l.origin.z);
+          l.origin.y = THREE.MathUtils.clamp(l.origin.y, 1.1, 2.1);
+          throwTracerPoints.length = 0;
+        }
+        const { pos, bounced: hop } = throwPosition(l.origin, l.goal, l.t1 - l.t0, t - l.t0, l.isOneHop);
+        placeBall(pos);
+        if (hop && !bounced.has(100 + i)) {
+          bounced.add(100 + i);
+          spawnDirtPuff(pos.x, pos.z, now0(), 0.9);
+        }
+        const last = throwTracerPoints[throwTracerPoints.length - 1];
+        if (!last || last.distanceTo(ball.position) > 0.25) throwTracerPoints.push(ball.position.clone());
+        return;
+      }
+      if (lastLeg?.isWild && t >= lastLeg.t1) {
+        // 悪送球：後ろへ抜けて転がっていく
+        if (!wildRollFrom) wildRollFrom = lastLeg.goal.clone();
+        const dx = lastLeg.goal.x - lastLeg.origin.x;
+        const dz = lastLeg.goal.z - lastLeg.origin.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const s = t - lastLeg.t1;
+        const run = 11 * (1 - Math.exp(-s * 1.5));
+        const c = clampFieldPositionToWalls(wildRollFrom.x + (dx / len) * run, wildRollFrom.z + (dz / len) * run, currentStadiumSpec, 0.25);
+        const drop = Math.max(0, wildRollFrom.y + 0.6 * s - 4.9 * s * s);
+        placeBall({ x: c.x, y: Math.max(0.045, drop), z: c.z });
+        return;
+      }
+      if (isFoul || isHR) {
+        const s = sampleBattedBallAtTime(sim, Math.min(t, sim.totalSimTimeSec));
+        placeBall(s);
+        return;
+      }
+      ball.visible = false;
+      ballGroundShadow.visible = false;
+    }
+
+    function updateRunnersAt(t: number, dt: number) {
+      const rt = runnerClock(t);
+      for (const r of runners) {
+        const s = r.tl.sample(rt);
+        const g = r.rig.group;
+        if (r.isBatter && s.posture === 'BATTING') {
+          // 振り抜き（バントは構えたまま）
+          if (!isBunt) batter.setPhase(0.8368 + (1 - Math.pow(1 - Math.min(1, t / 0.38), 2)) * (1 - 0.8368));
+          continue;
+        }
+        if (r.isBatter && !batReleased) {
+          batReleased = true;
+          batReleaseSec = t;
+          batter.getBatWorldTransform(batFrom, batQuat0);
+          batTo.set(batFrom.x + (runParams.bats === 'L' ? 0.18 : -0.18), 0.045, batFrom.z + 0.3);
+          droppedBatGroup.visible = true;
+        }
+        g.position.set(s.x, 0.02, s.z);
+        const ballYaw = Math.atan2(ball.position.x - s.x, ball.position.z - s.z);
+        let yaw = Math.atan2(s.dirX, s.dirZ);
+        if (s.posture === 'SHUFFLE') yaw = Math.atan2(-s.x, -s.z);
+        const cur = g.rotation.y;
+        const diff = Math.atan2(Math.sin(yaw - cur), Math.cos(yaw - cur));
+        g.rotation.y = dt <= 0 ? yaw : cur + diff * (1 - Math.exp(-dt * (s.posture === 'RUN' ? 14 : 9)));
+        const headDiff = Math.atan2(Math.sin(ballYaw - g.rotation.y), Math.cos(ballYaw - g.rotation.y));
+        r.cycleRad += s.posture === 'RUN'
+          ? calcHumanRunCadenceRadPerSec(s.speedMps) * dt
+          : s.posture === 'SHUFFLE' ? s.speedMps * 3.2 * dt : 2.0 * dt;
+        r.rig.setRunnerMotion({
+          posture: s.posture,
+          cycleRad: r.cycleRad,
+          speedMps: s.speedMps,
+          slideP: s.slideP || (s.posture === 'SLIDE' ? 1 : 0),
+          headYaw: headDiff,
+          dtSec: dt,
+        });
+        if (!wideOn && !r.isBatter) continue;
+        if (s.posture === 'SLIDE' && s.speedMps > 0.4) {
+          spawnDirtPuff(s.x + s.dirX * 0.4, s.z + s.dirZ * 0.4, now0(), 1.15);
+        } else if (s.posture === 'RUN' && s.speedMps > 4 && t - r.puffAt > 0.24) {
+          r.puffAt = t;
+          if (isOnInfieldDirt(s.x, s.z)) spawnDirtPuff(s.x - s.dirX * 0.3, s.z - s.dirZ * 0.3, now0(), 0.45);
+        }
+      }
+      if (batReleased) {
+        const u = Math.min(1, (t - batReleaseSec) / 0.5);
+        droppedBatGroup.position.lerpVectors(batFrom, batTo, u);
+        droppedBatGroup.position.y = Math.max(0.045, batFrom.y + 1.2 * u * 0.5 - (batFrom.y + 0.6 - 0.045) * u * u);
+        droppedBatGroup.quaternion.copy(batQuat0).slerp(batQuat1, Math.min(1, u * 1.15));
+      }
+    }
+
+    const settleSec = Math.max(actionSec, throwEndSec) + 0.35;
+
+    function motionOf(tr: FielderTrack, t: number, s: RunnerSample): { motion: FielderMotionParams; faceX: number; faceZ: number } {
+      const idle = t * 1.9 + tr.cycleRad * 0.25;
+      const role = tr.role;
+      const px = s.x;
+      const pz = s.z;
+      let faceX = ball.position.x - px;
+      let faceZ = ball.position.z - pz;
+      if (Math.hypot(faceX, faceZ) < 0.7) {
+        faceX = -px;
+        faceZ = -pz;
+      }
+      const holding = holderAt(t) === role;
+      const moving = s.speedMps > 0.5;
+
+      // --- 送球する人 ---
+      const legIdx = legs.findIndex((l) => l.thrower === role && t < l.t0 + 0.55);
+      const outLeg = legIdx >= 0 ? legs[legIdx] : undefined;
+      if (outLeg) {
+        const gotAt = legIdx === 0 ? ballInterceptSec : legs[legIdx - 1].t1;
+        const absorb = legIdx === 0
+          ? primaryStyle === 'DIVE' ? 0.42 : Math.min(0.26, (outLeg.t0 - gotAt) * 0.3)
+          : 0.04;
+        if (t >= gotAt + absorb) {
+          const span = Math.max(0.1, outLeg.t0 - gotAt - absorb);
+          const p = t < outLeg.t0 ? 0.55 * ((t - gotAt - absorb) / span) : 0.55 + 0.45 * Math.min(1, (t - outLeg.t0) / 0.5);
+          return {
+            motion: { mode: 'THROW', throwProgress: p, hasBall: t < outLeg.t0 && p > 0.08 },
+            faceX: outLeg.goal.x - px, faceZ: outLeg.goal.z - pz,
+          };
+        }
+      }
+
+      // --- 送球を受ける人 ---
+      const inLeg = legs.find((l) => l.receiver === role && t > l.t0 - 0.35 && t < l.touchSec + 0.75);
+      if (inLeg && !moving) {
+        const fx = inLeg.origin.x - px;
+        const fz = inLeg.origin.z - pz;
+        const tagRunner = runners.find((r) => r.move.to === inLeg.base && r.tl.slideStartSec < Infinity && !r.isBatter);
+        const isForce = isDoublePlay || (inLeg.base !== null && inLeg.base !== 1 && Boolean(forcedElsewhere) && !steal);
+        if (t >= inLeg.t1 && tagRunner && !isForce && !inLeg.isWild && inLeg.base !== null && inLeg.base !== 1) {
+          const at = tagRunner.tl.sample(runnerClock(t));
+          return {
+            motion: { mode: 'TAG', actionP: Math.min(1, (t - inLeg.t1) / 0.18), hasBall: false },
+            faceX: at.x - px || fx, faceZ: at.z - pz || fz,
+          };
+        }
+        const near = t > inLeg.t1 - 0.45;
+        const high = inLeg.isWild || inLeg.vertM > 0.75;
+        const low = inLeg.isOneHop || inLeg.goal.y < 0.7;
+        let mode: FielderMotionParams['mode'] = 'READY';
+        if (high && near) mode = 'JUMP_CATCH';
+        else if (low && near) mode = 'CATCH_GROUND';
+        else if (inLeg.base === 1 && near) mode = 'STRETCH_1B';
+        else if (near) mode = 'CATCH_HIGH';
+        return {
+          motion: { mode, actionP: Math.min(1, Math.max(0, 0.5 + (t - inLeg.t1) / 0.7)), cycleRad: idle, hasBall: false },
+          faceX: fx, faceZ: fz,
+        };
+      }
+
+      // --- 打球を処理する人 ---
+      if (tr.plan.action === 'FIELDING' && !steal) {
+        if (primaryStyle === 'WALL' && !moving) {
+          return { motion: { mode: 'LOOK_UP_WALL', cycleRad: idle }, faceX, faceZ };
+        }
+        const until = ballInterceptSec - t;
+        const face = { faceX: -px, faceZ: -pz };
+        if (!isFoul && primaryStyle === 'DIVE' && until < 0.3 && until > -0.55) {
+          return {
+            motion: { mode: 'DIVE', actionP: 0.45 * (1 - until / 0.3) },
+            faceX: s.speedMps > 0.2 ? s.dirX : Math.sin(tr.group.rotation.y),
+            faceZ: s.speedMps > 0.2 ? s.dirZ : Math.cos(tr.group.rotation.y),
+          };
+        }
+        if (!isFoul && primaryStyle === 'JUMP' && until < 0.35 && until > -0.35) {
+          return { motion: { mode: 'JUMP_CATCH', actionP: 0.5 - until / 0.7 }, ...face };
+        }
+        const prep = isGroundCatch ? 0.42 : 0.6;
+        if (!isFoul && until < prep && until > -0.4 && (!moving || until < 0.24)) {
+          const mode = isGroundCatch ? 'CATCH_GROUND' : 'CATCH_HIGH';
+          return {
+            motion: { mode, hasBall: false },
+            faceX: moving ? s.dirX : face.faceX, faceZ: moving ? s.dirZ : face.faceZ,
+          };
+        }
+      }
+      if (tr.plan.action === 'INTERCEPT_ATTEMPT') {
+        const since = t - tr.tl.arriveSec;
+        if (since > -0.12 && since < 1.0) {
+          return {
+            motion: { mode: 'DIVE', actionP: Math.min(1, 0.2 + (since + 0.12) / 0.5) },
+            faceX: Math.sin(tr.group.rotation.y), faceZ: Math.cos(tr.group.rotation.y),
+          };
+        }
+      }
+
+      // --- 移動中：前へは走り、短い横・後ろの移動は球を見たまま動く ---
+      if (moving) {
+        const fLen = Math.hypot(faceX, faceZ) || 1;
+        const forward = (s.dirX * faceX + s.dirZ * faceZ) / fLen;
+        if (s.speedMps < 3.4 && forward < 0.55) {
+          return {
+            motion: { mode: forward < -0.6 ? 'BACKPEDAL' : 'SHUFFLE', cycleRad: tr.cycleRad, speedMps: s.speedMps, hasBall: holding },
+            faceX, faceZ,
+          };
+        }
+        const yaw = Math.atan2(s.dirX, s.dirZ);
+        const look = Math.atan2(faceX, faceZ) - yaw;
+        return {
+          motion: {
+            mode: 'SPRINT', cycleRad: tr.cycleRad, speedMps: s.speedMps, hasBall: holding,
+            headYaw: Math.atan2(Math.sin(look), Math.cos(look)) * 0.75,
+          },
+          faceX: s.dirX, faceZ: s.dirZ,
+        };
+      }
+      const after = t > settleSec && !isError;
+      const watching = tr.plan.action !== 'FIELDING' && !holding && t > (lastLeg?.t1 ?? ballInterceptSec) + 0.5;
+      return {
+        motion: { mode: after || holding ? 'RELAX' : watching ? 'WATCH' : 'READY', cycleRad: idle, hasBall: holding },
+        faceX, faceZ,
+      };
+    }
+
+    /** 捕球の前後で、グラブをどこへどれだけ伸ばすか */
+    function gloveReachOf(tr: FielderTrack, t: number): { target: THREE.Vector3; w: number } | null {
+      const weight = (catchSec: number) => {
+        const d = t - catchSec;
+        if (d < -0.34 || d > 0.42) return 0;
+        const u = d < 0 ? Math.min(1, (d + 0.34) / 0.24) : Math.min(1, (0.42 - d) / 0.3);
+        return u * u * (3 - 2 * u);
+      };
+      const recv = legs.find((l) => l.receiver === tr.role && Math.abs(t - l.t1) < 0.5);
+      if (recv) {
+        const w = weight(recv.t1);
+        return w > 0 ? { target: recv.goal, w } : null;
+      }
+      if (tr.plan.action !== 'FIELDING' || steal || isFoul || isHR) return null;
+      const w = weight(ballInterceptSec);
+      return w > 0 ? { target: gloveAtIntercept, w } : null;
+    }
+
+    function updateFieldersAt(t: number, dt: number) {
+      for (const tr of tracks) {
+        const s = tr.tl.sample(t);
+        if (tr.role === 'P' && !pitcherFielding && handover && t < 0.9 && s.speedMps < 0.3) {
+          // 投げ終わりの動きを最後まで続ける
+          handover.continuePitcher(t);
+          continue;
+        }
+        const c = clampFieldPositionToWalls(s.x, s.z, currentStadiumSpec, tr.clearanceM);
+        let y = 0.02;
+        if (tr.role === 'P') {
+          const d = Math.hypot(c.x, c.z + MOUND_DISTANCE);
+          y = d >= 2.7 ? 0.02 : 0.02 + 0.23 * Math.max(0, 1 - d / 2.7);
+        }
+        tr.group.position.set(c.x, y, c.z);
+        const { motion, faceX, faceZ } = motionOf(tr, t, s);
+        const rate = motion.mode === 'SPRINT' ? calcHumanRunCadenceRadPerSec(s.speedMps) : s.speedMps * 3.0;
+        tr.cycleRad += rate * dt;
+        motion.dtSec = dt;
+        const want = Math.atan2(faceX, faceZ);
+        const cur = tr.group.rotation.y;
+        const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
+        tr.group.rotation.y = dt <= 0 ? want : cur + diff * (1 - Math.exp(-dt * 11));
+        tr.setMotion(motion);
+        const reach = gloveReachOf(tr, t);
+        if (reach) tr.aimGlove(reach.target, reach.w);
+        if (motion.mode === 'DIVE' && s.speedMps > 0.6 && wideOn) spawnDirtPuff(c.x, c.z, now0(), 1.0);
+      }
+    }
+
+    function updateTracers(t: number) {
+      // 寄った画では細く、引いた画では見える太さに
+      const viewH = 2 * camera.position.distanceTo(ball.position) * Math.tan((camera.fov * Math.PI) / 360);
+      const lineW = THREE.MathUtils.clamp(viewH * 0.0058, 0.05, 0.26);
+      const caught = !isFoul && !isHR && t > ballInterceptSec + 0.06;
+      const hideTrail = currentInPlayCameraStyle === 'FIRST_PERSON';
+      const rawTrail = steal || !wideOn || caught || hideTrail ? [] : sampleSpeedScaledTrail(sim, t, ballInterceptSec, 0.24);
+      const on = rawTrail.length >= 2;
+      if (on) {
+        tracerPoints.length = 0;
+        for (const pt of rawTrail) tracerPoints.push(new THREE.Vector3(pt.x, pt.y, pt.z));
+        updateRibbonGeometry(tracerRibbonGeo, tracerPoints, lineW, camera.position, true);
+        updateRibbonGeometry(tracerCoreRibbonGeo, tracerPoints, lineW * 0.4, camera.position, true);
+      }
+      tracerRibbonMesh.visible = on;
+      tracerCoreRibbonMesh.visible = on;
+
+      const flying = legs.find((l) => t >= l.t0 && t < l.t1 + 0.2);
+      const tail = !flying ? 0 : t < flying.t1 ? 5.5 : 5.5 * (1 - (t - flying.t1) / 0.2);
+      const trimmed = wideOn && !hideTrail ? trimPolylineTail(throwTracerPoints, tail) : [];
+      const show = trimmed.length >= 2;
+      if (show) {
+        updateRibbonGeometry(throwTracerGeo, trimmed, lineW * 0.8, camera.position, true);
+        updateRibbonGeometry(throwCoreGeo, trimmed, lineW * 0.32, camera.position, true);
+      }
+      throwTracerMesh.visible = show;
+      throwCoreMesh.visible = show;
+    }
+
+    let crucialNow = false;
+    let shotStyle: InPlayCameraStyle = currentInPlayCameraStyle;
+    function updateCameraAt(t: number, dt: number) {
+      if (!wideOn) {
+        ball.scale.setScalar(1);
+        return;
+      }
+      if (currentInPlayCameraStyle !== shotStyle) {
+        shotStyle = currentInPlayCameraStyle;
+        broadcastCtrl.reset();
+      }
+      // 一人称と観客席は、カットを割らずに常に同じ人・同じ席から見る（animate 側で更新）
+      if (currentInPlayCameraStyle !== 'TV_BROADCAST' && currentInPlayCameraStyle !== 'DYNAMIC') {
+        crucialNow = false;
+        return;
+      }
+      const homeRunner = isHR
+        ? runners[0]
+        : [...scorers].sort((a, b) => a.tl.arriveSec - b.tl.arriveSec).find((r) => r.tl.arriveSec > t - 0.8) ?? scorers[0];
+      const homeShot = t >= homeShotFrom || t >= hrCutSec;
+      const focusRunner = homeShot && homeRunner ? homeRunner : steal ? runners.find((r) => r.move.from === steal.from) : undefined;
       const shot = evaluateInPlayCameraByStyle(currentInPlayCameraStyle, {
-        simSec: curSimSec,
+        simSec: t,
         ballPos: ball.position,
         interceptPos,
         ballInterceptSec,
         firstImpactSec: sim.firstImpactTimeSec,
-        runnerPos: batter.group.position,
-        primaryFielderPos: pPos,
-        firstBasePos: b1Spot,
-        secondBasePos: b2Spot,
-        thirdBasePos: b3Spot,
-        isFoul,
-        isHR,
-        isExtraBase: is2B || is3B,
-        isTriple: is3B,
-        isOutOutcome,
-        hasInfieldThrow,
-        isDoublePlay,
-        throwStartSec,
-        throwEndSec,
+        runnerPos: (focusRunner?.rig ?? batter).group.position,
+        primaryFielderPos: primaryTrack.group.position,
+        // 送球先が一塁でないプレー（封殺・盗塁）は、その塁を見せる
+        firstBasePos: steal || forcedElsewhere ? catchPosOf[legs[0]?.base ?? 1] : catchPosOf[1],
+        secondBasePos: catchPosOf[2],
+        thirdBasePos: catchPosOf[3],
+        isFoul, isHR, isExtraBase: is2B || is3B, isTriple: is3B, isOutOutcome, hasInfieldThrow: hasInfieldThrow || Boolean(steal), isDoublePlay,
+        throwStartSec: steal ? -1 : throwStartSec, throwEndSec,
         useCrucial1BCam: useCrucialCam,
         rigs: broadcastRigs,
+        homeShot,
       });
-      broadcastCtrl.applyToCamera(camera, cameraTarget, shot, dtSec);
-      if (ball.visible) {
-        ball.scale.setScalar(shot.ballVisualScale);
-      }
-      return currentInPlayCameraStyle === 'DYNAMIC' && useCrucialCam && shot.camId === 'DUGOUT_3B';
+      broadcastCtrl.applyToCamera(camera, cameraTarget, shot, dt);
+      scaleBallForView();
+      crucialNow = currentInPlayCameraStyle === 'DYNAMIC' && useCrucialCam && shot.camId === 'DUGOUT_3B';
     }
 
-    batter.setBatVisible(false);
-
-    const startTime = performance.now();
-    let lastPuffTime = startTime - 100;
-    let runCycleAccumRad = 0;
-    let prevSimSec = 0;
-
-    function updateDynamicTracers(curSimSec: number) {
-      const rawTrail = sampleSpeedScaledTrail(sim, curSimSec, ballInterceptSec, 0.28);
-      if (rawTrail.length >= 2) {
-        tracerPoints.length = 0;
-        for (const pt of rawTrail) {
-          tracerPoints.push(new THREE.Vector3(pt.x, pt.y, pt.z));
-        }
-        updateRibbonGeometry(tracerRibbonGeo, tracerPoints, 0.44, camera.position, true);
-        updateRibbonGeometry(tracerCoreRibbonGeo, tracerPoints, 0.16, camera.position, true);
-        tracerRibbonMesh.visible = true;
-        tracerCoreRibbonMesh.visible = true;
-      } else {
-        tracerRibbonMesh.visible = false;
-        tracerCoreRibbonMesh.visible = false;
+    // 効果音
+    const sounds: Array<{ at: number; play: () => void; done: boolean }> = [];
+    const sound = (at: number, play: () => void) => {
+      if (Number.isFinite(at)) sounds.push({ at, play, done: false });
+    };
+    if (!steal) {
+      if (sim.hitFenceWall || sim.clearedFenceHR || (isFoul && sim.firstImpactTimeSec > 0.45)) {
+        sound(sim.firstImpactTimeSec, () => sfx.playFenceOrBounce(true));
+      } else if (!isHR && !isOutOutcome && !hasInfieldThrow && sim.firstImpactTimeSec > 0.25) {
+        sound(sim.firstImpactTimeSec, () => sfx.playFenceOrBounce(false));
       }
+      if (!isHR && !isFoul && !isFumbleError) sound(ballInterceptSec, () => sfx.playFielderGlove(isGroundCatch));
+    }
+    for (const l of legs) if (!l.isWild) sound(l.t1, () => sfx.playFielderGlove(false));
 
-      const activeThrowStart = hasInfieldThrow ? throwStartSec : outfieldThrowStartSec;
-      const activeThrowFlight = hasInfieldThrow ? throwFlightSec : outfieldThrowFlightSec;
-      if ((hasInfieldThrow && !is1BUnassisted || hasOutfieldReturnThrow) && curSimSec >= activeThrowStart) {
-        const throwElapsed = curSimSec - activeThrowStart;
-        const throwTailM =
-          throwElapsed <= activeThrowFlight
-            ? 9.5
-            : Math.max(0, 9.5 * (1 - (throwElapsed - activeThrowFlight) / 0.25));
-        const trimmedThrow = trimPolylineTail(throwTracerPoints, throwTailM);
-        if (trimmedThrow.length >= 2) {
-          updateRibbonGeometry(throwTracerGeo, trimmedThrow, 0.34, camera.position, true);
-          updateRibbonGeometry(throwCoreGeo, trimmedThrow, 0.11, camera.position, true);
-          throwTracerMesh.visible = true;
-          throwCoreMesh.visible = true;
-        } else {
-          throwTracerMesh.visible = false;
-          throwCoreMesh.visible = false;
-        }
+    // 右下ダイヤモンド表示用：打者走者が何塁ぶん進んだか
+    const goalBases = isHR ? 4 : is3B ? 3 : is2B ? 2 : 1;
+    const progressTable: number[] = [0];
+    {
+      let p = batterTl.sample(0);
+      for (let t = 0.05; t <= batterTl.arriveSec + 0.05; t += 0.05) {
+        const q = batterTl.sample(t);
+        progressTable.push(progressTable[progressTable.length - 1] + Math.hypot(q.x - p.x, q.z - p.z));
+        p = q;
       }
     }
-
-    const calcGravityArcHeight = (legSec: number): number =>
-      THREE.MathUtils.clamp(0.125 * 9.81 * legSec * legSec, 0.24, 11.5);
-
-    const evalScatteredThrowPos = (
-      origin: THREE.Vector3,
-      idealGoal: THREE.Vector3,
-      legSec: number,
-      elapsedSec: number,
-      scatter?: { sideM: number; vertM: number; isOneHop: boolean; isWildError: boolean }
-    ): { pos: THREE.Vector3; caught: boolean; hitDirtHop: boolean } => {
-      const dx = idealGoal.x - origin.x;
-      const dz = idealGoal.z - origin.z;
-      const len = Math.max(0.1, Math.hypot(dx, dz));
-      const ux = dx / len;
-      const uz = dz / len;
-      const px = -uz;
-      const pz = ux;
-
-      const sideM = scatter?.sideM ?? 0;
-      const vertM = scatter?.vertM ?? 0;
-      const isOneHop = Boolean(scatter?.isOneHop);
-      const isWild = Boolean(scatter?.isWildError);
-
-      const goalPos = new THREE.Vector3(
-        idealGoal.x + px * sideM,
-        Math.max(0.14, idealGoal.y + vertM),
-        idealGoal.z + pz * sideM
-      );
-
-      if (!isWild) {
-        const p = THREE.MathUtils.clamp(elapsedSec / Math.max(0.1, legSec), 0, 1);
-        if (isOneHop) {
-          const hopSplit = 0.78;
-          const hopSpot = new THREE.Vector3(
-            origin.x + (goalPos.x - origin.x) * hopSplit,
-            0.04,
-            origin.z + (goalPos.z - origin.z) * hopSplit
-          );
-          const scoopGoal = new THREE.Vector3(goalPos.x, 0.42, goalPos.z);
-          if (p <= hopSplit) {
-            const u = p / hopSplit;
-            const cur = new THREE.Vector3().lerpVectors(origin, hopSpot, u);
-            cur.y += Math.sin(u * Math.PI) * calcGravityArcHeight(legSec * hopSplit);
-            return { pos: cur, caught: false, hitDirtHop: Math.abs(p - hopSplit) < 0.04 };
-          } else {
-            const u = (p - hopSplit) / (1 - hopSplit);
-            const cur = new THREE.Vector3().lerpVectors(hopSpot, scoopGoal, u);
-            cur.y += Math.sin(u * Math.PI) * 0.22;
-            return { pos: cur, caught: p >= 0.99, hitDirtHop: false };
-          }
-        }
-        const cur = new THREE.Vector3().lerpVectors(origin, goalPos, p);
-        cur.y += Math.sin(p * Math.PI) * calcGravityArcHeight(legSec);
-        return { pos: cur, caught: p >= 0.99, hitDirtHop: false };
-      }
-
-      // 悪送球エラー（isWildError === true）：捕球手の横・頭上を抜けてファウルゾーン後方へ転がる！
-      const passGoal = new THREE.Vector3(
-        idealGoal.x + px * (Math.abs(sideM) < 0.9 ? (sideM >= 0 ? 1.85 : -1.85) : sideM),
-        isOneHop ? 0.35 : Math.max(1.95, idealGoal.y + Math.max(0.85, vertM)),
-        idealGoal.z + pz * (Math.abs(sideM) < 0.9 ? (sideM >= 0 ? 1.85 : -1.85) : sideM)
-      );
-      if (elapsedSec <= legSec) {
-        const p = THREE.MathUtils.clamp(elapsedSec / Math.max(0.1, legSec), 0, 1);
-        const cur = new THREE.Vector3().lerpVectors(origin, passGoal, p);
-        cur.y += Math.sin(p * Math.PI) * calcGravityArcHeight(legSec);
-        return { pos: cur, caught: false, hitDirtHop: false };
-      }
-      const overT = THREE.MathUtils.clamp((elapsedSec - legSec) / 0.82, 0, 1);
-      const easeOver = 1 - Math.pow(1 - overT, 1.8);
-      const rawBeyondX = passGoal.x + ux * 8.5 + px * (sideM * 0.45);
-      const rawBeyondZ = passGoal.z + uz * 8.5 + pz * (sideM * 0.45);
-      const clampedBeyond = clampFieldPositionToWalls(rawBeyondX, rawBeyondZ, currentStadiumSpec, 0.25);
-      const cur = new THREE.Vector3(
-        THREE.MathUtils.lerp(passGoal.x, clampedBeyond.x, easeOver),
-        Math.max(0.045, passGoal.y * (1 - Math.min(1, overT * 1.45)) + Math.abs(Math.sin(overT * Math.PI * 2.5)) * 0.22 * (1 - overT)),
-        THREE.MathUtils.lerp(passGoal.z, clampedBeyond.z, easeOver)
-      );
-      return { pos: cur, caught: false, hitDirtHop: Math.abs(overT - 0.68) < 0.05 };
+    const progressAt = (t: number) => {
+      const i = Math.min(progressTable.length - 1, Math.max(0, Math.round(t / 0.05)));
+      return (progressTable[i] / Math.max(0.1, progressTable[progressTable.length - 1])) * goalBases;
     };
 
-    let hopPuffSpawned = false;
-
-    // -------------------------------------------------------------
-    // インプレー物理イベント効果音（捕球・バウンド・フェンス）＆ 結果コール確定時刻
-    // -------------------------------------------------------------
-    const sfxWallHitSec =
-      sim.hitFenceWall || sim.clearedFenceHR || (isFoul && sim.firstImpactTimeSec > 0.45)
-        ? sim.firstImpactTimeSec
-        : Infinity;
-    const sfxTurfBounceSec =
-      !isHR && !isOutOutcome && !hasInfieldThrow && !sim.hitFenceWall && sim.firstImpactTimeSec > 0.25
-        ? sim.firstImpactTimeSec
-        : Infinity;
-    const sfxFielderCatchSec =
-      !isHR && !isFoul && !isFumbleError ? ballInterceptSec : Infinity;
-    const sfxRelayCatchSec =
-      hasInfieldThrow && isDoublePlay && pivotFielder
-        ? throwStartSec + dpLeg1FlightSec
-        : hasOutfieldReturnThrow && activeOutfieldRelay?.useRelay
-          ? outfieldThrowStartSec + ofLeg1FlightSec
-          : Infinity;
-    const sfxFinalThrowCatchSec =
-      hasInfieldThrow && !isWildThrowError
-        ? throwEndSec
-        : hasOutfieldReturnThrow && !ofHasWildEnd
-          ? outfieldThrowStartSec + outfieldThrowFlightSec
-          : Infinity;
-
-    let resolveCalloutSec: number;
-    if (isFoul) {
-      resolveCalloutSec = Math.min(sim.firstImpactTimeSec + 0.14, 2.05);
-    } else if (isHR) {
-      resolveCalloutSec = Math.max(1.55, sim.firstImpactTimeSec + 0.08);
-    } else if (isOutOutcome && !hasInfieldThrow) {
-      // フライ・ライナーアウト：野手がグラブで捕球した直後
-      resolveCalloutSec = ballInterceptSec + 0.16;
-    } else if (hasInfieldThrow && isOutOutcome) {
-      // ゴロ送球アウト・併殺打・犠打：一塁手のミットに送球が収まった直後
-      resolveCalloutSec = throwEndSec + 0.16;
-    } else if (hasInfieldThrow && !isOutOutcome) {
-      // 内野安打・悪送球エラー：打者走者が一塁を駆け抜けた／暴投が逸れた直後
-      resolveCalloutSec =
-        Math.max(firstBaseArrivalSec, isWildThrowError ? throwEndSec + 0.35 : throwEndSec) + 0.14;
-    } else if (isFumbleError) {
-      // 捕球ファンブル失策：ボールがグラブからこぼれ落ち、走者が一塁へ駆け込むタイミングで確定表示
-      resolveCalloutSec = Math.max(ballInterceptSec + 0.85, firstBaseArrivalSec * 0.88);
-    } else if (is2B || is3B) {
-      // 二塁打・三塁打：打球が外野を抜けて走者が二・三塁へ到達する瞬間
-      resolveCalloutSec = Math.max(ballInterceptSec + 0.35, sprintDurationSec - 0.35);
-    } else {
-      // クリーンヒット（単打）：打球が外野芝へ落ち、野手が処理に入る／一塁駆け抜け直前
-      resolveCalloutSec = Math.max(
-        sim.firstImpactTimeSec + 0.32,
-        Math.min(ballInterceptSec + 0.22, firstBaseArrivalSec * 0.90)
-      );
+    function reportProgress(t: number, active: boolean) {
+      if (!onRunProgress) return;
+      const decided = t >= resolveSec;
+      let batterState: LiveRunProgress['batterState'] = 'RUNNING';
+      if (isFoul) batterState = 'FOUL_RETURN';
+      else if (decided || !active) batterState = batterMove.out ? 'OUT' : 'SAFE';
+      onRunProgress({
+        active,
+        batterBaseProgress: !active || steal ? 0 : isFoul ? Math.max(0, 0.2 * (1 - t / 1.6)) : progressAt(runnerClock(t)),
+        batterState,
+        playProgress: Math.min(1, t / actionSec),
+        elapsedSec: Math.min(t, actionSec),
+        firstBaseArrivalSec,
+        inPlayOutcome: inPlay,
+        ballResult: outcome.ballResult,
+        crucialCameraActive: active && crucialNow,
+      });
     }
 
-    let firedWallSfx = false;
-    let firedBounceSfx = false;
-    let firedFielderCatchSfx = false;
-    let firedRelayCatchSfx = false;
-    let firedFinalThrowSfx = false;
-    let firedPlayResolved = false;
+    let resolved = false;
+    function loop(now: number) {
+      const t = Math.max(0, ((now - startTime) / 1000) * playbackSpeed);
+      const first = prevSec === 0 && !handover;
+      const dt = first ? 0 : Math.max(0, Math.min(0.1, t - prevSec));
+      prevSec = Math.max(t, 1e-6);
 
-    function fireScheduledInPlayEvents(curSimSec: number) {
-      if (!firedWallSfx && curSimSec >= sfxWallHitSec) {
-        firedWallSfx = true;
-        sfx.playFenceOrBounce(true);
+      if (!wideOn && t >= cutSec) enterWide();
+      updateBallAt(t);
+      updateRunnersAt(t, dt);
+      updateFieldersAt(t, dt);
+      updateDirtPuffs(now);
+      updateCameraAt(t, dt);
+      updateTracers(t);
+
+      for (const s of sounds) if (!s.done && t >= s.at) { s.done = true; s.play(); }
+      for (const c of calls) {
+        if (c.done || t < c.at) continue;
+        c.done = true;
+        umpires[c.who]?.userData.setPose?.(c.pose);
       }
-      if (!firedBounceSfx && curSimSec >= sfxTurfBounceSec) {
-        firedBounceSfx = true;
-        sfx.playFenceOrBounce(false);
-      }
-      if (!firedFielderCatchSfx && curSimSec >= sfxFielderCatchSec) {
-        firedFielderCatchSfx = true;
-        sfx.playFielderGlove(isGroundCatch);
-      }
-      if (!firedRelayCatchSfx && curSimSec >= sfxRelayCatchSec) {
-        firedRelayCatchSfx = true;
-        sfx.playFielderGlove(false);
-      }
-      if (!firedFinalThrowSfx && curSimSec >= sfxFinalThrowCatchSec) {
-        firedFinalThrowSfx = true;
-        sfx.playFielderGlove(false);
-      }
-      if (!firedPlayResolved && curSimSec >= resolveCalloutSec) {
-        firedPlayResolved = true;
+      if (!resolved && t >= resolveSec) {
+        resolved = true;
         onPlayResolved?.(outcome);
       }
+      reportProgress(t, t < totalSec);
+
+      if (t < totalSec) {
+        currentTweenId = requestAnimationFrame(loop);
+        return;
+      }
+      currentTweenId = null;
+      setCameraMode('PITCH_VIEW');
+      resetPlaySceneState();
+      onComplete?.({ usedCrucialCamera: useCrucialCam });
     }
+    if (handover) loop(performance.now());
+    else currentTweenId = requestAnimationFrame(loop);
+  }
 
-    function battedLoop(now: number) {
-      const realElapsedMs = now - startTime;
-      const simSec = (realElapsedMs / 1000) * playbackSpeed;
-      const dtSim = Math.max(0, simSec - prevSimSec);
-      prevSimSec = simSec;
-
-      const totalProgress = Math.min(1.0, simSec / totalActionSec);
-
-      // 1. ボール物理軌道の更新（フェーズ1：打球飛行＆バウンド／フェーズ2：送球物理放物線）
-      if (simSec <= ballInterceptSec) {
-        ball.visible = true;
-        ballGroundShadow.visible = true;
-        ball.scale.setScalar(3.5);
-        const s = sampleBattedBallAtTime(sim, simSec);
-        ball.position.set(s.x, s.y, s.z);
-        ballGroundShadow.position.set(s.x, 0.035, s.z);
-        const shadowScale = THREE.MathUtils.clamp(1.0 - (s.y / (sim.apexHeightM + 2)) * 0.45, 0.5, 1.2);
-        ballGroundShadow.scale.set(shadowScale, shadowScale, shadowScale);
-      } else if (hasInfieldThrow && is1BUnassisted) {
-        ball.visible = false;
-        ballGroundShadow.visible = false;
-      } else if (hasInfieldThrow && simSec < throwStartSec) {
-        // 捕球野手のグラブ・右手に収まっている握り替え期間（FielderRig.handBall が表示）
-        ball.visible = false;
-        ballGroundShadow.visible = false;
-      } else if (hasInfieldThrow && simSec >= throwStartSec) {
-        const throwElapsed = simSec - throwStartSec;
-        if (isDoublePlay && pivotFielder) {
-          const relayCatchElapsed = dpLeg1FlightSec;
-          const relayReleaseElapsed = dpLeg1FlightSec + dpRelayTurnSec;
-          if (throwElapsed < relayCatchElapsed) {
-            const p1 = THREE.MathUtils.clamp(throwElapsed / Math.max(0.1, dpLeg1FlightSec), 0, 1);
-            const curThrow = new THREE.Vector3().lerpVectors(throwStartPos, secondBaseCatchPos, p1);
-            curThrow.y += Math.sin(p1 * Math.PI) * calcGravityArcHeight(dpLeg1FlightSec);
-            ball.visible = true;
-            ballGroundShadow.visible = true;
-            ball.scale.setScalar(2.4);
-            ball.position.copy(curThrow);
-            ballGroundShadow.position.set(curThrow.x, 0.035, curThrow.z);
-            ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-            if (throwTracerPoints.length === 0) throwTracerPoints.push(throwStartPos.clone());
-            if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(curThrow) > 0.25) {
-              throwTracerPoints.push(curThrow.clone());
-            }
-          } else if (throwElapsed < relayReleaseElapsed) {
-            // 二塁ベース上での中継ターン握り替え中（二塁手ボーンの handBall が表示）
-            ball.visible = false;
-            ballGroundShadow.visible = false;
-            throwTracerPoints.length = 0;
-          } else {
-            const leg2Elapsed = throwElapsed - relayReleaseElapsed;
-            const sc2 = evalScatteredThrowPos(
-              secondBaseCatchPos,
-              firstBaseCatchPos,
-              dpLeg2FlightSec,
-              leg2Elapsed,
-              throwScatter
-            );
-            if (sc2.hitDirtHop && !hopPuffSpawned) {
-              hopPuffSpawned = true;
-              spawnDirtPuff(sc2.pos.x, sc2.pos.z, now, 1.25);
-            }
-            ball.visible = !sc2.caught;
-            ballGroundShadow.visible = !sc2.caught;
-            ball.scale.setScalar(2.4);
-            ball.position.copy(sc2.pos);
-            ballGroundShadow.position.set(sc2.pos.x, 0.035, sc2.pos.z);
-            ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-            if (throwTracerPoints.length === 0) throwTracerPoints.push(secondBaseCatchPos.clone());
-            if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(sc2.pos) > 0.25) {
-              throwTracerPoints.push(sc2.pos.clone());
-            }
-          }
-        } else {
-          const sc1 = evalScatteredThrowPos(
-            throwStartPos,
-            firstBaseCatchPos,
-            throwFlightSec,
-            throwElapsed,
-            throwScatter
-          );
-          if (sc1.hitDirtHop && !hopPuffSpawned) {
-            hopPuffSpawned = true;
-            spawnDirtPuff(sc1.pos.x, sc1.pos.z, now, 1.25);
-          }
-
-          ball.visible = !sc1.caught;
-          ballGroundShadow.visible = !sc1.caught;
-          ball.scale.setScalar(2.4);
-          ball.position.copy(sc1.pos);
-          ballGroundShadow.position.set(sc1.pos.x, 0.035, sc1.pos.z);
-          ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-
-          if (throwTracerPoints.length === 0) {
-            throwTracerPoints.push(throwStartPos.clone());
-          }
-          if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(sc1.pos) > 0.25) {
-            throwTracerPoints.push(sc1.pos.clone());
-          }
-        }
-      } else if (hasOutfieldReturnThrow && simSec < outfieldThrowStartSec) {
-        // 外野手が打球を拾い上げて返球体制へ移る握り替え期間
-        ball.visible = false;
-        ballGroundShadow.visible = false;
-      } else if (hasOutfieldReturnThrow && simSec >= outfieldThrowStartSec && activeOutfieldRelay) {
-        const retElapsed = simSec - outfieldThrowStartSec;
-        if (activeOutfieldRelay.useRelay) {
-          // ■ 2段階中継プレー（1投目: 外野手 → 中継マン SS/2B ／ ターン ／ 2投目: 中継マン → 2B/3Bベース）
-          const relayCatchElapsed = ofLeg1FlightSec;
-          const relayReleaseElapsed = ofLeg1FlightSec + ofRelayTurnSec;
-          if (retElapsed < relayCatchElapsed) {
-            const scLeg1 = evalScatteredThrowPos(
-              throwStartPos,
-              relayCatchBasePos,
-              ofLeg1FlightSec,
-              retElapsed,
-              { ...activeOutfieldRelay.leg1Scatter, isWildError: false }
-            );
-            if (scLeg1.hitDirtHop && !hopPuffSpawned) {
-              hopPuffSpawned = true;
-              spawnDirtPuff(scLeg1.pos.x, scLeg1.pos.z, now, 1.15);
-            }
-            ball.visible = true;
-            ballGroundShadow.visible = true;
-            ball.scale.setScalar(2.4);
-            ball.position.copy(scLeg1.pos);
-            ballGroundShadow.position.set(scLeg1.pos.x, 0.035, scLeg1.pos.z);
-            ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-            if (throwTracerPoints.length === 0) throwTracerPoints.push(throwStartPos.clone());
-            if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(scLeg1.pos) > 0.25) {
-              throwTracerPoints.push(scLeg1.pos.clone());
-            }
-          } else if (retElapsed < relayReleaseElapsed) {
-            // 中継マンがボールを握り替えて素早くターン中（FielderRig.handBall が表示）
-            ball.visible = false;
-            ballGroundShadow.visible = false;
-            throwTracerPoints.length = 0;
-            hopPuffSpawned = false;
-          } else {
-            const leg2Elapsed = retElapsed - relayReleaseElapsed;
-            const scLeg2 = evalScatteredThrowPos(
-              relayActualCatchPos,
-              outfieldReturnTargetPos,
-              ofLeg2FlightSec,
-              leg2Elapsed,
-              activeOutfieldRelay.leg2Scatter
-            );
-            if (scLeg2.hitDirtHop && !hopPuffSpawned) {
-              hopPuffSpawned = true;
-              spawnDirtPuff(scLeg2.pos.x, scLeg2.pos.z, now, 1.25);
-            }
-            ball.visible = !scLeg2.caught;
-            ballGroundShadow.visible = !scLeg2.caught;
-            ball.scale.setScalar(2.4);
-            ball.position.copy(scLeg2.pos);
-            ballGroundShadow.position.set(scLeg2.pos.x, 0.035, scLeg2.pos.z);
-            ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-            if (throwTracerPoints.length === 0) throwTracerPoints.push(relayActualCatchPos.clone());
-            if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(scLeg2.pos) > 0.25) {
-              throwTracerPoints.push(scLeg2.pos.clone());
-            }
-          }
-        } else {
-          // 浅い外野ヒット等での1段階返球（肩の限界を超える場合はワンバウンドで届く）
-          const scDirect = evalScatteredThrowPos(
-            throwStartPos,
-            outfieldReturnTargetPos,
-            ofLeg1FlightSec,
-            retElapsed,
-            activeOutfieldRelay.leg1Scatter
-          );
-          if (scDirect.hitDirtHop && !hopPuffSpawned) {
-            hopPuffSpawned = true;
-            spawnDirtPuff(scDirect.pos.x, scDirect.pos.z, now, 1.25);
-          }
-          ball.visible = !scDirect.caught;
-          ballGroundShadow.visible = !scDirect.caught;
-          ball.scale.setScalar(2.4);
-          ball.position.copy(scDirect.pos);
-          ballGroundShadow.position.set(scDirect.pos.x, 0.035, scDirect.pos.z);
-          ballGroundShadow.scale.set(0.65, 0.65, 0.65);
-
-          if (throwTracerPoints.length === 0) {
-            throwTracerPoints.push(throwStartPos.clone());
-          }
-          if (throwTracerPoints[throwTracerPoints.length - 1].distanceTo(scDirect.pos) > 0.25) {
-            throwTracerPoints.push(scDirect.pos.clone());
-          }
-        }
-      } else if (isFumbleError && !isFoul) {
-        // ファンブル・落球エラー：野手のグラブからこぼれて足元 1.8m 脇へ転がる
-        const bobbleP = Math.min(1.0, (simSec - ballInterceptSec) / 0.9);
-        const easeBobble = 1 - Math.pow(1 - bobbleP, 2);
-        ball.visible = true;
-        ballGroundShadow.visible = true;
-        ball.scale.setScalar(2.6);
-        const bx = interceptPos.x + (interceptPos.x >= 0 ? 1.6 : -1.6) * easeBobble;
-        const bz = interceptPos.z + 1.3 * easeBobble;
-        ball.position.set(bx, 0.045, bz);
-        ballGroundShadow.position.set(bx, 0.035, bz);
-        ballGroundShadow.scale.set(0.7, 0.7, 0.7);
-      } else if (isOutOutcome && !isFoul) {
-        // フライ・ライナー捕球完了後はグラブ内に収納
-        ball.visible = false;
-        ballGroundShadow.visible = false;
-      }
-
-      // 現在速度に比例したダイナミック・トレーサー尾（高速＝長、減速・停止＝短〜消滅）
-      updateDynamicTracers(simSec);
-
-      // 2. ドロップバット落下アニメーション（打撃直後 0.40秒で地面へ転がる）
-      const batT = Math.min(1.0, simSec / 0.40);
-      const easeBat = 1 - Math.pow(1 - batT, 2);
-      droppedBatGroup.position.lerpVectors(batDropStart, batDropEnd, easeBat);
-      droppedBatGroup.position.y += Math.sin(batT * Math.PI) * 0.38;
-      droppedBatGroup.rotation.x = easeBat * (Math.PI * 0.5);
-      droppedBatGroup.rotation.z = easeBat * (isLeftyBatter ? -1.1 : 1.1);
-      droppedBatGroup.rotation.y = easeBat * 2.4;
-
-      // 3. 打者走者のリアル速度スプリント更新
-      const clampedRunSec = Math.min(simSec, sprintDurationSec);
-      const kin = evaluateSprintKinematics(clampedRunSec, scaledProfile);
-      const curDistOnPoly = Math.min(polyTotalLen, kin.distance * polyDistScale);
-
-      const { pos: runnerPos, dir: runnerDir } = evalPolylineByDist(runnerWaypoints, curDistOnPoly);
-      batter.group.position.copy(runnerPos);
-      batter.group.rotation.y = Math.atan2(runnerDir.x, runnerDir.z);
-
-      const postFinishSec = Math.max(0, simSec - sprintDurationSec);
-      const decelFactor = isFoul
-        ? Math.max(0, 1 - Math.max(0, simSec - 1.15) / 0.55)
-        : Math.max(0, 1 - postFinishSec / 0.58);
-      const curVel = kin.velocity * decelFactor;
-      const cadenceRadPerSec = calcHumanRunCadenceRadPerSec(curVel);
-      runCycleAccumRad += cadenceRadPerSec * dtSim;
-
-      const accelLean = curVel > 0.4 && clampedRunSec < 1.1 ? 0.33 : 0.26;
-      const baseLean = isHR ? 0.16 : accelLean;
-      const lean = 0.04 + (baseLean - 0.04) * decelFactor;
-      const stride = Math.min(1.06, (0.18 + (curVel / 8.4) * 0.86) * decelFactor);
-
-      batter.setRunCycle(runCycleAccumRad, lean, stride);
-      if (curVel > 1.8 && now - lastPuffTime >= 115 / playbackSpeed) {
-        lastPuffTime = now;
-        spawnDirtPuff(runnerPos.x, runnerPos.z, now, 1.0);
-      }
-      updateDirtPuffs(now);
-
-      // 4. 全守備野手（9ポジション）の打球反応・加速・走力物理移動 ＆ 3Dボーンモーション更新
-      updateAllFieldersAtTime(simSec, dtSim);
-
-      // 4.5. 出塁済みランナー（一・二・三塁）のインプレー進塁アニメーション
-      const basePathNodes = [
-        new THREE.Vector3(0, 0.02, 0),
-        b1Spot,
-        b2Spot,
-        b3Spot,
-        new THREE.Vector3(0, 0.02, -0.35),
-      ];
-      const evalBaseTrack = (basePosVal: number): { pos: THREE.Vector3; dir: THREE.Vector3 } => {
-        const clamped = Math.max(0, Math.min(4, basePosVal));
-        const idx = Math.min(3, Math.floor(clamped));
-        const frac = clamped - idx;
-        const a = basePathNodes[idx];
-        const b = basePathNodes[idx + 1];
-        const pos = new THREE.Vector3().lerpVectors(a, b, frac);
-        const dir = new THREE.Vector3().subVectors(b, a).normalize();
-        return { pos, dir };
-      };
-      const baseAdvanceCount = isHR
-        ? 4
-        : is3B
-          ? 3
-          : is2B
-            ? 2
-            : !isFoul && !isOutOutcome
-              ? 1
-              : 0;
-      for (const key of ['b1', 'b2', 'b3'] as const) {
-        if (!currentBaseRunners[key]) continue;
-        const r = baseRunners[key];
-        const lead = BASE_RUNNER_LEADS[key];
-        const sb = lead.startBase;
-        if (baseAdvanceCount > 0) {
-          const targetBase = Math.min(4, sb + baseAdvanceCount);
-          const distBases = targetBase - sb;
-          const runDur = Math.max(1.8, distBases * 3.15);
-          const u = Math.min(1, Math.max(0, (simSec - 0.12) / runDur));
-          const ease = u < 0.15 ? (u / 0.15) * 0.12 : 0.12 + ((u - 0.15) / 0.85) * 0.88;
-          const curBaseVal = sb + distBases * ease;
-          const { pos, dir } = evalBaseTrack(curBaseVal);
-          r.group.position.copy(pos);
-          r.group.rotation.y = Math.atan2(dir.x, dir.z);
-          if (curBaseVal >= 3.98 && targetBase >= 4) {
-            r.group.visible = false; // 本塁生還済み
-          } else {
-            r.group.visible = true;
-            const runningNow = u < 0.99;
-            r.setMotion({
-              mode: runningNow ? 'SPRINT' : 'READY',
-              cycleRad: runCycleAccumRad * 0.96 + sb * 1.4,
-              speedMps: runningNow ? 7.4 : 0,
-              dtSec: dtSim,
-            });
-          }
-        } else {
-          // ファウル・アウト時：少し二次リードを取って戻る
-          const leadOffset = Math.sin(Math.min(Math.PI, simSec * 1.5)) * 0.16;
-          const { pos, dir } = evalBaseTrack(sb + leadOffset);
-          r.group.position.copy(pos);
-          r.group.rotation.y = Math.atan2(dir.x, dir.z);
-          r.group.visible = true;
-          r.setMotion({
-            mode: leadOffset > 0.03 ? 'SPRINT' : 'READY',
-            cycleRad: runCycleAccumRad * 0.7 + sb,
-            speedMps: leadOffset > 0.03 ? 3.2 : 0,
-            dtSec: dtSim,
-          });
-        }
-      }
-
-      // 5. TV中継ダイナミックカメラワーク（パン・望遠ズーム・カット割）＆ 右下ダイアモンド更新
-      const crucialCamActiveNow = updateInPlayCameraAtTime(simSec, dtSim);
-      fireScheduledInPlayEvents(simSec);
-
-      const firstReached = simSec >= firstBaseArrivalSec;
-      const playOutcomeDecided =
-        totalProgress >= 0.96 || (hasInfieldThrow && simSec >= throwEndSec) || (firstReached && !hasInfieldThrow);
-
-      if (onRunProgress) {
-        let batterBaseProgress = 0;
-        let batterState: LiveRunProgress['batterState'] = 'RUNNING';
-        if (isFoul) {
-          const foulP = Math.min(1.0, simSec / 1.6);
-          batterBaseProgress = Math.max(0, 0.24 * (1 - Math.max(0, foulP - 0.5) * 2));
-          batterState = 'FOUL_RETURN';
-        } else if (isHR) {
-          batterBaseProgress = Math.min(4.0, (clampedRunSec / sprintDurationSec) * 4.0);
-          batterState = playOutcomeDecided ? 'SAFE' : 'RUNNING';
-        } else if (is3B) {
-          batterBaseProgress = Math.min(3.0, (curDistOnPoly / Math.max(1, polyTotalLen)) * 3.0);
-          batterState = playOutcomeDecided ? 'SAFE' : 'RUNNING';
-        } else if (is2B) {
-          batterBaseProgress = Math.min(2.0, (curDistOnPoly / Math.max(1, polyTotalLen)) * 2.0);
-          batterState = playOutcomeDecided ? 'SAFE' : 'RUNNING';
-        } else {
-          batterBaseProgress = Math.min(1.0, firstBasePolyDist > 0 ? curDistOnPoly / firstBasePolyDist : totalProgress);
-          if (playOutcomeDecided) {
-            batterState = isOutOutcome ? 'OUT' : 'SAFE';
-          }
-        }
-        onRunProgress({
-          active: true,
-          batterBaseProgress,
-          batterState,
-          playProgress: totalProgress,
-          elapsedSec: simSec,
-          firstBaseArrivalSec,
-          inPlayOutcome: inPlay,
-          ballResult: outcome.ballResult,
-          crucialCameraActive: crucialCamActiveNow,
-        });
-      }
-
-      if (simSec < totalActionSec) {
-        currentTweenId = requestAnimationFrame(battedLoop);
-      } else {
-        if (hasInfieldThrow && throwTracerPoints.length >= 1) {
-          throwTracerPoints.push(firstBaseCatchPos.clone());
-        }
-        fireScheduledInPlayEvents(totalActionSec + 10);
-        if (!firedPlayResolved) {
-          firedPlayResolved = true;
-          onPlayResolved?.(outcome);
-        }
-
-        // 打撃結果確定後、コールアウト演出と余韻を見せるため約2.15秒間（2150ms / playbackSpeed）打球画面を保持
-        const settleHoldMs = 2150 / playbackSpeed;
-        const holdStart = performance.now();
-        let prevHoldSimSec = 0;
-        const holdDecelPos = runnerPos.clone();
-        const settleBackTarget =
-          sprintGoal === 'FIRST' && !isOutOutcome ? b1Spot.clone() : holdDecelPos.clone();
-
-        function settleLoop(tNow: number) {
-          const hElapsed = tNow - holdStart;
-          if (hElapsed >= settleHoldMs) {
-            currentTweenId = null;
-            setCameraMode('PITCH_VIEW');
-            resetPlaySceneState();
-            onRunProgress?.({
-              active: false,
-              batterBaseProgress: 0,
-              batterState: isOutOutcome ? 'OUT' : isFoul ? 'FOUL_RETURN' : 'SAFE',
-              playProgress: 1.0,
-              elapsedSec: totalActionSec,
-              firstBaseArrivalSec,
-              inPlayOutcome: inPlay,
-              ballResult: outcome.ballResult,
-              crucialCameraActive: false,
-            });
-            if (onComplete) onComplete({ usedCrucialCamera: useCrucialCam });
-            return;
-          }
-
-          updateDirtPuffs(tNow);
-          const hSec = (hElapsed / 1000) * playbackSpeed;
-          const hDtSim = Math.max(0, hSec - prevHoldSimSec);
-          prevHoldSimSec = hSec;
-
-          updateDynamicTracers(totalActionSec + hSec);
-          updateAllFieldersAtTime(totalActionSec + hSec, hDtSim);
-
-          const retDist = holdDecelPos.distanceTo(settleBackTarget);
-          if (sprintGoal === 'FIRST' && !isOutOutcome && retDist > 0.2 && hSec < 1.35) {
-            const retT = hSec / 1.35;
-            const easeRet = retT < 0.5 ? 2 * retT * retT : 1 - Math.pow(-2 * retT + 2, 2) / 2;
-            batter.group.position.lerpVectors(holdDecelPos, settleBackTarget, easeRet);
-            const backDir = new THREE.Vector3().subVectors(settleBackTarget, holdDecelPos);
-            if (backDir.lengthSq() > 0.01) {
-              const targetRot = Math.atan2(backDir.x, backDir.z);
-              const curY = batter.group.rotation.y;
-              const dY = Math.atan2(Math.sin(targetRot - curY), Math.cos(targetRot - curY));
-              batter.group.rotation.y = curY + dY * Math.min(1.0, hDtSim * 7.5);
-            }
-            const jogFactor = Math.sin(retT * Math.PI);
-            const jogVel = (retDist / 1.35) * 1.4 * jogFactor;
-            runCycleAccumRad += calcHumanRunCadenceRadPerSec(jogVel) * hDtSim;
-            batter.setRunCycle(runCycleAccumRad, 0.05 + 0.07 * jogFactor, 0.36 * jogFactor);
-          } else {
-            batter.setRunCycle(runCycleAccumRad, 0.04, 0.0);
-          }
-
-          updateInPlayCameraAtTime(totalActionSec + hSec, hDtSim);
-
-          currentTweenId = requestAnimationFrame(settleLoop);
-        }
-
-        currentTweenId = requestAnimationFrame(settleLoop);
-      }
-    }
-    currentTweenId = requestAnimationFrame(battedLoop);
+  function playStealAnimation(
+    outcome: PitchOutcome,
+    onComplete?: () => void,
+    onRunProgress?: (state: LiveRunProgress) => void,
+    playOpts?: PitchAnimationOptions,
+    handover?: ImpactHandover,
+  ) {
+    runBattedBallSequence({
+      // 打球は無いので、時刻だけを使う空の弾道を渡す
+      sim: simulateBattedBall({
+        exitVelocityKmh: 40, launchAngleDeg: 0, sprayAngleDeg: 0, stadium: currentStadiumSpec, startPos: { x: 0, y: 0.9, z: 0.2 },
+      }),
+      outcome,
+      runParams: currentBatterRunParams,
+      sprintGoal: 'FIRST',
+      hasInfieldThrow: false,
+      isDoublePlay: false,
+      isOutOutcome: false,
+      nearestFielder: null,
+      primaryFielderRoleOverride: 'C',
+      ballInterceptSec: 0.03,
+      interceptPos: new THREE.Vector3(0.05, 0.9, 1.0),
+      handover,
+      onComplete: () => onComplete?.(),
+      onRunProgress,
+      onPlayResolved: playOpts?.onPlayResolved,
+    });
   }
 
   function findNearestFielderForPos(pos: THREE.Vector3, infieldOnly: boolean): FielderEntity | null {
@@ -4735,7 +4714,8 @@ export function initMatch3D(
     outcome: PitchOutcome,
     onComplete?: () => void,
     onRunProgress?: (state: LiveRunProgress) => void,
-    playOpts?: PitchAnimationOptions
+    playOpts?: PitchAnimationOptions,
+    handover?: ImpactHandover
   ) {
     const trk = outcome.tracking;
     const isFoul = outcome.ballResult === 'FOUL';
@@ -4796,6 +4776,7 @@ export function initMatch3D(
         divePos: trk.divePos,
         ballInterceptSec: trk.interceptTimeSec,
         interceptPos,
+        handover,
         onComplete: () => {
           if (onComplete) onComplete();
         },
@@ -4837,6 +4818,7 @@ export function initMatch3D(
         nearestFielder,
         ballInterceptSec: sim.totalSimTimeSec,
         interceptPos,
+        handover,
         onComplete: () => {
           if (onComplete) onComplete();
         },
@@ -4947,6 +4929,7 @@ export function initMatch3D(
       divePos: phys.divePos,
       ballInterceptSec: phys.interceptTimeSec,
       interceptPos,
+      handover,
       onComplete: () => {
         if (onComplete) onComplete();
       },
@@ -5185,6 +5168,7 @@ export function initMatch3D(
     const w = host.clientWidth || 1376;
     const h = host.clientHeight || 768;
     camera.aspect = w / h;
+    if (currentInPlayCameraStyle === 'SPECTATOR' && isGameViewMode()) setCameraMode(currentCameraMode);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   }
@@ -5211,7 +5195,7 @@ export function initMatch3D(
     dirtPuffGeo.dispose();
     for (const p of dirtPuffs) p.mat.dispose();
     fielderAssetPool.dispose();
-    baseRunnerAssetPool.dispose();
+    for (const r of Object.values(baseRunners)) r.dispose();
     pitcher.dispose();
     batter.dispose();
     renderer.dispose();
@@ -5259,10 +5243,9 @@ export function initMatch3D(
     playRunnerFormPreview,
     setRealisticPitchEasing,
     isRealisticPitchEasing: () => isRealisticPitchEasingActive,
-    setBroadcastCameraEnabled,
-    isBroadcastCameraEnabled: () => isBroadcastCameraActive,
-    setInPlayCameraStyle,
-    getInPlayCameraStyle: () => currentInPlayCameraStyle,
+    refreshCameraView,
+    playBatterIntro,
+    isBatterIntroActive: () => introSec !== null,
     dispose,
     resize,
   };

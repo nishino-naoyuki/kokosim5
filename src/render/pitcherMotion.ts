@@ -39,6 +39,10 @@ interface Key {
   stride: LegKey;
   /** 1 = 両手がグラブの中で合わさっている */
   together: number;
+  /** 胸の張り（m、正 = 胸を前へ突き出す、負 = 背中を丸める） */
+  arch: number;
+  /** あごの引き（度） */
+  chin: number;
 }
 
 export interface PitcherPose {
@@ -55,6 +59,11 @@ export interface PitcherPose {
   strideHipQ: THREE.Quaternion;
   strideKnee: number;
   strideAnkleQ: THREE.Quaternion;
+  /** 肩関節の位置（胸の座標系）。腕を伸ばす方向へ肩甲骨ごと動く */
+  ballShoulderPos: THREE.Vector3;
+  gloveShoulderPos: THREE.Vector3;
+  arch: number;
+  chin: number;
   hasBall: boolean;
 }
 
@@ -68,6 +77,37 @@ const HIP: V3 = [0.084, -0.04, 0];
 /** 足首から見た母指球 */
 const BALL_OF_FOOT = new THREE.Vector3(0, -0.053, 0.11);
 const RELEASE_PHASE = 0.68;
+
+/**
+ * 位相と実時間(ms)の対応。動画のコマから取った間合い：
+ * 足上げ頂点→リリース 約0.75秒、着地→リリース 約0.13秒、リリース→軸足が上がり切る 約0.35秒、立ち直り 約1.2秒。
+ */
+const PHASE_MS: [number, number][] = [
+  [0, 0], [0.08, 190], [0.16, 420], [0.24, 680], [0.32, 900], [0.38, 1050], [0.45, 1190], [0.52, 1312],
+  [0.58, 1370], [0.63, 1410], [0.68, 1445], [0.74, 1490], [0.8, 1565], [0.88, 1790], [0.945, 2160], [1, 2560],
+];
+export const PITCH_RELEASE_MS = 1445;
+export const PITCH_TOTAL_MS = 2560;
+
+function remap(x: number, from: 0 | 1): number {
+  const to = from === 0 ? 1 : 0;
+  let i = 0;
+  while (i < PHASE_MS.length - 2 && x > PHASE_MS[i + 1][from]) i++;
+  const a = PHASE_MS[i];
+  const b = PHASE_MS[i + 1];
+  const k = Math.max(0, Math.min(1, (x - a[from]) / (b[from] - a[from])));
+  return a[to] + (b[to] - a[to]) * k;
+}
+
+/** 位相 → 投球開始からの経過時間(ms) */
+export function pitcherMsAtPhase(phase: number): number {
+  return remap(phase, 0);
+}
+
+/** 投球開始からの経過時間(ms) → 位相 */
+export function pitcherPhaseAtMs(ms: number): number {
+  return remap(ms, 1);
+}
 
 // ---------------------------------------------------------------------------
 // キーポーズ
@@ -86,158 +126,173 @@ function baseKeys(): Key[] {
       pivot: { ball: [0.1, 0, 0.0], toe: 90, heel: 0 },
       stride: { ball: [0.1, 0, 0.3], toe: 82, heel: 0 },
       together: 1,
+      arch: 0, chin: 0,
     },
     {
       // 軸足に乗る
       t: 0.08,
-      pelvis: [0.0, 0.982, 0.07], hipYaw: 90, hipUp: [0.02, 1, -0.02],
+      pelvis: [0.0, 0.965, 0.045], hipYaw: 91, hipUp: [0.02, 1, -0.02],
       chestYaw: 88, chestUp: [0.05, 1, 0],
       ballArm: ['p', [0.0, 0.19, 0.25], [1, -1, -0.2]],
       gloveArm: ['p', [-0.03, 0.19, 0.27], [-1, -1, -0.2]],
       pivot: { ball: [0.1, 0, 0.0], toe: 90, heel: 0 },
       stride: { ball: [0.12, 0.05, 0.25], toe: 84, heel: 30 },
       together: 1,
+      arch: 0, chin: 2,
     },
     {
       t: 0.16,
-      pelvis: [-0.01, 0.98, 0.04], hipYaw: 96, hipUp: [-0.02, 1, -0.02],
+      pelvis: [-0.01, 0.978, 0.035], hipYaw: 97, hipUp: [-0.02, 1, -0.02],
       chestYaw: 93, chestUp: [0.03, 1, -0.01],
       ballArm: ['p', [0.0, 0.23, 0.25], [1, -1, -0.2]],
       gloveArm: ['p', [-0.03, 0.23, 0.27], [-1, -1, -0.2]],
       pivot: { ball: [0.1, 0, 0.0], toe: 90, heel: 0 },
       stride: { ball: [0.33, 0.3, 0.2], toe: 88, heel: 35, knee: [1, 0.3, 0] },
       together: 1,
+      arch: -0.008, chin: 2,
     },
     {
       // 足上げの頂点：膝は腰より高く、骨盤は少し後ろへひねる
       t: 0.24,
-      pelvis: [-0.02, 0.975, 0.035], hipYaw: 104, hipUp: [-0.08, 1, -0.02],
-      chestYaw: 99, chestUp: [0.03, 1, -0.02],
+      pelvis: [-0.03, 0.972, 0.06], hipYaw: 108, hipUp: [-0.1, 1, -0.03],
+      chestYaw: 104, chestUp: [0.04, 1, -0.02],
       ballArm: ['p', [0.0, 0.26, 0.24], [1, -1, -0.2]],
       gloveArm: ['p', [-0.03, 0.26, 0.26], [-1, -1, -0.2]],
       pivot: { ball: [0.1, 0, 0.0], toe: 90, heel: 0 },
-      stride: { ball: [0.42, 0.55, 0.12], toe: 96, heel: 30, knee: [1, 0.5, 0] },
+      stride: { ball: [0.42, 0.62, 0.1], toe: 98, heel: 30, knee: [1, 0.5, 0] },
       together: 1,
+      arch: -0.012, chin: 2,
     },
     {
       // 足を下ろしながら尻から本塁へ、両手が割れ始める
       t: 0.32,
-      pelvis: [-0.05, 0.89, 0.13], hipYaw: 100, hipUp: [-0.02, 1, -0.08],
-      chestYaw: 97, chestUp: [0.1, 1, -0.07],
+      pelvis: [-0.06, 0.875, 0.17], hipYaw: 104, hipUp: [0, 1, -0.12],
+      chestYaw: 104, chestUp: [0.14, 1, -0.12],
       ballArm: ['c', [0.25, -0.95, 0.18], [0.1, -0.85, 0.5]],
       gloveArm: ['c', [-0.5, -0.75, 0.4], [-0.1, 0.25, 0.95]],
       pivot: { ball: [0.1, 0, 0.0], toe: 90, heel: 0 },
       stride: { ball: [0.36, 0.2, 0.42], toe: 90, heel: 5, knee: [1, 0.2, 0.2] },
       together: 0.2,
+      arch: 0, chin: 0,
     },
     {
       // 軸足の膝を折って沈み、踏み出し足は低く前へ。球は腰の後ろ
       t: 0.38,
-      pelvis: [-0.06, 0.79, 0.36], hipYaw: 92, hipUp: [0.05, 1, -0.1],
-      chestYaw: 95, chestUp: [0.14, 1, -0.1],
-      ballArm: ['c', [0.62, -0.76, -0.12], [0.55, -0.8, -0.05]],
+      pelvis: [-0.07, 0.765, 0.38], hipYaw: 94, hipUp: [0.08, 1, -0.14],
+      chestYaw: 102, chestUp: [0.18, 1, -0.18],
+      ballArm: ['c', [0.7, -0.7, -0.15], [0.68, -0.72, -0.12]],
       gloveArm: ['c', [-0.85, -0.3, 0.42], [-0.6, 0.3, 0.75]],
       pivot: { ball: [0.1, 0, 0.0], toe: 88, heel: 0 },
       stride: { ball: [0.24, 0.12, 0.88], toe: 74, heel: -5, knee: [0.9, 0.3, 0.4] },
       together: 0,
+      arch: 0.01, chin: 0,
     },
     {
       // 肘から上がる
       t: 0.45,
-      pelvis: [-0.04, 0.7, 0.62], hipYaw: 74, hipUp: [0.05, 1, -0.08],
-      chestYaw: 90, chestUp: [0.1, 1, -0.1],
-      ballArm: ['c', [0.95, -0.15, -0.25], [0.75, -0.62, -0.15]],
+      pelvis: [-0.05, 0.675, 0.65], hipYaw: 74, hipUp: [0.05, 1, -0.1],
+      chestYaw: 98, chestUp: [0.12, 1, -0.18],
+      ballArm: ['c', [0.96, -0.02, -0.28], [0.9, -0.12, -0.42]],
       gloveArm: ['c', [-0.96, -0.05, 0.28], [-0.75, 0.2, 0.62]],
       pivot: { ball: [0.1, 0, 0.0], toe: 82, heel: 12 },
       stride: { ball: [0.08, 0.07, 1.33], toe: 38, heel: -8, knee: [0.5, 0.5, 0.6] },
       together: 0,
+      arch: 0.022, chin: -2,
     },
     {
       // 着地：骨盤は開き始め、胸はまだ横向き。球は頭の高さ
       t: 0.52,
-      pelvis: [-0.03, 0.65, 0.83], hipYaw: 42, hipUp: [0, 1, -0.04],
-      chestYaw: 76, chestUp: [0.02, 1, -0.06],
+      pelvis: [-0.03, 0.635, 0.86], hipYaw: 34, hipUp: [0, 1, -0.02],
+      chestYaw: 80, chestUp: [0.02, 1, -0.14],
       ballArm: ['c', [0.97, 0.05, -0.25], [0.3, 0.92, -0.22]],
       gloveArm: ['c', [-0.93, -0.1, 0.35], [-0.35, 0.35, 0.86]],
       pivot: { ball: [0.1, 0.01, 0.04], toe: 66, heel: 42 },
       stride: planted,
       together: 0,
+      arch: 0.04, chin: -4,
     },
     {
       // 胸が開き、前腕が後ろへ寝始める
       t: 0.58,
-      pelvis: [-0.03, 0.645, 0.95], hipYaw: 10, hipUp: [-0.06, 1, 0.04],
-      chestYaw: 34, chestUp: [-0.08, 1, 0.03],
+      pelvis: [-0.03, 0.645, 0.97], hipYaw: 4, hipUp: [-0.06, 1, 0.08],
+      chestYaw: 40, chestUp: [-0.08, 1, -0.05],
       ballArm: ['c', [0.98, 0.14, -0.1], [0.12, 0.6, -0.78]],
       gloveArm: ['c', [-0.72, -0.6, 0.3], [0.05, 0.5, 0.86]],
       pivot: { ball: [0.1, 0.02, 0.13], toe: 36, heel: 60 },
       stride: planted,
       together: 0,
+      arch: 0.056, chin: -4,
     },
     {
       // 最大外旋：胸を張り、前腕は背中側へ水平
       t: 0.63,
-      pelvis: [-0.04, 0.66, 1.02], hipYaw: -4, hipUp: [-0.1, 1, 0.12],
-      chestYaw: 4, chestUp: [-0.18, 1, 0.16],
+      pelvis: [-0.04, 0.68, 1.04], hipYaw: -8, hipUp: [-0.12, 1, 0.18],
+      chestYaw: 0, chestUp: [-0.2, 1, 0.16],
       ballArm: ['c', [0.93, 0.28, 0.22], [0.12, 0.12, -0.98]],
       gloveArm: ['c', [-0.5, -0.85, 0.05], [0.4, 0.55, 0.72]],
       pivot: { ball: [0.12, 0.03, 0.26], toe: 16, heel: 74 },
       stride: planted,
       together: 0,
+      arch: 0.062, chin: -2,
     },
     {
       // リリース：腕は伸び切り、体はグラブ側と前へ倒れる
       t: RELEASE_PHASE,
-      pelvis: [-0.05, 0.69, 1.09], hipYaw: -10, hipUp: [-0.12, 1, 0.24],
-      chestYaw: -14, chestUp: [-0.3, 1, 0.5],
+      pelvis: [-0.05, 0.735, 1.09], hipYaw: -14, hipUp: [-0.14, 1, 0.32],
+      chestYaw: -22, chestUp: [-0.34, 1, 0.58],
       ballArm: ['w', [0.68, 0.62, 0.4], [0.42, 0.78, 0.46]],
       gloveArm: ['c', [-0.4, -0.9, -0.1], [0.45, 0.6, 0.66]],
       pivot: { ball: [0.14, 0.06, 0.4], toe: 8, heel: 84 },
       stride: planted,
       together: 0,
+      arch: 0.0, chin: 6,
     },
     {
       // 腕が前へ抜け、軸足が地面を離れる
       t: 0.74,
-      pelvis: [-0.06, 0.73, 1.16], hipYaw: -18, hipUp: [-0.14, 1, 0.4],
-      chestYaw: -32, chestUp: [-0.3, 1, 0.82],
+      pelvis: [-0.06, 0.785, 1.14], hipYaw: -22, hipUp: [-0.16, 1, 0.52],
+      chestYaw: -40, chestUp: [-0.34, 1, 0.92],
       ballArm: ['w', [0.35, -0.12, 0.93], [-0.1, -0.62, 0.78]],
       gloveArm: ['c', [-0.45, -0.88, -0.15], [0.4, 0.6, 0.7]],
-      pivot: { ball: [0.2, 0.34, 0.46], toe: 4, heel: 104, knee: [0.2, -0.6, 0.8] },
+      pivot: { ball: [0.2, 0.36, 0.44], toe: 4, heel: 106, knee: [0.2, -0.6, 0.8] },
       stride: planted,
       together: 0,
+      arch: -0.04, chin: 20,
     },
     {
       // 腕は踏み出し足の外へ巻き、軸足は後ろへ跳ね上がる
       t: 0.8,
-      pelvis: [-0.07, 0.77, 1.22], hipYaw: -28, hipUp: [-0.12, 1, 0.55],
-      chestYaw: -46, chestUp: [-0.26, 1, 1.0],
+      pelvis: [-0.07, 0.83, 1.2], hipYaw: -34, hipUp: [-0.14, 1, 0.72],
+      chestYaw: -62, chestUp: [-0.3, 1, 1.4],
       ballArm: ['w', [-0.1, -0.75, 0.65], [-0.62, -0.72, 0.3]],
       gloveArm: ['c', [-0.6, -0.75, -0.25], [0.2, 0.5, 0.84]],
-      pivot: { ball: [0.27, 0.74, 0.47], toe: 0, heel: 118, knee: [0.3, -0.8, 0.5] },
+      pivot: { ball: [0.28, 0.82, 0.44], toe: 0, heel: 124, knee: [0.3, -0.8, 0.5] },
       stride: planted,
       together: 0,
+      arch: -0.05, chin: 26,
     },
     {
       // フォロースルー：前足一本で立ち、軸足は腰の高さ
       t: 0.88,
-      pelvis: [-0.07, 0.82, 1.28], hipYaw: -34, hipUp: [-0.06, 1, 0.55],
-      chestYaw: -50, chestUp: [-0.16, 1, 0.9],
+      pelvis: [-0.09, 0.875, 1.3], hipYaw: -44, hipUp: [-0.1, 1, 0.66],
+      chestYaw: -66, chestUp: [-0.2, 1, 1.05],
       ballArm: ['w', [-0.28, -0.88, 0.38], [-0.7, -0.68, 0.1]],
       gloveArm: ['c', [-0.8, -0.55, -0.1], [-0.2, 0.3, 0.93]],
-      pivot: { ball: [0.36, 0.86, 0.62], toe: -4, heel: 118, knee: [0.5, -0.8, 0.4] },
+      pivot: { ball: [0.4, 1.05, 0.62], toe: -6, heel: 126, knee: [0.5, -0.8, 0.4] },
       stride: planted,
       together: 0,
+      arch: -0.035, chin: 14,
     },
     {
       t: 0.945,
-      pelvis: [-0.02, 0.86, 1.4], hipYaw: -16, hipUp: [0, 1, 0.25],
-      chestYaw: -24, chestUp: [-0.05, 1, 0.45],
+      pelvis: [-0.03, 0.855, 1.42], hipYaw: -20, hipUp: [0, 1, 0.3],
+      chestYaw: -30, chestUp: [-0.06, 1, 0.55],
       ballArm: ['c', [0.25, -0.92, 0.3], [-0.25, -0.35, 0.9]],
       gloveArm: ['c', [-0.45, -0.85, 0.25], [0.1, 0.1, 0.98]],
       pivot: { ball: [0.36, 0.26, 1.28], toe: 2, heel: 40, knee: [0.2, 0, 1] },
       stride: planted,
       together: 0,
+      arch: -0.012, chin: 2,
     },
     {
       // 守備の構え
@@ -249,6 +304,7 @@ function baseKeys(): Key[] {
       pivot: { ball: [0.28, 0, 1.5], toe: 10, heel: 4 },
       stride: planted,
       together: 0,
+      arch: -0.006, chin: 0,
     },
   ];
 }
@@ -285,7 +341,7 @@ const FORM_PATCHES: Record<PitchingFormType, Record<number, Patch>> = {
     0.38: { chestUp: [0.4, 1, -0.05] },
     0.45: {
       chestUp: [0.38, 1, -0.05],
-      ballArm: ['c', [0.95, -0.2, -0.25], [0.8, -0.55, -0.2]],
+      ballArm: ['c', [0.95, -0.15, -0.28], [0.88, -0.25, -0.4]],
     },
     0.52: {
       chestUp: [0.2, 1, -0.02],
@@ -332,23 +388,23 @@ const FORM_PATCHES: Record<PitchingFormType, Record<number, Patch>> = {
       pivot: { heel: 14, knee: [0.7, -0.1, 0.7] },
     },
     0.52: {
-      pelvis: [-0.08, 0.55, 0.84], hipYaw: 48, hipUp: [0.35, 1, 0.05], chestYaw: 76, chestUp: [0.9, 0.55, 0.3],
+      pelvis: [-0.08, 0.55, 0.84], hipYaw: 36, hipUp: [0.35, 1, 0.05], chestYaw: 76, chestUp: [0.9, 0.55, 0.3],
       ballArm: ['w', [0.0, 0.75, -0.65], [0.05, 0.05, -1]],
       gloveArm: ['w', [0.2, -0.1, 0.97], [0.5, 0.2, 0.84]],
       pivot: { heel: 44, knee: [0.5, -0.5, 0.7] },
     },
     0.58: {
-      pelvis: [-0.06, 0.49, 0.95], hipYaw: 18, hipUp: [0.25, 1, 0.12], chestYaw: 42, chestUp: [0.8, 0.62, 0.35],
+      pelvis: [-0.06, 0.49, 0.95], hipYaw: 4, hipUp: [0.25, 1, 0.12], chestYaw: 42, chestUp: [0.8, 0.62, 0.35],
       ballArm: ['c', [0.9, 0.02, -0.42], [0.55, 0.3, -0.78]],
       pivot: { ball: [0.14, 0.02, 0.12], heel: 62, knee: [0.2, -0.8, 0.6] },
     },
     0.63: {
-      pelvis: [-0.06, 0.46, 1.02], hipYaw: 0, hipUp: [0.2, 1, 0.18], chestYaw: 10, chestUp: [0.76, 0.62, 0.46],
+      pelvis: [-0.06, 0.46, 1.02], hipYaw: -6, hipUp: [0.2, 1, 0.18], chestYaw: 10, chestUp: [0.76, 0.62, 0.46],
       ballArm: ['w', [0.45, -0.88, -0.05], [0.3, -0.25, -0.92]],
       pivot: { ball: [0.16, 0.03, 0.22], heel: 76, knee: [0.1, -0.9, 0.5] },
     },
     0.68: {
-      pelvis: [-0.06, 0.45, 1.08], hipYaw: -8, hipUp: [0.2, 1, 0.26], chestYaw: -10, chestUp: [0.72, 0.62, 0.56],
+      pelvis: [-0.06, 0.45, 1.08], hipYaw: -12, hipUp: [0.2, 1, 0.26], chestYaw: -10, chestUp: [0.72, 0.62, 0.56],
       ballArm: ['w', [0.42, -0.84, 0.36], [0.5, -0.62, 0.6]],
       pivot: { ball: [0.18, 0.05, 0.34], heel: 86, knee: [0.1, -0.9, 0.5] },
     },
@@ -381,7 +437,7 @@ function keysFor(form: PitchingFormType): Key[] {
 }
 
 // ---------------------------------------------------------------------------
-// 補間（単調 3 次エルミート：キーで止まらず、行き過ぎない）
+// 補間（実時間で速度・加速度がつながる 3 次スプライン。接地が絡む足だけは行き過ぎない単調補間）
 // ---------------------------------------------------------------------------
 
 /** 向き yaw と背骨の方向 up から姿勢を作る */
@@ -451,6 +507,8 @@ function flatten(k: Key): number[] {
     ...k.pivot.ball, k.pivot.toe, k.pivot.heel, ...kneeHint(k.pivot, k.hipYaw), // 23
     ...k.stride.ball, k.stride.toe, k.stride.heel, ...kneeHint(k.stride, k.hipYaw), // 31
     k.together, // 39
+    k.arch, // 40
+    k.chin, // 41
   ];
 }
 
@@ -460,13 +518,33 @@ interface Track {
   slopes: number[][];
 }
 
+/** 両端で静止する C2 スプラインの傾き（三重対角を前進消去で解く） */
+function splineSlopes(t: number[], v: number[][], out: number[][], c: number): void {
+  const n = t.length;
+  const cp = new Array<number>(n).fill(0);
+  const dp = new Array<number>(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = t[i] - t[i - 1];
+    const h1 = t[i + 1] - t[i];
+    const rhs = 3 * ((h1 * (v[i][c] - v[i - 1][c])) / h0 + (h0 * (v[i + 1][c] - v[i][c])) / h1);
+    const m = 2 * (h0 + h1) - h1 * cp[i - 1];
+    cp[i] = h0 / m;
+    dp[i] = (rhs - h1 * dp[i - 1]) / m;
+  }
+  for (let i = n - 2; i > 0; i--) out[i][c] = dp[i] - cp[i] * out[i + 1][c];
+}
+
 function buildTrack(form: PitchingFormType): Track {
   const keys = keysFor(form);
-  const times = keys.map((k) => k.t);
+  const times = keys.map((k) => remap(k.t, 0));
   const values = keys.map(flatten);
   const n = times.length;
   const slopes = values.map((v) => v.map(() => 0));
   for (let c = 0; c < values[0].length; c++) {
+    if (c < 23 || c > 39) {
+      splineSlopes(times, values, slopes, c);
+      continue;
+    }
     for (let i = 1; i < n - 1; i++) {
       const h0 = times[i] - times[i - 1];
       const h1 = times[i + 1] - times[i];
@@ -483,13 +561,14 @@ function buildTrack(form: PitchingFormType): Track {
 
 const trackCache = new Map<PitchingFormType, Track>();
 
-function sampleTrack(form: PitchingFormType, t: number): number[] {
+function sampleTrack(form: PitchingFormType, phase: number): number[] {
   let track = trackCache.get(form);
   if (!track) {
     track = buildTrack(form);
     trackCache.set(form, track);
   }
   const { times, values, slopes } = track;
+  const t = remap(phase, 0);
   let i = 0;
   while (i < times.length - 2 && t > times[i + 1]) i++;
   const h = times[i + 1] - times[i];
@@ -600,6 +679,10 @@ export function samplePitcherPose(
     bV.applyQuaternion(slot);
   }
   const ball = limbQuat(bU, bV, elbowHint, 1);
+  const scapula = (side: 1 | -1, dir: THREE.Vector3) =>
+    new THREE.Vector3(SHOULDER[0] * side, SHOULDER[1], SHOULDER[2]).add(
+      new THREE.Vector3(dir.x * 0.012, Math.max(0, dir.y) * 0.035, dir.z * 0.04),
+    );
 
   const pivot = solveLeg(v, 23, 1, pelvisPos, pelvisQ, 0);
   const stride = solveLeg(v, 31, -1, pelvisPos, pelvisQ, legMod * 0.35 * liftW);
@@ -618,8 +701,28 @@ export function samplePitcherPose(
     strideHipQ: stride.hipQ,
     strideKnee: stride.knee,
     strideAnkleQ: stride.ankleQ,
+    ballShoulderPos: scapula(1, bU),
+    gloveShoulderPos: scapula(-1, gU),
+    arch: v[40],
+    chin: v[41],
     hasBall: t <= RELEASE_PHASE + 1e-4,
   };
+}
+
+/** 投球腕の肘と手の位置（リグ座標） */
+export function throwingArmPoints(pose: PitcherPose): { elbow: THREE.Vector3; hand: THREE.Vector3 } {
+  const chestQ = pose.pelvisQ.clone().multiply(pose.spineQ);
+  const upperQ = chestQ.clone().multiply(pose.ballShoulderQ);
+  const foreQ = upperQ
+    .clone()
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pose.ballElbow));
+  const elbow = new THREE.Vector3(0, 0.09, 0)
+    .applyQuaternion(pose.pelvisQ)
+    .add(pose.pelvisPos)
+    .add(pose.ballShoulderPos.clone().applyQuaternion(chestQ))
+    .add(new THREE.Vector3(0, -UPPER_ARM, 0).applyQuaternion(upperQ));
+  const hand = new THREE.Vector3(0, -FOREARM, 0).applyQuaternion(foreQ).add(elbow);
+  return { elbow, hand };
 }
 
 // ---------------------------------------------------------------------------

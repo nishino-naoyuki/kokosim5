@@ -708,11 +708,14 @@ export interface PhysicalPlayResolution {
   divePos?: { x: number; z: number };
   firstBaseArrivalSec: number;
   throwEndSec?: number;
+  /** 捕球した野手がボールを手から放す時刻（インパクトからの秒） */
+  throwReleaseSec?: number;
   throwScatter?: {
     sideM: number;
     vertM: number;
     isOneHop: boolean;
     isWildError: boolean;
+    receiveDelaySec?: number;
   };
   outfieldRelay?: NonNullable<TrackingStats['outfieldRelay']>;
   description: string;
@@ -1188,11 +1191,13 @@ export function resolvePhysicalBattedBall(
           isSacFlyCandidate: false,
           firstBaseArrivalSec,
           throwEndSec: dpEndSec,
+          throwReleaseSec: tCatch + transferSec * 0.84,
           throwScatter: {
             sideM: scatter2.sideM,
             vertM: scatter2.vertM,
             isOneHop: scatter2.isOneHop,
             isWildError: false,
+            receiveDelaySec: scatter2.receiveDelaySec,
           },
           description: `${ROLE_JP_LABEL[role]}ゴロ！素早く${dpNums}と渡ってダブルプレー成立！`,
         };
@@ -1246,6 +1251,7 @@ export function resolvePhysicalBattedBall(
         isSacFlyCandidate: false,
         firstBaseArrivalSec,
         throwEndSec: tCatch + transferSec + rawFlight1B,
+        throwReleaseSec: tCatch + transferSec,
         throwScatter: {
           sideM: scatter1B.sideM,
           vertM: scatter1B.vertM,
@@ -1267,6 +1273,7 @@ export function resolvePhysicalBattedBall(
           vertM: scatter1B.vertM,
           isOneHop: scatter1B.isOneHop,
           isWildError: false,
+          receiveDelaySec: scatter1B.receiveDelaySec,
         };
 
     if (input.isBuntPlay) {
@@ -1282,6 +1289,7 @@ export function resolvePhysicalBattedBall(
         isSacFlyCandidate: false,
         firstBaseArrivalSec,
         throwEndSec,
+        throwReleaseSec: is1BUnassisted ? undefined : tCatch + transferSec,
         throwScatter: scatterMeta,
         description: `${ROLE_JP_LABEL[role]}が前進して処理し一塁へ送球！きっちり送りバント成功。`,
       };
@@ -1310,6 +1318,7 @@ export function resolvePhysicalBattedBall(
         isSacFlyCandidate: false,
         firstBaseArrivalSec,
         throwEndSec,
+        throwReleaseSec: is1BUnassisted ? undefined : tCatch + transferSec,
         throwScatter: scatterMeta,
         description: `${ROLE_JP_LABEL[role]}ゴロ、${code}一塁アウト！`,
       };
@@ -1332,6 +1341,7 @@ export function resolvePhysicalBattedBall(
       isSacFlyCandidate: false,
       firstBaseArrivalSec,
       throwEndSec,
+      throwReleaseSec: is1BUnassisted ? undefined : tCatch + transferSec,
       throwScatter: scatterMeta,
       description: `深い${ROLE_JP_LABEL[role]}ゴロ！一塁へ送球するも${offLineReason}セーフ、内野安打！`,
     };
@@ -1494,6 +1504,7 @@ export function resolvePhysicalBattedBall(
     firstBaseArrivalSec,
     throwScatter: activeRelayPlan.leg2Scatter ?? activeRelayPlan.leg1Scatter,
     outfieldRelay: outfieldRelayMeta,
+    throwReleaseSec: retSec + pickupAndTurnSec,
     description: desc,
   };
 }

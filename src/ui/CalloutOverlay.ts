@@ -28,6 +28,8 @@ export type CalloutKind =
 
 export interface CalloutOptions {
   subText?: string;
+  /** 大きな文字を種別の既定から差し替える */
+  mainText?: string;
   durationMs?: number;
   isPushOutRun?: boolean; // 押し出し得点か
 }
@@ -119,7 +121,7 @@ class CalloutOverlayManager {
       }
 
       const duration = options?.durationMs ?? this.getDefaultDuration(kind);
-      const svgHtml = this.generateSvg(kind, options?.subText);
+      const svgHtml = this.generateSvg(kind, options?.subText, options?.mainText);
 
       this.container.innerHTML = svgHtml;
       this.container.className = 'kokosim-callout-overlay active animate-in';
@@ -253,7 +255,7 @@ class CalloutOverlayManager {
   /**
    * 各種演出に応じたSVGマークアップを生成
    */
-  private generateSvg(kind: CalloutKind, customSubText?: string): string {
+  private generateSvg(kind: CalloutKind, customSubText?: string, customMainText?: string): string {
     const width = 880;
     const height = 180;
 
@@ -680,6 +682,8 @@ class CalloutOverlayManager {
         break;
       }
     }
+
+    if (customMainText) mainText = customMainText;
 
     return `
       <div class="callout-card-wrapper animate-bounce-pop">

@@ -44,16 +44,28 @@ interface BreakSpec {
   exponent: number;
   /** 序盤の浮き上がり（カーブ用） */
   rise?: number;
+  /** 減速の強さ（チェンジアップの「来ない」感じ）。省略時は空気抵抗ぶんのみ */
+  brake?: number;
 }
 
 const BREAK_SPECS: Record<PitchType, BreakSpec> = {
-  FOUR_SEAM: { glove: 0, drop: 0.18, exponent: 2, rise: 0 }, // 正の drop = 浮き上がり（ホップ）
-  SLIDER: { glove: 0.3, drop: -0.15, exponent: 3 },
-  CURVE: { glove: 0.2, drop: -0.8, exponent: 2, rise: 0.15 },
-  FORK: { glove: 0, drop: -0.55, exponent: 4 },
-  CHANGEUP: { glove: -0.1, drop: -0.25, exponent: 3 },
-  SINKER: { glove: -0.25, drop: -0.25, exponent: 3 },
+  // 正の drop = 浮き上がり（ホップ）。ストレートは腕側へわずかにシュート回転する
+  FOUR_SEAM: { glove: -0.05, drop: 0.24, exponent: 2, rise: 0 },
+  SLIDER: { glove: 0.52, drop: -0.24, exponent: 3 },
+  CURVE: { glove: 0.3, drop: -1.0, exponent: 2, rise: 0.18 },
+  FORK: { glove: -0.04, drop: -0.78, exponent: 4 },
+  CHANGEUP: { glove: -0.16, drop: -0.42, exponent: 3, brake: 0.09 },
+  SINKER: { glove: -0.42, drop: -0.36, exponent: 3 },
 };
+
+/** 空気抵抗で失う速さの割合（リリース時の球速に対する、平均との差）。到達時刻は変えない */
+const DEFAULT_BRAKE = 1 - AVG_SPEED_RATIO;
+
+/** キレが高いほど変化が打者の手元まで遅れる（同じ終点に、より遅く・より鋭く曲がる） */
+function breakExponent(spec: BreakSpec, breaking: number): number {
+  const b = Math.max(0, Math.min(100, breaking)) / 100;
+  return spec.exponent + (b - 0.5) * 1.0;
+}
 
 /** 球種ごとの総変化量ベクトル（キレ反映・左右投手の反転込み） */
 export function breakVector(p: Pick<PitchParams, 'type' | 'breaking' | 'throws'>): { dx: number; dz: number } {
@@ -78,13 +90,16 @@ export function pitchPosition(p: PitchParams, t: number): Vec3 {
   // 変化前の狙い点（最終到達点から変化量を引く）
   const aim = { x: p.target.x - br.dx, z: p.target.z - br.dz };
 
-  const x = p.release.x + (aim.x - p.release.x) * u + br.dx * Math.pow(u, spec.exponent);
-  const y = p.release.y * (1 - u);
+  const bent = Math.pow(u, breakExponent(spec, p.breaking));
+  const x = p.release.x + (aim.x - p.release.x) * u + br.dx * bent;
+  // 放した直後が最も速く、空気抵抗で少しずつ遅くなる
+  const brake = spec.brake ?? DEFAULT_BRAKE;
+  const y = p.release.y * (1 - u) * (1 - brake * u);
   // 重力放物線：弦に対して 0.5 g T² u(1-u) だけ膨らむ
   const sag = 0.5 * GRAVITY * T * T * u * (1 - u);
   const rise = (spec.rise ?? 0) * (p.breaking / 100) * Math.sin(Math.PI * u);
   const z =
-    p.release.z + (aim.z - p.release.z) * u + sag + br.dz * Math.pow(u, spec.exponent) + rise;
+    p.release.z + (aim.z - p.release.z) * u + sag + br.dz * bent + rise;
   return { x, y, z };
 }
 

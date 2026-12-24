@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { physicsReleaseLocal, samplePitcherPose } from './pitcherMotion';
+import {
+  physicsReleaseLocal,
+  pitcherMsAtPhase,
+  pitcherPhaseAtMs,
+  samplePitcherPose,
+  throwingArmPoints,
+} from './pitcherMotion';
 
 export type PitchingFormType =
   | 'OVERHAND_HIGH'
@@ -51,8 +57,11 @@ export interface AnimatedPitcher3D extends AnimatedPlayerBillboard {
   getReleaseWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
   /** いま手に見えている球の位置 */
   getHandBallWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
-  /** 利き腕に合わせてリグの左右をそろえる（守備動作がスケールを初期化した後に呼ぶ） */
-  applyHandedness: () => void;
+  /**
+   * 守備動作（applyFielderRigMotion）がボーンを動かした直後に毎フレーム呼ぶ。
+   * 利き腕の左右をそろえ、投球の終わりの姿勢から守備姿勢へなめらかに移す。
+   */
+  blendIntoFielding: (dtSec: number) => void;
   rigBones?: {
     rigRoot: THREE.Group;
     pelvisBone: THREE.Group;
@@ -603,17 +612,60 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 
   // CylinderGeometry はデフォルトで u = 0.5 (x = 256) が -Z（背面＝センターカメラ側）を向く！
   // ※ 32分割で滑らかにし、角張りを一掃
-  const torsoGeo = new THREE.CylinderGeometry(0.165, 0.130, 0.44, 32);
+  const torsoGeo = new THREE.CylinderGeometry(0.165, 0.130, 0.44, 32, 10);
   torsoGeo.scale(1.12, 1.0, 0.76);
   const torsoMesh = createCelMesh(torsoGeo, torsoMat, 1.055);
   torsoMesh.position.set(0, 0.225, 0);
   spineBone.add(torsoMesh);
 
+  // 胴体のしなり：下端は骨盤の向き、上端は胸の向きに合わせ、間を曲線でつなぐ
+  const torsoRestPos = torsoGeo.attributes.position.clone();
+  const torsoRestNormal = torsoGeo.attributes.normal.clone();
+  const chestFront = new THREE.Group();
+  spineBone.add(chestFront);
+  let torsoBent = false;
+  const bendRing = new THREE.Quaternion();
+  const bendVec = new THREE.Vector3();
+  const bendRise = new THREE.Vector3();
+
+  function bendTorso(spineQ: THREE.Quaternion, arch: number) {
+    const pelvisInChest = spineQ.clone().invert();
+    const rise = bendRise.set(0, 1, 0).applyQuaternion(pelvisInChest);
+    const pos = torsoGeo.attributes.position;
+    const nor = torsoGeo.attributes.normal;
+    const L = 0.44;
+    for (let i = 0; i < pos.count; i++) {
+      const h = Math.max(0, Math.min(1, (torsoRestPos.getY(i) + L / 2) / L));
+      const g = (1 - h) * (1 - h);
+      bendRing.identity().slerp(pelvisInChest, g);
+      const m0 = (h * h * h - 2 * h * h + h) * L;
+      const bulge = arch * 4 * h * (1 - h);
+      // 中心線：下端の接線 = 骨盤の上方向、上端の接線 = 胸の上方向
+      const cx = rise.x * m0;
+      const cy = (3 * h * h - 2 * h * h * h) * L + rise.y * m0 + (h * h * h - h * h) * L - L / 2;
+      const cz = rise.z * m0 + bulge;
+      bendVec.set(torsoRestPos.getX(i), 0, torsoRestPos.getZ(i)).applyQuaternion(bendRing);
+      pos.setXYZ(i, bendVec.x + cx, bendVec.y + cy, bendVec.z + cz);
+      bendVec.fromBufferAttribute(torsoRestNormal, i).applyQuaternion(bendRing);
+      nor.setXYZ(i, bendVec.x, bendVec.y, bendVec.z);
+    }
+    pos.needsUpdate = true;
+    nor.needsUpdate = true;
+    chestFront.position.z = arch * 0.8;
+    torsoBent = true;
+  }
+
+  function relaxTorso() {
+    if (!torsoBent) return;
+    bendTorso(new THREE.Quaternion(), 0);
+    torsoBent = false;
+  }
+
   // ユニフォームの立体前立て＆アニメ胸ボタン（プロトタイプアニメパーツ）
   const placketGeo = new THREE.BoxGeometry(0.024, 0.20, 0.006);
   const placketMesh = createCelMesh(placketGeo, shirtPlainMat, 1.05);
   placketMesh.position.set(0, 0.31, 0.116);
-  spineBone.add(placketMesh);
+  chestFront.add(placketMesh);
 
   const buttonGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.005, 12);
   buttonGeo.rotateX(Math.PI / 2);
@@ -622,7 +674,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   btn1.position.set(0, 0.36, 0.120);
   const btn2 = createCelMesh(buttonGeo, buttonMat, 1.06);
   btn2.position.set(0, 0.28, 0.120);
-  spineBone.add(btn1, btn2);
+  chestFront.add(btn1, btn2);
 
   // 肩の丸み（ラグランショルダーのなだらかなライン：右 +X, 左 -X）
   const shoulderCapGeo = new THREE.SphereGeometry(0.062, 24, 20);
@@ -928,8 +980,95 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     rigRoot.scale.set(currentThrows === 'L' ? 1 : -1, 1, 1);
   }
 
+  // 腕の振りの残像：直前 30ms に前腕が通った面を薄く塗る（再生中の振り抜きだけ）
+  const SWOOSH_STEPS = 10;
+  const swooshGeo = new THREE.BufferGeometry();
+  const swooshPos = new THREE.BufferAttribute(new Float32Array((SWOOSH_STEPS + 1) * 6), 3);
+  const swooshCol = new THREE.BufferAttribute(new Float32Array((SWOOSH_STEPS + 1) * 8), 4);
+  const swooshIdx: number[] = [];
+  for (let i = 0; i <= SWOOSH_STEPS; i++) {
+    const a = Math.pow(1 - i / SWOOSH_STEPS, 1.4);
+    swooshCol.setXYZW(i * 2, 1, 1, 1, a * 0.12);
+    swooshCol.setXYZW(i * 2 + 1, 1, 1, 1, a * 0.6);
+    if (i < SWOOSH_STEPS) swooshIdx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  swooshGeo.setIndex(swooshIdx);
+  swooshGeo.setAttribute('position', swooshPos);
+  swooshGeo.setAttribute('color', swooshCol);
+  const swooshMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const swooshMesh = new THREE.Mesh(swooshGeo, swooshMat);
+  swooshMesh.frustumCulled = false;
+  swooshMesh.visible = false;
+  rigRoot.add(swooshMesh);
+  let lastPhaseAt = -1e9;
+
+  function updateSwoosh(phase: number, playing: boolean) {
+    swooshMesh.visible = playing && phase > 0.6 && phase < 0.79;
+    if (!swooshMesh.visible) return;
+    const ms = pitcherMsAtPhase(phase);
+    for (let i = 0; i <= SWOOSH_STEPS; i++) {
+      const { elbow, hand } = throwingArmPoints(
+        samplePitcherPose(currentForm, pitcherPhaseAtMs(ms - i * 3), formMods),
+      );
+      swooshPos.setXYZ(i * 2, elbow.x, elbow.y, elbow.z);
+      swooshPos.setXYZ(i * 2 + 1, hand.x, hand.y, hand.z);
+    }
+    swooshPos.needsUpdate = true;
+  }
+
+  /** 投球の終わりの姿勢。守備動作へ移るあいだだけ保持する */
+  let handoverPose: { bone: THREE.Object3D; q: THREE.Quaternion }[] | null = null;
+  let handoverPelvis = new THREE.Vector3();
+  let fieldingBlend = 0;
+  const lastThrowPose: { bone: THREE.Object3D; q: THREE.Quaternion }[] = [];
+  const lastThrowPelvis = new THREE.Vector3();
+
+  function rememberThrowPose() {
+    if (lastThrowPose.length === 0) {
+      for (const bone of [
+        pelvisBone, spineBone, headBone, rShoulderBone, rElbowBone, lShoulderBone, lElbowBone,
+        rLeg.hipBone, rLeg.kneeBone, rLeg.ankleBone, lLeg.hipBone, lLeg.kneeBone, lLeg.ankleBone,
+      ]) {
+        lastThrowPose.push({ bone, q: new THREE.Quaternion() });
+      }
+    }
+    for (const e of lastThrowPose) e.q.copy(e.bone.quaternion);
+    lastThrowPelvis.copy(pelvisBone.position);
+  }
+
+  function blendIntoFielding(dtSec: number) {
+    swooshMesh.visible = false;
+    applyHandedness();
+    if (fieldingBlend >= 1) return;
+    if (!handoverPose) {
+      handoverPose = lastThrowPose;
+      handoverPelvis = lastThrowPelvis.clone();
+    }
+    fieldingBlend = Math.min(1, fieldingBlend + Math.max(0, Math.min(0.1, dtSec)) / 0.45);
+    const k = 1 - fieldingBlend * fieldingBlend * (3 - 2 * fieldingBlend);
+    for (const { bone, q } of handoverPose) bone.quaternion.slerp(q, k);
+    pelvisBone.position.lerp(handoverPelvis, k);
+    if (fieldingBlend >= 1) {
+      relaxTorso();
+      for (const [bone, cap, x] of [[rShoulderBone, rShoulderCap, 0.16], [lShoulderBone, lShoulderCap, -0.16]] as const) {
+        bone.position.set(x, 0.38, 0);
+        cap.position.set(x, 0.385, 0);
+      }
+    } else {
+      bendTorso(spineBone.quaternion, 0);
+    }
+  }
+
   function applyPhase(progress: number) {
     const clamped = Math.max(0, Math.min(1, progress));
+    const now = performance.now();
+    updateSwoosh(clamped, clamped > lastProgress && now - lastPhaseAt < 120);
+    lastPhaseAt = now;
     lastProgress = clamped;
     const pose = samplePitcherPose(currentForm, clamped, formMods);
 
@@ -941,6 +1080,13 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     pelvisBone.quaternion.copy(pose.pelvisQ);
     shadowMesh.position.set(pose.pelvisPos.x, 0.02, pose.pelvisPos.z);
     spineBone.quaternion.copy(pose.spineQ);
+    bendTorso(pose.spineQ, pose.arch);
+    rShoulderBone.position.copy(pose.ballShoulderPos);
+    rShoulderCap.position.copy(pose.ballShoulderPos);
+    lShoulderBone.position.copy(pose.gloveShoulderPos);
+    lShoulderCap.position.copy(pose.gloveShoulderPos);
+    fieldingBlend = 0;
+    handoverPose = null;
 
     rShoulderBone.quaternion.copy(pose.ballShoulderQ);
     rElbowBone.rotation.set(pose.ballElbow, 0, 0);
@@ -970,6 +1116,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       Math.max(-1.6, Math.min(1.6, headYaw)),
       0,
     );
+    headBone.rotation.x += pose.chin * (Math.PI / 180);
+    rememberThrowPose();
   }
 
   /**
@@ -1094,8 +1242,10 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       rootGroup.updateMatrixWorld(true);
       return handBallMesh.getWorldPosition(targetVec);
     },
-    applyHandedness,
+    blendIntoFielding,
     dispose: () => {
+      swooshGeo.dispose();
+      swooshMat.dispose();
       headTex.dispose();
       torsoTexRight.dispose();
       torsoTexLeft.dispose();
@@ -1121,14 +1271,41 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 // ===========================================================================
 // 3. 球審（UMPIRE）＆ 捕手（CATCHER）：3Dセルアニメ骨格リグ（投手・打者・野手と完全統一造形）
 // ===========================================================================
-export function createRealisticOfficial(role: 'UMPIRE' | 'CATCHER', options: PlayerStyleOptions): THREE.Group {
+export type UmpirePose =
+  | 'STAND'
+  /** 球審が投球を見る低い構え */
+  | 'CROUCH'
+  /** 塁審の待機・きわどいプレーを見る中腰（膝に手） */
+  | 'SET'
+  | 'RUN'
+  | 'STRIKE'
+  | 'OUT'
+  | 'SAFE'
+  | 'FOUL'
+  | 'FAIR'
+  | 'HOMERUN';
+
+/** 判定ジェスチャーを続ける秒数（過ぎたら自然に下ろす） */
+const UMPIRE_SIGNAL_SEC: Partial<Record<UmpirePose, number>> = {
+  STRIKE: 0.95,
+  OUT: 1.15,
+  SAFE: 1.2,
+  FOUL: 1.3,
+  FAIR: 1.0,
+  HOMERUN: 2.6,
+};
+
+export function createRealisticOfficial(
+  role: 'UMPIRE' | 'BASE_UMPIRE' | 'CATCHER',
+  options: PlayerStyleOptions,
+): THREE.Group {
   const g = new THREE.Group();
   let curCapColor = options.capColor;
   let curShirtColor = options.shirtColor ?? 0xf8fafc;
   let curPantsColor = options.pantsColor ?? 0xf8fafc;
   let curUndershirtColor = options.undershirtColor ?? curCapColor;
 
-  if (role === 'UMPIRE') {
+  if (role !== 'CATCHER') {
     const slacksMat = createAnimeCelMaterial({ color: '#374151', shadowTint: new THREE.Vector3(0.68, 0.70, 0.76) });
     const shirtMat = createAnimeCelMaterial({ color: '#7fa2ba', shadowTint: new THREE.Vector3(0.72, 0.76, 0.84) });
     const darkNavyMat = createAnimeCelMaterial({ color: '#111827' });
@@ -1230,7 +1407,7 @@ export function createRealisticOfficial(role: 'UMPIRE' | 'CATCHER', options: Pla
     const padChin = createCelMesh(new THREE.BoxGeometry(0.072, 0.028, 0.024), darkNavyMat, 1.04);
     padChin.position.set(0, -0.008, 0.106);
     maskGroup.add(padChin);
-    headBone.add(maskGroup);
+    if (role === 'UMPIRE') headBone.add(maskGroup);
 
     // 両腕（+Z 正面基準：キャラクター右腕 = -X、左腕 = +X）
     const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.22, 20);
@@ -1290,52 +1467,153 @@ export function createRealisticOfficial(role: 'UMPIRE' | 'CATCHER', options: Pla
     const rLeg = buildUmpLeg(-0.115);
     const lLeg = buildUmpLeg(0.115);
 
-    function applyUmpirePose(pose: 'STAND' | 'CROUCH' | 'STRIKE') {
-      rArm.sh.rotation.order = 'XYZ';
-      if (pose === 'STAND') {
-        pelvisBone.position.set(0, 0.90, 0);
-        spineBone.rotation.set(0.05, 0, 0);
-        headBone.rotation.set(-0.04, 0, 0);
-        rLeg.hip.rotation.set(-0.04, 0, -0.06);
-        rLeg.knee.rotation.set(0.08, 0, 0);
-        lLeg.hip.rotation.set(-0.04, 0, 0.06);
-        lLeg.knee.rotation.set(0.08, 0, 0);
-        rArm.sh.rotation.set(0.12, 0, -0.14);
-        rArm.el.rotation.set(-0.28, 0, 0);
-        lArm.sh.rotation.set(0.12, 0, 0.14);
-        lArm.el.rotation.set(-0.28, 0, 0);
-      } else if (pose === 'CROUCH') {
-        pelvisBone.position.set(0, 0.68, -0.06);
-        spineBone.rotation.set(0.38, 0, 0);
-        headBone.rotation.set(-0.34, 0, 0);
-        rLeg.hip.rotation.set(-0.78, 0, -0.18);
-        rLeg.knee.rotation.set(1.26, 0, 0);
-        lLeg.hip.rotation.set(-0.78, 0, 0.18);
-        lLeg.knee.rotation.set(1.26, 0, 0);
-        rArm.sh.rotation.set(-0.56, 0, -0.10);
-        rArm.el.rotation.set(-0.35, 0, 0);
-        lArm.sh.rotation.set(-0.56, 0, 0.10);
-        lArm.el.rotation.set(-0.35, 0, 0);
-      } else {
-        // STRIKE：右腕（画面向かって左）を力強く突き上げるパンチアウトコール！
-        pelvisBone.position.set(0, 0.76, -0.03);
-        spineBone.rotation.set(0.20, -0.18, 0.05);
-        headBone.rotation.set(-0.16, 0.16, 0);
-        rLeg.hip.rotation.set(-0.52, 0, -0.16);
-        rLeg.knee.rotation.set(0.88, 0, 0);
-        lLeg.hip.rotation.set(-0.52, 0, 0.16);
-        lLeg.knee.rotation.set(0.88, 0, 0);
-        rArm.sh.rotation.order = 'ZYX';
-        rArm.sh.rotation.set(-0.45, -0.20, -1.75);
-        rArm.el.rotation.set(-0.95, 0, 0);
-        lArm.sh.rotation.set(-0.45, 0, 0.12);
-        lArm.el.rotation.set(-0.45, 0, 0);
+    type Joint = 'spine' | 'head' | 'rHip' | 'rKnee' | 'lHip' | 'lKnee' | 'rSh' | 'rEl' | 'lSh' | 'lEl';
+    type UmpTarget = { y: number; z: number } & Record<Joint, [number, number, number]>;
+    const jointObj: Record<Joint, THREE.Group> = {
+      spine: spineBone, head: headBone,
+      rHip: rLeg.hip, rKnee: rLeg.knee, lHip: lLeg.hip, lKnee: lLeg.knee,
+      rSh: rArm.sh, rEl: rArm.el, lSh: lArm.sh, lEl: lArm.el,
+    };
+    const standing: UmpTarget = {
+      y: 0.9, z: 0,
+      spine: [0.05, 0, 0], head: [-0.04, 0, 0],
+      rHip: [-0.04, 0, -0.06], rKnee: [0.08, 0, 0], lHip: [-0.04, 0, 0.06], lKnee: [0.08, 0, 0],
+      rSh: [0.12, 0, -0.14], rEl: [-0.28, 0, 0], lSh: [0.12, 0, 0.14], lEl: [-0.28, 0, 0],
+    };
+    /** 膝を曲げて踏ん張った下半身 */
+    const braced = {
+      y: 0.8, z: -0.03,
+      rHip: [-0.5, 0, -0.2], rKnee: [0.84, 0, 0], lHip: [-0.5, 0, 0.2], lKnee: [0.84, 0, 0],
+    } as const;
+
+    let pose: UmpirePose = 'STAND';
+    let poseSec = 0;
+    let runPhase = 0;
+    const smooth01 = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      return c * c * (3 - 2 * c);
+    };
+
+    /** 姿勢と経過秒から、関節の目標角度を決める（腕は -Y 向き。右腕は Z を負、左腕は正に回すと横へ上がる） */
+    function targetOf(p: UmpirePose, t: number): UmpTarget {
+      const T: UmpTarget = JSON.parse(JSON.stringify(standing));
+      const brace = () => Object.assign(T, JSON.parse(JSON.stringify(braced)));
+      if (p === 'CROUCH') {
+        Object.assign(T, {
+          y: 0.68, z: -0.06, spine: [0.38, 0, 0], head: [-0.34, 0, 0],
+          rHip: [-0.78, 0, -0.18], rKnee: [1.26, 0, 0], lHip: [-0.78, 0, 0.18], lKnee: [1.26, 0, 0],
+          rSh: [-0.56, 0, -0.1], rEl: [-0.35, 0, 0], lSh: [-0.56, 0, 0.1], lEl: [-0.35, 0, 0],
+        });
+      } else if (p === 'SET') {
+        brace();
+        T.spine = [0.55, 0, 0];
+        T.head = [-0.5, 0, 0];
+        T.rSh = [-0.62, 0, -0.14]; T.rEl = [-0.2, 0, 0];
+        T.lSh = [-0.62, 0, 0.14]; T.lEl = [-0.2, 0, 0];
+      } else if (p === 'RUN') {
+        const a = Math.sin(runPhase);
+        const c = Math.cos(runPhase);
+        T.y = 0.87 + Math.abs(c) * 0.03;
+        T.spine = [0.16, -0.1 * a, 0];
+        T.head = [-0.12, 0.08 * a, 0];
+        T.rHip = [-0.18 - 0.62 * a, 0, -0.04]; T.rKnee = [0.3 + 0.85 * Math.max(0, c), 0, 0];
+        T.lHip = [-0.18 + 0.62 * a, 0, 0.04]; T.lKnee = [0.3 + 0.85 * Math.max(0, -c), 0, 0];
+        T.rSh = [0.62 * a, 0, -0.12]; T.rEl = [-1.25, 0, 0];
+        T.lSh = [-0.62 * a, 0, 0.12]; T.lEl = [-1.25, 0, 0];
+      } else if (p === 'STRIKE') {
+        // 腰を落としたまま、右手を引いてから横へ力強く突き出す
+        brace();
+        const pull = smooth01(t / 0.16) * (1 - smooth01((t - 0.16) / 0.12));
+        const hit = smooth01((t - 0.16) / 0.12);
+        T.spine = [0.22, -0.3 * hit, 0.05 * hit];
+        T.head = [-0.16, 0.3 * hit, 0];
+        T.rSh = [-0.5 - 0.5 * pull, 0, -0.2 - 1.55 * hit];
+        T.rEl = [-0.35 - 1.5 * pull - 0.95 * hit, 0, 0];
+        T.lSh = [-0.45, 0, 0.12]; T.lEl = [-0.45, 0, 0];
+      } else if (p === 'OUT') {
+        // 右こぶしを肩の上へ振り上げ、前へ打ち下ろす
+        brace();
+        const up = smooth01(t / 0.2);
+        const punch = smooth01((t - 0.24) / 0.12);
+        T.y = 0.84;
+        T.spine = [0.08 + 0.24 * punch, 0.35 * up - 0.75 * punch, 0];
+        T.head = [-0.1, -0.2 * up + 0.4 * punch, 0];
+        T.rSh = [-1.0 * up - 1.35 * punch, 0, -0.6 * up + 0.35 * punch];
+        T.rEl = [-0.4 - 1.65 * up + 0.95 * punch, 0, 0];
+        T.lSh = [-0.4, 0, 0.2]; T.lEl = [-1.2, 0, 0];
+      } else if (p === 'SAFE') {
+        // 腕を胸の前で交差させてから、左右へ水平に大きく開く
+        brace();
+        const cross = smooth01(t / 0.15) * (1 - smooth01((t - 0.17) / 0.14));
+        const open = smooth01((t - 0.17) / 0.14);
+        T.y = 0.78;
+        T.spine = [0.3, 0, 0];
+        T.head = [-0.26, 0, 0];
+        T.rSh = [-1.2 * cross - 0.12 * open, 0, 0.5 * cross - 1.5 * open]; T.rEl = [-0.5 * cross, 0, 0];
+        T.lSh = [-1.2 * cross - 0.12 * open, 0, -0.5 * cross + 1.5 * open]; T.lEl = [-0.5 * cross, 0, 0];
+      } else if (p === 'FOUL') {
+        // 両手を斜め上へ上げる
+        const up = smooth01(t / 0.2);
+        T.head = [-0.12, 0, 0];
+        T.rSh = [-0.2 * up, 0, -0.14 - 2.35 * up]; T.rEl = [-0.28 * (1 - up), 0, 0];
+        T.lSh = [-0.2 * up, 0, 0.14 + 2.35 * up]; T.lEl = [-0.28 * (1 - up), 0, 0];
+      } else if (p === 'FAIR') {
+        const up = smooth01(t / 0.18);
+        brace();
+        T.y = 0.84;
+        T.spine = [0.12, 0.2 * up, 0];
+        T.lSh = [-0.2, 0, 0.14 + 1.4 * up]; T.lEl = [-0.28 * (1 - up), 0, 0];
+      } else if (p === 'HOMERUN') {
+        // 右手を頭上に上げて回す
+        const up = smooth01(t / 0.25);
+        const w = t * 9;
+        T.head = [-0.25, 0, 0];
+        T.rSh = [-0.2 * up + 0.22 * Math.sin(w) * up, 0, -0.14 - (2.75 + 0.2 * Math.cos(w)) * up];
+        T.rEl = [-0.2 * (1 - up), 0, 0];
       }
+      return T;
     }
 
-    applyUmpirePose('STAND');
+    const qT = new THREE.Quaternion();
+    const eT = new THREE.Euler();
+    function step(dtSec: number) {
+      poseSec += dtSec;
+      const lifetime = UMPIRE_SIGNAL_SEC[pose];
+      if (lifetime !== undefined && poseSec > lifetime) {
+        pose = 'STAND';
+        poseSec = 0;
+      }
+      const T = targetOf(pose, poseSec);
+      const isSignal = lifetime !== undefined;
+      const k = dtSec <= 0 ? 1 : 1 - Math.exp(-dtSec * (isSignal || pose === 'RUN' ? 26 : 9));
+      pelvisBone.position.y += (T.y - pelvisBone.position.y) * k;
+      pelvisBone.position.z += (T.z - pelvisBone.position.z) * k;
+      for (const name of Object.keys(jointObj) as Joint[]) {
+        qT.setFromEuler(eT.set(T[name][0], T[name][1], T[name][2], name === 'rSh' || name === 'lSh' ? 'ZYX' : 'XYZ'));
+        jointObj[name].quaternion.slerp(qT, k);
+      }
+    }
+    step(0);
+
     g.userData = {
-      setPose: applyUmpirePose,
+      head: headBone,
+      /** 姿勢を変える。同じ姿勢を続けて指定しても動きは最初に戻らない */
+      setPose: (next: UmpirePose) => {
+        if (next === pose) return;
+        pose = next;
+        poseSec = 0;
+      },
+      getPose: () => pose,
+      /** 補間なしで立ち姿に戻す */
+      resetPose: () => {
+        pose = 'STAND';
+        poseSec = 0;
+        step(0);
+      },
+      update: (dtSec: number, moveSpeedMps = 0) => {
+        runPhase += (moveSpeedMps * Math.PI * dtSec) / (1 + 0.142 * moveSpeedMps);
+        step(dtSec);
+      },
     };
     return g;
   }
@@ -1720,6 +1998,7 @@ export function createRealisticOfficial(role: 'UMPIRE' | 'CATCHER', options: Pla
   applyCatcherTarget(0.0, 0.68, 0.0);
 
   g.userData = {
+    head: headBone,
     setTarget: (worldPlateX: number, worldPlateY: number, blend = 1.0) => {
       applyCatcherTarget(worldPlateX, worldPlateY, Math.max(0, Math.min(1, blend)));
     },

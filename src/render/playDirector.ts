@@ -1,0 +1,754 @@
+/**
+ * インプレーの段取り（走者がいつどこを走るか・送球がどんな放物線を描くか）を決める純粋計算モジュール。
+ *
+ * 結果（誰がどの塁でセーフ／アウトか、送球がいつ塁へ届くか）は試合エンジンが決めたものを受け取り、
+ * ここではその時刻と塁に必ず一致する動きだけを組み立てる。Three.js には依存しない。
+ */
+import {
+  buildRunnerSprintProfile,
+  evaluateSprintKinematics,
+  solveSprintTimeForDistance,
+  type RunnerSprintProfile,
+} from '../core/abilities';
+
+export const BASE_DIAG_M = 27.431 / Math.SQRT2;
+const GRAVITY = 9.81;
+
+export interface P2 {
+  x: number;
+  z: number;
+}
+
+/** 0=本塁, 1〜3=各塁, 4=本塁（生還） */
+export const BASE_POINTS: readonly P2[] = [
+  { x: 0, z: 0 },
+  { x: BASE_DIAG_M + 0.12, z: -(BASE_DIAG_M + 0.12) },
+  { x: 0.25, z: -(BASE_DIAG_M * 2 - 0.25) },
+  { x: -(BASE_DIAG_M - 0.25), z: -(BASE_DIAG_M - 0.25) },
+  { x: -0.15, z: -0.1 },
+];
+
+/** 投球前のリード位置 */
+export const LEAD_POINTS: Record<1 | 2 | 3, P2> = {
+  1: { x: BASE_DIAG_M - 2.1, z: -BASE_DIAG_M - 2.1 },
+  2: { x: -2.3, z: -(BASE_DIAG_M * 2) + 2.0 },
+  3: { x: -BASE_DIAG_M + 1.6, z: -BASE_DIAG_M + 2.4 },
+};
+
+// ---------------------------------------------------------------------------
+// 走路
+// ---------------------------------------------------------------------------
+
+export interface RunPath {
+  points: P2[];
+  /** 始点からの累積距離 */
+  cum: number[];
+  length: number;
+}
+
+/** 2点を結ぶまっすぐな道 */
+export function linePath(a: P2, b: P2): RunPath {
+  return buildPath([a, b]);
+}
+
+function buildPath(points: P2[]): RunPath {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
+  }
+  return { points, cum, length: cum[cum.length - 1] };
+}
+
+/** 通過点を滑らかな曲線（向心 Catmull-Rom）でつなぐ */
+function smoothThrough(knots: P2[], stepM = 0.35): RunPath {
+  if (knots.length <= 2) return buildPath(knots);
+  const at = (i: number): P2 => {
+    if (i < 0) return { x: 2 * knots[0].x - knots[1].x, z: 2 * knots[0].z - knots[1].z };
+    const n = knots.length;
+    if (i >= n) return { x: 2 * knots[n - 1].x - knots[n - 2].x, z: 2 * knots[n - 1].z - knots[n - 2].z };
+    return knots[i];
+  };
+  const out: P2[] = [{ ...knots[0] }];
+  for (let i = 0; i < knots.length - 1; i++) {
+    const p = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const t = [0];
+    for (let k = 1; k < 4; k++) {
+      t.push(t[k - 1] + Math.max(1e-3, Math.sqrt(Math.hypot(p[k].x - p[k - 1].x, p[k].z - p[k - 1].z))));
+    }
+    const segLen = Math.hypot(p[2].x - p[1].x, p[2].z - p[1].z);
+    const n = Math.max(2, Math.ceil(segLen / stepM));
+    const mix = (a: P2, b: P2, ta: number, tb: number, u: number): P2 => {
+      const w = (u - ta) / (tb - ta);
+      return { x: a.x + (b.x - a.x) * w, z: a.z + (b.z - a.z) * w };
+    };
+    for (let j = 1; j <= n; j++) {
+      const u = t[1] + ((t[2] - t[1]) * j) / n;
+      const a1 = mix(p[0], p[1], t[0], t[1], u);
+      const a2 = mix(p[1], p[2], t[1], t[2], u);
+      const a3 = mix(p[2], p[3], t[2], t[3], u);
+      const b1 = mix(a1, a2, t[0], t[2], u);
+      const b2 = mix(a2, a3, t[1], t[3], u);
+      out.push(mix(b1, b2, t[1], t[2], u));
+    }
+  }
+  return buildPath(out);
+}
+
+/** ダイヤモンドの外側へ膨らませた点（塁 a→b の区間を frac だけ進んだ所） */
+function flare(a: P2, b: P2, frac: number, outM: number): P2 {
+  const x = a.x + (b.x - a.x) * frac;
+  const z = a.z + (b.z - a.z) * frac;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz) || 1;
+  // 反時計回りに走るので、進行方向の右側が外側
+  return { x: x + (-dz / len) * outM, z: z + (dx / len) * outM };
+}
+
+/**
+ * start から toBase までの走路。途中の塁は外へ膨らんで内側の角を踏む。
+ * beyondM を付けると、最後の塁も回って次の塁方向へその距離だけ進む。
+ */
+export function buildBasePath(start: P2, fromBase: number, toBase: number, beyondM = 0): RunPath {
+  const knots: P2[] = [{ ...start }];
+  const lastBase = beyondM > 0 && toBase < 4 ? toBase + 1 : toBase;
+  for (let b = fromBase + 1; b <= toBase; b++) {
+    const prev = BASE_POINTS[b - 1];
+    const cur = BASE_POINTS[b];
+    const roundsHere = b < lastBase;
+    if (b === 1 && fromBase === 0) {
+      // 打席を出て、本塁〜一塁の線の外側（スリーフットレーン）へ入る
+      knots.push({ x: 3.6, z: -2.7 });
+      if (!roundsHere) knots.push({ x: 13.2, z: -12.7 });
+    }
+    if (roundsHere) knots.push(flare(prev, cur, 0.68, 1.9));
+    knots.push({ ...cur });
+    if (roundsHere) {
+      const next = BASE_POINTS[b + 1];
+      if (b === toBase) {
+        knots.push(flare(cur, next, beyondM / 27.431, Math.min(1.1, beyondM * 0.18)));
+      } else {
+        knots.push(flare(cur, next, 0.24, 1.35));
+      }
+    }
+  }
+  return smoothThrough(knots);
+}
+
+export function samplePath(path: RunPath, distM: number): { x: number; z: number; dirX: number; dirZ: number } {
+  const { points, cum, length } = path;
+  const d = Math.max(0, Math.min(length, distM));
+  let lo = 0;
+  let hi = cum.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= d) lo = mid;
+    else hi = mid;
+  }
+  const a = points[lo];
+  const b = points[hi] ?? a;
+  const seg = cum[hi] - cum[lo] || 1;
+  const w = (d - cum[lo]) / seg;
+  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  // 線分の継ぎ目で向きが飛ばないよう、次の線分の向きへ寄せていく
+  const c = points[Math.min(points.length - 1, hi + 1)];
+  let dirX = (b.x - a.x) / len;
+  let dirZ = (b.z - a.z) / len;
+  const len2 = Math.hypot(c.x - b.x, c.z - b.z);
+  if (len2 > 1e-4) {
+    dirX += ((c.x - b.x) / len2 - dirX) * w;
+    dirZ += ((c.z - b.z) / len2 - dirZ) * w;
+    const n = Math.hypot(dirX, dirZ) || 1;
+    dirX /= n;
+    dirZ /= n;
+  }
+  return { x: a.x + (b.x - a.x) * w, z: a.z + (b.z - a.z) * w, dirX, dirZ };
+}
+
+// ---------------------------------------------------------------------------
+// 走者の時間割
+// ---------------------------------------------------------------------------
+
+export type RunnerPosture =
+  /** リードの構え */
+  | 'LEAD'
+  /** 横歩き（投手・打球を見ながら） */
+  | 'SHUFFLE'
+  | 'RUN'
+  | 'SLIDE'
+  /** 塁上・走り終わり */
+  | 'STAND'
+  /** タッチアップの構え */
+  | 'TAG_UP'
+  /** 打者がまだ打席でフォロースルー中 */
+  | 'BATTING';
+
+export interface RunnerSample {
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  speedMps: number;
+  posture: RunnerPosture;
+  /** SLIDE の進み具合 0〜1 */
+  slideP: number;
+}
+
+interface Segment {
+  t0: number;
+  t1: number;
+  at: (t: number) => RunnerSample;
+}
+
+export type StopStyle = 'THROUGH' | 'STOP' | 'SLIDE';
+
+/** 止まり方ごとの減速時間 (s) と、減速し終えたときに残る速さの割合 */
+const BRAKE: Record<StopStyle, { sec: number; keep: number }> = {
+  THROUGH: { sec: 0, keep: 1 },
+  STOP: { sec: 0.85, keep: 0.08 },
+  SLIDE: { sec: 0.62, keep: 0.22 },
+};
+
+interface SprintLeg {
+  arriveSec: number;
+  /** 経過秒 → 距離と速さ */
+  kin: (t: number) => { dist: number; vel: number };
+  brakeFrom: number;
+}
+
+/**
+ * 距離 lengthM を走り切る速度曲線。arriveSec を渡すと、その時刻ちょうどに着く。
+ * v0 は走り出しの時点ですでに出ている速さ。
+ */
+export function planSprint(
+  lengthM: number,
+  profile: RunnerSprintProfile,
+  style: StopStyle,
+  arriveSec?: number,
+  v0 = 0,
+): SprintLeg {
+  // すでに走っている場合は、その速さに達している時点から始める
+  const ratio = Math.min(0.95, Math.max(0, v0 / profile.vMax));
+  const lead = v0 > 0 ? profile.tReact - profile.tau * Math.log(1 - ratio) : 0;
+  const base = evaluateSprintKinematics(lead, profile);
+  const D = (t: number) => evaluateSprintKinematics(t + lead, profile).distance - base.distance;
+  const V = (t: number) => evaluateSprintKinematics(t + lead, profile).velocity;
+  const { sec: brakeMax, keep } = BRAKE[style];
+  const reach = (T: number) => {
+    const tb = Math.max(0, T - Math.min(brakeMax, T * 0.45));
+    return D(tb) + (V(tb) * (T - tb) * (1 + keep)) / 2;
+  };
+  let T = arriveSec ?? 0;
+  if (arriveSec === undefined) {
+    let lo = 0;
+    let hi = 60;
+    for (let i = 0; i < 44; i++) {
+      const mid = (lo + hi) / 2;
+      if (reach(mid) < lengthM) lo = mid;
+      else hi = mid;
+    }
+    T = (lo + hi) / 2;
+  }
+  const k = lengthM / Math.max(1e-3, reach(T));
+  const tb = Math.max(0, T - Math.min(brakeMax, T * 0.45));
+  const vb = V(tb) * k;
+  const db = D(tb) * k;
+  return {
+    arriveSec: T,
+    brakeFrom: tb,
+    kin: (t) => {
+      if (t <= tb || style === 'THROUGH') return { dist: D(Math.max(0, t)) * k, vel: V(Math.max(0, t)) * k };
+      const u = Math.min(1, (t - tb) / (T - tb));
+      return {
+        dist: db + vb * (T - tb) * (u - ((1 - keep) * u * u) / 2),
+        vel: t >= T ? 0 : vb * (1 - (1 - keep) * u),
+      };
+    },
+  };
+}
+
+/** 1人の走者の、プレー開始から終わりまでの動き */
+export class RunnerTimeline {
+  private readonly segs: Segment[] = [];
+  /** 目的の塁に触れた（またはアウトになった）時刻 */
+  arriveSec = 0;
+  /** 滑り込みを始める時刻（滑らないなら Infinity） */
+  slideStartSec = Infinity;
+
+  /** startSec: 最初の動きが始まる時刻（インパクトより前なら負） */
+  constructor(private readonly startSec = 0) {}
+
+  get endSec(): number {
+    return this.segs.length ? this.segs[this.segs.length - 1].t1 : this.startSec;
+  }
+
+  sample(t: number): RunnerSample {
+    const seg = this.segs.find((s) => t < s.t1) ?? this.segs[this.segs.length - 1];
+    return seg.at(Math.max(seg.t0, Math.min(seg.t1, t)));
+  }
+
+  private push(durSec: number, at: (local: number) => RunnerSample): this {
+    const t0 = this.endSec;
+    this.segs.push({ t0, t1: t0 + Math.max(1e-3, durSec), at: (t) => at(t - t0) });
+    return this;
+  }
+
+  hold(durSec: number, pos: P2, faceX: number, faceZ: number, posture: RunnerPosture): this {
+    if (durSec <= 0.005) return this;
+    const len = Math.hypot(faceX, faceZ) || 1;
+    return this.push(durSec, () => ({
+      x: pos.x, z: pos.z, dirX: faceX / len, dirZ: faceZ / len, speedMps: 0, posture, slideP: 0,
+    }));
+  }
+
+  /** 走る。arriveAt は絶対時刻 */
+  run(path: RunPath, profile: RunnerSprintProfile, style: StopStyle, arriveAt?: number, v0 = 0): this {
+    const start = this.endSec;
+    const leg = planSprint(
+      path.length, profile, style, arriveAt === undefined ? undefined : Math.max(0.2, arriveAt - start), v0,
+    );
+    this.arriveSec = start + leg.arriveSec;
+    if (style === 'SLIDE') this.slideStartSec = start + leg.brakeFrom;
+    return this.push(leg.arriveSec, (t) => {
+      const { dist, vel } = leg.kin(t);
+      const p = samplePath(path, dist);
+      const sliding = style === 'SLIDE' && t >= leg.brakeFrom;
+      return {
+        ...p,
+        speedMps: vel,
+        posture: sliding ? 'SLIDE' : vel < 0.3 ? 'STAND' : 'RUN',
+        slideP: sliding ? (t - leg.brakeFrom) / Math.max(0.01, leg.arriveSec - leg.brakeFrom) : 0,
+      };
+    });
+  }
+
+  /** 一定の速さで流す（前後は滑らかに加減速） */
+  jog(path: RunPath, speedMps: number, posture: RunnerPosture = 'RUN'): this {
+    if (path.length < 0.05) return this;
+    const ramp = Math.min(0.45, path.length / speedMps / 2);
+    const total = path.length / speedMps + ramp;
+    return this.push(total, (t) => {
+      let dist: number;
+      let vel: number;
+      if (t < ramp) {
+        vel = (speedMps * t) / ramp;
+        dist = (vel * t) / 2;
+      } else if (t < total - ramp) {
+        vel = speedMps;
+        dist = speedMps * (t - ramp / 2);
+      } else {
+        vel = (speedMps * (total - t)) / ramp;
+        dist = path.length - (vel * (total - t)) / 2;
+      }
+      const p = samplePath(path, dist);
+      return { ...p, speedMps: vel, posture: vel < 0.25 ? 'STAND' : posture, slideP: 0 };
+    });
+  }
+
+  /** 絶対時刻 slowAt まで全力で走り、そこから同じ走路の残りを流して走る（本塁打） */
+  runThenTrot(path: RunPath, profile: RunnerSprintProfile, slowAt: number, trotMps: number): this {
+    const full = Math.max(0.1, slowAt - this.endSec);
+    const { distance: d0, velocity: v0 } = evaluateSprintKinematics(full, profile);
+    const slowSec = 1.4;
+    const d1 = d0 + ((v0 + trotMps) / 2) * slowSec;
+    const total = full + slowSec + Math.max(0, path.length - d1) / trotMps;
+    this.push(total, (t) => {
+      let dist: number;
+      let vel: number;
+      if (t < full) {
+        ({ distance: dist, velocity: vel } = evaluateSprintKinematics(t, profile));
+      } else if (t < full + slowSec) {
+        const s = t - full;
+        vel = v0 + ((trotMps - v0) * s) / slowSec;
+        dist = d0 + ((v0 + vel) / 2) * s;
+      } else {
+        vel = trotMps;
+        dist = d1 + trotMps * (t - full - slowSec);
+      }
+      return { ...samplePath(path, dist), speedMps: vel, posture: vel < 0.3 ? 'STAND' : 'RUN', slideP: 0 };
+    });
+    this.arriveSec = this.endSec;
+    return this;
+  }
+
+  /** 今の動きを tCut で打ち切り、同じ向きのまま減速して止まる。止まった位置を返す */
+  brakeAt(tCut: number, brakeSec: number): P2 {
+    const cur = this.sample(tCut);
+    const idx = this.segs.findIndex((s) => tCut < s.t1);
+    if (idx >= 0) {
+      this.segs.length = idx + 1;
+      const s = this.segs[idx];
+      this.segs[idx] = { ...s, t1: Math.max(s.t0 + 1e-3, tCut) };
+    }
+    const v = cur.speedMps;
+    if (v < 0.4) return { x: cur.x, z: cur.z };
+    this.push(brakeSec, (t) => {
+      const u = Math.min(1, t / brakeSec);
+      const d = v * brakeSec * (u - (u * u) / 2);
+      const vel = v * (1 - u);
+      return {
+        ...cur, x: cur.x + cur.dirX * d, z: cur.z + cur.dirZ * d, speedMps: vel,
+        posture: vel < 0.3 ? 'STAND' : 'RUN', slideP: 0,
+      };
+    });
+    const d = (v * brakeSec) / 2;
+    return { x: cur.x + cur.dirX * d, z: cur.z + cur.dirZ * d };
+  }
+}
+
+export interface RunnerMoveInput {
+  from: 0 | 1 | 2 | 3;
+  to: 1 | 2 | 3 | 4;
+  out: boolean;
+  speed: number;
+  accel: number;
+  reaction: number;
+}
+
+export interface PlayRunContext {
+  outcome?: 'GROUNDOUT' | 'FLYOUT' | 'LINEOUT' | 'DOUBLE_PLAY' | '1B' | '2B' | '3B' | 'HR' | 'ERROR' | 'SAC_BUNT' | 'SAC_FLY';
+  isFoul: boolean;
+  bats: 'R' | 'L';
+  /** 打者走者が一塁に着く時刻（守備判定で使った値） */
+  firstBaseArrivalSec: number;
+  /** 野手が打球に触れる時刻 */
+  interceptSec: number;
+  /** 打球が最初に地面・壁に当たる時刻 */
+  firstImpactSec: number;
+  hasInfieldThrow: boolean;
+  /** 塁 → 送球がその塁に届く時刻 */
+  ballAtBase: Partial<Record<1 | 2 | 3 | 4, number>>;
+  outsBefore: number;
+  /** 打球が空中を飛ぶ当たりか */
+  isAirBall: boolean;
+}
+
+const toCenter = (p: P2) => ({ x: -p.x, z: -(BASE_DIAG_M + p.z) });
+
+/** 送球との差が小さい塁では滑り込む */
+function arrivalStyle(base: number, arriveSec: number, ctx: PlayRunContext): StopStyle {
+  const ball = ctx.ballAtBase[base as 1 | 2 | 3 | 4];
+  const close = ball !== undefined && ball < arriveSec + 1.3;
+  if (close) return 'SLIDE';
+  return base === 4 ? 'THROUGH' : 'STOP';
+}
+
+/** 打者走者 */
+export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
+  const tl = new RunnerTimeline();
+  const box: P2 = { x: ctx.bats === 'L' ? 0.92 : -0.92, z: 0.18 };
+  const profile = buildRunnerSprintProfile(move.speed, move.accel, move.reaction, ctx.bats);
+  const go: RunnerSprintProfile = { ...profile, tReact: 0 };
+  const first = BASE_POINTS[1];
+
+  tl.hold(profile.tReact, box, 0, -1, 'BATTING');
+
+  if (ctx.isFoul) {
+    tl.run(buildBasePath(box, 0, 1), go, 'THROUGH');
+    const cut = Math.max(profile.tReact + 0.45, Math.min(1.35, ctx.firstImpactSec * 0.75));
+    const p = tl.brakeAt(cut, 0.9);
+    tl.hold(0.5, p, 0.3, -1, 'STAND');
+    tl.jog(buildPath([p, { x: box.x * 1.1, z: 0.5 }]), 1.9);
+    tl.hold(30, { x: box.x * 1.1, z: 0.5 }, 0, -1, 'STAND');
+    tl.arriveSec = cut;
+    return tl;
+  }
+
+  if (ctx.outcome === 'HR') {
+    // 打球が入るまでは全力、入ってからはゆっくり4つの塁を踏む
+    const slowAt = Math.max(2.2, Math.min(ctx.firstImpactSec, ctx.firstBaseArrivalSec * 1.35));
+    tl.runThenTrot(buildBasePath(box, 0, 4), { ...go, vMax: go.vMax * 0.86 }, slowAt, 4.9);
+    const end = BASE_POINTS[4];
+    tl.jog(buildPath([end, { x: end.x + 1.2, z: end.z + 2.6 }]), 2.6);
+    tl.hold(30, { x: end.x + 1.2, z: end.z + 2.6 }, 0, -1, 'STAND');
+    return tl;
+  }
+
+  const caughtInAir = ctx.outcome === 'FLYOUT' || ctx.outcome === 'LINEOUT' || ctx.outcome === 'SAC_FLY';
+  if (caughtInAir) {
+    tl.run(buildBasePath(box, 0, 1, 9), go, 'STOP');
+    const p = tl.brakeAt(ctx.interceptSec + 0.2, 1.1);
+    tl.hold(0.35, p, 0, 1, 'STAND');
+    // 肩を落としてベンチへ引き揚げる
+    tl.jog(buildPath([p, { x: p.x + 5, z: p.z + 5.5 }]), 2.0);
+    tl.hold(30, { x: p.x + 5, z: p.z + 5.5 }, 0, 1, 'STAND');
+    tl.arriveSec = ctx.interceptSec;
+    return tl;
+  }
+
+  if (move.to >= 2 && !move.out) {
+    const goal = move.to as 2 | 3;
+    const arrive =
+      goal === 2
+        ? solveSprintTimeForDistance(57.8, profile) + 0.38
+        : solveSprintTimeForDistance(89.2, profile) + 0.95;
+    tl.run(buildBasePath(box, 0, goal), go, arrivalStyle(goal, arrive, ctx), arrive);
+    const at = tl.arriveSec;
+    const f = toCenter(BASE_POINTS[goal]);
+    tl.hold(30, BASE_POINTS[goal], f.x, f.z, 'STAND');
+    tl.arriveSec = at;
+    return tl;
+  }
+
+  if (ctx.hasInfieldThrow || move.out || ctx.outcome === 'ERROR') {
+    // 一塁を駆け抜ける
+    tl.run(buildBasePath(box, 0, 1), go, 'THROUGH', ctx.firstBaseArrivalSec);
+    const at = tl.arriveSec;
+    const last = tl.sample(at - 0.02);
+    const stop = tl.brakeAt(at - 0.002, 1.55);
+    if (move.out) {
+      tl.jog(buildPath([stop, { x: stop.x + 2.4, z: stop.z + 2.2 }, { x: stop.x + 2.2, z: stop.z + 7 }]), 1.9);
+      tl.hold(30, { x: stop.x + 2.2, z: stop.z + 7 }, -0.4, 1, 'STAND');
+    } else {
+      tl.hold(0.25, stop, last.dirX, last.dirZ, 'STAND');
+      tl.jog(buildPath([stop, { x: stop.x + 0.9, z: stop.z + 1.6 }, first]), 2.3);
+      const f = toCenter(first);
+      tl.hold(30, first, f.x, f.z, 'STAND');
+    }
+    tl.arriveSec = at;
+    return tl;
+  }
+
+  // 外野へ抜けた単打：一塁を回って様子を見て戻る
+  const around = buildBasePath(box, 0, 1, 6.5);
+  tl.run(around, go, 'STOP');
+  const p = around.points[around.points.length - 1];
+  tl.arriveSec = ctx.firstBaseArrivalSec;
+  tl.hold(0.45, p, -0.3, -1, 'SHUFFLE');
+  tl.jog(buildPath([p, first]), 2.6);
+  const f = toCenter(first);
+  tl.hold(30, first, f.x, f.z, 'STAND');
+  return tl;
+}
+
+/** 塁上の走者 */
+export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
+  const tl = new RunnerTimeline();
+  const from = move.from as 1 | 2 | 3;
+  const lead = LEAD_POINTS[from];
+  const bag = BASE_POINTS[from];
+  const nextBag = BASE_POINTS[from + 1];
+  const profile = buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R');
+  const go: RunnerSprintProfile = { ...profile, tReact: 0 };
+  const faceHome = { x: -lead.x, z: -lead.z };
+  const dirLen = Math.hypot(nextBag.x - lead.x, nextBag.z - lead.z) || 1;
+  const along = (m: number): P2 => ({
+    x: lead.x + ((nextBag.x - lead.x) / dirLen) * m,
+    z: lead.z + ((nextBag.z - lead.z) / dirLen) * m,
+  });
+  const moves = move.to !== from || move.out;
+  const caughtInAir = ctx.outcome === 'FLYOUT' || ctx.outcome === 'LINEOUT' || ctx.outcome === 'SAC_FLY';
+  const standOn = (base: number) => {
+    const p = BASE_POINTS[base];
+    const f = toCenter(p);
+    tl.hold(30, p, f.x, f.z, 'STAND');
+  };
+
+  const finish = () => {
+    const at = tl.arriveSec;
+    if (move.to === 4 && !move.out) {
+      const endStyleSlid = tl.slideStartSec < Infinity;
+      if (endStyleSlid) {
+        tl.hold(0.55, BASE_POINTS[4], 0.4, 1, 'SLIDE');
+        tl.jog(buildPath([BASE_POINTS[4], { x: 1.6, z: 3.4 }]), 1.8);
+        tl.hold(30, { x: 1.6, z: 3.4 }, -0.4, -1, 'STAND');
+      } else {
+        const stop = tl.brakeAt(at - 0.002, 1.2);
+        tl.hold(30, stop, -0.4, -1, 'STAND');
+      }
+    } else if (move.out) {
+      const p = BASE_POINTS[move.to];
+      const c = toCenter(p);
+      tl.hold(0.7, p, tl.sample(at).dirX, tl.sample(at).dirZ, 'SLIDE');
+      tl.jog(buildPath([p, { x: p.x + c.x * 0.45, z: p.z + c.z * 0.45 }]), 2.0);
+      tl.hold(30, { x: p.x + c.x * 0.45, z: p.z + c.z * 0.45 }, 0, 1, 'STAND');
+    } else {
+      if (tl.slideStartSec < Infinity) tl.hold(0.45, BASE_POINTS[move.to], tl.sample(at).dirX, tl.sample(at).dirZ, 'SLIDE');
+      standOn(move.to);
+    }
+    tl.arriveSec = at;
+    return tl;
+  };
+
+  if (ctx.isFoul || (!moves && !caughtInAir)) {
+    // 二、三歩出て、塁へ戻る
+    const out = along(ctx.isFoul ? 1.6 : 2.6);
+    tl.hold(0.15, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, out]), 3.0, 'SHUFFLE');
+    tl.hold(ctx.isFoul ? 0.5 : Math.max(0.3, ctx.interceptSec - tl.endSec), out, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([out, bag]), 3.0);
+    standOn(from);
+    return tl;
+  }
+
+  if (caughtInAir) {
+    if (moves && move.to > from) {
+      // タッチアップ：塁に戻って捕球を待ち、触れた瞬間に出る
+      tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+      tl.jog(buildPath([lead, bag]), 3.4);
+      const wait = ctx.interceptSec - tl.endSec;
+      const dx = nextBag.x - bag.x;
+      const dz = nextBag.z - bag.z;
+      tl.hold(Math.max(0.05, wait), bag, dx, dz, 'TAG_UP');
+      const tagProfile = buildRunnerSprintProfile(move.speed, move.accel, 65, 'R');
+      const arrive = ctx.interceptSec + solveSprintTimeForDistance(27.431, tagProfile);
+      const path = buildPath([bag, nextBag]);
+      const style = arrivalStyle(move.to, arrive, ctx);
+      tl.hold(Math.max(0, ctx.interceptSec + 0.12 - tl.endSec), bag, dx, dz, 'TAG_UP');
+      tl.run(path, go, style, arrive);
+      return finish();
+    }
+    // 途中まで出て、捕られたのを見て戻る（二死なら打つと同時に走っている）
+    if (ctx.outsBefore >= 2) {
+      tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+      tl.run(buildBasePath(lead, from, Math.min(4, from + 2)), go, 'STOP');
+      const p = tl.brakeAt(ctx.interceptSec + 0.15, 1.2);
+      tl.hold(30, p, 0, 1, 'STAND');
+      return tl;
+    }
+    const half = along(from === 3 ? 1.5 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
+    tl.hold(0.22, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, half]), 3.6, 'SHUFFLE');
+    if (tl.endSec < ctx.interceptSec) {
+      tl.hold(ctx.interceptSec - tl.endSec + 0.1, half, faceHome.x, faceHome.z, 'LEAD');
+    }
+    tl.jog(buildPath([half, bag]), ctx.outcome === 'LINEOUT' ? 5.2 : 3.8);
+    standOn(from);
+    return tl;
+  }
+
+  if (ctx.outcome === 'HR') {
+    tl.hold(0.35, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildBasePath(lead, from, 4), 5.6);
+    tl.arriveSec = tl.endSec;
+    const end = BASE_POINTS[4];
+    const wait = { x: end.x + 1.6 + (3 - from) * 0.8, z: end.z + 3.2 };
+    tl.jog(buildPath([end, wait]), 2.4);
+    tl.hold(30, wait, -0.4, -1, 'STAND');
+    return tl;
+  }
+
+  // 進塁する（または先の塁でアウトになる）
+  let v0 = 0;
+  let origin: P2 = lead;
+  if (ctx.isAirBall && ctx.outsBefore < 2 && ctx.firstImpactSec > 0.9) {
+    // 落ちるのを確かめてから走る
+    const half = along(from === 1 ? 5 : 3);
+    tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, half]), 3.4, 'SHUFFLE');
+    // 抜けたと分かる当たりは、落ちる前に判断して走り出す
+    const goSec = Math.min(ctx.firstImpactSec - 0.15, Math.max(1.0, ctx.firstImpactSec * 0.55));
+    if (tl.endSec < goSec) {
+      tl.hold(goSec - tl.endSec, half, faceHome.x, faceHome.z, 'LEAD');
+    }
+    origin = half;
+  } else {
+    tl.hold(ctx.outsBefore >= 2 ? 0.16 : 0.26, lead, faceHome.x, faceHome.z, 'LEAD');
+    v0 = 0.6;
+  }
+  const path = buildBasePath(origin, from, move.to);
+  const natural = tl.endSec + planSprint(path.length, go, 'STOP', undefined, v0).arriveSec;
+  const ball = ctx.ballAtBase[move.to];
+  // アウトになる走者は、送球より先には塁に着かない
+  const arrive = move.out && ball !== undefined ? Math.max(natural, ball + 0.14) : natural;
+  const style: StopStyle = move.out ? 'SLIDE' : arrivalStyle(move.to, arrive, ctx);
+  tl.run(path, go, style, move.out ? arrive : undefined, v0);
+  return finish();
+}
+
+/** 盗塁の走者がスタートを切る時刻の範囲（捕手が捕る瞬間を 0 とする） */
+const STEAL_START_RANGE = { earliest: -1.75, latest: -0.95 };
+
+/**
+ * 盗塁。投球動作中にスタートし、タッチの前後どちらに着くかは試合エンジンの結果に従う。
+ * 走る速さは走者の能力どおりにし、スタートの早さで結果に合わせる。
+ */
+export function planStealRunner(move: RunnerMoveInput, tagSec: number): RunnerTimeline {
+  const from = move.from as 1 | 2 | 3;
+  const lead = LEAD_POINTS[from];
+  const goal = BASE_POINTS[move.to];
+  const profile: RunnerSprintProfile = { ...buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R'), tReact: 0 };
+  const path = linePath(lead, goal);
+  const runSec = planSprint(path.length, profile, 'SLIDE').arriveSec;
+  const arrive = move.out ? tagSec + 0.12 : tagSec - 0.14;
+  const start = Math.min(STEAL_START_RANGE.latest, Math.max(STEAL_START_RANGE.earliest, arrive - runSec));
+  const tl = new RunnerTimeline(-3);
+  tl.hold(start + 3, lead, -lead.x, -lead.z, 'LEAD');
+  tl.run(path, profile, 'SLIDE', arrive);
+  const at = tl.arriveSec;
+  const end = tl.sample(at - 0.01);
+  tl.hold(0.6, goal, end.dirX, end.dirZ, 'SLIDE');
+  const c = toCenter(goal);
+  if (move.out) {
+    const off = { x: goal.x + c.x * 0.4, z: goal.z + c.z * 0.4 };
+    tl.jog(linePath(goal, off), 2.0);
+    tl.hold(30, off, 0, 1, 'STAND');
+  } else {
+    tl.hold(30, goal, c.x, c.z, 'STAND');
+  }
+  tl.arriveSec = at;
+  return tl;
+}
+
+// ---------------------------------------------------------------------------
+// 送球の放物線
+// ---------------------------------------------------------------------------
+
+export interface P3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** 重力だけを受ける放物線。水平方向は等速で、T 秒後にちょうど goal に着く */
+export function throwParabola(origin: P3, goal: P3, T: number, t: number): P3 {
+  const u = Math.max(0, Math.min(1, t / T));
+  const s = u * T;
+  return {
+    x: origin.x + (goal.x - origin.x) * u,
+    y: origin.y + ((goal.y - origin.y) / T + (GRAVITY * T) / 2) * s - (GRAVITY * s * s) / 2,
+    z: origin.z + (goal.z - origin.z) * u,
+  };
+}
+
+export interface ThrowScatterLite {
+  sideM: number;
+  vertM: number;
+  isOneHop: boolean;
+  isWildError?: boolean;
+}
+
+/** 送球の横ズレを塁の位置に反映した、実際の捕球点 */
+export function scatteredGoal(origin: P3, ideal: P3, sc?: ThrowScatterLite): P3 {
+  const dx = ideal.x - origin.x;
+  const dz = ideal.z - origin.z;
+  const len = Math.max(0.1, Math.hypot(dx, dz));
+  let side = sc?.sideM ?? 0;
+  if (sc?.isWildError && Math.abs(side) < 1.7) side = side >= 0 ? 1.7 : -1.7;
+  let y = Math.max(0.16, ideal.y + (sc?.vertM ?? 0));
+  if (sc?.isOneHop) y = 0.45;
+  else if (sc?.isWildError) y = Math.max(y, 2.3);
+  return { x: ideal.x + (-dz / len) * side, y, z: ideal.z + (dx / len) * side };
+}
+
+/** 送球中のボール位置。ワンバウンドは手前で一度地面に落ちて跳ねる */
+export function throwPosition(
+  origin: P3,
+  goal: P3,
+  T: number,
+  t: number,
+  isOneHop: boolean,
+): { pos: P3; bounced: boolean } {
+  if (!isOneHop) return { pos: throwParabola(origin, goal, T, t), bounced: false };
+  const dist = Math.hypot(goal.x - origin.x, goal.z - origin.z);
+  // 捕る人の 3〜6m 手前で弾む
+  const split = Math.max(0.7, 1 - Math.min(6, Math.max(3, dist * 0.12)) / Math.max(8, dist));
+  const spot: P3 = {
+    x: origin.x + (goal.x - origin.x) * split,
+    y: 0.04,
+    z: origin.z + (goal.z - origin.z) * split,
+  };
+  const t1 = T * split;
+  if (t <= t1) return { pos: throwParabola(origin, spot, t1, t), bounced: false };
+  return { pos: throwParabola(spot, goal, T - t1, t - t1), bounced: true };
+}
