@@ -6,6 +6,31 @@ import {
   samplePitcherPose,
   throwingArmPoints,
 } from './pitcherMotion';
+import {
+  CEL_LEATHER,
+  CEL_SHOE,
+  CEL_SKIN,
+  createAnimeCelMaterial,
+  createAnimeHeadTexture,
+  createCapSeamTexture,
+  createCelCrownGeometry,
+  createCelEarsGeometry,
+  createCelFistGeometry,
+  createCelGloveGeometry,
+  createCelHeadGeometry,
+  createCelMesh,
+  createCelShoeGeometry,
+  createCelSoleGeometry,
+  createCelTorsoGeometry,
+  createCelTube,
+  createCelVisorGeometry,
+  createCelWebGeometry,
+  createJerseyTorsoTexture,
+  createPantsTexture,
+  createSleeveTexture,
+  createSocksTexture,
+  createUmpireShirtTexture,
+} from './celStyle';
 
 export type PitchingFormType =
   | 'OVERHAND_HIGH'
@@ -100,418 +125,6 @@ export interface PlayerStyleOptions {
 }
 
 // ===========================================================================
-// 共通：本格スポーツアニメ調 GLSL 2階調セルシェーダー ＆ 外周シルエット黒主線シェーダー
-// （ACESFilmicToneMapping による白飛び・色褪せを防ぎ、パキッとした2Dセル画の1影と主線を描画）
-// ===========================================================================
-export function createAnimeCelMaterial(options: {
-  color?: THREE.Color | string | number;
-  map?: THREE.Texture | null;
-  shadowTint?: THREE.Vector3;
-  isFlat?: boolean;
-}): THREE.ShaderMaterial {
-  const baseCol = new THREE.Color(options.color !== undefined ? options.color : 0xffffff);
-  // 白ユニフォームが泥色・灰色ブロックにならないよう、アニメ本編に準拠した明るく清潔なソフトシャドウ
-  const sTint = options.shadowTint || new THREE.Vector3(0.91, 0.93, 0.96);
-  const isFlatVal = options.isFlat ? 1 : 0;
-
-  return new THREE.ShaderMaterial({
-    toneMapped: false,
-    uniforms: {
-      uColor: { value: baseCol },
-      uMap: { value: options.map || null },
-      uUseMap: { value: options.map ? 1 : 0 },
-      uIsFlat: { value: isFlatVal },
-      // カメラ前方斜め上（スタジアム照明・太陽光）から注ぐ自然なキーライト
-      uLightDir: { value: new THREE.Vector3(-0.25, 0.78, 0.58).normalize() },
-      uShadowTint: { value: sTint },
-    },
-    vertexShader: `
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vNormal = normalize(normalMatrix * normal);
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewDir = normalize(-mvPos.xyz);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      uniform sampler2D uMap;
-      uniform int uUseMap;
-      uniform int uIsFlat;
-      uniform vec3 uLightDir;
-      uniform vec3 uShadowTint;
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
-      varying vec2 vUv;
-      void main() {
-        vec4 texCol = (uUseMap == 1) ? texture2D(uMap, vUv) : vec4(1.0);
-        vec3 base = uColor * texCol.rgb;
-
-        // 完全フラットモード（胴体など、3D曲面陰影による「四角い箱」の錯覚を100%根絶するアニメセル純白）
-        if (uIsFlat == 1) {
-          gl_FragColor = vec4(base, texCol.a);
-          return;
-        }
-
-        float ndotl = dot(normalize(vNormal), uLightDir);
-        // 滑らかで自然なアニメセル陰影階調
-        float shadeStep = smoothstep(-0.25, 0.28, ndotl);
-        vec3 shaded = mix(base * uShadowTint, base * 1.01, shadeStep);
-        // 輪郭際立ちのアニメ調リムハイライト
-        float rim = 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir)));
-        float rimStep = smoothstep(0.76, 0.84, rim) * shadeStep;
-        vec3 finalCol = mix(shaded, min(vec3(1.0), base * 1.14 + vec3(0.06)), rimStep * 0.45);
-        gl_FragColor = vec4(finalCol, texCol.a);
-      }
-    `,
-  });
-}
-
-/**
- * 関節内部に黒い輪っかが出ない「外周シルエット専用・法線押し出し黒インク主線」マテリアル
- */
-function createAnimeOutlineMaterial(thickness: number = 0.011): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    toneMapped: false,
-    side: THREE.BackSide,
-    uniforms: {
-      uThickness: { value: thickness },
-      uOutlineColor: { value: new THREE.Color(0x111827) },
-    },
-    vertexShader: `
-      uniform float uThickness;
-      void main() {
-        // Y軸（長手方向）へのハミ出しを抑え、X/Z外周法線方向へ押し出すことで関節の継ぎ目黒線を消去
-        vec3 n = normalize(vec3(normal.x, normal.y * 0.25, normal.z));
-        vec3 extruded = position + n * uThickness;
-        vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(extruded, 1.0);
-        // 深度バイアスをわずかに奥へ逃がし、隣接パーツ同士が重なる関節内部の黒線を隠す
-        clipPos.z += 0.0022 * clipPos.w;
-        gl_Position = clipPos;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uOutlineColor;
-      void main() {
-        gl_FragColor = vec4(uOutlineColor, 1.0);
-      }
-    `,
-  });
-}
-
-export function createCelMesh(
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  outlineScale: number = 1.04,
-): THREE.Group {
-  const grp = new THREE.Group();
-  const mainMesh = new THREE.Mesh(geo, mat);
-  grp.add(mainMesh);
-
-  if (outlineScale > 1.0) {
-    const thickness = Math.max(0.003, (outlineScale - 1.0) * 0.08);
-    const outMesh = new THREE.Mesh(geo, createAnimeOutlineMaterial(thickness));
-    grp.add(outMesh);
-  }
-  return grp;
-}
-
-/**
- * 2Dスポーツアニメ調の顔・表情・刈り上げ黒髪テクスチャ生成（『ダイヤのA』『MAJOR』風）
- * SphereGeometry の UV:
- *   正面 (+Z, キャッチャー方向) = u: 0.75 (x = 384) または rotateY(-Math.PI/2) 後に u: 0.5 (x = 256)
- *   ここでは headGeo.rotateY(-Math.PI / 2) を行い、u = 0.5 (x = 256) を顔正面 (+Z) に配置！
- */
-export function createAnimeHeadTexture(skinHex: string = '#f1c29b', hairHex: string = '#1c1917'): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  // 1. 肌ベース色
-  ctx.fillStyle = skinHex;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // 2. 後頭部・側頭部の高校球児らしい刈り上げ・スポーツ刈り黒髪 (u=0..150, u=362..512, 上部 y=0..195)
-  ctx.fillStyle = hairHex;
-  ctx.fillRect(0, 0, 512, 188);
-  // 後頭部〜襟足の深い刈り上げ（背面カメラからも自然な黒髪襟足に見えるよう y=400 までカバー）
-  ctx.fillRect(0, 188, 150, 212);
-  ctx.fillRect(362, 188, 150, 212);
-  ctx.fillStyle = 'rgba(28, 25, 23, 0.55)';
-  ctx.fillRect(0, 400, 146, 22);
-  ctx.fillRect(366, 400, 146, 22);
-  ctx.fillStyle = hairHex;
-  // もみあげ（シャープなアニメ調エッジ）
-  ctx.beginPath();
-  ctx.moveTo(148, 180);
-  ctx.lineTo(166, 285);
-  ctx.lineTo(148, 295);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(364, 180);
-  ctx.lineTo(346, 285);
-  ctx.lineTo(364, 295);
-  ctx.closePath();
-  ctx.fill();
-
-  // 3. 帽子のツバ下のセルアニメ1影（額〜目元の上のシャープな影）
-  ctx.fillStyle = 'rgba(168, 108, 74, 0.38)';
-  ctx.fillRect(148, 175, 216, 48);
-
-  // 4. 精悍なアニメ調の眉（太く力強い勝負師の眉）
-  ctx.strokeStyle = '#18181b';
-  ctx.lineWidth = 7.5;
-  ctx.lineCap = 'round';
-  // 右眉（向かって左 x=202..242）
-  ctx.beginPath();
-  ctx.moveTo(196, 224);
-  ctx.lineTo(240, 234);
-  ctx.stroke();
-  // 左眉（向かって右 x=272..316）
-  ctx.beginPath();
-  ctx.moveTo(316, 224);
-  ctx.lineTo(272, 234);
-  ctx.stroke();
-
-  // 5. アニメ調の鋭い瞳（白目＋黒目＋ハイライト）
-  const drawAnimeEye = (cx: number, cy: number, dir: number) => {
-    // 白目
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(cx - 20, cy + 2);
-    ctx.quadraticCurveTo(cx, cy - 14, cx + 20, cy + 2);
-    ctx.quadraticCurveTo(cx, cy + 13, cx - 20, cy + 2);
-    ctx.closePath();
-    ctx.fill();
-
-    // 上まぶたの太い黒アイライン
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - 21, cy + 2);
-    ctx.quadraticCurveTo(cx, cy - 14, cx + 21, cy + 2);
-    ctx.stroke();
-
-    // 虹彩・瞳孔
-    ctx.fillStyle = '#1e1b18';
-    ctx.beginPath();
-    ctx.arc(cx + dir * 2, cy + 1, 9.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 瞳の白ハイライト（アニメ特有の輝き）
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(cx - 3, cy - 3, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawAnimeEye(218, 254, 1);
-  drawAnimeEye(294, 254, -1);
-
-  // 6. アニメ調の鼻筋と三角影
-  ctx.fillStyle = 'rgba(155, 95, 62, 0.55)';
-  ctx.beginPath();
-  ctx.moveTo(256, 258);
-  ctx.lineTo(246, 302);
-  ctx.lineTo(258, 305);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#451a03';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(256, 262);
-  ctx.lineTo(250, 302);
-  ctx.stroke();
-
-  // 7. 引き締まった口元（闘志を秘めた一文字）
-  ctx.strokeStyle = '#451a03';
-  ctx.lineWidth = 4.2;
-  ctx.beginPath();
-  ctx.moveTo(234, 338);
-  ctx.quadraticCurveTo(256, 333, 278, 338);
-  ctx.stroke();
-
-  // あご下のセル影
-  ctx.fillStyle = 'rgba(155, 95, 62, 0.42)';
-  ctx.beginPath();
-  ctx.ellipse(256, 395, 65, 24, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * 3Dユニフォーム上着（背中・胸・背番号・縦じま・ライン・アニメ服シワ）の動的Canvasテクスチャ生成
- * CylinderGeometry のデフォルト UV:
- *   u = 0.5 (x = 256) が -Z（背面＝センターカメラ側）！
- *   u = 0.0 / 1.0 (x = 0, 512) が +Z（胸正面＝本塁側）！
- */
-export function createJerseyTorsoTexture(
-  shirtHex: string,
-  lineHex: string,
-  pattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE',
-  _jerseyNumber: number,
-  _withWhitePatch: boolean = false,
-  _isLefty: boolean = false,
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  // 1. ベース生地色
-  ctx.fillStyle = shirtHex;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // 2. デザインパターン（縦じま / 中央＆肩ライン）
-  if (pattern === 'PINSTRIPE') {
-    ctx.strokeStyle = lineHex;
-    ctx.lineWidth = 4.5;
-    for (let x = 8; x < 512; x += 22) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 512);
-      ctx.stroke();
-    }
-  }
-  // ※ ACCENT_LINE の胸前立て縦ライン・ボタン列は、横向き打者の胸に縦長の「しかくい箱（灰色の帯）」として
-  //   見えてしまうため胴体では描画しない（パンツ側のラインは維持）。
-
-  // ※ 胴体テクスチャ上の幾何学的線画（背番号「4」の閉じた四角、ラグラン縫い目、ヨーク線、影ポリゴン）を
-  // 100%完全撤廃。純白の無地生地にし、「四角い箱」に見える要素を完全に排除。
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.offset.x = 0.0;
-  return tex;
-}
-
-/**
- * パンツ用テクスチャ（無地・縦じま・サイドライン ＋ アニメ調の膝・太ももシワ線）
- */
-export function createPantsTexture(
-  pantsHex: string,
-  lineHex: string,
-  pattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE',
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = pantsHex;
-  ctx.fillRect(0, 0, 256, 256);
-
-  if (pattern === 'PINSTRIPE') {
-    ctx.strokeStyle = lineHex;
-    ctx.lineWidth = 2.8;
-    for (let x = 6; x < 256; x += 16) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
-      ctx.stroke();
-    }
-  } else if (pattern === 'ACCENT_LINE') {
-    ctx.fillStyle = lineHex;
-    ctx.fillRect(60, 0, 6, 256);
-    ctx.fillRect(190, 0, 6, 256);
-  }
-
-  // アニメ調の太もも・膝裏シワ線
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-  ctx.lineWidth = 3.0;
-  ctx.beginPath();
-  ctx.moveTo(95, 165);
-  ctx.lineTo(155, 178);
-  ctx.moveTo(105, 195);
-  ctx.lineTo(148, 188);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
-/**
- * ストッキング（ソックス）用テクスチャ（高校野球伝統の白2本ライン対応）
- */
-export function createSocksTexture(underHex: string, shirtHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = underHex;
-  ctx.fillRect(0, 0, 128, 128);
-
-  // 白2本ライン
-  ctx.fillStyle = shirtHex;
-  ctx.fillRect(0, 32, 128, 10);
-  ctx.fillRect(0, 50, 128, 10);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * 半袖ユニフォーム袖用テクスチャ（無地・縦じま・袖口ライン ＋ アニメ調の袖シワ線）
- */
-export function createSleeveTexture(
-  shirtHex: string,
-  lineHex: string,
-  pattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE',
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = shirtHex;
-  ctx.fillRect(0, 0, 128, 128);
-
-  if (pattern === 'PINSTRIPE') {
-    ctx.strokeStyle = lineHex;
-    ctx.lineWidth = 2.5;
-    for (let x = 6; x < 128; x += 14) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 128);
-      ctx.stroke();
-    }
-  } else if (pattern === 'ACCENT_LINE') {
-    // 袖口のトリムライン
-    ctx.fillStyle = lineHex;
-    ctx.fillRect(0, 104, 128, 11);
-  }
-
-  // アニメ調の袖シワ主線
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
-  ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.moveTo(24, 52);
-  ctx.lineTo(72, 66);
-  ctx.moveTo(46, 80);
-  ctx.lineTo(94, 72);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
-// ===========================================================================
 // 2. 案B：3D骨格ボーン ＋ セルアニメ調トゥーンシェーダー投手モデル
 //    動きのデータと補間は pitcherMotion.ts
 // ===========================================================================
@@ -546,31 +159,26 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  const headTex = createAnimeHeadTexture('#f1c29b', '#1c1917');
-  let torsoTexRight = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, false);
-  let torsoTexLeft = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, true);
+  const headTex = createAnimeHeadTexture();
+  let torsoTexRight = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, true);
+  let torsoTexLeft = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, false);
   let sleeveTex = createSleeveTexture(shirtHex, lineHex, curUniformPattern);
   let pantsTex = createPantsTexture(pantsHex, lineHex, curUniformPattern);
-  let socksTex = createSocksTexture(underHex, shirtHex);
+  let socksTex = createSocksTexture(underHex);
 
-  const capMat = createAnimeCelMaterial({ color: capHex });
+  const capSeamTex = createCapSeamTexture();
+  const capMat = createAnimeCelMaterial({ color: capHex, map: capSeamTex });
+  const visorMat = createAnimeCelMaterial({ color: capHex });
   const underMat = createAnimeCelMaterial({ color: underHex });
   const pantsMat = createAnimeCelMaterial({ color: 0xffffff, map: pantsTex });
   const shirtPlainMat = createAnimeCelMaterial({ color: 0xffffff, map: sleeveTex });
   const torsoMat = createAnimeCelMaterial({ color: 0xffffff, map: currentThrows === 'L' ? torsoTexLeft : torsoTexRight });
   const socksMat = createAnimeCelMaterial({ color: 0xffffff, map: socksTex });
-  const headMat = createAnimeCelMaterial({
-    color: 0xffffff,
-    map: headTex,
-    shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
-  });
-  const skinMat = createAnimeCelMaterial({
-    color: '#f1c29b',
-    shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
-  });
+  const headMat = createAnimeCelMaterial({ map: headTex, face: true });
+  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
   const beltMat = createAnimeCelMaterial({ color: '#18181b' });
-  const gloveMat = createAnimeCelMaterial({ color: '#854d0e' });
-  const cleatMat = createAnimeCelMaterial({ color: '#0f172a' });
+  const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
+  const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
   const whiteMat = createAnimeCelMaterial({ color: '#ffffff' });
 
   // -------------------------------------------------------------------------
@@ -592,16 +200,16 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const pelvisBone = new THREE.Group();
   rigRoot.add(pelvisBone);
 
-  const pelvisGeo = new THREE.CylinderGeometry(0.140, 0.124, 0.18, 32);
-  pelvisGeo.scale(1.10, 1.0, 0.84);
-  const pelvisMesh = createCelMesh(pelvisGeo, pantsMat, 1.055);
+  const pelvisGeo = createCelTube([[-0.13, 0.092], [-0.09, 0.132], [0, 0.146], [0.09, 0.136]], 28, 10);
+  pelvisGeo.scale(1.08, 1.0, 0.86);
+  const pelvisMesh = createCelMesh(pelvisGeo, pantsMat);
   pelvisMesh.position.set(0, 0.0, 0);
   pelvisBone.add(pelvisMesh);
 
   // 黒革ベルト＋金色バックル（正面 +Z）
   const beltGeo = new THREE.CylinderGeometry(0.144, 0.144, 0.042, 32);
   beltGeo.scale(1.10, 1.0, 0.85);
-  const beltMesh = createCelMesh(beltGeo, beltMat, 1.04);
+  const beltMesh = createCelMesh(beltGeo, beltMat);
   beltMesh.position.set(0, 0.082, 0);
   pelvisBone.add(beltMesh);
 
@@ -610,19 +218,14 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   spineBone.position.set(0, 0.09, 0);
   pelvisBone.add(spineBone);
 
-  // CylinderGeometry はデフォルトで u = 0.5 (x = 256) が -Z（背面＝センターカメラ側）を向く！
-  // ※ 32分割で滑らかにし、角張りを一掃
-  const torsoGeo = new THREE.CylinderGeometry(0.165, 0.130, 0.44, 32, 10);
-  torsoGeo.scale(1.12, 1.0, 0.76);
-  const torsoMesh = createCelMesh(torsoGeo, torsoMat, 1.055);
+  const torsoGeo = createCelTorsoGeometry();
+  const torsoMesh = createCelMesh(torsoGeo, torsoMat, true);
   torsoMesh.position.set(0, 0.225, 0);
   spineBone.add(torsoMesh);
 
   // 胴体のしなり：下端は骨盤の向き、上端は胸の向きに合わせ、間を曲線でつなぐ
   const torsoRestPos = torsoGeo.attributes.position.clone();
   const torsoRestNormal = torsoGeo.attributes.normal.clone();
-  const chestFront = new THREE.Group();
-  spineBone.add(chestFront);
   let torsoBent = false;
   const bendRing = new THREE.Quaternion();
   const bendVec = new THREE.Vector3();
@@ -651,7 +254,6 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     }
     pos.needsUpdate = true;
     nor.needsUpdate = true;
-    chestFront.position.z = arch * 0.8;
     torsoBent = true;
   }
 
@@ -661,49 +263,27 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     torsoBent = false;
   }
 
-  // ユニフォームの立体前立て＆アニメ胸ボタン（プロトタイプアニメパーツ）
-  const placketGeo = new THREE.BoxGeometry(0.024, 0.20, 0.006);
-  const placketMesh = createCelMesh(placketGeo, shirtPlainMat, 1.05);
-  placketMesh.position.set(0, 0.31, 0.116);
-  chestFront.add(placketMesh);
-
-  const buttonGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.005, 12);
-  buttonGeo.rotateX(Math.PI / 2);
-  const buttonMat = createAnimeCelMaterial({ color: '#f8fafc', shadowTint: new THREE.Vector3(0.7, 0.7, 0.75) });
-  const btn1 = createCelMesh(buttonGeo, buttonMat, 1.06);
-  btn1.position.set(0, 0.36, 0.120);
-  const btn2 = createCelMesh(buttonGeo, buttonMat, 1.06);
-  btn2.position.set(0, 0.28, 0.120);
-  chestFront.add(btn1, btn2);
-
   // 肩の丸み（ラグランショルダーのなだらかなライン：右 +X, 左 -X）
-  const shoulderCapGeo = new THREE.SphereGeometry(0.062, 24, 20);
-  const rShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat, 1.05);
-  rShoulderCap.position.set(0.160, 0.385, 0);
-  const lShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat, 1.05);
-  lShoulderCap.position.set(-0.160, 0.385, 0);
+  const shoulderCapGeo = new THREE.SphereGeometry(0.0615, 24, 18);
+  const rShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat);
+  rShoulderCap.position.set(0.160, 0.372, 0);
+  const lShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat);
+  lShoulderCap.position.set(-0.160, 0.372, 0);
   spineBone.add(rShoulderCap, lShoulderCap);
 
   // アンダーシャツのハイネック襟元
-  const collarGeo = new THREE.CylinderGeometry(0.068, 0.076, 0.052, 32);
-  const collarMesh = createCelMesh(collarGeo, underMat, 1.055);
+  const collarGeo = createCelTube([[-0.04, 0.074], [0.0, 0.064], [0.034, 0.0605]], 24, 6);
+  const collarMesh = createCelMesh(collarGeo, underMat);
   collarMesh.position.set(0, 0.44, 0);
   spineBone.add(collarMesh);
-
-  // ユニフォームの立体Vネック襟パーツ（アンダーシャツに重なるアウター襟）
-  const vCollarGeo = new THREE.CylinderGeometry(0.074, 0.082, 0.022, 28, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
-  const vCollarMesh = createCelMesh(vCollarGeo, shirtPlainMat, 1.06);
-  vCollarMesh.position.set(0, 0.432, 0.008);
-  vCollarMesh.rotation.x = 0.14;
-  spineBone.add(vCollarMesh);
 
   // 3. Neck & HeadBone（2Dアニメ顔＆刈り上げ髪テクスチャ ＋ 野球帽 — 常に捕手へ LookAt ロック！）
   const neckBone = new THREE.Group();
   neckBone.position.set(0, 0.45, 0);
   spineBone.add(neckBone);
 
-  const neckGeo = new THREE.CylinderGeometry(0.054, 0.060, 0.085, 24);
-  const neckMesh = createCelMesh(neckGeo, skinMat, 1.06);
+  const neckGeo = createCelTube([[-0.04, 0.056], [0.05, 0.05]], 20, 3);
+  const neckMesh = createCelMesh(neckGeo, skinMat);
   neckMesh.position.set(0, 0.035, 0);
   neckBone.add(neckMesh);
 
@@ -711,86 +291,26 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   headBone.position.set(0, 0.08, 0);
   neckBone.add(headBone);
 
-  // 頭部（SphereGeometry は rotateY(-Math.PI/2) で u=0.5 が +Z 正面＝顔になる）
-  const headGeo = new THREE.SphereGeometry(0.108, 28, 24);
-  headGeo.rotateY(-Math.PI / 2);
-  headGeo.scale(0.94, 1.07, 0.98);
-  const headMesh = createCelMesh(headGeo, headMat, 1.06);
+  // 頭部（u=0.5 が +Z 正面＝顔）
+  const HEAD_R = 0.106;
+  const headGeo = createCelHeadGeometry(HEAD_R);
+  const headMesh = createCelMesh(headGeo, headMat);
   headMesh.position.set(0, 0.062, 0);
   headBone.add(headMesh);
+  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+  ears.position.copy(headMesh.position);
+  headBone.add(ears);
 
-  // 両耳
-  const earGeo = new THREE.SphereGeometry(0.024, 12, 12);
-  earGeo.scale(0.55, 1.12, 0.8);
-  const lEar = createCelMesh(earGeo, skinMat, 1.07);
-  lEar.position.set(-0.098, 0.056, 0);
-  const rEar = createCelMesh(earGeo, skinMat, 1.07);
-  rEar.position.set(0.098, 0.056, 0);
-  headBone.add(lEar, rEar);
-
-  // 野球帽ドーム
-  const capDomeGeo = new THREE.SphereGeometry(0.116, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  capDomeGeo.scale(0.96, 0.96, 1.04);
-  const capDome = createCelMesh(capDomeGeo, capMat, 1.06);
-  capDome.position.set(0, 0.084, 0);
-  headBone.add(capDome);
-
-  // 帽子の天ボタン（クラウントップ）
-  const capBtnGeo = new THREE.SphereGeometry(0.012, 16, 12);
-  const capBtn = createCelMesh(capBtnGeo, capMat, 1.05);
-  capBtn.position.set(0, 0.178, 0.010);
-  headBone.add(capBtn);
-
-  // 帽子フロントの立体校章エンブレム
-  const emblemGeo = new THREE.BoxGeometry(0.032, 0.034, 0.008);
-  const emblemMat = createAnimeCelMaterial({ color: '#f59e0b', shadowTint: new THREE.Vector3(0.7, 0.5, 0.2) });
-  const emblemMesh = createCelMesh(emblemGeo, emblemMat, 1.06);
-  emblemMesh.position.set(0, 0.118, 0.112);
-  emblemMesh.rotation.x = -0.15;
-  headBone.add(emblemMesh);
-
-  // 野球帽のツバ（正面 +Z 方向＝キャッチャー方向へシャープに突き出す）
-  const visorGeo = new THREE.CylinderGeometry(0.110, 0.110, 0.016, 24, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
-  visorGeo.scale(0.94, 1.0, 1.38);
-  const visorMesh = createCelMesh(visorGeo, capMat, 1.06);
-  visorMesh.position.set(0, 0.082, 0.058);
-  visorMesh.rotation.x = 0.14;
-  headBone.add(visorMesh);
-
-  // 【最重要】立体アニメ前髪パーツ（帽子のツバの下から額へ鋭く垂れるシャープな毛束）
-  const bangsGroup = new THREE.Group();
-  const hairMat = createAnimeCelMaterial({
-    color: '#1c1917',
-    shadowTint: new THREE.Vector3(0.5, 0.45, 0.5),
-  });
-
-  const bangCenterGeo = new THREE.ConeGeometry(0.018, 0.055, 4);
-  bangCenterGeo.rotateX(Math.PI);
-  bangCenterGeo.scale(1.0, 1.0, 0.45);
-  const bangCenter = createCelMesh(bangCenterGeo, hairMat, 1.06);
-  bangCenter.position.set(0, 0.076, 0.106);
-  bangCenter.rotation.x = 0.18;
-  bangsGroup.add(bangCenter);
-
-  const bangLeftGeo = new THREE.ConeGeometry(0.015, 0.048, 4);
-  bangLeftGeo.rotateX(Math.PI);
-  bangLeftGeo.scale(1.0, 1.0, 0.4);
-  const bangLeft = createCelMesh(bangLeftGeo, hairMat, 1.06);
-  bangLeft.position.set(-0.032, 0.078, 0.102);
-  bangLeft.rotation.x = 0.16;
-  bangLeft.rotation.z = -0.22;
-  bangsGroup.add(bangLeft);
-
-  const bangRightGeo = new THREE.ConeGeometry(0.015, 0.048, 4);
-  bangRightGeo.rotateX(Math.PI);
-  bangRightGeo.scale(1.0, 1.0, 0.4);
-  const bangRight = createCelMesh(bangRightGeo, hairMat, 1.06);
-  bangRight.position.set(0.032, 0.078, 0.102);
-  bangRight.rotation.x = 0.16;
-  bangRight.rotation.z = 0.22;
-  bangsGroup.add(bangRight);
-
-  headBone.add(bangsGroup);
+  // 野球帽：眉のすぐ上まで被り、後ろを少し下げる
+  const capGroup = new THREE.Group();
+  capGroup.position.set(0, 0.094, -0.004);
+  capGroup.rotation.x = -0.09;
+  const crownMesh = createCelMesh(createCelCrownGeometry(HEAD_R, 0.108), capMat);
+  const visorMesh = createCelMesh(createCelVisorGeometry(HEAD_R, 0.074), visorMat);
+  const capBtn = createCelMesh(new THREE.SphereGeometry(0.010, 12, 8), visorMat);
+  capBtn.position.set(0, 0.108, 0);
+  capGroup.add(crownMesh, visorMesh, capBtn);
+  headBone.add(capGroup);
 
   // 4. 右腕（投球腕：右側 +X = +0.160、Shoulder_R -> Elbow_R -> Wrist_R + BallInHand）
   const rShoulderBone = new THREE.Group();
@@ -798,10 +318,13 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   spineBone.add(rShoulderBone);
 
   // ユニフォーム半袖（右上腕：筋肉の丸みを持つなだらかなテーパー造形）
-  const sleeveGeo = new THREE.CylinderGeometry(0.052, 0.048, 0.23, 32, 1, true);
-  const rSleeve = createCelMesh(sleeveGeo, shirtPlainMat, 1.06);
-  rSleeve.position.set(0, -0.11, 0);
-  rShoulderBone.add(rSleeve);
+  const sleeveGeo = createCelTube([[-0.092, 0.066], [-0.03, 0.0635], [0.04, 0.0605], [0.08, 0.055]], 24, 8);
+  const upperArmGeo = createCelTube([[-0.12, 0.043], [0.1, 0.05]], 20, 3);
+  const rSleeve = createCelMesh(sleeveGeo, shirtPlainMat);
+  rSleeve.position.set(0, -0.075, 0);
+  const rUpperArm = createCelMesh(upperArmGeo, underMat);
+  rUpperArm.position.set(0, -0.105, 0);
+  rShoulderBone.add(rSleeve, rUpperArm);
 
   const rElbowBone = new THREE.Group();
   rElbowBone.position.set(0, -0.225, 0);
@@ -809,12 +332,12 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 
   // 肘関節球（曲げた時の隙間を完全に埋める）
   const elbowJointGeo = new THREE.SphereGeometry(0.042, 20, 16);
-  const rElbowJoint = createCelMesh(elbowJointGeo, underMat, 1.05);
+  const rElbowJoint = createCelMesh(elbowJointGeo, underMat);
   rElbowBone.add(rElbowJoint);
 
   // アンダーシャツ長袖（右前腕：手首にかけて自然に絞り込まれる筋肉造形）
-  const forearmGeo = new THREE.CylinderGeometry(0.044, 0.034, 0.24, 32, 1, true);
-  const rForearm = createCelMesh(forearmGeo, underMat, 1.06);
+  const forearmGeo = createCelTube([[-0.12, 0.036], [-0.04, 0.040], [0.05, 0.046], [0.12, 0.041]], 24, 8);
+  const rForearm = createCelMesh(forearmGeo, underMat);
   rForearm.position.set(0, -0.12, 0);
   rElbowBone.add(rForearm);
 
@@ -822,11 +345,11 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   rWristBone.position.set(0, -0.24, 0);
   rElbowBone.add(rWristBone);
 
-  const handGeo = new THREE.SphereGeometry(0.038, 16, 14);
-  const rHand = createCelMesh(handGeo, skinMat, 1.065);
+  const handGeo = createCelFistGeometry();
+  const rHand = createCelMesh(handGeo, skinMat);
   rWristBone.add(rHand);
 
-  const handBallMesh = createCelMesh(new THREE.SphereGeometry(0.036, 16, 14), whiteMat, 1.05);
+  const handBallMesh = createCelMesh(new THREE.SphereGeometry(0.036, 16, 14), whiteMat);
   handBallMesh.position.set(0, -0.025, 0.026);
   rWristBone.add(handBallMesh);
 
@@ -835,18 +358,20 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   lShoulderBone.position.set(-0.160, 0.38, 0);
   spineBone.add(lShoulderBone);
 
-  const lSleeve = createCelMesh(sleeveGeo, shirtPlainMat, 1.06);
-  lSleeve.position.set(0, -0.11, 0);
-  lShoulderBone.add(lSleeve);
+  const lSleeve = createCelMesh(sleeveGeo, shirtPlainMat);
+  lSleeve.position.set(0, -0.075, 0);
+  const lUpperArm = createCelMesh(upperArmGeo, underMat);
+  lUpperArm.position.set(0, -0.105, 0);
+  lShoulderBone.add(lSleeve, lUpperArm);
 
   const lElbowBone = new THREE.Group();
   lElbowBone.position.set(0, -0.225, 0);
   lShoulderBone.add(lElbowBone);
 
-  const lElbowJoint = createCelMesh(elbowJointGeo, underMat, 1.05);
+  const lElbowJoint = createCelMesh(elbowJointGeo, underMat);
   lElbowBone.add(lElbowJoint);
 
-  const lForearm = createCelMesh(forearmGeo, underMat, 1.06);
+  const lForearm = createCelMesh(forearmGeo, underMat);
   lForearm.position.set(0, -0.12, 0);
   lElbowBone.add(lForearm);
 
@@ -857,109 +382,62 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   // 立体的な高校野球アニメグローブ（ポケット＋親指＋4本指バック＋クロスウェブ網目＋革紐ステッチ）
   const gloveGroup = new THREE.Group();
   
-  // 1. 捕球面ポケット
-  const glovePalmGeo = new THREE.SphereGeometry(0.078, 20, 18);
-  glovePalmGeo.scale(0.92, 1.20, 0.65);
-  const glovePalm = createCelMesh(glovePalmGeo, gloveMat, 1.07);
-  glovePalm.position.set(0, -0.045, 0.02);
-  gloveGroup.add(glovePalm);
-
-  // 2. 親指コア
-  const gloveThumbGeo = new THREE.CylinderGeometry(0.022, 0.028, 0.095, 16);
-  const gloveThumb = createCelMesh(gloveThumbGeo, gloveMat, 1.07);
-  gloveThumb.position.set(0.048, -0.032, 0.040);
-  gloveThumb.rotation.z = 0.35;
-  gloveThumb.rotation.x = 0.15;
-  gloveGroup.add(gloveThumb);
-
-  // 3. 4本指バック（手の甲・指部シェル）
-  const gloveFingersGeo = new THREE.CylinderGeometry(0.034, 0.046, 0.11, 16);
-  gloveFingersGeo.scale(1.15, 1.0, 0.65);
-  const gloveFingers = createCelMesh(gloveFingersGeo, gloveMat, 1.07);
-  gloveFingers.position.set(-0.038, -0.035, 0.036);
-  gloveFingers.rotation.z = -0.25;
-  gloveGroup.add(gloveFingers);
-
-  // 4. 特徴的なクロスウェブ（Tバー／Hウェブ網目パーツ）
-  const webMat = createAnimeCelMaterial({ color: '#78350f', shadowTint: new THREE.Vector3(0.65, 0.45, 0.3) });
-  const webBarGeo = new THREE.BoxGeometry(0.050, 0.016, 0.010);
-  const webBar1 = createCelMesh(webBarGeo, webMat, 1.06);
-  webBar1.position.set(0.008, 0.004, 0.058);
-  const webBar2 = createCelMesh(webBarGeo, webMat, 1.06);
-  webBar2.position.set(0.008, -0.022, 0.058);
-
-  const webVerticalGeo = new THREE.BoxGeometry(0.014, 0.065, 0.010);
-  const webVertical = createCelMesh(webVerticalGeo, webMat, 1.06);
-  webVertical.position.set(0.008, -0.008, 0.058);
-  gloveGroup.add(webBar1, webBar2, webVertical);
-
-  // 5. 革紐ステッチアクセント（コントラストの効いた黄色レース紐）
-  const laceMat = createAnimeCelMaterial({ color: '#fef08a' });
-  const laceGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.08, 8);
-  laceGeo.rotateZ(Math.PI / 2);
-  const laceMesh = createCelMesh(laceGeo, laceMat, 1.05);
-  laceMesh.position.set(0.008, 0.026, 0.046);
-  gloveGroup.add(laceMesh);
-
+  gloveGroup.add(
+    createCelMesh(createCelGloveGeometry(), gloveMat),
+    createCelMesh(createCelWebGeometry(), createAnimeCelMaterial({ color: '#7a4420' })),
+  );
   lWristBone.add(gloveGroup);
 
   // 6. 両脚（引き締まった太もも＋膝球＋野球パンツの自然なブラウジング＋2本ラインソックス＋黒スパイク）
-  const hipJointGeo = new THREE.SphereGeometry(0.078, 20, 18);
-  const thighGeo = new THREE.CylinderGeometry(0.088, 0.066, 0.42, 32, 1, true);
-  const kneeJointGeo = new THREE.SphereGeometry(0.066, 20, 16);
-  // 膝下のダボっとした野球パンツのブラウジング形状
-  const upperCalfGeo = new THREE.CylinderGeometry(0.072, 0.056, 0.20, 32, 1, true);
-  const sockGeo = new THREE.CylinderGeometry(0.048, 0.035, 0.24, 32, 1, true);
-  // スパイク（つま先・甲・かかとが流線型の本格野球スパイク造形）
-  const cleatCyl = new THREE.CylinderGeometry(0.038, 0.046, 0.22, 32);
-  cleatCyl.rotateX(Math.PI / 2);
-  cleatCyl.scale(1.0, 0.60, 1.0);
-  const shoeGeo = cleatCyl;
+  const hipJointGeo = new THREE.SphereGeometry(0.086, 20, 18);
+  const thighGeo = createCelTube([[-0.235, 0.070], [-0.1, 0.077], [0.08, 0.091], [0.235, 0.088]], 26, 12);
+  const kneeJointGeo = new THREE.SphereGeometry(0.0695, 20, 16);
+  // ひざ下はすそへ向かってふくらみ、ゴムで絞る
+  const upperCalfGeo = createCelTube([[-0.1, 0.052], [-0.085, 0.066], [-0.045, 0.073], [0.04, 0.069], [0.1, 0.0685]], 26, 14);
+  const sockGeo = createCelTube([[-0.135, 0.033], [-0.05, 0.039], [0.05, 0.051], [0.135, 0.05]], 24, 8);
+  const shoeGeo = createCelShoeGeometry();
+  const soleGeo = createCelSoleGeometry();
 
   function buildLegHierarchy(hipX: number) {
     const hipBone = new THREE.Group();
     hipBone.position.set(hipX, -0.04, 0);
     pelvisBone.add(hipBone);
 
-    const hipJoint = createCelMesh(hipJointGeo, pantsMat, 1.05);
+    const hipJoint = createCelMesh(hipJointGeo, pantsMat);
     hipBone.add(hipJoint);
 
-    const thighMesh = createCelMesh(thighGeo, pantsMat, 1.06);
+    const thighMesh = createCelMesh(thighGeo, pantsMat);
     thighMesh.position.set(0, -0.22, 0);
-    thighMesh.scale.set(1.0, 1.12, 1.0);
     hipBone.add(thighMesh);
 
     const kneeBone = new THREE.Group();
     kneeBone.position.set(0, -0.46, 0);
     hipBone.add(kneeBone);
 
-    const kneeJoint = createCelMesh(kneeJointGeo, pantsMat, 1.05);
+    const kneeJoint = createCelMesh(kneeJointGeo, pantsMat);
     kneeBone.add(kneeJoint);
 
     // パンツの膝下ブラウジング部分
-    const calfPants = createCelMesh(upperCalfGeo, pantsMat, 1.06);
+    const calfPants = createCelMesh(upperCalfGeo, pantsMat);
     calfPants.position.set(0, -0.105, 0);
     kneeBone.add(calfPants);
 
     // ストッキング（高校野球の2本ライン入りソックス）
-    const sockMesh = createCelMesh(sockGeo, socksMat, 1.06);
+    const sockMesh = createCelMesh(sockGeo, socksMat);
     sockMesh.position.set(0, -0.29, 0);
-    sockMesh.scale.set(1.0, 1.12, 1.0);
     kneeBone.add(sockMesh);
 
     const ankleBone = new THREE.Group();
     ankleBone.position.set(0, -0.44, 0);
     kneeBone.add(ankleBone);
 
-    const footMesh = createCelMesh(shoeGeo, cleatMat, 1.065);
+    const footMesh = createCelMesh(shoeGeo, cleatMat);
     footMesh.position.set(0, -0.025, 0.045);
     ankleBone.add(footMesh);
 
-    // スパイク側面の白いアニメ調ライン＆靴底スタッド表現
-    const stripeGeo = new THREE.BoxGeometry(0.102, 0.016, 0.11);
-    const stripeMesh = new THREE.Mesh(stripeGeo, whiteMat);
-    stripeMesh.position.set(0, -0.02, 0.04);
-    ankleBone.add(stripeMesh);
+    const soleMesh = new THREE.Mesh(soleGeo, whiteMat);
+    soleMesh.position.copy(footMesh.position);
+    ankleBone.add(soleMesh);
 
     return { hipBone, kneeBone, ankleBone };
   }
@@ -1057,7 +535,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       relaxTorso();
       for (const [bone, cap, x] of [[rShoulderBone, rShoulderCap, 0.16], [lShoulderBone, lShoulderCap, -0.16]] as const) {
         bone.position.set(x, 0.38, 0);
-        cap.position.set(x, 0.385, 0);
+        cap.position.set(x, 0.372, 0);
       }
     } else {
       bendTorso(spineBone.quaternion, 0);
@@ -1139,12 +617,13 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     const lHex = numToHex(curAccentColor);
 
     capMat.uniforms.uColor.value.set(cHex);
+    visorMat.uniforms.uColor.value.set(cHex);
     underMat.uniforms.uColor.value.set(uHex);
 
     torsoTexRight.dispose();
     torsoTexLeft.dispose();
-    torsoTexRight = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, false, false);
-    torsoTexLeft = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, false, true);
+    torsoTexRight = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, true);
+    torsoTexLeft = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, false);
     const isLefty = currentThrows === 'L';
     torsoMat.uniforms.uMap.value = isLefty ? torsoTexLeft : torsoTexRight;
 
@@ -1157,7 +636,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     pantsMat.uniforms.uMap.value = pantsTex;
 
     socksTex.dispose();
-    socksTex = createSocksTexture(uHex, sHex);
+    socksTex = createSocksTexture(uHex);
     socksMat.uniforms.uMap.value = socksTex;
   }
 
@@ -1214,6 +693,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       if (enabled) {
         // uniform_and_number_proof.png 完全準拠の部位別5色カラーIDマスク
         capMat.uniforms.uColor.value.set('#FF3232');
+        visorMat.uniforms.uColor.value.set('#FF3232');
         underMat.uniforms.uColor.value.set('#00DCFF');
         torsoMat.uniforms.uColor.value.set('#32E650');
         shirtPlainMat.uniforms.uColor.value.set('#32E650');
@@ -1252,7 +732,9 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       sleeveTex.dispose();
       pantsTex.dispose();
       socksTex.dispose();
+      capSeamTex.dispose();
       capMat.dispose();
+      visorMat.dispose();
       underMat.dispose();
       pantsMat.dispose();
       shirtPlainMat.dispose();
@@ -1306,17 +788,14 @@ export function createRealisticOfficial(
   let curUndershirtColor = options.undershirtColor ?? curCapColor;
 
   if (role !== 'CATCHER') {
-    const slacksMat = createAnimeCelMaterial({ color: '#374151', shadowTint: new THREE.Vector3(0.68, 0.70, 0.76) });
-    const shirtMat = createAnimeCelMaterial({ color: '#7fa2ba', shadowTint: new THREE.Vector3(0.72, 0.76, 0.84) });
-    const darkNavyMat = createAnimeCelMaterial({ color: '#111827' });
-    const maskWireMat = createAnimeCelMaterial({ color: '#1e293b' });
-    const skinMat = createAnimeCelMaterial({ color: '#ecc09b', shadowTint: new THREE.Vector3(0.82, 0.72, 0.68) });
-    const umpHeadTex = createAnimeHeadTexture('#ecc09b', '#1c1917');
-    const umpHeadMat = createAnimeCelMaterial({
-      color: 0xffffff,
-      map: umpHeadTex,
-      shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
-    });
+    const slacksMat = createAnimeCelMaterial({ color: '#5b5e66' });
+    const shirtMat = createAnimeCelMaterial({ color: '#b3cbea' });
+    const shirtTorsoMat = createAnimeCelMaterial({ map: createUmpireShirtTexture('#b3cbea') });
+    const darkNavyMat = createAnimeCelMaterial({ color: '#24252d' });
+    const maskWireMat = createAnimeCelMaterial({ color: '#1b1c23' });
+    const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+    const umpHeadTex = createAnimeHeadTexture();
+    const umpHeadMat = createAnimeCelMaterial({ map: umpHeadTex, face: true });
 
     const shadowMesh = new THREE.Mesh(
       new THREE.CircleGeometry(0.42, 24),
@@ -1332,11 +811,11 @@ export function createRealisticOfficial(
 
     const pelvisGeo = new THREE.CylinderGeometry(0.158, 0.145, 0.18, 24);
     pelvisGeo.scale(1.12, 1.0, 0.88);
-    pelvisBone.add(createCelMesh(pelvisGeo, slacksMat, 1.05));
+    pelvisBone.add(createCelMesh(pelvisGeo, slacksMat));
 
     const beltGeo = new THREE.CylinderGeometry(0.162, 0.162, 0.038, 24);
     beltGeo.scale(1.12, 1.0, 0.89);
-    const beltMesh = createCelMesh(beltGeo, darkNavyMat, 1.04);
+    const beltMesh = createCelMesh(beltGeo, darkNavyMat);
     beltMesh.position.set(0, 0.08, 0);
     pelvisBone.add(beltMesh);
 
@@ -1345,14 +824,13 @@ export function createRealisticOfficial(
     pelvisBone.add(spineBone);
 
     // インサイドプロテクターを着込んだ厚みのある球審ポロシャツ胴体
-    const torsoGeo = new THREE.CylinderGeometry(0.192, 0.158, 0.45, 28);
-    torsoGeo.scale(1.14, 1.0, 0.86);
-    const torsoMesh = createCelMesh(torsoGeo, shirtMat, 1.055);
+    const torsoGeo = createCelTorsoGeometry(1.14);
+    const torsoMesh = createCelMesh(torsoGeo, shirtTorsoMat);
     torsoMesh.position.set(0, 0.22, 0);
     spineBone.add(torsoMesh);
 
     const collarGeo = new THREE.CylinderGeometry(0.078, 0.088, 0.048, 20);
-    const collarMesh = createCelMesh(collarGeo, darkNavyMat, 1.05);
+    const collarMesh = createCelMesh(collarGeo, shirtMat);
     collarMesh.position.set(0, 0.44, 0);
     spineBone.add(collarMesh);
 
@@ -1361,7 +839,7 @@ export function createRealisticOfficial(
     neckBone.position.set(0, 0.45, 0);
     spineBone.add(neckBone);
 
-    const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.056, 0.062, 0.08, 18), skinMat, 1.05);
+    const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.056, 0.062, 0.08, 18), skinMat);
     neckMesh.position.set(0, 0.035, 0);
     neckBone.add(neckMesh);
 
@@ -1369,24 +847,22 @@ export function createRealisticOfficial(
     headBone.position.set(0, 0.075, 0);
     neckBone.add(headBone);
 
-    const headGeo = new THREE.SphereGeometry(0.108, 24, 20);
-    headGeo.rotateY(-Math.PI / 2);
-    headGeo.scale(0.95, 1.06, 0.98);
-    const headMesh = createCelMesh(headGeo, umpHeadMat, 1.055);
+    const HEAD_R = 0.106;
+    const headMesh = createCelMesh(createCelHeadGeometry(HEAD_R), umpHeadMat);
+    const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+    ears.position.set(0, 0.06, 0);
+    headBone.add(ears);
     headMesh.position.set(0, 0.06, 0);
     headBone.add(headMesh);
 
-    const capDomeGeo = new THREE.SphereGeometry(0.116, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58);
-    const capDome = createCelMesh(capDomeGeo, darkNavyMat, 1.055);
-    capDome.position.set(0, 0.082, 0);
-    headBone.add(capDome);
-
-    const visorGeo = new THREE.CylinderGeometry(0.108, 0.108, 0.015, 20, 1, false, -Math.PI * 0.38, Math.PI * 0.76);
-    visorGeo.scale(0.92, 1.0, 1.15);
-    const visorMesh = createCelMesh(visorGeo, darkNavyMat, 1.05);
-    visorMesh.position.set(0, 0.084, 0.052);
-    visorMesh.rotation.x = 0.10;
-    headBone.add(visorMesh);
+    const capGroup = new THREE.Group();
+    capGroup.position.set(0, 0.092, -0.004);
+    capGroup.rotation.x = -0.09;
+    capGroup.add(
+      createCelMesh(createCelCrownGeometry(HEAD_R, 0.104), darkNavyMat),
+      createCelMesh(createCelVisorGeometry(HEAD_R, role === 'UMPIRE' ? 0.03 : 0.07), darkNavyMat),
+    );
+    headBone.add(capGroup);
 
     // 3Dワイヤーマスク＆チンパッド
     const maskGroup = new THREE.Group();
@@ -1404,62 +880,67 @@ export function createRealisticOfficial(
       vBar.position.set(vx, 0.045, 0.112);
       maskGroup.add(vBar);
     }
-    const padChin = createCelMesh(new THREE.BoxGeometry(0.072, 0.028, 0.024), darkNavyMat, 1.04);
+    const padChin = createCelMesh(new THREE.BoxGeometry(0.072, 0.028, 0.024), darkNavyMat);
     padChin.position.set(0, -0.008, 0.106);
     maskGroup.add(padChin);
     if (role === 'UMPIRE') headBone.add(maskGroup);
 
     // 両腕（+Z 正面基準：キャラクター右腕 = -X、左腕 = +X）
-    const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.22, 20);
-    const forearmGeo = new THREE.CylinderGeometry(0.045, 0.036, 0.23, 18);
-    const fistGeo = new THREE.SphereGeometry(0.042, 14, 12);
+    const sleeveGeo = createCelTube([[-0.085, 0.069], [0.0, 0.066], [0.07, 0.063]], 20, 6);
+    const forearmGeo = createCelTube([[-0.115, 0.035], [-0.02, 0.041], [0.05, 0.046], [0.115, 0.043]], 20, 6);
+    const fistGeo = createCelFistGeometry();
+    const umpUpperArmGeo = createCelTube([[-0.05, 0.044], [0.05, 0.05]], 18, 2);
 
     function buildUmpArm(xOff: number) {
       const sh = new THREE.Group();
-      sh.position.set(xOff, 0.38, 0);
+      sh.position.set(xOff, 0.365, 0);
       spineBone.add(sh);
-      const slv = createCelMesh(sleeveGeo, shirtMat, 1.055);
-      slv.position.set(0, -0.105, 0);
-      sh.add(slv);
+      const slv = createCelMesh(sleeveGeo, shirtMat);
+      slv.position.set(0, -0.075, 0);
+      const ua = createCelMesh(umpUpperArmGeo, skinMat);
+      ua.position.set(0, -0.17, 0);
+      const cap = createCelMesh(new THREE.SphereGeometry(0.064, 18, 14), shirtMat);
+      cap.position.set(0, -0.006, 0);
+      sh.add(slv, ua, cap);
 
       const el = new THREE.Group();
       el.position.set(0, -0.22, 0);
       sh.add(el);
-      el.add(createCelMesh(new THREE.SphereGeometry(0.044, 14, 12), skinMat, 1.04));
-      const fa = createCelMesh(forearmGeo, skinMat, 1.055);
+      el.add(createCelMesh(new THREE.SphereGeometry(0.044, 14, 12), skinMat));
+      const fa = createCelMesh(forearmGeo, skinMat);
       fa.position.set(0, -0.115, 0);
       el.add(fa);
-      const fist = createCelMesh(fistGeo, skinMat, 1.055);
-      fist.position.set(0, -0.235, 0);
+      const fist = createCelMesh(fistGeo, skinMat);
+      fist.position.set(0, -0.225, 0);
       el.add(fist);
       return { sh, el };
     }
-    const rArm = buildUmpArm(-0.205);
-    const lArm = buildUmpArm(0.205);
+    const rArm = buildUmpArm(-0.19);
+    const lArm = buildUmpArm(0.19);
 
     // 両脚（スラックス＋黒シューズ）
-    const thighGeo = new THREE.CylinderGeometry(0.088, 0.074, 0.44, 20);
-    const shinGeo = new THREE.CylinderGeometry(0.074, 0.062, 0.44, 20);
-    const shoeGeo = new THREE.CapsuleGeometry(0.046, 0.11, 10, 14);
-    shoeGeo.rotateX(Math.PI / 2);
+    const thighGeo = createCelTube([[-0.22, 0.080], [0.05, 0.096], [0.22, 0.096]], 22, 8);
+    const shinGeo = createCelTube([[-0.23, 0.072], [0, 0.074], [0.22, 0.079]], 22, 8);
+    const shoeGeo = createCelShoeGeometry();
+    shoeGeo.translate(0, -0.012, -0.01);
 
     function buildUmpLeg(xOff: number) {
       const hip = new THREE.Group();
       hip.position.set(xOff, -0.04, 0);
       pelvisBone.add(hip);
-      const th = createCelMesh(thighGeo, slacksMat, 1.055);
+      const th = createCelMesh(thighGeo, slacksMat);
       th.position.set(0, -0.22, 0);
       hip.add(th);
 
       const knee = new THREE.Group();
       knee.position.set(0, -0.44, 0);
       hip.add(knee);
-      knee.add(createCelMesh(new THREE.SphereGeometry(0.068, 14, 12), slacksMat, 1.04));
-      const shn = createCelMesh(shinGeo, slacksMat, 1.055);
+      knee.add(createCelMesh(new THREE.SphereGeometry(0.0795, 16, 14), slacksMat));
+      const shn = createCelMesh(shinGeo, slacksMat);
       shn.position.set(0, -0.22, 0);
       knee.add(shn);
 
-      const shoe = createCelMesh(shoeGeo, darkNavyMat, 1.055);
+      const shoe = createCelMesh(shoeGeo, darkNavyMat);
       shoe.position.set(0, -0.43, 0.04);
       knee.add(shoe);
       return { hip, knee };
@@ -1634,25 +1115,21 @@ export function createRealisticOfficial(
   }
   const gearAccentColor = gearBaseColor.clone().offsetHSL(0, 0.05, 0.08);
 
-  const gearMainMat = createAnimeCelMaterial({ color: gearBaseColor.getStyle(), shadowTint: new THREE.Vector3(0.60, 0.64, 0.74) });
-  const gearPadMat = createAnimeCelMaterial({ color: gearAccentColor.getStyle(), shadowTint: new THREE.Vector3(0.64, 0.68, 0.78) });
-  const gearStrapMat = createAnimeCelMaterial({ color: '#0f172a' });
+  const gearMainMat = createAnimeCelMaterial({ color: gearBaseColor.getStyle(), gloss: true });
+  const gearPadMat = createAnimeCelMaterial({ color: gearAccentColor.getStyle() });
+  const gearStrapMat = createAnimeCelMaterial({ color: CEL_SHOE });
   const gearTrimMat = createAnimeCelMaterial({ color: '#e2e8f0' });
   const shirtMat = createAnimeCelMaterial({ color: shirtHex });
   const pantsMat = createAnimeCelMaterial({ color: pantsHex });
   const underMat = createAnimeCelMaterial({ color: underHex });
-  const skinMat = createAnimeCelMaterial({ color: '#f1c29b', shadowTint: new THREE.Vector3(0.82, 0.72, 0.68) });
-  const cleatMat = createAnimeCelMaterial({ color: '#0f172a' });
-  const mittLeatherMat = createAnimeCelMaterial({ color: '#9a3412', shadowTint: new THREE.Vector3(0.65, 0.42, 0.30) });
-  const mittPocketMat = createAnimeCelMaterial({ color: '#5c1d0c', shadowTint: new THREE.Vector3(0.55, 0.35, 0.28) });
-  const mittLaceMat = createAnimeCelMaterial({ color: '#fef08a' });
+  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+  const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
+  const mittLeatherMat = createAnimeCelMaterial({ color: '#a0561f' });
+  const mittPocketMat = createAnimeCelMaterial({ color: '#7a3d17' });
+  const mittLaceMat = createAnimeCelMaterial({ color: '#8a4818' });
 
-  const catcherHeadTex = createAnimeHeadTexture('#f1c29b', '#1c1917');
-  const catcherHeadMat = createAnimeCelMaterial({
-    color: 0xffffff,
-    map: catcherHeadTex,
-    shadowTint: new THREE.Vector3(0.82, 0.72, 0.68),
-  });
+  const catcherHeadTex = createAnimeHeadTexture();
+  const catcherHeadMat = createAnimeCelMaterial({ map: catcherHeadTex, face: true });
 
   // 1. 地面落ち影
   const shadowMesh = new THREE.Mesh(
@@ -1670,22 +1147,22 @@ export function createRealisticOfficial(
 
   const pelvisGeo = new THREE.CylinderGeometry(0.148, 0.136, 0.16, 24);
   pelvisGeo.scale(1.18, 1.0, 0.92);
-  pelvisBone.add(createCelMesh(pelvisGeo, pantsMat, 1.05));
+  pelvisBone.add(createCelMesh(pelvisGeo, pantsMat));
 
   const saddleGeo = new THREE.SphereGeometry(0.138, 20, 16);
   saddleGeo.scale(1.22, 0.78, 0.92);
-  const saddleMesh = createCelMesh(saddleGeo, pantsMat, 1.045);
+  const saddleMesh = createCelMesh(saddleGeo, pantsMat);
   saddleMesh.position.set(0, -0.05, 0.01);
   pelvisBone.add(saddleMesh);
 
   // 3. 左右のスクワット脚 ＋ 3Dレガース（膝カップ・すねプレート・足の甲ガード・スパイク）
-  const thighGeo = new THREE.CylinderGeometry(0.088, 0.072, 0.38, 20);
+  const thighGeo = createCelTube([[-0.19, 0.092], [0, 0.092], [0.19, 0.078]], 22, 6);
   const calfGeo = new THREE.CylinderGeometry(0.070, 0.052, 0.38, 20);
   const kneeCupGeo = new THREE.SphereGeometry(0.074, 18, 14);
   kneeCupGeo.scale(1.02, 1.08, 0.92);
-  const shinGuardGeo = new THREE.CylinderGeometry(0.072, 0.058, 0.33, 18, 1, false, -Math.PI * 0.46, Math.PI * 0.92);
-  const cleatGeo = new THREE.CapsuleGeometry(0.046, 0.11, 10, 14);
-  cleatGeo.rotateX(Math.PI / 2);
+  const shinGuardGeo = new THREE.CylinderGeometry(0.081, 0.064, 0.32, 18, 1, false, -Math.PI * 0.46, Math.PI * 0.92);
+  const cleatGeo = createCelShoeGeometry();
+  cleatGeo.translate(0, -0.014, -0.03);
 
   function buildCatcherSquatLeg(side: -1 | 1) {
     const hipPos = new THREE.Vector3(side * 0.105, 0.36, -0.09);
@@ -1697,34 +1174,33 @@ export function createRealisticOfficial(
 
     const upAxis = new THREE.Vector3(0, 1, 0);
     const thighVec = new THREE.Vector3().subVectors(kneePos, hipPos);
-    const thighMesh = createCelMesh(thighGeo, pantsMat, 1.055);
+    const thighMesh = createCelMesh(thighGeo, pantsMat);
     thighMesh.position.copy(hipPos).addScaledVector(thighVec, 0.5);
     thighMesh.quaternion.setFromUnitVectors(upAxis, thighVec.clone().normalize());
     legGroup.add(thighMesh);
 
     const calfVec = new THREE.Vector3().subVectors(anklePos, kneePos);
-    const calfMesh = createCelMesh(calfGeo, pantsMat, 1.05);
+    const calfMesh = createCelMesh(calfGeo, pantsMat);
     calfMesh.position.copy(kneePos).addScaledVector(calfVec, 0.5);
     calfMesh.quaternion.setFromUnitVectors(upAxis, calfVec.clone().normalize());
     legGroup.add(calfMesh);
 
-    const kneeCup = createCelMesh(kneeCupGeo, gearPadMat, 1.06);
+    const kneeCup = createCelMesh(kneeCupGeo, gearPadMat);
     kneeCup.position.set(kneePos.x, kneePos.y + 0.01, kneePos.z + 0.03);
     legGroup.add(kneeCup);
 
-    const shinGuard = createCelMesh(shinGuardGeo, gearMainMat, 1.06);
+    const shinGuard = createCelMesh(shinGuardGeo, gearMainMat);
     const shinMid = kneePos.clone().lerp(anklePos, 0.52);
-    shinGuard.position.set(shinMid.x, shinMid.y, shinMid.z + 0.032);
-    shinGuard.rotation.x = -0.56;
-    shinGuard.rotation.z = side * -0.14;
+    shinGuard.position.copy(shinMid);
+    shinGuard.quaternion.setFromUnitVectors(upAxis, calfVec.clone().normalize().negate());
     legGroup.add(shinGuard);
 
-    const cleat = createCelMesh(cleatGeo, cleatMat, 1.055);
+    const cleat = createCelMesh(cleatGeo, cleatMat);
     cleat.position.set(anklePos.x + side * 0.01, 0.044, anklePos.z + 0.065);
     cleat.rotation.y = side * 0.30;
     legGroup.add(cleat);
 
-    const instepGuard = createCelMesh(new THREE.BoxGeometry(0.082, 0.032, 0.095), gearPadMat, 1.05);
+    const instepGuard = createCelMesh(new THREE.BoxGeometry(0.082, 0.032, 0.095), gearPadMat);
     instepGuard.position.set(anklePos.x + side * 0.01, 0.072, anklePos.z + 0.075);
     instepGuard.rotation.set(0.28, side * 0.30, 0);
     legGroup.add(instepGuard);
@@ -1741,33 +1217,33 @@ export function createRealisticOfficial(
   spineBone.rotation.set(0.34, 0, 0);
   g.add(spineBone);
 
-  const torsoGeo = new THREE.CylinderGeometry(0.168, 0.138, 0.40, 28);
-  torsoGeo.scale(1.12, 1.0, 0.80);
-  const torsoMesh = createCelMesh(torsoGeo, shirtMat, 1.055);
+  const torsoGeo = createCelTorsoGeometry(0.98);
+  torsoGeo.scale(1, 0.91, 1);
+  const torsoMesh = createCelMesh(torsoGeo, shirtMat);
   torsoMesh.position.set(0, 0.19, 0);
   spineBone.add(torsoMesh);
 
   const protectorGroup = new THREE.Group();
   const chestShellGeo = new THREE.CylinderGeometry(0.174, 0.146, 0.38, 24, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
   chestShellGeo.scale(1.12, 1.0, 0.86);
-  const chestShell = createCelMesh(chestShellGeo, gearMainMat, 1.06);
+  const chestShell = createCelMesh(chestShellGeo, gearMainMat);
   chestShell.position.set(0, 0.185, 0.014);
   protectorGroup.add(chestShell);
 
-  const topPad = createCelMesh(new THREE.BoxGeometry(0.21, 0.085, 0.032), gearPadMat, 1.05);
+  const topPad = createCelMesh(new THREE.BoxGeometry(0.21, 0.085, 0.032), gearPadMat);
   topPad.position.set(0, 0.295, 0.138);
   protectorGroup.add(topPad);
 
   for (const rowY of [0.20, 0.11]) {
     for (const colX of [-0.056, 0.056]) {
-      const ribPad = createCelMesh(new THREE.BoxGeometry(0.095, 0.076, 0.030), gearPadMat, 1.05);
+      const ribPad = createCelMesh(new THREE.BoxGeometry(0.095, 0.076, 0.030), gearPadMat);
       ribPad.position.set(colX, rowY, 0.132 - (0.20 - rowY) * 0.08);
       protectorGroup.add(ribPad);
     }
   }
 
   for (const s of [-1, 1] as const) {
-    const shPad = createCelMesh(new THREE.BoxGeometry(0.082, 0.042, 0.12), gearPadMat, 1.055);
+    const shPad = createCelMesh(new THREE.BoxGeometry(0.082, 0.042, 0.12), gearPadMat);
     shPad.position.set(s * 0.145, 0.375, 0.02);
     shPad.rotation.z = s * -0.22;
     protectorGroup.add(shPad);
@@ -1786,19 +1262,20 @@ export function createRealisticOfficial(
   headBone.rotation.set(-0.30, 0, 0);
   spineBone.add(headBone);
 
-  const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.054, 0.060, 0.075, 18), skinMat, 1.05);
+  const neckMesh = createCelMesh(new THREE.CylinderGeometry(0.054, 0.060, 0.075, 18), skinMat);
   neckMesh.position.set(0, -0.01, 0);
   headBone.add(neckMesh);
 
-  const headGeo = new THREE.SphereGeometry(0.108, 26, 22);
-  headGeo.rotateY(-Math.PI / 2);
-  headGeo.scale(0.95, 1.06, 0.98);
-  const headMesh = createCelMesh(headGeo, catcherHeadMat, 1.055);
+  const HEAD_R = 0.106;
+  const headMesh = createCelMesh(createCelHeadGeometry(HEAD_R), catcherHeadMat);
+  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+  ears.position.set(0, 0.062, 0);
+  headBone.add(ears);
   headMesh.position.set(0, 0.062, 0);
   headBone.add(headMesh);
 
   const helmetGeo = new THREE.SphereGeometry(0.118, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.64);
-  const helmetMesh = createCelMesh(helmetGeo, gearMainMat, 1.055);
+  const helmetMesh = createCelMesh(helmetGeo, gearMainMat);
   helmetMesh.position.set(0, 0.074, -0.006);
   helmetMesh.rotation.x = -0.18;
   headBone.add(helmetMesh);
@@ -1818,11 +1295,11 @@ export function createRealisticOfficial(
     vBar.position.set(mx, 0.048, mx === 0 ? 0.124 : 0.114);
     maskGroup.add(vBar);
   }
-  const foreheadPad = createCelMesh(new THREE.BoxGeometry(0.096, 0.026, 0.026), gearPadMat, 1.04);
+  const foreheadPad = createCelMesh(new THREE.BoxGeometry(0.096, 0.026, 0.026), gearPadMat);
   foreheadPad.position.set(0, 0.112, 0.104);
   maskGroup.add(foreheadPad);
 
-  const throatGuard = createCelMesh(new THREE.BoxGeometry(0.056, 0.078, 0.014), gearMainMat, 1.05);
+  const throatGuard = createCelMesh(new THREE.BoxGeometry(0.056, 0.078, 0.014), gearMainMat);
   throatGuard.position.set(0, -0.048, 0.108);
   throatGuard.rotation.x = 0.16;
   maskGroup.add(throatGuard);
@@ -1830,28 +1307,28 @@ export function createRealisticOfficial(
   headBone.add(maskGroup);
 
   // 6. 右腕（送球腕 -X：ファウルチップ保護のため右太もも〜腰の後ろに自然に添える）
-  const cSleeveGeo = new THREE.CylinderGeometry(0.054, 0.048, 0.20, 20);
-  const cForearmGeo = new THREE.CylinderGeometry(0.044, 0.035, 0.22, 20);
+  const cSleeveGeo = createCelTube([[-0.085, 0.066], [0.03, 0.064], [0.1, 0.054]], 22, 6);
+  const cForearmGeo = createCelTube([[-0.11, 0.036], [-0.02, 0.041], [0.05, 0.045], [0.11, 0.041]], 22, 6);
 
   const rShoulderBone = new THREE.Group();
   rShoulderBone.position.set(-0.175, 0.33, 0.01);
   spineBone.add(rShoulderBone);
 
-  const rSleeve = createCelMesh(cSleeveGeo, shirtMat, 1.055);
+  const rSleeve = createCelMesh(cSleeveGeo, shirtMat);
   rSleeve.position.set(0, -0.095, 0);
   rShoulderBone.add(rSleeve);
 
   const rElbowBone = new THREE.Group();
   rElbowBone.position.set(0, -0.20, 0);
   rShoulderBone.add(rElbowBone);
-  rElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat, 1.04));
+  rElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat));
 
-  const rForearm = createCelMesh(cForearmGeo, underMat, 1.055);
+  const rForearm = createCelMesh(cForearmGeo, underMat);
   rForearm.position.set(0, -0.105, 0);
   rElbowBone.add(rForearm);
 
-  const rHand = createCelMesh(new THREE.SphereGeometry(0.038, 14, 12), skinMat, 1.055);
-  rHand.position.set(0, -0.22, 0);
+  const rHand = createCelMesh(createCelFistGeometry(), skinMat);
+  rHand.position.set(0, -0.21, 0);
   rElbowBone.add(rHand);
 
   rShoulderBone.rotation.set(0.32, 0.15, -0.28);
@@ -1862,16 +1339,16 @@ export function createRealisticOfficial(
   lShoulderBone.position.set(0.175, 0.33, 0.03);
   spineBone.add(lShoulderBone);
 
-  const lSleeve = createCelMesh(cSleeveGeo, shirtMat, 1.055);
+  const lSleeve = createCelMesh(cSleeveGeo, shirtMat);
   lSleeve.position.set(0, -0.095, 0);
   lShoulderBone.add(lSleeve);
 
   const lElbowBone = new THREE.Group();
   lElbowBone.position.set(0, -0.21, 0);
   lShoulderBone.add(lElbowBone);
-  lElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat, 1.04));
+  lElbowBone.add(createCelMesh(new THREE.SphereGeometry(0.042, 14, 12), underMat));
 
-  const lForearm = createCelMesh(cForearmGeo, underMat, 1.055);
+  const lForearm = createCelMesh(cForearmGeo, underMat);
   lForearm.position.set(0, -0.11, 0);
   lElbowBone.add(lForearm);
 
@@ -1885,12 +1362,12 @@ export function createRealisticOfficial(
 
   const mittRimGeo = new THREE.TorusGeometry(0.104, 0.040, 14, 24);
   mittRimGeo.scale(1.06, 1.12, 0.72);
-  const mittRim = createCelMesh(mittRimGeo, mittLeatherMat, 1.065);
+  const mittRim = createCelMesh(mittRimGeo, mittLeatherMat);
   mittGroup.add(mittRim);
 
   const mittBackGeo = new THREE.SphereGeometry(0.112, 20, 16);
   mittBackGeo.scale(1.02, 1.08, 0.42);
-  const mittBack = createCelMesh(mittBackGeo, mittLeatherMat, 1.055);
+  const mittBack = createCelMesh(mittBackGeo, mittLeatherMat);
   mittBack.position.set(0, 0, -0.018);
   mittGroup.add(mittBack);
 
@@ -1901,7 +1378,7 @@ export function createRealisticOfficial(
   mittGroup.add(mittPocket);
 
   const mittWebGeo = new THREE.BoxGeometry(0.072, 0.068, 0.026);
-  const mittWeb = createCelMesh(mittWebGeo, mittLeatherMat, 1.05);
+  const mittWeb = createCelMesh(mittWebGeo, mittLeatherMat);
   mittWeb.position.set(-0.042, 0.056, 0.012);
   mittWeb.rotation.z = 0.48;
   mittGroup.add(mittWeb);

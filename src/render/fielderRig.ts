@@ -1,14 +1,28 @@
 import * as THREE from 'three';
 import {
+  CEL_LEATHER,
+  CEL_SHOE,
+  CEL_SKIN,
   createAnimeCelMaterial,
-  createCelMesh,
   createAnimeHeadTexture,
+  createCapSeamTexture,
+  createCelCrownGeometry,
+  createCelEarsGeometry,
+  createCelFistGeometry,
+  createCelGloveGeometry,
+  createCelHeadGeometry,
+  createCelMesh,
+  createCelShoeGeometry,
+  createCelSoleGeometry,
+  createCelTorsoGeometry,
+  createCelTube,
+  createCelVisorGeometry,
   createJerseyTorsoTexture,
   createPantsTexture,
+  createSleeveTexture,
   createSocksTexture,
-  numToHex,
-  type PlayerStyleOptions,
-} from './matchPlayers';
+} from './celStyle';
+import { numToHex, type PlayerStyleOptions } from './matchPlayers';
 
 export type FielderMotionMode =
   | 'READY'
@@ -587,23 +601,26 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  const headTex = createAnimeHeadTexture('#f1c29b', '#1c1917');
+  const headTex = createAnimeHeadTexture();
+  const capSeamTex = createCapSeamTexture();
+  let sleeveTex = createSleeveTexture(shirtHex, lineHex, curPattern);
   let pantsTex = createPantsTexture(pantsHex, lineHex, curPattern);
-  let socksTex = createSocksTexture(underHex, shirtHex);
+  let socksTex = createSocksTexture(underHex);
   const roleTorsoTextures: THREE.CanvasTexture[] = [];
 
-  const capMat = createAnimeCelMaterial({ color: capHex, shadowTint: new THREE.Vector3(0.45, 0.50, 0.65) });
-  const underMat = createAnimeCelMaterial({ color: underHex, shadowTint: new THREE.Vector3(0.45, 0.50, 0.65) });
-  const shirtPlainMat = createAnimeCelMaterial({ color: shirtHex, shadowTint: new THREE.Vector3(0.75, 0.79, 0.86) });
-  const pantsMat = createAnimeCelMaterial({ map: pantsTex, shadowTint: new THREE.Vector3(0.75, 0.79, 0.86) });
-  const socksMat = createAnimeCelMaterial({ map: socksTex, shadowTint: new THREE.Vector3(0.55, 0.60, 0.70) });
-  const headMat = createAnimeCelMaterial({ map: headTex, shadowTint: new THREE.Vector3(0.84, 0.72, 0.68) });
-  const skinMat = createAnimeCelMaterial({ color: '#f1c29b', shadowTint: new THREE.Vector3(0.84, 0.70, 0.65) });
-  const beltMat = createAnimeCelMaterial({ color: '#111827', shadowTint: new THREE.Vector3(0.5, 0.5, 0.5) });
-  const gloveMat = createAnimeCelMaterial({ color: '#b45309', shadowTint: new THREE.Vector3(0.68, 0.52, 0.38) });
-  const cleatMat = createAnimeCelMaterial({ color: '#0f172a', shadowTint: new THREE.Vector3(0.5, 0.5, 0.5) });
-  const whiteMat = createAnimeCelMaterial({ color: '#ffffff', shadowTint: new THREE.Vector3(0.8, 0.82, 0.88) });
-  const protectorMat = createAnimeCelMaterial({ color: capHex, shadowTint: new THREE.Vector3(0.42, 0.48, 0.62) });
+  const capMat = createAnimeCelMaterial({ color: capHex, map: capSeamTex });
+  const visorMat = createAnimeCelMaterial({ color: capHex });
+  const underMat = createAnimeCelMaterial({ color: underHex });
+  const shirtPlainMat = createAnimeCelMaterial({ map: sleeveTex });
+  const pantsMat = createAnimeCelMaterial({ map: pantsTex });
+  const socksMat = createAnimeCelMaterial({ map: socksTex });
+  const headMat = createAnimeCelMaterial({ map: headTex, face: true });
+  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+  const beltMat = createAnimeCelMaterial({ color: '#111827' });
+  const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
+  const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
+  const whiteMat = createAnimeCelMaterial({ color: '#ffffff' });
+  const protectorMat = createAnimeCelMaterial({ color: capHex, gloss: true });
   const shadowMat = new THREE.MeshBasicMaterial({
     color: 0x0f172a,
     transparent: true,
@@ -614,48 +631,42 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const roleTorsoMats: Array<{ role: string; mat: THREE.ShaderMaterial; jersey: number }> = [];
 
   // 共有ジオメトリ（全野手で1セットのみ生成し VRAM・初期化時間を最小化）
-  const pelvisGeo = new THREE.CylinderGeometry(0.138, 0.122, 0.18, 16);
-  pelvisGeo.scale(1.10, 1.0, 0.84);
+  const pelvisGeo = createCelTube([[-0.13, 0.092], [-0.09, 0.132], [0, 0.146], [0.09, 0.136]], 18, 8);
+  pelvisGeo.scale(1.08, 1.0, 0.86);
 
   const beltGeo = new THREE.CylinderGeometry(0.142, 0.142, 0.042, 16);
   beltGeo.scale(1.10, 1.0, 0.85);
 
-  const torsoGeo = new THREE.CylinderGeometry(0.162, 0.128, 0.44, 20);
-  torsoGeo.scale(1.12, 1.0, 0.76);
+  const torsoGeo = createCelTorsoGeometry(1, 22, 18);
 
   const chestProtectorGeo = new THREE.BoxGeometry(0.28, 0.36, 0.06);
 
-  const collarGeo = new THREE.CylinderGeometry(0.066, 0.074, 0.050, 16);
+  const collarGeo = createCelTube([[-0.04, 0.074], [0.0, 0.064], [0.034, 0.0605]], 16, 4);
   const neckGeo = new THREE.CylinderGeometry(0.052, 0.058, 0.085, 14);
 
-  const headGeo = new THREE.SphereGeometry(0.108, 18, 14);
-  headGeo.rotateY(-Math.PI / 2);
-  headGeo.scale(0.94, 1.07, 0.98);
+  const HEAD_R = 0.106;
+  const headGeo = createCelHeadGeometry(HEAD_R, 26, 22);
+  const earsGeo = createCelEarsGeometry(HEAD_R);
+  const crownGeo = createCelCrownGeometry(HEAD_R, 0.108, 22);
+  const visorGeo = createCelVisorGeometry(HEAD_R, 0.074);
 
-  const capDomeGeo = new THREE.SphereGeometry(0.116, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  capDomeGeo.scale(0.96, 0.96, 1.04);
-
-  const visorGeo = new THREE.CylinderGeometry(0.110, 0.110, 0.016, 16, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
-  visorGeo.scale(0.94, 1.0, 1.38);
-
-  const shoulderCapGeo = new THREE.SphereGeometry(0.060, 14, 12);
-  const sleeveGeo = new THREE.CylinderGeometry(0.052, 0.048, 0.23, 14);
+  const shoulderCapGeo = new THREE.SphereGeometry(0.0615, 14, 12);
+  const sleeveGeo = createCelTube([[-0.092, 0.066], [-0.03, 0.0635], [0.04, 0.0605], [0.08, 0.055]], 16, 6);
+  const upperArmGeo = createCelTube([[-0.12, 0.043], [0.1, 0.05]], 14, 2);
   const elbowJointGeo = new THREE.SphereGeometry(0.040, 12, 10);
-  const forearmGeo = new THREE.CylinderGeometry(0.044, 0.034, 0.24, 14);
-  const handGeo = new THREE.SphereGeometry(0.038, 12, 10);
+  const forearmGeo = createCelTube([[-0.12, 0.036], [-0.04, 0.040], [0.05, 0.046], [0.12, 0.041]], 14, 6);
+  const handGeo = createCelFistGeometry();
   const ballGeo = new THREE.SphereGeometry(0.036, 10, 8);
 
-  const glovePalmGeo = new THREE.SphereGeometry(0.082, 14, 12);
-  glovePalmGeo.scale(0.95, 1.22, 0.68);
-  const gloveFingersGeo = new THREE.CylinderGeometry(0.036, 0.048, 0.11, 12);
-  gloveFingersGeo.scale(1.15, 1.0, 0.65);
+  const gloveGeo = createCelGloveGeometry();
 
-  const hipJointGeo = new THREE.SphereGeometry(0.074, 12, 10);
-  const thighGeo = new THREE.CylinderGeometry(0.084, 0.066, 0.44, 14);
-  const kneeJointGeo = new THREE.SphereGeometry(0.058, 12, 10);
-  const upperCalfGeo = new THREE.CylinderGeometry(0.064, 0.056, 0.21, 14);
-  const sockGeo = new THREE.CylinderGeometry(0.052, 0.038, 0.24, 14);
-  const shoeGeo = new THREE.BoxGeometry(0.096, 0.058, 0.20);
+  const hipJointGeo = new THREE.SphereGeometry(0.086, 14, 12);
+  const thighGeo = createCelTube([[-0.23, 0.070], [-0.1, 0.077], [0.08, 0.091], [0.23, 0.088]], 18, 8);
+  const kneeJointGeo = new THREE.SphereGeometry(0.0695, 14, 12);
+  const upperCalfGeo = createCelTube([[-0.1, 0.052], [-0.085, 0.066], [-0.045, 0.073], [0.04, 0.069], [0.1, 0.0685]], 18, 12);
+  const sockGeo = createCelTube([[-0.135, 0.033], [-0.05, 0.039], [0.05, 0.051], [0.135, 0.05]], 16, 6);
+  const shoeGeo = createCelShoeGeometry();
+  const soleGeo = createCelSoleGeometry();
   const shadowGeo = new THREE.CircleGeometry(0.38, 16);
 
   const allGeos: THREE.BufferGeometry[] = [
@@ -666,22 +677,24 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     collarGeo,
     neckGeo,
     headGeo,
-    capDomeGeo,
+    earsGeo,
+    crownGeo,
     visorGeo,
     shoulderCapGeo,
     sleeveGeo,
+    upperArmGeo,
     elbowJointGeo,
     forearmGeo,
     handGeo,
     ballGeo,
-    glovePalmGeo,
-    gloveFingersGeo,
+    gloveGeo,
     hipJointGeo,
     thighGeo,
     kneeJointGeo,
     upperCalfGeo,
     sockGeo,
     shoeGeo,
+    soleGeo,
     shadowGeo,
   ];
 
@@ -703,10 +716,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const pelvisBone = new THREE.Group();
     rigRoot.add(pelvisBone);
 
-    const pelvisMesh = createCelMesh(pelvisGeo, pantsMat, 1.05);
+    const pelvisMesh = createCelMesh(pelvisGeo, pantsMat);
     pelvisBone.add(pelvisMesh);
 
-    const beltMesh = createCelMesh(beltGeo, beltMat, 1.04);
+    const beltMesh = createCelMesh(beltGeo, beltMat);
     beltMesh.position.set(0, 0.082, 0);
     pelvisBone.add(beltMesh);
 
@@ -715,29 +728,29 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     pelvisBone.add(spineBone);
 
     const jerseyNum = ROLE_JERSEY_NUMBER[role] ?? 6;
-    const tTex = createJerseyTorsoTexture(shirtHex, lineHex, curPattern, jerseyNum, false, true);
+    const tTex = createJerseyTorsoTexture(shirtHex, lineHex, curPattern, jerseyNum, true);
     roleTorsoTextures.push(tTex);
-    const tMat = createAnimeCelMaterial({ map: tTex, shadowTint: new THREE.Vector3(0.75, 0.79, 0.86) });
+    const tMat = createAnimeCelMaterial({ map: tTex });
     roleTorsoMats.push({ role, mat: tMat, jersey: jerseyNum });
 
-    const torsoMesh = createCelMesh(torsoGeo, tMat, 1.05);
+    const torsoMesh = createCelMesh(torsoGeo, tMat);
     torsoMesh.position.set(0, 0.225, 0);
     spineBone.add(torsoMesh);
 
     if (role === 'C') {
       // 捕手用の立体チェストプロテクター（マスクを外してバックアップに走る球児捕手）
-      const chestProt = createCelMesh(chestProtectorGeo, protectorMat, 1.05);
+      const chestProt = createCelMesh(chestProtectorGeo, protectorMat);
       chestProt.position.set(0, 0.23, 0.115);
       spineBone.add(chestProt);
     }
 
-    const rShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat, 1.05);
-    rShoulderCap.position.set(0.160, 0.385, 0);
-    const lShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat, 1.05);
-    lShoulderCap.position.set(-0.160, 0.385, 0);
+    const rShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat);
+    rShoulderCap.position.set(0.160, 0.372, 0);
+    const lShoulderCap = createCelMesh(shoulderCapGeo, shirtPlainMat);
+    lShoulderCap.position.set(-0.160, 0.372, 0);
     spineBone.add(rShoulderCap, lShoulderCap);
 
-    const collarMesh = createCelMesh(collarGeo, underMat, 1.05);
+    const collarMesh = createCelMesh(collarGeo, underMat);
     collarMesh.position.set(0, 0.44, 0);
     spineBone.add(collarMesh);
 
@@ -745,7 +758,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     neckBone.position.set(0, 0.45, 0);
     spineBone.add(neckBone);
 
-    const neckMesh = createCelMesh(neckGeo, skinMat, 1.05);
+    const neckMesh = createCelMesh(neckGeo, skinMat);
     neckMesh.position.set(0, 0.035, 0);
     neckBone.add(neckMesh);
 
@@ -753,41 +766,39 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     headBone.position.set(0, 0.08, 0);
     neckBone.add(headBone);
 
-    const headMesh = createCelMesh(headGeo, headMat, 1.055);
+    const headMesh = createCelMesh(headGeo, headMat);
     headMesh.position.set(0, 0.062, 0);
     headBone.add(headMesh);
 
-    const capDome = createCelMesh(capDomeGeo, capMat, 1.055);
-    capDome.position.set(0, 0.084, 0);
-    headBone.add(capDome);
+    headBone.add(createCelMesh(earsGeo, skinMat).translateY(0.062));
 
-    const visorMesh = createCelMesh(visorGeo, capMat, 1.055);
-    visorMesh.position.set(0, 0.082, 0.058);
-    visorMesh.rotation.x = 0.14;
-    if (role === 'C') {
-      // 捕手はヘルメット・後ろ被りスタイル（ツバを後ろ向き）
-      visorMesh.position.set(0, 0.082, -0.058);
-      visorMesh.rotation.y = Math.PI;
-    }
-    headBone.add(visorMesh);
+    const capGroup = new THREE.Group();
+    capGroup.position.set(0, 0.094, -0.004);
+    capGroup.rotation.x = -0.09;
+    // 捕手はつばを後ろ向きに被る
+    if (role === 'C') capGroup.rotation.set(0.05, Math.PI, 0);
+    capGroup.add(createCelMesh(crownGeo, capMat), createCelMesh(visorGeo, visorMat));
+    headBone.add(capGroup);
 
     // 右腕（送球腕）
     const rShoulderBone = new THREE.Group();
     rShoulderBone.position.set(0.160, 0.38, 0);
     spineBone.add(rShoulderBone);
 
-    const rSleeve = createCelMesh(sleeveGeo, shirtPlainMat, 1.055);
-    rSleeve.position.set(0, -0.11, 0);
-    rShoulderBone.add(rSleeve);
+    const rSleeve = createCelMesh(sleeveGeo, shirtPlainMat);
+    rSleeve.position.set(0, -0.075, 0);
+    const rUpperArm = createCelMesh(upperArmGeo, underMat);
+    rUpperArm.position.set(0, -0.105, 0);
+    rShoulderBone.add(rSleeve, rUpperArm);
 
     const rElbowBone = new THREE.Group();
     rElbowBone.position.set(0, -0.225, 0);
     rShoulderBone.add(rElbowBone);
 
-    const rElbowJoint = createCelMesh(elbowJointGeo, underMat, 1.05);
+    const rElbowJoint = createCelMesh(elbowJointGeo, underMat);
     rElbowBone.add(rElbowJoint);
 
-    const rForearm = createCelMesh(forearmGeo, underMat, 1.055);
+    const rForearm = createCelMesh(forearmGeo, underMat);
     rForearm.position.set(0, -0.12, 0);
     rElbowBone.add(rForearm);
 
@@ -795,10 +806,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     rWristBone.position.set(0, -0.24, 0);
     rElbowBone.add(rWristBone);
 
-    const rHand = createCelMesh(handGeo, skinMat, 1.06);
+    const rHand = createCelMesh(handGeo, skinMat);
     rWristBone.add(rHand);
 
-    const handBallMesh = createCelMesh(ballGeo, whiteMat, 1.04);
+    const handBallMesh = createCelMesh(ballGeo, whiteMat);
     handBallMesh.position.set(0, -0.025, 0.028);
     handBallMesh.visible = false;
     rWristBone.add(handBallMesh);
@@ -808,18 +819,20 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     lShoulderBone.position.set(-0.160, 0.38, 0);
     spineBone.add(lShoulderBone);
 
-    const lSleeve = createCelMesh(sleeveGeo, shirtPlainMat, 1.055);
-    lSleeve.position.set(0, -0.11, 0);
-    lShoulderBone.add(lSleeve);
+    const lSleeve = createCelMesh(sleeveGeo, shirtPlainMat);
+    lSleeve.position.set(0, -0.075, 0);
+    const lUpperArm = createCelMesh(upperArmGeo, underMat);
+    lUpperArm.position.set(0, -0.105, 0);
+    lShoulderBone.add(lSleeve, lUpperArm);
 
     const lElbowBone = new THREE.Group();
     lElbowBone.position.set(0, -0.225, 0);
     lShoulderBone.add(lElbowBone);
 
-    const lElbowJoint = createCelMesh(elbowJointGeo, underMat, 1.05);
+    const lElbowJoint = createCelMesh(elbowJointGeo, underMat);
     lElbowBone.add(lElbowJoint);
 
-    const lForearm = createCelMesh(forearmGeo, underMat, 1.055);
+    const lForearm = createCelMesh(forearmGeo, underMat);
     lForearm.position.set(0, -0.12, 0);
     lElbowBone.add(lForearm);
 
@@ -829,17 +842,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
 
     const gloveGroup = new THREE.Group();
     const palmScale = role === '1B' || role === 'C' ? 1.18 : 1.0;
-    const glovePalm = createCelMesh(glovePalmGeo, gloveMat, 1.06);
-    glovePalm.position.set(0, -0.045, 0.02);
-    glovePalm.scale.setScalar(palmScale);
-    gloveGroup.add(glovePalm);
-
-    const gloveFingers = createCelMesh(gloveFingersGeo, gloveMat, 1.06);
-    gloveFingers.position.set(-0.038, -0.035, 0.036);
-    gloveFingers.rotation.z = -0.25;
-    gloveFingers.scale.setScalar(palmScale);
-    gloveGroup.add(gloveFingers);
-
+    gloveGroup.add(createCelMesh(gloveGeo, gloveMat));
+    gloveGroup.scale.setScalar(palmScale);
     lWristBone.add(gloveGroup);
 
     const buildLeg = (hipX: number) => {
@@ -847,37 +851,37 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       hipBone.position.set(hipX, -0.04, 0);
       pelvisBone.add(hipBone);
 
-      const hipJoint = createCelMesh(hipJointGeo, pantsMat, 1.05);
+      const hipJoint = createCelMesh(hipJointGeo, pantsMat);
       hipBone.add(hipJoint);
 
-      const thighMesh = createCelMesh(thighGeo, pantsMat, 1.055);
+      const thighMesh = createCelMesh(thighGeo, pantsMat);
       thighMesh.position.set(0, -0.22, 0);
-      thighMesh.scale.set(1.0, 1.10, 1.0);
       hipBone.add(thighMesh);
 
       const kneeBone = new THREE.Group();
       kneeBone.position.set(0, -0.45, 0);
       hipBone.add(kneeBone);
 
-      const kneeJoint = createCelMesh(kneeJointGeo, role === 'C' ? protectorMat : pantsMat, 1.05);
+      const kneeJoint = createCelMesh(kneeJointGeo, role === 'C' ? protectorMat : pantsMat);
       kneeBone.add(kneeJoint);
 
-      const calfPants = createCelMesh(upperCalfGeo, role === 'C' ? protectorMat : pantsMat, 1.055);
+      const calfPants = createCelMesh(upperCalfGeo, role === 'C' ? protectorMat : pantsMat);
       calfPants.position.set(0, -0.105, 0);
       kneeBone.add(calfPants);
 
-      const sockMesh = createCelMesh(sockGeo, socksMat, 1.055);
+      const sockMesh = createCelMesh(sockGeo, socksMat);
       sockMesh.position.set(0, -0.285, 0);
-      sockMesh.scale.set(1.0, 1.10, 1.0);
       kneeBone.add(sockMesh);
 
       const ankleBone = new THREE.Group();
       ankleBone.position.set(0, -0.43, 0);
       kneeBone.add(ankleBone);
 
-      const footMesh = createCelMesh(shoeGeo, cleatMat, 1.06);
+      const footMesh = createCelMesh(shoeGeo, cleatMat);
       footMesh.position.set(0, -0.025, 0.045);
-      ankleBone.add(footMesh);
+      const soleMesh = new THREE.Mesh(soleGeo, whiteMat);
+      soleMesh.position.copy(footMesh.position);
+      ankleBone.add(footMesh, soleMesh);
 
       return { hipBone, kneeBone, ankleBone };
     };
@@ -940,21 +944,24 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const nextLineHex = numToHex(curAccentColor);
 
     capMat.uniforms.uColor.value.set(nextCapHex);
+    visorMat.uniforms.uColor.value.set(nextCapHex);
     protectorMat.uniforms.uColor.value.set(nextCapHex);
     underMat.uniforms.uColor.value.set(nextUnderHex);
-    shirtPlainMat.uniforms.uColor.value.set(nextShirtHex);
+    sleeveTex.dispose();
+    sleeveTex = createSleeveTexture(nextShirtHex, nextLineHex, curPattern);
+    shirtPlainMat.uniforms.uMap.value = sleeveTex;
 
     pantsTex.dispose();
     socksTex.dispose();
     pantsTex = createPantsTexture(nextPantsHex, nextLineHex, curPattern);
-    socksTex = createSocksTexture(nextUnderHex, nextShirtHex);
+    socksTex = createSocksTexture(nextUnderHex);
     pantsMat.uniforms.uMap.value = pantsTex;
     socksMat.uniforms.uMap.value = socksTex;
 
     for (const entry of roleTorsoMats) {
       const oldTex = entry.mat.uniforms.uMap.value as THREE.Texture | null;
       if (oldTex) oldTex.dispose();
-      const newTex = createJerseyTorsoTexture(nextShirtHex, nextLineHex, curPattern, entry.jersey, false, true);
+      const newTex = createJerseyTorsoTexture(nextShirtHex, nextLineHex, curPattern, entry.jersey, true);
       roleTorsoTextures.push(newTex);
       entry.mat.uniforms.uMap.value = newTex;
     }
@@ -963,11 +970,14 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   function dispose() {
     for (const g of allGeos) g.dispose();
     headTex.dispose();
+    capSeamTex.dispose();
+    sleeveTex.dispose();
     pantsTex.dispose();
     socksTex.dispose();
     for (const t of roleTorsoTextures) t.dispose();
     for (const entry of roleTorsoMats) entry.mat.dispose();
     capMat.dispose();
+    visorMat.dispose();
     underMat.dispose();
     shirtPlainMat.dispose();
     pantsMat.dispose();

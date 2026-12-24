@@ -1,0 +1,908 @@
+/**
+ * 選手・審判の「セル画」の見た目をまとめたもの（塗り・主線・顔や服の絵・体の部品の形）。
+ * 色はすべて画面に出る色（sRGB）で考える。影は境目のはっきりした2段階で、主線は画面上の太さをほぼ一定に保つ。
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+export type UniformPattern = 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE';
+
+export const CEL_SKIN = '#efbb92';
+export const CEL_HAIR = '#1d1a1c';
+export const CEL_INK = '#15161f';
+export const CEL_LEATHER = '#a0602f';
+export const CEL_SHOE = '#23242b';
+
+const SKIN_SHADE = '#d0936c';
+
+// ===========================================================================
+// 塗り
+// ===========================================================================
+export interface CelMaterialOptions {
+  color?: THREE.Color | string | number;
+  map?: THREE.Texture | null;
+  /** 肌（影が赤みを帯びる） */
+  skin?: boolean;
+  /** 顔。影を狭くして表情を見せる */
+  face?: boolean;
+  /** ヘルメットなどのつや */
+  gloss?: boolean;
+}
+
+const CEL_VERTEX = `
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vN = normalMatrix * normal;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vV = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const CEL_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform sampler2D uMap;
+  uniform float uUseMap;
+  uniform float uSkin;
+  uniform float uShadeAt;
+  uniform float uGloss;
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec2 vUv;
+
+  float edge(float at, float v) {
+    float w = max(fwidth(v) * 0.75, 0.004);
+    return smoothstep(at - w, at + w, v);
+  }
+  void main() {
+    vec4 tex = uUseMap > 0.5 ? texture2D(uMap, vUv) : vec4(1.0);
+    vec3 lin = uColor * tex.rgb;
+    vec3 base = mix(lin * 12.92, 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lin));
+
+    vec3 n = normalize(vN);
+    vec3 v = normalize(vV);
+    // 光は画面の左上手前から（どのカメラでも顔と胸が明るく、右下が影になる）
+    vec3 l = normalize(vec3(-0.40, 0.74, 0.54));
+    float d = dot(n, l);
+
+    // 明るい布は青みのある薄い影、濃い色は深い影
+    float lum = dot(base, vec3(0.299, 0.587, 0.114));
+    vec3 tint = mix(vec3(0.56, 0.58, 0.68), vec3(0.79, 0.815, 0.875), smoothstep(0.12, 0.72, lum));
+    tint = mix(tint, vec3(0.865, 0.770, 0.725), uSkin);
+    vec3 lit = base + (1.0 - smoothstep(0.05, 0.4, lum)) * vec3(0.035, 0.04, 0.055);
+    vec3 col = mix(base * tint, lit, edge(uShadeAt, d));
+    col *= mix(0.90, 1.0, edge(-0.55, d));
+
+    // つや：細い白い光を1本
+    float h = dot(n, normalize(l + v));
+    col = mix(col, mix(col, vec3(1.0), 0.62), edge(0.978, h) * uGloss);
+    gl_FragColor = vec4(col, tex.a);
+  }
+`;
+
+export function createAnimeCelMaterial(options: CelMaterialOptions): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    toneMapped: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(options.color ?? 0xffffff) },
+      uMap: { value: options.map ?? null },
+      uUseMap: { value: options.map ? 1 : 0 },
+      uSkin: { value: options.skin || options.face ? 1 : 0 },
+      uShadeAt: { value: options.face ? -0.08 : 0.1 },
+      uGloss: { value: options.gloss ? 1 : 0 },
+    },
+    vertexShader: CEL_VERTEX,
+    fragmentShader: CEL_FRAGMENT,
+  });
+}
+
+// ===========================================================================
+// 主線（裏返した面を外へ押し出す）
+// ===========================================================================
+function outlineMaterial(normalExpr: string, decl: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    toneMapped: false,
+    side: THREE.BackSide,
+    uniforms: { uInk: { value: new THREE.Color().setStyle(CEL_INK, THREE.LinearSRGBColorSpace) } },
+    vertexShader: `
+      ${decl}
+      void main() {
+        vec3 o = ${normalExpr};
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float amount = length(o);
+        vec3 n = normalize(normalMatrix * (amount > 0.0 ? o : normal));
+        // 画面の高さの約0.26%。近づいても太りすぎず、遠くでは体をつぶさない
+        float w = clamp(0.0052 * -mv.z / projectionMatrix[1][1], 0.0024, 0.014) * amount;
+        mv.xyz += n * w;
+        gl_Position = projectionMatrix * mv;
+        // 少し奥へずらし、つながった部品どうしの境目には線を出さない
+        vec4 back = projectionMatrix * (mv + vec4(0.0, 0.0, -0.03, 0.0));
+        gl_Position.z = back.z / back.w * gl_Position.w;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uInk;
+      void main() { gl_FragColor = vec4(uInk, 1.0); }
+    `,
+  });
+}
+
+/** 全員で使い回す（破棄しない） */
+const STATIC_OUTLINE = outlineMaterial('aOut', 'attribute vec3 aOut;');
+const DYNAMIC_OUTLINE = outlineMaterial('normal', '');
+
+/** 角で法線が割れている形でも線が途切れないよう、同じ位置の頂点の法線をならす。小さい部品ほど線を細くする */
+function addOutlineNormals(geo: THREE.BufferGeometry, weight: number) {
+  if (geo.getAttribute('aOut')) return;
+  const pos = geo.getAttribute('position');
+  const nor = geo.getAttribute('normal');
+  geo.computeBoundingSphere();
+  const amount = Math.max(0.22, Math.min(1, (geo.boundingSphere?.radius ?? 1) / 0.055)) * weight;
+  const sums = new Map<string, THREE.Vector3>();
+  const keys: string[] = [];
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+    keys.push(key);
+    v.fromBufferAttribute(nor, i);
+    const s = sums.get(key);
+    if (s) s.add(v);
+    else sums.set(key, v.clone());
+  }
+  const out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    v.copy(sums.get(keys[i])!);
+    if (v.lengthSq() < 1e-6) v.fromBufferAttribute(nor, i);
+    v.normalize().multiplyScalar(amount);
+    out.set([v.x, v.y, v.z], i * 3);
+  }
+  geo.setAttribute('aOut', new THREE.BufferAttribute(out, 3));
+}
+
+export function createOutlineMesh(geo: THREE.BufferGeometry, dynamic = false, weight = 1): THREE.Mesh {
+  if (!dynamic) addOutlineNormals(geo, weight);
+  return new THREE.Mesh(geo, dynamic ? DYNAMIC_OUTLINE : STATIC_OUTLINE);
+}
+
+/** 塗りと主線を重ねた部品。dynamic は毎フレーム形を変えるもの */
+export function createCelMesh(geo: THREE.BufferGeometry, mat: THREE.Material, dynamic = false): THREE.Group {
+  const grp = new THREE.Group();
+  grp.add(new THREE.Mesh(geo, mat), createOutlineMesh(geo, dynamic));
+  return grp;
+}
+
+// ===========================================================================
+// 体の部品の形
+// ===========================================================================
+export interface Ring {
+  y: number;
+  /** 左右の半径 */
+  rx: number;
+  /** 前（+Z）の半径 */
+  rf: number;
+  /** 後ろの半径 */
+  rb: number;
+}
+
+/**
+ * 輪を下から上へ重ねた形。u=0 が正面（+Z）、u=0.25 が +X、u=0.5 が背中。v は下が 0、上が 1。
+ * 輪の間は曲線でつなぐ（exact は渡した輪をそのまま使う）。
+ */
+export function createCelLoft(rings: Ring[], radial = 28, steps = 24, exact = false): THREE.BufferGeometry {
+  const y0 = rings[0].y;
+  const y1 = rings[rings.length - 1].y;
+  // 輪ごとの傾きを前後の輪から決めて、なめらかにつなぐ
+  const slopeOf = (key: 'rx' | 'rf' | 'rb', i: number) => {
+    const a = rings[Math.max(0, i - 1)];
+    const b = rings[Math.min(rings.length - 1, i + 1)];
+    return (b[key] - a[key]) / (b.y - a.y || 1);
+  };
+  const at = (y: number): Ring => {
+    let i = 0;
+    while (i < rings.length - 2 && rings[i + 1].y < y) i++;
+    const a = rings[i];
+    const b = rings[i + 1];
+    const h = b.y - a.y || 1;
+    const t = Math.max(0, Math.min(1, (y - a.y) / h));
+    const mix = (key: 'rx' | 'rf' | 'rb') =>
+      a[key] * (2 * t * t * t - 3 * t * t + 1) + slopeOf(key, i) * h * (t * t * t - 2 * t * t + t) +
+      b[key] * (3 * t * t - 2 * t * t * t) + slopeOf(key, i + 1) * h * (t * t * t - t * t);
+    return { y, rx: mix('rx'), rf: mix('rf'), rb: mix('rb') };
+  };
+  const rows = exact ? rings.length - 1 : steps;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const e = (y1 - y0) / steps / 2;
+  const point = (r: Ring, a: number) => {
+    const c = Math.cos(a);
+    return [Math.sin(a) * r.rx, c * (c >= 0 ? r.rf : r.rb)];
+  };
+  for (let j = 0; j <= rows; j++) {
+    const y = exact ? rings[j].y : y0 + ((y1 - y0) * j) / rows;
+    const r = exact ? rings[j] : at(y);
+    const lo = exact ? rings[Math.max(0, j - 1)] : at(Math.max(y0, y - e));
+    const hi = exact ? rings[Math.min(rows, j + 1)] : at(Math.min(y1, y + e));
+    for (let i = 0; i <= radial; i++) {
+      const a = (i / radial) * Math.PI * 2;
+      const [x, z] = point(r, a);
+      const [xl, zl] = point(lo, a);
+      const [xh, zh] = point(hi, a);
+      const rad = Math.cos(a) >= 0 ? r.rf : r.rb;
+      const n = new THREE.Vector3(Math.sin(a) * rad, 0, Math.cos(a) * r.rx).normalize();
+      const slope = ((xh - xl) * n.x + (zh - zl) * n.z) / (hi.y - lo.y);
+      n.y = -slope;
+      n.normalize();
+      pos.push(x, y, z);
+      nor.push(n.x, n.y, n.z);
+      uv.push(i / radial, j / rows);
+      if (i < radial && j < rows) {
+        const k = j * (radial + 1) + i;
+        idx.push(k, k + 1, k + radial + 1, k + 1, k + radial + 2, k + radial + 1);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+/** 円い断面だけの簡単な形（袖・すそ・靴下など） */
+export function createCelTube(profile: Array<[y: number, r: number]>, radial = 24, steps = 12): THREE.BufferGeometry {
+  return createCelLoft(profile.map(([y, r]) => ({ y, rx: r, rf: r, rb: r })), radial, steps);
+}
+
+/** ユニフォームの胴体。ベルトの上で少しふくらみ、肩へ広がって首元で閉じる。高さ 0.44、中心が原点 */
+export function createCelTorsoGeometry(k = 1, radial = 32, steps = 28): THREE.BufferGeometry {
+  const r = (h: number, rx: number, rf: number, rb: number): Ring => ({ y: -0.22 + 0.44 * h, rx: rx * k, rf: rf * k, rb: rb * k });
+  return createCelLoft([
+    r(0.0, 0.146, 0.104, 0.108),
+    r(0.09, 0.160, 0.117, 0.122),
+    r(0.32, 0.151, 0.110, 0.108),
+    r(0.6, 0.172, 0.124, 0.114),
+    r(0.76, 0.186, 0.126, 0.118),
+    r(0.87, 0.194, 0.112, 0.108),
+    r(0.945, 0.166, 0.094, 0.094),
+    r(0.98, 0.112, 0.078, 0.080),
+    r(1.0, 0.076, 0.066, 0.068),
+  ], radial, steps);
+}
+
+/** 頭。あごを細く、後頭部を丸くする。塗りは球の法線を使い、顔に余計な影を落とさない。u=0.5 が顔の正面 */
+export function createCelHeadGeometry(r: number, w = 40, h = 32): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(r, w, h);
+  geo.rotateY(-Math.PI / 2);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i) / r;
+    let y = p.getY(i) / r;
+    let z = p.getZ(i) / r;
+    const down = Math.max(0, -y);
+    // 下半分は球より張らせてから、あご先へ絞る
+    const ring = Math.sqrt(Math.max(1e-6, 1 - y * y));
+    const jaw = y < 0 ? Math.pow(1 - Math.pow(down, 2.7), 1 / 2.7) / ring : 1;
+    x *= jaw * (1 - 0.5 * Math.pow(down, 1.35)) * 0.9;
+    z *= jaw * (z < 0 ? 1 - 0.42 * Math.pow(down, 1.3) : 1 - 0.1 * down);
+    if (z > 0.86) z = 0.86 + (z - 0.86) * 0.55;
+    // 鼻
+    const nose = Math.exp(-Math.pow(x / 0.12, 2)) * (y > -0.36 ? Math.exp(-Math.pow((y + 0.36) / 0.26, 2)) : Math.exp(-Math.pow((y + 0.36) / 0.07, 2)));
+    if (z > 0) z += 0.17 * nose;
+    y *= 1.1;
+    p.setXYZ(i, x * r, y * r, z * r);
+  }
+  return geo;
+}
+
+/** 耳（左右一組） */
+export function createCelEarsGeometry(r: number): THREE.BufferGeometry {
+  const parts = [-1, 1].map((s) => {
+    const g = new THREE.SphereGeometry(0.2 * r, 12, 10);
+    g.scale(0.42, 1.25, 0.8);
+    g.rotateY(s * 0.35);
+    g.translate(s * 0.93 * r, -0.12 * r, -0.04 * r);
+    return g;
+  });
+  return mergeGeometries(parts);
+}
+
+/** 帽子・ヘルメットの丸い部分。原点はふちの高さ */
+export function createCelCrownGeometry(r: number, height: number, radial = 32): THREE.BufferGeometry {
+  const rings: Ring[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const a = (i / 14) * Math.PI * 0.5;
+    const k = Math.max(0.002, Math.pow(Math.cos(a), 0.62));
+    // 前の面は立ち上がりを高く保つ
+    rings.push({ y: height * Math.sin(a), rx: 0.95 * r * k, rf: 1.06 * r * Math.pow(k, 0.86), rb: 1.06 * r * k });
+  }
+  return createCelLoft(rings, radial, 0, true);
+}
+
+/** つば。左右へ下がりながら前へ伸びる。原点は帽子のふちの高さ */
+export function createCelVisorGeometry(r: number, length: number, drop = 0.018): THREE.BufferGeometry {
+  const A = 20;
+  const T = 6;
+  const half = Math.PI * 0.43;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (const side of [1, -1]) {
+    for (let j = 0; j <= T; j++) {
+      for (let i = 0; i <= A; i++) {
+        const a = -half + (i / A) * half * 2;
+        const t = j / T;
+        const reach = length * Math.pow(Math.max(0, Math.cos((a / half) * Math.PI * 0.5)), 0.6);
+        const x = Math.sin(a) * 0.93 * r * (1 + 0.04 * t);
+        const z = Math.cos(a) * 1.04 * r + reach * t;
+        const y = -drop * Math.pow(Math.sin(a) / Math.sin(half), 2) * (0.5 + t) - 0.2 * reach * t + side * 0.0035;
+        pos.push(x, y, z);
+        uv.push(i / A, t);
+      }
+    }
+  }
+  const n = (T + 1) * (A + 1);
+  for (let j = 0; j < T; j++) {
+    for (let i = 0; i < A; i++) {
+      const k = j * (A + 1) + i;
+      idx.push(k, k + A + 1, k + 1, k + 1, k + A + 1, k + A + 2);
+      idx.push(n + k, n + k + 1, n + k + A + 1, n + k + 1, n + k + A + 2, n + k + A + 1);
+    }
+  }
+  for (let i = 0; i < A; i++) {
+    const k = T * (A + 1) + i;
+    idx.push(k, n + k, k + 1, k + 1, n + k, n + k + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** スパイク。原点は足首の少し前、底は y=-0.028、つま先が +Z */
+export function createCelShoeGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 22, 16);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const toe = (z + 1) / 2;
+    const top = 0.066 - 0.036 * toe * toe * (3 - 2 * toe);
+    p.setXYZ(i, x * (0.036 + 0.012 * Math.sin(toe * 2.4)), y > 0 ? -0.012 + y * top : -0.012 + Math.max(-1, y * 2) * 0.016, z * 0.13 + 0.028);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 靴底の白いふち */
+export function createCelSoleGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 22, 8);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const toe = (p.getZ(i) + 1) / 2;
+    p.setXYZ(i, p.getX(i) * (0.0385 + 0.0125 * Math.sin(toe * 2.4)), -0.021 + p.getY(i) * 0.008, p.getZ(i) * 0.133 + 0.028);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 握った手。手首が原点で、-Y へ伸び、指は +Z 側へ曲がる */
+export function createCelFistGeometry(k = 1.3): THREE.BufferGeometry {
+  const palm = new THREE.SphereGeometry(1, 16, 12);
+  palm.scale(0.034, 0.044, 0.024);
+  palm.translate(0, -0.03, 0);
+  const parts: THREE.BufferGeometry[] = [palm];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.CapsuleGeometry(0.0108, 0.026, 4, 8);
+    f.rotateX(0.35);
+    f.translate(-0.026 + i * 0.0175, -0.05 + Math.abs(i - 1.4) * 0.003, 0.02);
+    parts.push(f);
+  }
+  const thumb = new THREE.CapsuleGeometry(0.0115, 0.03, 4, 8);
+  thumb.rotateZ(0.75);
+  thumb.translate(0.03, -0.022, 0.018);
+  parts.push(thumb);
+  const geo = mergeGeometries(parts);
+  geo.scale(k, k, k);
+  return geo;
+}
+
+/** バットを握った手。バットは Y 軸に沿って手の中を通り、指は +Z 側から巻く */
+export function createCelGripGeometry(): THREE.BufferGeometry {
+  const palm = new THREE.SphereGeometry(1, 16, 12);
+  palm.scale(0.036, 0.045, 0.031);
+  palm.translate(0, 0, -0.006);
+  const parts: THREE.BufferGeometry[] = [palm];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.CapsuleGeometry(0.0112, 0.036, 4, 8);
+    f.rotateZ(Math.PI / 2);
+    f.translate(0, -0.031 + i * 0.0205, 0.023);
+    parts.push(f);
+  }
+  const geo = mergeGeometries(parts);
+  geo.scale(1.3, 1.12, 1.25);
+  return geo;
+}
+
+const GLOVE_SCALE = 1.22;
+
+/** グラブ（革の部分）。手首が原点で、-Y へ伸び、捕る面は +Z、親指は +X 側 */
+export function createCelGloveGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const palm = new THREE.SphereGeometry(1, 20, 14);
+  palm.scale(0.066, 0.066, 0.036);
+  palm.translate(0, -0.056, 0.004);
+  parts.push(palm);
+  const finger = (x: number, y: number, len: number, tilt: number, r: number) => {
+    const g = new THREE.CapsuleGeometry(r, len, 5, 10);
+    g.scale(1, 1, 0.85);
+    g.rotateX(-0.28);
+    g.rotateZ(tilt);
+    g.translate(x, y, 0.02);
+    parts.push(g);
+  };
+  finger(-0.058, -0.098, 0.058, -0.34, 0.0175);
+  finger(-0.032, -0.116, 0.066, -0.16, 0.0185);
+  finger(-0.003, -0.121, 0.066, 0.0, 0.0185);
+  finger(0.025, -0.113, 0.056, 0.14, 0.0175);
+  finger(0.072, -0.074, 0.056, 0.62, 0.021);
+  const geo = mergeGeometries(parts);
+  geo.scale(GLOVE_SCALE, GLOVE_SCALE, GLOVE_SCALE);
+  return geo;
+}
+
+/** グラブの網 */
+export function createCelWebGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [y, w] of [[-0.098, 0.046], [-0.116, 0.052], [-0.134, 0.048]]) {
+    const b = new THREE.BoxGeometry(w, 0.009, 0.009);
+    b.translate(0.058, y, 0.026);
+    parts.push(b);
+  }
+  for (const x of [0.046, 0.066]) {
+    const b = new THREE.BoxGeometry(0.008, 0.052, 0.008);
+    b.translate(x, -0.114, 0.026);
+    parts.push(b);
+  }
+  const geo = mergeGeometries(parts);
+  geo.scale(GLOVE_SCALE, GLOVE_SCALE, GLOVE_SCALE);
+  return geo;
+}
+
+// ===========================================================================
+// 絵（顔・服）
+// ===========================================================================
+function paint(w: number, h: number, scale: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w * scale;
+  canvas.height = h * scale;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  draw(ctx);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+type Pt = [number, number];
+function shape(ctx: CanvasRenderingContext2D, color: string, pts: Pt[]) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.fill();
+}
+
+export type FaceMood = 'FOCUS' | 'CLENCH';
+
+/** 顔と髪。u=0.5（x=256）が顔の正面、目の高さは頭の中心の少し下 */
+export function createAnimeHeadTexture(skinHex: string = CEL_SKIN, hairHex: string = CEL_HAIR, mood: FaceMood = 'FOCUS', lookX = 0): THREE.CanvasTexture {
+  return paint(512, 512, 2, (ctx) => {
+    ctx.fillStyle = skinHex;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // つばの影（ひたいから眉まで、境目をはっきり）
+    ctx.fillStyle = SKIN_SHADE;
+    ctx.beginPath();
+    ctx.moveTo(120, 150);
+    ctx.lineTo(392, 150);
+    ctx.lineTo(392, 250);
+    ctx.quadraticCurveTo(256, 236, 120, 250);
+    ctx.fill();
+
+    // 髪：後頭部と、耳の前のもみあげ
+    ctx.fillStyle = hairHex;
+    ctx.fillRect(0, 0, 512, 200);
+    for (const s of [-1, 1]) {
+      const X = (dx: number) => 256 + s * dx;
+      shape(ctx, hairHex, [
+        [X(84), 190], [X(92), 232], [X(101), 262], [X(106), 298], [X(119), 268], [X(138), 262], [X(146), 320],
+        [X(158), 344], [X(180), 352], [X(210), 362], [X(256), 366], [X(256), 180],
+      ]);
+      // 毛の流れ
+      ctx.strokeStyle = '#4a454c';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const [a, b] of [[160, 250], [178, 262], [198, 254], [220, 266], [240, 258]]) {
+        ctx.moveTo(X(a), b);
+        ctx.lineTo(X(a - 5), b + 44);
+      }
+      ctx.stroke();
+    }
+
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.translate(256, 0);
+      ctx.scale(s, 1);
+      ctx.save();
+      ctx.translate(31, 268);
+      ctx.scale(1.12, 1.02);
+      ctx.translate(-31, -268);
+      // 白目
+      const eye = new Path2D('M 13 271 Q 22 257 37 257 Q 45 258 49 264 Q 42 276 29 277 Q 18 276 13 271 Z');
+      ctx.fillStyle = '#ffffff';
+      ctx.fill(eye);
+      ctx.save();
+      ctx.clip(eye);
+      ctx.fillStyle = 'rgba(90, 80, 110, 0.35)';
+      ctx.fillRect(10, 254, 44, 7);
+      const ix = 30 + lookX * s * 4;
+      const disc = (c: string, x: number, y: number, r: number) => {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 0.86, r, 0, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      disc('#2a1c16', ix, 266, 10);
+      disc('#5a3826', ix, 269.5, 5.8);
+      disc('#120c0b', ix, 266, 4.6);
+      disc('#ffffff', ix - 3.4 * s, 262, 2.6);
+      ctx.restore();
+      // 上まぶた（目尻へ太く）・下まぶた・二重
+      shape(ctx, CEL_INK, [[10, 272.5], [20, 258], [34, 253.5], [46, 257], [54, 264.5], [47, 263], [36, 259], [24, 261.5]]);
+      ctx.strokeStyle = CEL_INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(24, 278);
+      ctx.quadraticCurveTo(36, 279, 45, 270);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(94, 48, 34, 0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(20, 252.5);
+      ctx.quadraticCurveTo(34, 248, 47, 252.5);
+      ctx.stroke();
+      ctx.restore();
+      // 眉（眉間へ下がる）
+      const low = mood === 'CLENCH' ? 4 : 0;
+      shape(ctx, hairHex, [[7, 246 + low], [9, 256 + low], [33, 248 + low * 0.5], [58, 241], [35, 236.5]]);
+      if (mood === 'CLENCH') {
+        ctx.strokeStyle = 'rgba(94, 48, 34, 0.9)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(4, 240);
+        ctx.lineTo(5, 252);
+        ctx.moveTo(24, 303);
+        ctx.quadraticCurveTo(33, 322, 31, 340);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 鼻：片側の影と短い線
+    shape(ctx, SKIN_SHADE, [[257, 288], [268, 318], [257, 323]]);
+    ctx.strokeStyle = '#6d3b29';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(250, 318);
+    ctx.quadraticCurveTo(256, 325, 265, 319);
+    ctx.stroke();
+
+    if (mood === 'FOCUS') {
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = '#532a20';
+      ctx.beginPath();
+      ctx.moveTo(233, 356);
+      ctx.quadraticCurveTo(256, 351.5, 280, 357);
+      ctx.stroke();
+      ctx.strokeStyle = SKIN_SHADE;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(246, 371);
+      ctx.lineTo(267, 371);
+      ctx.stroke();
+    } else {
+      // 歯を食いしばる
+      const mouth = new Path2D('M 229 348 Q 256 341 284 348 Q 283 366 256 368 Q 229 366 229 348 Z');
+      ctx.fillStyle = '#ffffff';
+      ctx.fill(mouth);
+      ctx.strokeStyle = '#b9b3bd';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(230, 357);
+      ctx.lineTo(283, 357);
+      for (const x of [240, 251, 262, 273]) {
+        ctx.moveTo(x, 345);
+        ctx.lineTo(x, 367);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#532a20';
+      ctx.lineWidth = 2.6;
+      ctx.stroke(mouth);
+    }
+  });
+}
+
+/** 布のしわ：影の形と、短い主線 */
+const FOLD_SHADE = 'rgba(52, 62, 98, 0.17)';
+const FOLD_INK = 'rgba(28, 32, 52, 0.62)';
+function fold(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, bend: number, width: number, ink = true) {
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const nx = -(b[1] - a[1]) / L;
+  const ny = (b[0] - a[0]) / L;
+  ctx.fillStyle = FOLD_SHADE;
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.quadraticCurveTo(mx + nx * bend, my + ny * bend, ...b);
+  ctx.quadraticCurveTo(mx + nx * (bend + width), my + ny * (bend + width), ...a);
+  ctx.fill();
+  if (!ink) return;
+  ctx.strokeStyle = FOLD_INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.quadraticCurveTo(mx + nx * bend, my + ny * bend, a[0] + (b[0] - a[0]) * 0.8 + nx * bend * 0.6, a[1] + (b[1] - a[1]) * 0.8 + ny * bend * 0.6);
+  ctx.stroke();
+}
+
+function pinstripes(ctx: CanvasRenderingContext2D, color: string, w: number, h: number, count: number, width: number) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < count; i++) ctx.fillRect(((i + 0.5) * w) / count - width / 2, 0, width, h);
+}
+
+/**
+ * ユニフォームの胴体（createCelTorsoGeometry 用）。x=0/512 が胸の正面、x=256 が背中。
+ * @param mirrored 左右反転したリグに貼るとき、背番号が裏返らないように逆向きに描く
+ */
+export function createJerseyTorsoTexture(
+  shirtHex: string,
+  lineHex: string,
+  pattern: UniformPattern,
+  jerseyNumber: number,
+  mirrored: boolean,
+  numberAspect = 0.46,
+): THREE.CanvasTexture {
+  return paint(512, 512, 2, (ctx) => {
+    ctx.fillStyle = shirtHex;
+    ctx.fillRect(0, 0, 512, 512);
+    if (pattern === 'PINSTRIPE') pinstripes(ctx, lineHex, 512, 512, 26, 2.1);
+
+    // しわ：わきの下と、ベルトの上のたるみ
+    for (const s of [-1, 1]) {
+      const X = (x: number) => (s > 0 ? x : 512 - x);
+      fold(ctx, [X(112), 176], [X(66), 214], 8 * s, 15 * s);
+      fold(ctx, [X(118), 214], [X(82), 268], 7 * s, 13 * s);
+      fold(ctx, [X(146), 172], [X(188), 206], -8 * s, -14 * s);
+      fold(ctx, [X(122), 430], [X(70), 398], 9 * s, 17 * s);
+      fold(ctx, [X(96), 476], [X(40), 446], 9 * s, 15 * s);
+      fold(ctx, [X(150), 470], [X(196), 430], 9 * s, 16 * s);
+      fold(ctx, [X(222), 482], [X(242), 440], 5 * s, 10 * s, false);
+      // 肩から首への縫い目
+      ctx.strokeStyle = 'rgba(28, 32, 52, 0.4)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(X(52), 26);
+      ctx.quadraticCurveTo(X(66), 90, X(104), 168);
+      ctx.moveTo(X(206), 26);
+      ctx.quadraticCurveTo(X(190), 90, X(152), 168);
+      ctx.stroke();
+    }
+    ctx.fillStyle = FOLD_SHADE;
+    ctx.fillRect(0, 499, 512, 13);
+
+    // 前立てとボタン
+    ctx.strokeStyle = 'rgba(28, 32, 52, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(9, 512);
+    ctx.stroke();
+    if (pattern === 'ACCENT_LINE') {
+      // 前立てと襟を縁取る1本線
+      ctx.fillStyle = lineHex;
+      for (const x of [13, 494]) ctx.fillRect(x, 0, 5, 512);
+      ctx.fillRect(0, 12, 512, 11);
+    }
+    for (const y of [92, 172, 252, 332, 412]) {
+      for (const x of [0, 512]) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3.6, 7.6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(28, 32, 52, 0.7)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+
+    // 背番号：白布に濃い数字（体に貼ったとき正しい形になるよう、横を縮めて描く）
+    if (jerseyNumber > 0) {
+      ctx.save();
+      ctx.translate(256, 222);
+      ctx.scale(mirrored ? -numberAspect : numberAspect, 1);
+      ctx.fillStyle = '#fdfdfd';
+      ctx.fillRect(-106, -100, 212, 200);
+      ctx.strokeStyle = 'rgba(28, 32, 52, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(-106, -100, 212, 200);
+      ctx.fillStyle = '#16171d';
+      ctx.font = `900 ${jerseyNumber > 9 ? 168 : 186}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(jerseyNumber), 0, 10, 188);
+      ctx.restore();
+    }
+  });
+}
+
+/** 半袖。上が肩、下が袖口 */
+export function createSleeveTexture(shirtHex: string, lineHex: string, pattern: UniformPattern): THREE.CanvasTexture {
+  return paint(256, 256, 1, (ctx) => {
+    ctx.fillStyle = shirtHex;
+    ctx.fillRect(0, 0, 256, 256);
+    paintSleeve(ctx, lineHex, pattern, 0, 256, 1);
+  });
+}
+
+function paintSleeve(ctx: CanvasRenderingContext2D, lineHex: string, pattern: UniformPattern, y0: number, y1: number, dir: 1 | -1) {
+  // dir=1：上が肩
+  const Y = (t: number) => (dir > 0 ? y0 + (y1 - y0) * t : y1 - (y1 - y0) * t);
+  if (pattern === 'PINSTRIPE') {
+    ctx.fillStyle = lineHex;
+    for (let i = 0; i < 10; i++) ctx.fillRect((i + 0.5) * 25.6 - 1.3, y0, 2.6, y1 - y0);
+  }
+  for (const x of [20, 148]) {
+    fold(ctx, [x, Y(0.42)], [x + 62, Y(0.6)], 6, 14);
+    fold(ctx, [x + 86, Y(0.66)], [x + 30, Y(0.8)], -6, -12);
+  }
+  if (pattern === 'ACCENT_LINE') {
+    ctx.fillStyle = lineHex;
+    const a = Y(0.86);
+    const b = Y(0.93);
+    ctx.fillRect(0, Math.min(a, b), 256, Math.abs(b - a));
+  }
+  ctx.fillStyle = 'rgba(28, 32, 52, 0.8)';
+  const c = Y(0.985);
+  ctx.fillRect(0, Math.min(c, Y(1)), 256, Math.abs(Y(1) - c));
+}
+
+/** 1本の筒で作る腕（打者）。上から順に半袖 → アンダーシャツ。cuff は袖口の位置（肩0〜手首1） */
+export function createArmTexture(shirtHex: string, lineHex: string, underHex: string, pattern: UniformPattern, cuff: number): THREE.CanvasTexture {
+  return paint(256, 512, 1, (ctx) => {
+    // 筒の v は肩が 0 なので、絵の下端が肩
+    const c = 512 * (1 - cuff);
+    ctx.fillStyle = underHex;
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.fillStyle = shirtHex;
+    ctx.fillRect(0, c, 256, 512 - c);
+    paintSleeve(ctx, lineHex, pattern, c, 512, -1);
+  });
+}
+
+function paintPants(ctx: CanvasRenderingContext2D, lineHex: string, pattern: UniformPattern, h: number, sides: number[]) {
+  if (pattern === 'PINSTRIPE') pinstripes(ctx, lineHex, 256, h, 12, 2.4);
+  else if (pattern === 'ACCENT_LINE') {
+    ctx.fillStyle = lineHex;
+    for (const u of sides) {
+      ctx.fillRect(u * 256 - 3.5, 0, 7, h);
+      if (u === 0) ctx.fillRect(252.5, 0, 3.5, h);
+    }
+  }
+}
+
+/** パンツ（太もも・ひざ下で共用）。上が腰側 */
+export function createPantsTexture(pantsHex: string, lineHex: string, pattern: UniformPattern): THREE.CanvasTexture {
+  return paint(256, 256, 2, (ctx) => {
+    ctx.fillStyle = pantsHex;
+    ctx.fillRect(0, 0, 256, 256);
+    paintPants(ctx, lineHex, pattern, 256, [0.25, 0.75]);
+    for (const [x, s] of [[20, 1], [150, 1], [236, -1], [108, -1]] as const) {
+      fold(ctx, [x, 22], [x + 34 * s, 62], 5 * s, 11 * s);
+      fold(ctx, [x + 6 * s, 196], [x + 46 * s, 178], 6, 11);
+      fold(ctx, [x, 236], [x + 40 * s, 222], 5, 9, false);
+    }
+  });
+}
+
+/** 1本の筒で作る脚（打者）。hem はすその位置（股0〜足首1）、その下はソックス */
+export function createLegTexture(pantsHex: string, lineHex: string, sockHex: string, pattern: UniformPattern, hem: number): THREE.CanvasTexture {
+  return paint(256, 512, 2, (ctx) => {
+    const Y = (u: number) => 512 * (1 - u);
+    ctx.fillStyle = pantsHex;
+    ctx.fillRect(0, 0, 256, 512);
+    paintPants(ctx, lineHex, pattern, 512, [0, 0.5]);
+    for (const [x, s] of [[18, 1], [146, 1], [238, -1], [110, -1]] as const) {
+      fold(ctx, [x, Y(0.05)], [x + 34 * s, Y(0.15)], -5 * s, -11 * s);
+      fold(ctx, [x + 4 * s, Y(0.42)], [x + 48 * s, Y(0.46)], -6, -12);
+      fold(ctx, [x + 40 * s, Y(0.52)], [x, Y(0.56)], 6, 12);
+      fold(ctx, [x, Y(hem - 0.1)], [x + 26 * s, Y(hem - 0.02)], -4 * s, -10 * s);
+    }
+    ctx.fillStyle = sockHex;
+    ctx.fillRect(0, 0, 256, Y(hem));
+    ctx.fillStyle = 'rgba(20, 22, 34, 0.85)';
+    ctx.fillRect(0, Y(hem) - 2, 256, 4);
+    ctx.fillStyle = '#fbfbfd';
+    for (const u of [hem + 0.055, hem + 0.095]) ctx.fillRect(0, Y(u) - 5, 256, 10);
+  });
+}
+
+/** ソックス（白2本線） */
+export function createSocksTexture(sockHex: string): THREE.CanvasTexture {
+  return paint(128, 128, 1, (ctx) => {
+    ctx.fillStyle = sockHex;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(20, 22, 34, 0.5)';
+    ctx.fillRect(0, 22, 128, 5);
+    ctx.fillStyle = '#fbfbfd';
+    ctx.fillRect(0, 42, 128, 9);
+    ctx.fillRect(0, 60, 128, 9);
+  });
+}
+
+/** 帽子の縫い目（色に掛け合わせる） */
+export function createCapSeamTexture(): THREE.CanvasTexture {
+  return paint(384, 128, 2, (ctx) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 384, 128);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i <= 6; i++) {
+      ctx.moveTo(i * 64, 0);
+      ctx.lineTo(i * 64, 128);
+    }
+    ctx.moveTo(0, 122);
+    ctx.lineTo(384, 122);
+    ctx.stroke();
+  });
+}
+
+/** 審判のシャツ。前立て・胸ポケット */
+export function createUmpireShirtTexture(shirtHex: string): THREE.CanvasTexture {
+  return paint(512, 512, 2, (ctx) => {
+    ctx.fillStyle = shirtHex;
+    ctx.fillRect(0, 0, 512, 512);
+    for (const s of [-1, 1]) {
+      const X = (x: number) => (s > 0 ? x : 512 - x);
+      fold(ctx, [X(112), 176], [X(70), 214], 8 * s, 15 * s);
+      fold(ctx, [X(120), 440], [X(70), 404], 9 * s, 17 * s);
+      fold(ctx, [X(150), 470], [X(196), 430], 9 * s, 16 * s);
+    }
+    ctx.strokeStyle = 'rgba(28, 32, 52, 0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(9, 190);
+    ctx.lineTo(0, 190);
+    ctx.stroke();
+    ctx.strokeRect(38, 168, 40, 92);
+    ctx.beginPath();
+    ctx.moveTo(38, 186);
+    ctx.lineTo(78, 186);
+    ctx.stroke();
+  });
+}
