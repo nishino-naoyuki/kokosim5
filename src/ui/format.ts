@@ -1,4 +1,5 @@
 import { abilityRank } from '../core/abilities';
+import { hash32 } from '../core/hash';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../core/constants';
 import { MENU_LABELS } from '../core/constants';
 import { reputationRank, type Player, type Position, type TrainingMenu } from '../core/types';
@@ -10,10 +11,10 @@ export const esc = (s: string | number): string =>
 export const yen = (n: number): string => `¥${Math.round(n).toLocaleString('ja-JP')}`;
 
 export const POS_JA: Record<Position, string> = {
-  P: '投', C: '捕', '1B': '一', '2B': '二', '3B': '三', SS: '遊', LF: '左', CF: '中', RF: '右',
+  P: '投', C: '捕', '1B': '一', '2B': '二', '3B': '三', SS: '遊', LF: '左', CF: '中', RF: '右', DH: '指',
 };
 export const POS_LONG: Record<Position, string> = {
-  P: '投手', C: '捕手', '1B': '一塁手', '2B': '二塁手', '3B': '三塁手', SS: '遊撃手', LF: '左翼手', CF: '中堅手', RF: '右翼手',
+  P: '投手', C: '捕手', '1B': '一塁手', '2B': '二塁手', '3B': '三塁手', SS: '遊撃手', LF: '左翼手', CF: '中堅手', RF: '右翼手', DH: '指名打者',
 };
 
 export const posGroup = (p: Position): 'P' | 'C' | 'IF' | 'OF' =>
@@ -29,14 +30,7 @@ export function rank(val: number): string {
   return `<span class="rk rk-${r}">${r}</span><span class="rv">${Math.round(val)}</span>`;
 }
 
-export function hash32(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
+export { hash32 };
 
 /** 出身チーム（シニア・ボーイズ等）。IDから決定論的に決まる演出用データ */
 export function juniorTeam(p: Player, prefecture: string): string {
@@ -44,7 +38,7 @@ export function juniorTeam(p: Player, prefecture: string): string {
   const areas = ['中央', '北', '南', '東', '西', '城東', '港', '桜'];
   const kinds = ['シニア', 'ボーイズ', 'リトルシニア', 'ヤング'];
   const h = hash32(p.id);
-  return `${short}${areas[h % areas.length]}${kinds[(h >> 4) % kinds.length]}`;
+  return `${short}${areas[h % areas.length]}${kinds[(h >>> 4) % kinds.length]}`;
 }
 
 /** 期待度（★）：総合力から 1〜5（0.5刻み） */
@@ -66,16 +60,29 @@ export function repLabel(rep: number): string {
   return '弱小';
 }
 
-export const MENU_ORDER: TrainingMenu[] = ['BATTING', 'INFIELD', 'OUTFIELD', 'PITCHING', 'PHYSICAL', 'REST'];
+export const MENU_ORDER: TrainingMenu[] = ['BATTING', 'BUNT', 'INFIELD', 'OUTFIELD', 'PITCHING', 'PHYSICAL', 'REST'];
 
 /** 練習指示画面仕様書 3.1 の表示用メタデータ */
-export const MENU_META: Record<TrainingMenu, { title: string; sub: string; load: string; injury: string; growth: string; danger?: boolean; rest?: boolean }> = {
-  BATTING: { title: '打撃強化', sub: 'マシン＆フリー打撃', load: '中', injury: '1.8%', growth: '長打力(中)↑、ミート力(中)↑、選球眼(小)↑' },
-  INFIELD: { title: '内野守備', sub: 'シートノック＆連係', load: '中', injury: '1.8%', growth: '捕球力(大)↑↑、反応速度(大)↑↑、判断力(中)↑' },
-  OUTFIELD: { title: '外野・機動', sub: '外野フライ・送球＆走塁', load: '中', injury: '1.5%', growth: '走力(中)↑、肩の強さ(中)↑、加速(隠し)↑' },
-  PITCHING: { title: '投手陣', sub: 'ブルペン投げ込み＆フォーム', load: '大', injury: '2.5%', growth: 'コントロール(大)↑↑、投球フォーム(中)↑、変化球↑' },
-  PHYSICAL: { title: 'フィジカル・特守', sub: '筋力ウエイト＆猛ノック', load: '極大', injury: '4.5%', growth: '長打力(特大)↑↑↑、捕球力(特大)↑↑↑、度胸↑', danger: true },
-  REST: { title: '休養・ケア', sub: 'ストレッチ＆疲労回復', load: 'なし', injury: '0.0%', growth: '疲労度 -30% 大幅回復（怪我発生ゼロ）', rest: true },
+export const MENU_META: Record<TrainingMenu, { title: string; sub: string; load: string; growth: string; danger?: boolean; rest?: boolean }> = {
+  BATTING: { title: '打撃強化', sub: 'マシン＆フリー打撃', load: '中', growth: '長打力(中)↑、ミート力(中)↑、選球眼(小)↑、バント(小)↑' },
+  BUNT: { title: 'バント', sub: '転がす・勢いを殺す', load: '小', growth: 'バント(特大)↑↑↑、度胸↑、判断力↑' },
+  INFIELD: { title: '内野守備', sub: 'シートノック＆連係', load: '中', growth: '捕球力(大)↑↑、反応速度(大)↑↑、判断力(中)↑' },
+  OUTFIELD: { title: '外野・機動', sub: '外野フライ・送球＆走塁', load: '中', growth: '走力(中)↑、肩の強さ(中)↑、加速(隠し)↑' },
+  PITCHING: { title: '投手陣', sub: 'ブルペン投げ込み＆フォーム', load: '大', growth: 'コントロール(大)↑↑、投球フォーム(中)↑、変化球↑' },
+  PHYSICAL: { title: 'フィジカル・特守', sub: '筋力ウエイト＆猛ノック', load: '極大', growth: '長打力(特大)↑↑↑、捕球力(特大)↑↑↑、度胸↑', danger: true },
+  REST: { title: '休養・ケア', sub: 'ストレッチ＆疲労回復', load: 'なし', growth: '疲労が1日で約40%抜ける（けがはしない）', rest: true },
 };
 
+export const MENU_ICON: Record<TrainingMenu, string> = { BATTING: '💥', BUNT: '🏏', INFIELD: '🧤', OUTFIELD: '🏃', PITCHING: '🎯', PHYSICAL: '💪', REST: '🍵' };
+
 export const menuLabel = (m: TrainingMenu): string => MENU_LABELS[m];
+
+/** 備品の画像（背景は透明） */
+export const facilityImg = (id: string, cls = '', alt = ''): string =>
+  `<img class="${cls}" src="${import.meta.env?.BASE_URL ?? '/'}facility/${id}.webp" alt="${esc(alt)}" draggable="false">`;
+
+/** 一覧の名前の前に出す、白い布の背番号 */
+export const jerseyTag = (n: number | undefined): string => (n ? `<span class="bd-jno" title="背番号">${n}</span>` : '');
+
+/** 顔の横に出す、大きめの背番号 */
+export const backNo = (n: number | undefined): string => (n ? `<span class="back-no" title="背番号">${n}</span>` : '');

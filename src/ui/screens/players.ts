@@ -1,9 +1,19 @@
+import { BATTING_FORM_NAMES, isSpecialBattingForm } from '../../core/battingForm';
 import { pitchVelocity } from '../../core/abilities';
 import type { Player } from '../../core/types';
 import { game, overall } from '../../game/state';
-import { openModal, registerActions, requestRender, shell } from '../core';
-import { HAND, POS_JA, POS_LONG, esc, growthLabel, hash32, personalityLabel, posGroup, rank } from '../format';
-import { renderAvatarSvg } from '../../render/avatarSvg';
+import { closeModal, openModal, registerActions, requestRender, schoolName, setTab, shell, tabbed } from '../core';
+import { officialOf, totalsOf, type Totals } from '../../game/history';
+import { pitchTypesOf } from '../../match/engine';
+import { subPositions } from '../../core/aptitude';
+import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, rank } from '../format';
+import { currentBattingForm } from '../../render/playerForms';
+import { faceImg } from '../faceImg';
+import { openFormScreen } from '../formScreen';
+import { growthHtml } from '../growthChart';
+import { condIcon } from '../condIcon';
+import { fullName, kanaHtml, tone } from '../lineupBoard';
+import { avgText, eraText, inningsText } from '../statTable';
 import { uniformFigureSvg } from '../uniformSvg';
 
 type PosFilter = 'ALL' | 'P' | 'C' | 'IF' | 'OF';
@@ -14,38 +24,6 @@ let posF: PosFilter = 'ALL';
 let gradeF: GradeFilter = 'ALL';
 let sortK: SortKey = 'overall';
 let sortDesc = true;
-
-function subPositions(p: Player): string {
-  const h = hash32(p.id);
-  if (p.position === 'P') return h % 2 === 0 ? '外△' : '一△';
-  if (p.position === 'C') return '一○ 外△';
-  if (p.position === '1B') return '三△ 外○';
-  if (p.position === '2B' || p.position === 'SS') return p.position === 'SS' ? '二○ 三○' : '遊○ 三△';
-  if (p.position === '3B') return '一○ 二△';
-  return '外○ 一△';
-}
-
-function condBadge(c: number): string {
-  if (c >= 3) return `<span class="cond up">😄 絶好調 (+${c})</span>`;
-  if (c >= 1) return `<span class="cond up">😊 好調 (+${c})</span>`;
-  if (c === 0) return `<span class="cond">😐 普通 (0)</span>`;
-  if (c >= -2) return `<span class="cond down">😟 不調 (${c})</span>`;
-  return `<span class="cond down">😫 絶不調 (${c})</span>`;
-}
-
-function breakingList(p: Player): { name: string; val: number }[] {
-  const h = hash32(p.id);
-  const b = Math.round(p.abilities.breaking);
-  const pool = ['スライダー', 'カーブ', 'フォーク', 'チェンジアップ', 'シンカー'];
-  const p1 = pool[h % pool.length];
-  const p2 = pool[(h + 2) % pool.length];
-  return p.position === 'P' || b >= 55
-    ? [
-        { name: p1, val: b },
-        { name: p2, val: Math.max(25, b - 8) },
-      ]
-    : [{ name: p1, val: Math.max(20, b - 10) }];
-}
 
 function sortValue(p: Player, jersey: Record<string, number>): number {
   const a = p.abilities;
@@ -59,133 +37,87 @@ function sortValue(p: Player, jersey: Record<string, number>): number {
   }
 }
 
-export function openPlayerDetailModal(playerId: string): void {
+const GRADE_CLS: Record<number, string> = { 3: 'gold', 2: 'navy', 1: 'green' };
+
+/** 能力の1行（名前・棒・ランク） */
+export function abilityBar(label: string, val: number, cls = ''): string {
+  const v = Math.round(val);
+  return `<div class="pd-ab"><span>${label}</span><div class="ab-bar ${cls || (v >= 80 ? 'hot' : '')}"><i style="width:${v}%"></i></div><span>${rank(v)}</span></div>`;
+}
+
+/** 選手1人ぶんの詳細。選手一覧の右側と、グラウンドで名札を押したときの窓で同じものを使う */
+function playerDetail(p: Player): string {
   const s = game();
-  const p = s.roster.find((x) => x.id === playerId);
-  if (!p) return;
   const a = p.abilities;
   const jNo = s.jersey[p.id] ?? 99;
   const kmh = pitchVelocity(a.arm, a.form, p.traits);
-  const brks = breakingList(p);
 
-  const bar = (label: string, val: number, desc: string, cls = '') => {
-    const v = Math.round(val);
-    return `<div class="ab-row" title="${esc(desc)}">
-      <div><b>${label}</b></div>
-      <div class="ab-bar ${cls || (v >= 80 ? 'hot' : '')}"><i style="width:${v}%"></i></div>
-      <div style="text-align:right">${rank(v)}</div>
-    </div>`;
-  };
+  // 実際に戦った試合の成績。通算には練習試合も入る
+  const played = s.history ?? [];
+  const cols = [totalsOf(played, p.id), totalsOf(officialOf(played), p.id), totalsOf(played, p.id, ['KOSHIEN', 'SENBATSU'])];
+  const statTable = (rows: [string, (t: Totals) => string | number][]) => `<table class="pd-stat"><thead><tr><th></th><th>通算</th><th>公式戦</th><th>甲子園</th></tr></thead>
+    <tbody>${rows.map(([k, f]) => `<tr><th>${k}</th>${cols.map((t) => `<td>${f(t)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const batting: [string, (t: Totals) => string | number][] = [
+    ['打率', (t) => avgText(t)], ['出塁率', (t) => avgText({ h: t.h + t.bb, ab: t.ab + t.bb })], ['試合', (t) => t.games], ['打数', (t) => t.ab], ['安打', (t) => t.h],
+    ['二塁打', (t) => t.d2], ['本塁打', (t) => t.hr], ['打点', (t) => t.rbi], ['三振', (t) => t.k], ['四球', (t) => t.bb],
+  ];
+  const pitching: [string, (t: Totals) => string | number][] = [
+    ['防御率', (t) => eraText(t)], ['登板', (t) => t.pitched], ['勝ち', (t) => t.win], ['負け', (t) => t.loss],
+    ['投球回', (t) => inningsText(t.outs)], ['奪三振', (t) => t.pk], ['与四球', (t) => t.pbb],
+  ];
+  const tables = p.position === 'P' || cols[0].pitched ? [pitching, batting] : [batting.slice(0, 5), batting.slice(5)];
 
-  // 学年・能力に応じた通算/公式戦/全国大会成績表示
-  const games = p.grade === 3 ? 34 : p.grade === 2 ? 16 : 2;
-  const ab = games * 3 + (hash32(p.id) % 5);
-  const avg = Math.min(0.46, Math.max(0.18, (a.contact * 0.0032 + a.power * 0.001 + 0.08)));
-  const hits = Math.round(ab * avg);
-  const hr = Math.max(0, Math.round(((a.power - 42) / 55) * (games * 0.35)));
-  const rbi = Math.max(hits > 0 ? 1 : 0, Math.round(hits * 0.65 + hr * 1.4));
-  const bb = Math.max(0, Math.round((a.eye / 100) * games * 0.55));
-  const so = Math.max(0, Math.round(((100 - a.contact) / 100) * games * 0.65));
-  const sb = Math.max(0, Math.round(((a.speed - 45) / 55) * games * 0.35));
-  const obp = (hits + bb) / Math.max(1, ab + bb);
-  const slg = (hits + hr * 3) / Math.max(1, ab);
+  return `<div class="pd">
+    <div class="pd-top ${tone(p)}">
+      ${faceImg(p, { size: 60, uniform: s.school.uniform })}
+      <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b>
+        <span><i class="badge ${GRADE_CLS[p.grade]}">${p.grade}年</i> #${jNo}・${POS_LONG[p.position]}・${HAND(p)}</span></div>
+      <div class="pd-state">${condIcon(p.condition, true)}
+        <span class="${p.injury ? 'dg' : ''}">${p.injury ? `🚑 全治${p.injury.daysRemaining}日` : `疲労 ${Math.round(p.fatigue)}%`}</span></div>
+    </div>
+    ${tabbed('player-detail', [
+      { key: 'ability', label: '能力', html: `<div class="pd-abs pane-scroll">
+          ${abilityBar('ミート力', a.contact)}${abilityBar('走力', a.speed)}
+          ${abilityBar('長打力', a.power)}${abilityBar('肩の強さ', a.arm)}
+          ${abilityBar('選球眼', a.eye)}${abilityBar('捕球力', a.fielding)}
+          ${abilityBar('度胸', a.guts)}${abilityBar('反応速度', a.reaction)}
+          ${abilityBar('判断力', a.judgment)}${abilityBar('バント', a.bunt)}
+          ${abilityBar('コントロール', a.control)}          ${abilityBar('※加速(隠し)', a.accel, 'hidden')}
+        </div>` },
+      { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
+          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}</small></div>
+          <div class="pd-abs">${abilityBar('コントロール', a.control)}${abilityBar('スタミナ', a.stamina)}${abilityBar('変化球', a.breaking)}${abilityBar('投球フォーム', a.form)}</div>
+          <div class="pd-line"><b>持ち球</b> ${pitchTypesOf(p).map((t) => `<span class="badge navy">${t}</span>`).join(' ')}</div>
+        </div>` },
+      { key: 'growth', label: '成長', html: growthHtml(p) },
+      { key: 'stats', label: '成績', html: `<div class="pd-stats pane-scroll">${tables.map(statTable).join('')}</div>` },
+      { key: 'profile', label: '人物', html: `<div class="pd-prof pane-scroll"><div>
+          <div class="pd-line"><b>守れる位置</b> ${POS_LONG[p.position]}◎ ${subPositions(p)}</div>
+          <div class="pd-line"><b>打撃フォーム</b> <span class="badge ${isSpecialBattingForm(currentBattingForm(p)) ? 'gold' : 'navy'}">${BATTING_FORM_NAMES[currentBattingForm(p)]}</span></div>
+          <div class="pd-line"><b>性格</b> <span class="badge navy">${esc(personalityLabel(p))}</span></div>
+          <div class="pd-line"><b>成長型</b> <span class="badge pink">${esc(growthLabel(p))}</span></div>
+          <div class="pd-line"><b>特性</b> ${p.traits.length ? p.traits.map((t) => `<span class="badge gold">★ ${esc(t)}</span>`).join(' ') : '特になし（実戦で開花）'}</div>
+        </div>${uniformFigureSvg(s.school.uniform, { mark: schoolName(s.school.name).slice(0, 4), number: jNo, width: 120, stage: true, face: p })}</div>` },
+    ], `<button class="btn gold pd-form" data-act="pl-form" data-id="${p.id}">フォーム</button>`)}
+  </div>`;
+}
 
-  const offGames = Math.max(1, Math.floor(games * 0.45));
-  const offAb = offGames * 3;
-  const offHits = Math.round(offAb * avg);
-  const offHr = Math.max(0, Math.floor(hr * 0.45));
-
-  openModal(`
-  <div class="modal-back" data-act="close-modal-bg">
-    <div class="modal">
-      <div class="modal-head">
-        <h2>👤 選手詳細 — #${jNo} ${esc(p.name.family)} ${esc(p.name.given)} (${p.grade}年・${POS_LONG[p.position]}) [${HAND(p)}]</h2>
-        <span style="margin-left:12px">${condBadge(p.condition)}</span>
-        <button class="x" data-act="close-modal">✕ 閉じる</button>
-      </div>
-      <div class="modal-body">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px">
-          <!-- 一覧と同一の公式アバター顔バッジ -->
-          <div style="display:flex;align-items:center;gap:10px;width:100%;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;box-shadow:0 1px 2px rgba(0,0,0,0.04)">
-            ${renderAvatarSvg(p.faceSeed, s.school.uniform.capColor, 46)}
-            <div>
-              <div style="font-weight:900;color:var(--navy);font-size:14px">#${jNo} ${esc(p.name.family)} ${esc(p.name.given)}</div>
-              <div style="font-size:11px;color:#64748b">${HAND(p)} ｜ ${p.grade}年・${POS_LONG[p.position]}</div>
-            </div>
-          </div>
-          <!-- 個別faceSeed連動 全身立ち絵プレビュー -->
-          ${uniformFigureSvg(s.school.uniform, { mark: s.school.name.slice(0, 4), number: jNo, width: 175, stage: true, faceSeed: p.faceSeed })}
-          <div style="width:100%;font-size:12px">
-            <div><b>守備適性</b>: メイン ${POS_LONG[p.position]} / サブ ${subPositions(p)}</div>
-            <div style="margin-top:4px"><b>性格 / 成長型</b>: <span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span></div>
-            <div style="margin-top:6px"><b>習得特性</b>:<br>
-              ${p.traits.length ? p.traits.map((t) => `<span class="badge gold" style="margin:2px">★ ${esc(t)}</span>`).join('') : '<span style="color:#64748b">特になし（実戦で開花）</span>'}
-            </div>
-          </div>
-        </div>
-        <div>
-          <h3 style="margin:0 0 8px;color:var(--navy);font-size:14px">【選手能力ステータス（全13項目 MAX 100）】</h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-            <div class="card" style="padding:10px 12px">
-              <div style="font-weight:800;font-size:12px;color:var(--navy);margin-bottom:4px">⚾ 打撃・走塁パラメータ</div>
-              ${bar('長打力', a.power, 'スイング速度・打球初速')}
-              ${bar('ミート力', a.contact, 'バットに当てる能力')}
-              ${bar('選球眼', a.eye, 'ボールを見極める能力')}
-              ${bar('走力', a.speed, 'トップスピードの速さ')}
-              ${bar('※加速(隠し)', a.accel, 'トップスピード到達速度（内部隠し値）', 'hidden')}
-              <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;font-size:12px">
-                <div><b>【投手項目】最高球速: <span style="color:#dc2626;font-size:15px">${kmh} km/h</span></b></div>
-                <div style="color:#475569;font-size:11px">（肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)} より算出）</div>
-                ${bar('投球フォーム', a.form, 'フォーム再現性・球速決定')}
-                ${bar('スタミナ', a.stamina, '投球スタミナ・基礎体力')}
-                <div style="margin-top:4px"><b>変化球(配列)</b>: ${brks.map((b) => `<span class="badge navy">${b.name}: ${b.val}</span>`).join(' ')}</div>
-              </div>
-            </div>
-            <div class="card" style="padding:10px 12px">
-              <div style="font-weight:800;font-size:12px;color:var(--navy);margin-bottom:4px">🛡️ 守備・精神・送球パラメータ</div>
-              ${bar('捕球力', a.fielding, '守備力・エラー率低減')}
-              ${bar('反応速度', a.reaction, '打球への初動・一歩目の速さ')}
-              ${bar('肩の強さ', a.arm, '送球速度・投手基礎球速')}
-              ${bar('コントロール', a.control, '送球正確性・投手制球力')}
-              ${bar('判断力', a.judgment, '走塁・中継・送球先の状況判断')}
-              ${bar('度胸', a.guts, 'プレッシャー耐性・実戦で上昇')}
-              <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;font-size:12px">
-                <div><b>疲労度</b>: <b>${Math.round(p.fatigue)}%</b> ${p.injury ? `<span class="badge red">🚑 ケガ療養中（全治${p.injury.daysRemaining}日）</span>` : ''}</div>
-              </div>
-            </div>
-          </div>
-
-          <h3 style="margin:12px 0 6px;color:var(--navy);font-size:14px">【打撃成績（3大区分 常時集計・対比表示）】</h3>
-          <table class="stat-table">
-            <thead>
-              <tr><th>成績区分</th><th>打率</th><th>試合</th><th>打数</th><th>安打</th><th>本塁打</th><th>打点</th><th>三振</th><th>四球</th><th>盗塁</th><th>出塁率</th><th>OPS</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><b>① 通算成績</b></td>
-                <td><b>.${String(Math.round(avg * 1000)).padStart(3, '0')}</b></td>
-                <td>${games}</td><td>${ab}</td><td>${hits}</td><td>${hr}</td><td>${rbi}</td><td>${so}</td><td>${bb}</td><td>${sb}</td>
-                <td>.${String(Math.round(obp * 1000)).padStart(3, '0')}</td>
-                <td><b>${(obp + slg).toFixed(3)}</b></td>
-              </tr>
-              <tr>
-                <td><b>② 公式戦成績</b></td>
-                <td>.${String(Math.round((offHits / Math.max(1, offAb)) * 1000)).padStart(3, '0')}</td>
-                <td>${offGames}</td><td>${offAb}</td><td>${offHits}</td><td>${offHr}</td><td>${Math.round(rbi * 0.45)}</td><td>${Math.round(so * 0.45)}</td><td>${Math.round(bb * 0.45)}</td><td>${Math.round(sb * 0.45)}</td>
-                <td>.${String(Math.round(obp * 1000)).padStart(3, '0')}</td>
-                <td>${(obp + slg).toFixed(3)}</td>
-              </tr>
-              <tr>
-                <td><b>③ 全国大会(甲子園)</b></td>
-                <td>.---</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>.---</td><td>.---</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+export function openPlayerDetailModal(playerId: string): void {
+  const p = game().roster.find((x) => x.id === playerId);
+  if (!p) return;
+  openModal(`<div class="modal-back" data-act="close-modal-bg">
+    <div class="modal pd-modal">
+      <button class="x pd-x" data-act="close-modal">✕ 閉じる</button>
+      ${playerDetail(p)}
     </div>
   </div>`);
 }
+
+const POS_TABS: [PosFilter, string][] = [['ALL', '全員'], ['P', '投手'], ['C', '捕手'], ['IF', '内野手'], ['OF', '外野手']];
+const GRADES: [GradeFilter, string][] = [['ALL', '全学年'], ['3', '3年'], ['2', '2年'], ['1', '1年']];
+const SORTS: [SortKey, string][] = [['overall', '総合力順'], ['batting', '打力順'], ['defense', '守備力順'], ['velocity', '球速順'], ['grade', '学年順'], ['jersey', '背番号順']];
+
+let selected: string | null = null;
 
 export function renderPlayers(): string {
   const s = game();
@@ -194,100 +126,65 @@ export function renderPlayers(): string {
     .filter((p) => (gradeF === 'ALL' ? true : String(p.grade) === gradeF))
     .slice()
     .sort((a, b) => (sortDesc ? 1 : -1) * (sortValue(b, s.jersey) - sortValue(a, s.jersey)));
+  const cur = list.find((p) => p.id === selected) ?? list[0];
 
-  const gradeBadge = (g: number) =>
-    g === 3 ? `<span class="badge gold">3年</span>` : g === 2 ? `<span class="badge navy">2年</span>` : `<span class="badge green">1年</span>`;
+  // 並べ替えに使った値を、そのまま行に出す
+  const shown = (p: Player): string =>
+    sortK === 'velocity' ? (p.position === 'P' ? `<b>${Math.round(sortValue(p, s.jersey))}</b>km/h` : '—')
+      : rank(sortK === 'batting' || sortK === 'defense' ? sortValue(p, s.jersey) : overall(p));
+  const rows = list.map((p) => `<button class="bd-row pl-row ${tone(p)} ${p === cur ? 'sel-a' : ''}" data-act="pl-select" data-id="${p.id}">
+      ${faceImg(p, { size: 44, uniform: s.school.uniform })}
+      <span class="pl-no">${s.jersey[p.id] ?? 99}</span>
+      <span class="bd-name">${fullName(p)}</span>
+      <span class="pl-sub">${p.grade}年 ${POS_JA[p.position]}</span>
+      <span class="pl-val">${shown(p)}</span>
+    </button>`).join('');
+  const options = <T extends string>(all: [T, string][], now: T) => all.map(([k, l]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${l}</option>`).join('');
 
-  const rows = list
-    .map((p) => {
-      const a = p.abilities;
-      const jNo = s.jersey[p.id] ?? 99;
-      const kmh = pitchVelocity(a.arm, a.form, p.traits);
-      const isP = p.position === 'P';
-      return `<tr class="clickable" data-act="pl-detail" data-id="${p.id}">
-        <td style="display:flex;align-items:center;gap:6px">
-          ${renderAvatarSvg(p.faceSeed, s.school.uniform.capColor, 38)}
-          <b>#${jNo}</b>
-        </td>
-        <td><b>${esc(p.name.family)} ${esc(p.name.given)}</b><div style="font-size:11px;color:#64748b">${HAND(p)} / ${esc(personalityLabel(p))}</div></td>
-        <td>${gradeBadge(p.grade)}</td>
-        <td><span class="badge ${isP ? 'red' : p.position === 'C' ? 'navy' : 'green'}">${POS_JA[p.position]}</span></td>
-        <td style="font-size:12px;color:#475569">${subPositions(p)}</td>
-        <td>ミート ${rank(a.contact)} ／ 長打 ${rank(a.power)} ／ 選球 ${rank(a.eye)}</td>
-        <td>走 ${rank(a.speed)} ／ 肩 ${rank(a.arm)} ／ 捕 ${rank(a.fielding)} ／ 反 ${rank(a.reaction)}</td>
-        <td>${isP ? `<b>${kmh}km/h</b> ／ 制球 ${rank(a.control)} ／ 変化 ${rank(a.breaking)}` : '<span style="color:#94a3b8">-</span>'}</td>
-        <td>${p.traits.length ? p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ') : '<span style="color:#94a3b8">—</span>'}</td>
-        <td>${condBadge(p.condition)}</td>
-      </tr>`;
-    })
-    .join('');
-
-  const body = `<div class="pl-wrap">
-    <div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:12px;font-weight:800;color:var(--muted)">ポジション:</span>
-        <span class="chips">
-          ${([['ALL', '全員'], ['P', '投手'], ['C', '捕手'], ['IF', '内野手'], ['OF', '外野手']] as [PosFilter, string][])
-            .map(([k, l]) => `<button class="${posF === k ? 'on' : ''}" data-act="pl-pos" data-v="${k}">${l}</button>`)
-            .join('')}
-        </span>
-        <span style="font-size:12px;font-weight:800;color:var(--muted);margin-left:8px">学年:</span>
-        <span class="chips">
-          ${([['ALL', '全学年'], ['3', '3年'], ['2', '2年'], ['1', '1年']] as [GradeFilter, string][])
-            .map(([k, l]) => `<button class="${gradeF === k ? 'on' : ''}" data-act="pl-grade" data-v="${k}">${l}</button>`)
-            .join('')}
-        </span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <span style="font-size:12px;font-weight:800;color:var(--muted)">ソート順:</span>
-        ${(
-          [
-            ['overall', '総合力順'],
-            ['batting', '打力順'],
-            ['defense', '守備順'],
-            ['velocity', '球速順'],
-            ['grade', '学年順'],
-            ['jersey', '背番号順'],
-          ] as [SortKey, string][]
-        )
-          .map(([k, l]) => `<button class="btn ${sortK === k ? 'primary' : ''}" style="padding:5px 10px;font-size:12px" data-act="pl-sort" data-v="${k}">${l}${sortK === k ? (sortDesc ? ' ▼' : ' ▲') : ''}</button>`)
-          .join('')}
-      </div>
+  const body = `<div class="fit"><div class="board pl-board">
+    <div class="bd-panel">
+      <div class="bd-head pl-head"><span>部員 ${list.length}名</span>
+        <select aria-label="学年" data-pl="grade">${options(GRADES, gradeF)}</select>
+        <select aria-label="並べ方" data-pl="sort">${options(SORTS, sortK)}</select>
+        <button data-act="pl-dir" aria-label="${sortDesc ? '低い順にする' : '高い順にする'}">${sortDesc ? '▼' : '▲'}</button></div>
+      <div class="tabset bd-view pl-tabs">${POS_TABS.map(([k, l]) => `<button class="${posF === k ? 'on' : ''}" data-act="pl-pos" data-v="${{ ALL: 'ALL', P: 'p', C: 'if', IF: 'if', OF: 'of' }[k]}" data-pos="${k}">${l}</button>`).join('')}</div>
+      <div class="bd-bench pane-scroll">${rows || '<div class="bd-none">当てはまる部員はいません</div>'}</div>
     </div>
-    <div class="tbl-wrap">
-      <table class="tbl pl">
-        <thead>
-          <tr>
-            <th>顔 / 背番号</th><th>氏名</th><th>学年</th><th>メイン</th><th>サブ適性</th>
-            <th>打撃能力 (ミート/長打/選球)</th><th>守備能力 (走/肩/捕/反)</th><th>投手能力 (球速/制球/変化)</th><th>特性能力</th><th>調子</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
-    <div style="font-size:12px;color:#475569">💡 任意の選手行をクリックすると、全身立ち絵・全13項目ステータス・3区分打撃成績の<b>「選手詳細ポップアップモーダル」</b>が開きます。</div>
-  </div>`;
+    <div class="bd-panel pl-detail">${cur ? playerDetail(cur) : ''}</div>
+  </div></div>`;
+  return shell('players', null, body);
+}
 
-  return shell('players', '選手一覧（ロスター管理 ＆ 詳細ポップアップ）', body);
+export function bindPlayers(root: HTMLElement): void {
+  root.querySelectorAll<HTMLSelectElement>('[data-pl]').forEach((sel) => sel.addEventListener('change', () => {
+    if (sel.dataset.pl === 'grade') gradeF = sel.value as GradeFilter;
+    else {
+      sortK = sel.value as SortKey;
+      sortDesc = true;
+    }
+    requestRender();
+  }));
 }
 
 registerActions({
   'pl-pos': (el) => {
-    posF = el.dataset.v as PosFilter;
+    posF = el.dataset.pos as PosFilter;
     requestRender();
   },
-  'pl-grade': (el) => {
-    gradeF = el.dataset.v as GradeFilter;
+  'pl-dir': () => {
+    sortDesc = !sortDesc;
     requestRender();
   },
-  'pl-sort': (el) => {
-    const k = el.dataset.v as SortKey;
-    if (sortK === k) sortDesc = !sortDesc;
-    else {
-      sortK = k;
-      sortDesc = true;
-    }
+  'pl-select': (el) => {
+    selected = el.dataset.id!;
     requestRender();
   },
-  'pl-detail': (el) => openPlayerDetailModal(el.dataset.id!),
+  'pl-detail': (el) => {
+    if (el.dataset.tab) setTab('player-detail', el.dataset.tab);
+    openPlayerDetailModal(el.dataset.id!);
+  },
+  'pl-form': (el) => {
+    closeModal();
+    openFormScreen(el.dataset.id!);
+  },
 });

@@ -1,5 +1,10 @@
+import type { ChaseRead } from '../core/fielderRead';
+import type { PrevPitch } from './batting';
+import type { TeamUniform } from '../core/types';
+import type { TiredMap } from '../core/pitcherRest';
 import type { Player } from '../core/types';
 import type { StadiumSpec } from '../render/stadium';
+import type { PitchingBook } from './book';
 
 /**
  * 攻撃時作戦コマンド（match_system_specification.md 3.1章）
@@ -13,11 +18,19 @@ export type OffenseTactic =
   | 'POWER' // 💥 強振（打球初速+10%, 本塁打+35%）
   | 'CONTACT' // 🎯 ミート重視（コンタクト+30%, 三振激減）
   | 'PATIENCE' // ✋ 待球（スイング0%, 投球数消費）
-  | 'BUNT' // ⚾ 送りバント（進塁成功率85〜95%）
+  | 'BUNT' // ⚾ 送りバント（決まるかは、打者のバント能力。緊迫した場面では度胸も）
   | 'SAFETY_BUNT' // 🏃 セーフティバント（奇襲内野安打）
   | 'HIT_AND_RUN' // 🔥 ヒット＆ラン（併殺防止）
-  | 'SQUEEZE' // 🚨 スクイズ（本塁生還特化）
+  | 'SQUEEZE' // 🚨 スクイズ（三塁走者は投球と同時に走る。空振りすると走者がアウト）
+  | 'SAFETY_SQUEEZE' // 🚨 セーフティスクイズ（転がったのを見てから走る。悪い打球なら止まる）
   | 'STEAL'; // ⚡ 盗塁（単独スチール）
+
+/** 三塁走者への指示。打者への作戦とは別に出せる */
+export type ThirdRunnerOrder =
+  | 'NORMAL' // 打球を見て、間に合いそうなら走る
+  | 'GAMBLE' // ギャンブルスタート。打つ瞬間に走り出す。ライナーを捕られると戻れない
+  | 'GROUND_GO' // ゴロゴー。ゴロなら必ず走る
+  | 'CAREFUL'; // 慎重。楽に間に合うときだけ走る
 
 /**
  * 守備時守備シフト（match_system_specification.md 3.2章）
@@ -36,7 +49,7 @@ export type DefenseCommand =
   | 'NORMAL'
   | 'CAUTION_RUNNER' // 🚨 ランナー警戒（クイックモーション、盗塁阻止率+35%）
   | 'INTENTIONAL_WALK' // ✋ 申告敬遠
-  | 'MESSAGE'; // 📣 伝令（スタミナ+10%回復、動揺解除、最大3回）
+  | 'MESSAGE'; // 📣 伝令（この1打席だけ投手の制球・変化球アップ、スタミナ小回復、最大3回）
 
 /**
  * 打席結果タイル
@@ -50,6 +63,7 @@ export type PaResultTile =
   | '2B'
   | '3B'
   | 'ERR'
+  | 'FC'
   | 'K'
   | 'GROUNDOUT'
   | 'FLYOUT'
@@ -67,6 +81,44 @@ export interface RunnerMove {
   speed: number;
   accel: number;
   reaction: number;
+  /** 投球と同時にスタートを切った（フルカウント・エンドラン・スクイズ） */
+  early?: boolean;
+  /** 三塁走者が、投球に合わせて踏み出していた */
+  jump?: 'GROUND_GO' | 'GAMBLE';
+  /** こぼれ球の間にさらに進んだときの、もともと着くはずだった塁（元の塁に残るはずなら from と同じ） */
+  via?: 0 | 1 | 2 | 3;
+  /** こぼれ球の間の進塁。走り出す時刻と、次の塁に着く時刻（インパクトからの秒） */
+  steps?: RunnerStep[];
+}
+
+export interface RunnerStep {
+  to: 1 | 2 | 3 | 4;
+  goSec: number;
+  arriveSec: number;
+  slide: boolean;
+}
+
+/** 捕れなかった・逸れた球が転がり、だれかが拾って次の動きに移るまで */
+export interface LooseBall {
+  kind: 'FUMBLE' | 'DROP' | 'WILD_THROW' | 'WILD_PITCH' | 'PASSED_BALL';
+  startSec: number;
+  from: { x: number; y: number; z: number };
+  /** 転がる向き（単位ベクトル）と、止まるまでの距離 */
+  dir: { x: number; z: number };
+  rollM: number;
+  /** 追って拾う野手 */
+  chaser: string;
+  chaseSec: number;
+  pickupSec: number;
+  pickupPos: { x: number; z: number };
+  /** 拾ってからの送球。無ければ、投げずに持つ */
+  next?: {
+    base: 1 | 2 | 3 | 4;
+    receiver: string;
+    releaseSec: number;
+    flightSec: number;
+    scatter: { sideM: number; vertM: number; isOneHop: boolean; isWildError: boolean; receiveDelaySec: number };
+  };
 }
 
 /**
@@ -104,14 +156,42 @@ export interface TrackingStats {
   outsBefore?: number;
   /** このプレーでの全走者の動き。塁上に残った走者も from===to で含む */
   runnerMoves?: RunnerMove[];
-  /** 犠飛の走者を刺す本塁返球（外野手が捕ってから放すまでの秒と、その後の中継計画） */
+  /** 外野からのバックホーム（外野手が捕ってから放すまでの秒と、その後の中継計画） */
   homeThrow?: { transferSec: number; plan: NonNullable<TrackingStats['outfieldRelay']> };
   /** バントの打球か */
   isBunt?: boolean;
+  /** こぼれ球（起きた順） */
+  loose?: LooseBall[];
+  /** 内野手の送球先が一塁でないとき（併殺を狙った二塁への悪送球＝2、バックホーム＝4） */
+  throwBase?: 2 | 4;
+  /** 飛び出した走者が、捕ったライナーを塁へ投げられて戻れなかった */
+  doubledOff?: { base: 1 | 3; releaseSec: number; flightSec: number };
+  /** 弾んでフェンスを越えた、エンタイトル二塁打 */
+  groundRule?: boolean;
+  /** 投手が強い打球をはじいた（強襲安打） */
+  deflected?: boolean;
+  /** 野手選択。本塁へ投げたが間に合わず、打者も一塁に生きた */
+  fieldersChoice?: boolean;
+  /** フルカウントで、投球と同時に走り出した走者のいる塁 */
+  earlyFrom?: (1 | 2 | 3)[];
+  /** 三塁走者が、投球に合わせて踏み出した */
+  thirdJump?: 'GROUND_GO' | 'GAMBLE';
+  /** 一塁手が捕って自分で一塁を踏むとき、塁へ走り出す時刻 */
+  selfTouchLeaveSec?: number;
+  /** 一塁手が捕ったとき、代わりに一塁へ入る野手 */
+  firstCover?: 'P' | '2B';
+  /** 三振の球を捕手が逸らし、打者が一塁へ生きた（振り逃げ） */
+  droppedThird?: boolean;
   /** 盗塁の企図 */
-  steal?: { from: 1 | 2; success: boolean };
+  steal?: { from: 1 | 2 | 3; success: boolean };
   diveFielderRole?: string;
-  divePos?: { x: number; z: number };
+  divePos?: { x: number; z: number; y?: number };
+  /** 捕れずに飛びついた時刻 (s) */
+  diveSec?: number;
+  /** 捕った（はじいた）野手が、飛びついたか */
+  dived?: boolean;
+  /** 捕った外野手の、打球の読み（迷い・間違えた一歩目） */
+  chase?: ChaseRead;
   defenseShift?: DefenseShift;
   /** 送球のコントロール・冷静さによる着弾ズレメタデータ */
   throwScatter?: {
@@ -136,12 +216,14 @@ export interface TrackingStats {
       vertM: number;
       isOneHop: boolean;
       isWildError: boolean;
+      receiveDelaySec?: number;
     };
     leg2Scatter?: {
       sideM: number;
       vertM: number;
       isOneHop: boolean;
       isWildError: boolean;
+      receiveDelaySec?: number;
     };
   };
 }
@@ -153,7 +235,7 @@ export interface PitchOutcome {
   pitchType: string;
   speedKmh: number;
   ballResult: 'BALL' | 'CALLED_STRIKE' | 'SWINGING_STRIKE' | 'FOUL' | 'IN_PLAY' | 'INTENTIONAL_WALK' | 'DEADBALL';
-  inPlayOutcome?: '1B' | '2B' | '3B' | 'HR' | 'GROUNDOUT' | 'FLYOUT' | 'LINEOUT' | 'ERROR' | 'DOUBLE_PLAY' | 'SAC_BUNT' | 'SAC_FLY';
+  inPlayOutcome?: '1B' | '2B' | '3B' | 'HR' | 'GROUNDOUT' | 'FLYOUT' | 'LINEOUT' | 'ERROR' | 'FIELDERS_CHOICE' | 'DOUBLE_PLAY' | 'SAC_BUNT' | 'SAC_FLY';
   runsScored: number;
   outsAdded: number;
   description: string;
@@ -191,19 +273,32 @@ export interface LiveTeam {
   name: string;
   prefecture: string;
   isPlayerTeam: boolean;
+  uniform: TeamUniform;
   capColor: string;
   shirtColor: string;
   pantsColor: string;
   underShirtColor: string;
   lineup: Player[];
+  /** lineup と同じ並びの守備位置。指名打者は DH で、そのときの投手は lineup に入らない（兼ねているときだけ、DH に同じ選手がいる） */
   lineupPositions: string[];
   bench: Player[];
   pitcher: LivePitcherState;
   pitcherIndex: number;
   bullpen: Player[];
+  /** 前の試合の疲れが残っている投手（選手ID → 0〜0.9）。登板するときの体力が、その分だけ少ない */
+  tired: TiredMap;
+  /** このあとも試合が続くので、相手校の監督は大差のときに先発を休ませる */
+  restAhead: boolean;
   currentBatterIndex: number; // 0..8
   batterHistory: Record<string, PaResultTile[]>;
-  messagesLeft: number; // 伝令残回数（最大3）
+  messagesLeft: number; // 守備の伝令の残り回数（最大3）
+  offenseMessagesLeft: number; // 攻撃の伝令の残り回数（最大3）
+  /** 伝令を受けた選手のID（攻撃中は打者、守備中は投手）。1打席の対戦が終わると消える */
+  messengerTargetId: string | null;
+  /** 投手に代打を出したので、守りに就く前に、次の投手を監督が決める（自校だけ） */
+  needsPitcher?: boolean;
+  /** 相手校が最後に伝令を送った回（回×2＋裏なら1） */
+  messengerHalf?: number;
 }
 
 /**
@@ -243,6 +338,9 @@ export interface PitcherBoxScore {
 /**
  * リアルタイム試合進行状態
  */
+/** 試合の進む速さ（倍率）。FAST は投球を見せず、スコアボードだけで進める */
+export type MatchSpeed = 1 | 2 | 4 | 8 | 10 | 'FAST';
+
 export interface LiveMatchState {
   matchId: string;
   tournamentTitle: string;
@@ -265,18 +363,25 @@ export interface LiveMatchState {
   errorsB: number;
   bases: LiveBases;
   offenseTactic: OffenseTactic;
+  thirdRunner: ThirdRunnerOrder;
   defenseShift: DefenseShift;
   defenseAlert: boolean; // 走者警戒
   lastPitch: PitchOutcome | null;
-  speed: 1.0 | 1.5 | 2.0;
+  /** この打席の、直前の球（緩急とコースの差を見る）。打席が変わると消える */
+  prevPitch: PrevPitch | null;
+  speed: MatchSpeed;
   autoPauseEnabled: boolean;
   autoPauseTrigger: string | null;
   isGameOver: boolean;
+  /** 点差がつくとコールドゲームになる試合 */
+  mercyRule: boolean;
   winnerTeamId: string | null;
   boxScoreA: Record<string, BatterBoxScore>;
   boxScoreB: Record<string, BatterBoxScore>;
   pitcherBoxA: Record<string, PitcherBoxScore>;
   pitcherBoxB: Record<string, PitcherBoxScore>;
+  /** 投手の成績（回・失点・自責点・勝ち負け） */
+  book: PitchingBook;
   playLog: string[];
   /** デバッグ画面からの全野手守備・送球能力一括オーバーライド */
   devDefenseOverride?: {

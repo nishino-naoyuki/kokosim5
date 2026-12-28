@@ -2,10 +2,14 @@
  * 選手・審判の「セル画」の見た目をまとめたもの（塗り・主線・顔や服の絵・体の部品の形）。
  * 色はすべて画面に出る色（sRGB）で考える。影は境目のはっきりした2段階で、主線は画面上の太さをほぼ一定に保つ。
  */
+import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export type UniformPattern = 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE';
+import type { UniformPattern } from '../core/types';
+import { sockBands, type SockType } from '../core/socks';
+import { bands, linesOf, type StripeKind } from '../core/uniformLines';
+export type { UniformPattern };
 
 export const CEL_SKIN = '#efbb92';
 export const CEL_HAIR = '#1d1a1c';
@@ -14,6 +18,8 @@ export const CEL_LEATHER = '#a0602f';
 export const CEL_SHOE = '#23242b';
 
 const SKIN_SHADE = '#d0936c';
+/** 肌の色に掛けると、つばの影の色になる */
+const BRIM_SHADE = new THREE.Color(0.73, 0.59, 0.53);
 
 // ===========================================================================
 // 塗り
@@ -275,6 +281,56 @@ export function createCelTorsoGeometry(k = 1, radial = 32, steps = 28): THREE.Bu
   ], radial, steps);
 }
 
+/** 背中をいちばん丸めたとき、背中の中ほどが後ろへふくらむ長さ (m) と、首が前へ倒れる角度 (rad) */
+export const TORSO_CURL_M = 0.034;
+export const NECK_CURL_RAD = 0.36;
+
+/**
+ * 背中の丸まり。胴体の上下の端は動かさず、間を後ろへふくらませ、胸を前へ倒した形を段階ごとに用意しておく。
+ * 毎フレーム頂点を動かさずに、丸まり k（0〜1）に近い形へ差し替える。
+ */
+export class TorsoCurl {
+  private readonly shapes: THREE.BufferGeometry[];
+
+  constructor(straight: THREE.BufferGeometry, levels = 8) {
+    straight.computeBoundingBox();
+    const { min, max } = straight.boundingBox!;
+    const len = max.y - min.y;
+    this.shapes = [straight];
+    for (let l = 1; l <= levels; l++) {
+      const back = (TORSO_CURL_M * l) / levels;
+      const geo = straight.clone();
+      geo.deleteAttribute('aOut');
+      const pos = geo.getAttribute('position');
+      const nor = geo.getAttribute('normal');
+      for (let i = 0; i < pos.count; i++) {
+        const h = (pos.getY(i) - min.y) / len;
+        const tilt = Math.atan((-4 * back * (1 - 2 * h)) / len);
+        const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
+        const z = pos.getZ(i);
+        pos.setY(i, pos.getY(i) - z * s);
+        pos.setZ(i, z * c - back * 4 * h * (1 - h));
+        const [ny, nz] = [nor.getY(i), nor.getZ(i)];
+        nor.setY(i, ny * c - nz * s);
+        nor.setZ(i, ny * s + nz * c);
+      }
+      addOutlineNormals(geo, 1);
+      this.shapes.push(geo);
+    }
+  }
+
+  /** body は createCelMesh で作った胴体 */
+  apply(body: THREE.Group, k: number): void {
+    const last = this.shapes.length - 1;
+    const geo = this.shapes[Math.round(Math.max(0, Math.min(1, k)) * last)];
+    for (const m of body.children as THREE.Mesh[]) m.geometry = geo;
+  }
+
+  dispose(): void {
+    for (const g of this.shapes) g.dispose();
+  }
+}
+
 /** 頭。あごを細く、後頭部を丸くする。塗りは球の法線を使い、顔に余計な影を落とさない。u=0.5 が顔の正面 */
 export function createCelHeadGeometry(r: number, w = 40, h = 32): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(r, w, h);
@@ -298,6 +354,36 @@ export function createCelHeadGeometry(r: number, w = 40, h = 32): THREE.BufferGe
     p.setXYZ(i, x * r, y * r, z * r);
   }
   return geo;
+}
+
+/**
+ * 輪郭（FACE_OPTIONS.outline）ごとの、顔の下半分の形。標準の卵形を1とした割合で、
+ * [ほお・えら・あご先の幅, あごの長さ]。顔の絵の輪郭と同じ感じに見えるよう、少し強めに付ける。
+ */
+const HEAD_SHAPES: readonly (readonly [cheek: number, jaw: number, chin: number, length: number])[] = [
+  [0.96, 0.9, 0.85, 1.04], [0.95, 0.8, 0.68, 1.06], [0.93, 0.9, 0.92, 1.14], [0.87, 0.9, 0.95, 1.08],
+  [0.92, 0.86, 0.85, 0.95], [0.93, 0.94, 1.22, 1.12], [0.94, 0.82, 0.74, 0.92], [0.91, 0.87, 0.88, 1.06],
+  [1, 1, 1, 1], [1, 1.07, 1.12, 1], [1.06, 0.92, 0.88, 1.03], [1.02, 1.17, 1.32, 1.02],
+  [1.06, 1.24, 1.08, 1], [1, 1.13, 1.38, 1.12], [1.07, 1.25, 1.38, 1.06], [1.05, 1.19, 1.22, 1.04],
+  [1.06, 1.1, 1.02, 0.98], [1.1, 1.14, 1, 0.92], [1.13, 1.1, 0.95, 0.96], [1.15, 1.2, 1.1, 0.9],
+  [1.1, 1.21, 1.16, 0.98], [1.14, 1.29, 1.3, 1.02], [1.07, 1.32, 1.2, 1], [1.14, 1.28, 1.26, 1.06],
+];
+
+/** 頭の下半分を、輪郭の番号に合わせて作り直す。geo は createCelHeadGeometry で作ったもの（null で標準） */
+export function shapeCelHead(geo: THREE.BufferGeometry, outline: number | null): void {
+  const p = geo.getAttribute('position') as THREE.BufferAttribute;
+  const base: Float32Array = (geo.userData.base ??= new Float32Array(p.array));
+  const [cheek, jaw, chin, length] = (HEAD_SHAPES[outline ?? 8] ?? HEAD_SHAPES[8]).map((v) => 1 + (v - 1) * 1.3);
+  let low = 0;
+  for (let i = 1; i < base.length; i += 3) low = Math.min(low, base[i]);
+  const ease = (a: number, b: number, t: number) => a + (b - a) * t * t * (3 - 2 * t);
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [base[i * 3], base[i * 3 + 1], base[i * 3 + 2]];
+    const d = Math.max(0, y / low);
+    const w = d < 0.42 ? ease(1, cheek, d / 0.42) : d < 0.74 ? ease(cheek, jaw, (d - 0.42) / 0.32) : ease(jaw, chin, (d - 0.74) / 0.26);
+    p.setXYZ(i, x * w, y * (y < 0 ? ease(1, length, d) : 1), z * (1 + (w - 1) * (z > 0 ? 0.25 : 0.5)));
+  }
+  p.needsUpdate = true;
 }
 
 /** 耳（左右一組） */
@@ -415,6 +501,29 @@ export function createCelFistGeometry(k = 1.3): THREE.BufferGeometry {
   return geo;
 }
 
+/** 開いた手。手首が原点で、指は +Y へ伸び、手のひらは +Z、親指は +X 側（右手。左手は X を反転して使う） */
+export function createCelOpenHandGeometry(): THREE.BufferGeometry {
+  const palm = new THREE.SphereGeometry(1, 16, 12);
+  palm.scale(0.041, 0.05, 0.016);
+  palm.translate(0, 0.045, 0);
+  const parts: THREE.BufferGeometry[] = [palm];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.CapsuleGeometry(0.0098, [0.046, 0.056, 0.06, 0.05][i], 4, 8);
+    f.translate(0, 0.036, 0);
+    f.rotateZ(0.2 - i * 0.13);
+    f.translate(-0.03 + i * 0.02, 0.076, 0.002);
+    parts.push(f);
+  }
+  const thumb = new THREE.CapsuleGeometry(0.0112, 0.036, 4, 8);
+  thumb.translate(0, 0.024, 0);
+  thumb.rotateZ(-0.85);
+  thumb.translate(0.028, 0.026, 0.006);
+  parts.push(thumb);
+  const geo = mergeGeometries(parts);
+  geo.scale(1.25, 1.2, 1.25);
+  return geo;
+}
+
 /** バットを握った手。バットは Y 軸に沿って手の中を通り、指は +Z 側から巻く */
 export function createCelGripGeometry(): THREE.BufferGeometry {
   const palm = new THREE.SphereGeometry(1, 16, 12);
@@ -484,7 +593,7 @@ function paint(w: number, h: number, scale: number, draw: (ctx: CanvasRenderingC
   const canvas = document.createElement('canvas');
   canvas.width = w * scale;
   canvas.height = h * scale;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', CPU_CANVAS)!;
   ctx.scale(scale, scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -494,6 +603,26 @@ function paint(w: number, h: number, scale: number, draw: (ctx: CanvasRenderingC
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
   return tex;
+}
+
+/** 服の絵の置き場。同じ見た目なら描き直さず、変わったときだけ前の絵を捨てて描く */
+export class TextureSlot {
+  private key = '';
+  private tex: THREE.CanvasTexture | null = null;
+
+  use<A extends unknown[]>(make: (...args: A) => THREE.CanvasTexture, ...args: A): THREE.CanvasTexture {
+    const key = JSON.stringify(args);
+    if (this.tex && key === this.key) return this.tex;
+    this.dispose();
+    this.key = key;
+    this.tex = make(...args);
+    return this.tex;
+  }
+
+  dispose(): void {
+    this.tex?.dispose();
+    this.tex = null;
+  }
 }
 
 type Pt = [number, number];
@@ -507,142 +636,148 @@ function shape(ctx: CanvasRenderingContext2D, color: string, pts: Pt[]) {
 
 export type FaceMood = 'FOCUS' | 'CLENCH';
 
-/** 顔と髪。u=0.5（x=256）が顔の正面、目の高さは頭の中心の少し下 */
-export function createAnimeHeadTexture(skinHex: string = CEL_SKIN, hairHex: string = CEL_HAIR, mood: FaceMood = 'FOCUS', lookX = 0): THREE.CanvasTexture {
-  return paint(512, 512, 2, (ctx) => {
-    ctx.fillStyle = skinHex;
-    ctx.fillRect(0, 0, 512, 512);
+/** 顔と髪の絵。u=0.5（x=256）が顔の正面、目の高さは頭の中心の少し下 */
+export function createAnimeHeadTexture(mood: FaceMood = 'FOCUS', lookX = 0, scale = 2): THREE.CanvasTexture {
+  return paint(512, 512, scale, (ctx) => drawAnimeHead(ctx, mood, lookX));
+}
 
-    // つばの影（ひたいから眉まで、境目をはっきり）
-    ctx.fillStyle = SKIN_SHADE;
+/** own を渡すと、その肌と髪の色で、目・鼻・口のない頭を描く（目鼻は faceParts の部品を重ねる） */
+export function drawAnimeHead(ctx: CanvasRenderingContext2D, mood: FaceMood = 'FOCUS', lookX = 0, own?: { skin: string; hair: string }): void {
+  const skinHex = own?.skin ?? CEL_SKIN;
+  const hairHex = own?.hair ?? CEL_HAIR;
+  ctx.fillStyle = skinHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // つばの影（ひたいから眉まで、境目をはっきり）
+  ctx.fillStyle = own ? new THREE.Color(skinHex).multiply(BRIM_SHADE).getStyle() : SKIN_SHADE;
+  ctx.beginPath();
+  ctx.moveTo(120, 150);
+  ctx.lineTo(392, 150);
+  ctx.lineTo(392, 250);
+  ctx.quadraticCurveTo(256, 236, 120, 250);
+  ctx.fill();
+
+  // 髪：後頭部と、耳の前のもみあげ
+  ctx.fillStyle = hairHex;
+  ctx.fillRect(0, 0, 512, 200);
+  for (const s of [-1, 1]) {
+    const X = (dx: number) => 256 + s * dx;
+    shape(ctx, hairHex, [
+      [X(84), 190], [X(92), 232], [X(101), 262], [X(106), 298], [X(119), 268], [X(138), 262], [X(146), 320],
+      [X(158), 344], [X(180), 352], [X(210), 362], [X(256), 366], [X(256), 180],
+    ]);
+    // 毛の流れ
+    ctx.strokeStyle = '#4a454c';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(120, 150);
-    ctx.lineTo(392, 150);
-    ctx.lineTo(392, 250);
-    ctx.quadraticCurveTo(256, 236, 120, 250);
-    ctx.fill();
-
-    // 髪：後頭部と、耳の前のもみあげ
-    ctx.fillStyle = hairHex;
-    ctx.fillRect(0, 0, 512, 200);
-    for (const s of [-1, 1]) {
-      const X = (dx: number) => 256 + s * dx;
-      shape(ctx, hairHex, [
-        [X(84), 190], [X(92), 232], [X(101), 262], [X(106), 298], [X(119), 268], [X(138), 262], [X(146), 320],
-        [X(158), 344], [X(180), 352], [X(210), 362], [X(256), 366], [X(256), 180],
-      ]);
-      // 毛の流れ
-      ctx.strokeStyle = '#4a454c';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (const [a, b] of [[160, 250], [178, 262], [198, 254], [220, 266], [240, 258]]) {
-        ctx.moveTo(X(a), b);
-        ctx.lineTo(X(a - 5), b + 44);
-      }
-      ctx.stroke();
+    for (const [a, b] of [[160, 250], [178, 262], [198, 254], [220, 266], [240, 258]]) {
+      ctx.moveTo(X(a), b);
+      ctx.lineTo(X(a - 5), b + 44);
     }
-
-    for (const s of [-1, 1]) {
-      ctx.save();
-      ctx.translate(256, 0);
-      ctx.scale(s, 1);
-      ctx.save();
-      ctx.translate(31, 268);
-      ctx.scale(1.12, 1.02);
-      ctx.translate(-31, -268);
-      // 白目
-      const eye = new Path2D('M 13 271 Q 22 257 37 257 Q 45 258 49 264 Q 42 276 29 277 Q 18 276 13 271 Z');
-      ctx.fillStyle = '#ffffff';
-      ctx.fill(eye);
-      ctx.save();
-      ctx.clip(eye);
-      ctx.fillStyle = 'rgba(90, 80, 110, 0.35)';
-      ctx.fillRect(10, 254, 44, 7);
-      const ix = 30 + lookX * s * 4;
-      const disc = (c: string, x: number, y: number, r: number) => {
-        ctx.fillStyle = c;
-        ctx.beginPath();
-        ctx.ellipse(x, y, r * 0.86, r, 0, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      disc('#2a1c16', ix, 266, 10);
-      disc('#5a3826', ix, 269.5, 5.8);
-      disc('#120c0b', ix, 266, 4.6);
-      disc('#ffffff', ix - 3.4 * s, 262, 2.6);
-      ctx.restore();
-      // 上まぶた（目尻へ太く）・下まぶた・二重
-      shape(ctx, CEL_INK, [[10, 272.5], [20, 258], [34, 253.5], [46, 257], [54, 264.5], [47, 263], [36, 259], [24, 261.5]]);
-      ctx.strokeStyle = CEL_INK;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(24, 278);
-      ctx.quadraticCurveTo(36, 279, 45, 270);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(94, 48, 34, 0.8)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(20, 252.5);
-      ctx.quadraticCurveTo(34, 248, 47, 252.5);
-      ctx.stroke();
-      ctx.restore();
-      // 眉（眉間へ下がる）
-      const low = mood === 'CLENCH' ? 4 : 0;
-      shape(ctx, hairHex, [[7, 246 + low], [9, 256 + low], [33, 248 + low * 0.5], [58, 241], [35, 236.5]]);
-      if (mood === 'CLENCH') {
-        ctx.strokeStyle = 'rgba(94, 48, 34, 0.9)';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(4, 240);
-        ctx.lineTo(5, 252);
-        ctx.moveTo(24, 303);
-        ctx.quadraticCurveTo(33, 322, 31, 340);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // 鼻：片側の影と短い線
-    shape(ctx, SKIN_SHADE, [[257, 288], [268, 318], [257, 323]]);
-    ctx.strokeStyle = '#6d3b29';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(250, 318);
-    ctx.quadraticCurveTo(256, 325, 265, 319);
     ctx.stroke();
+  }
+  if (own) return;
 
-    if (mood === 'FOCUS') {
-      ctx.lineWidth = 2.8;
-      ctx.strokeStyle = '#532a20';
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.translate(256, 0);
+    ctx.scale(s, 1);
+    ctx.save();
+    ctx.translate(31, 268);
+    ctx.scale(1.12, 1.02);
+    ctx.translate(-31, -268);
+    // 白目
+    const eye = new Path2D('M 13 271 Q 22 257 37 257 Q 45 258 49 264 Q 42 276 29 277 Q 18 276 13 271 Z');
+    ctx.fillStyle = '#ffffff';
+    ctx.fill(eye);
+    ctx.save();
+    ctx.clip(eye);
+    ctx.fillStyle = 'rgba(90, 80, 110, 0.35)';
+    ctx.fillRect(10, 254, 44, 7);
+    const ix = 30 + lookX * s * 4;
+    const disc = (c: string, x: number, y: number, r: number) => {
+      ctx.fillStyle = c;
       ctx.beginPath();
-      ctx.moveTo(233, 356);
-      ctx.quadraticCurveTo(256, 351.5, 280, 357);
-      ctx.stroke();
-      ctx.strokeStyle = SKIN_SHADE;
-      ctx.lineWidth = 3;
+      ctx.ellipse(x, y, r * 0.86, r, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    disc('#2a1c16', ix, 266, 10);
+    disc('#5a3826', ix, 269.5, 5.8);
+    disc('#120c0b', ix, 266, 4.6);
+    disc('#ffffff', ix - 3.4 * s, 262, 2.6);
+    ctx.restore();
+    // 上まぶた（目尻へ太く）・下まぶた・二重
+    shape(ctx, CEL_INK, [[10, 272.5], [20, 258], [34, 253.5], [46, 257], [54, 264.5], [47, 263], [36, 259], [24, 261.5]]);
+    ctx.strokeStyle = CEL_INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(24, 278);
+    ctx.quadraticCurveTo(36, 279, 45, 270);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(94, 48, 34, 0.8)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(20, 252.5);
+    ctx.quadraticCurveTo(34, 248, 47, 252.5);
+    ctx.stroke();
+    ctx.restore();
+    // 眉（眉間へ下がる）
+    const low = mood === 'CLENCH' ? 4 : 0;
+    shape(ctx, hairHex, [[7, 246 + low], [9, 256 + low], [33, 248 + low * 0.5], [58, 241], [35, 236.5]]);
+    if (mood === 'CLENCH') {
+      ctx.strokeStyle = 'rgba(94, 48, 34, 0.9)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(246, 371);
-      ctx.lineTo(267, 371);
+      ctx.moveTo(4, 240);
+      ctx.lineTo(5, 252);
+      ctx.moveTo(24, 303);
+      ctx.quadraticCurveTo(33, 322, 31, 340);
       ctx.stroke();
-    } else {
-      // 歯を食いしばる
-      const mouth = new Path2D('M 229 348 Q 256 341 284 348 Q 283 366 256 368 Q 229 366 229 348 Z');
-      ctx.fillStyle = '#ffffff';
-      ctx.fill(mouth);
-      ctx.strokeStyle = '#b9b3bd';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(230, 357);
-      ctx.lineTo(283, 357);
-      for (const x of [240, 251, 262, 273]) {
-        ctx.moveTo(x, 345);
-        ctx.lineTo(x, 367);
-      }
-      ctx.stroke();
-      ctx.strokeStyle = '#532a20';
-      ctx.lineWidth = 2.6;
-      ctx.stroke(mouth);
     }
-  });
+    ctx.restore();
+  }
+
+  // 鼻：片側の影と短い線
+  shape(ctx, SKIN_SHADE, [[257, 288], [268, 318], [257, 323]]);
+  ctx.strokeStyle = '#6d3b29';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(250, 318);
+  ctx.quadraticCurveTo(256, 325, 265, 319);
+  ctx.stroke();
+
+  if (mood === 'FOCUS') {
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = '#532a20';
+    ctx.beginPath();
+    ctx.moveTo(233, 356);
+    ctx.quadraticCurveTo(256, 351.5, 280, 357);
+    ctx.stroke();
+    ctx.strokeStyle = SKIN_SHADE;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(246, 371);
+    ctx.lineTo(267, 371);
+    ctx.stroke();
+  } else {
+    // 歯を食いしばる
+    const mouth = new Path2D('M 229 348 Q 256 341 284 348 Q 283 366 256 368 Q 229 366 229 348 Z');
+    ctx.fillStyle = '#ffffff';
+    ctx.fill(mouth);
+    ctx.strokeStyle = '#b9b3bd';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(230, 357);
+    ctx.lineTo(283, 357);
+    for (const x of [240, 251, 262, 273]) {
+      ctx.moveTo(x, 345);
+      ctx.lineTo(x, 367);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#532a20';
+    ctx.lineWidth = 2.6;
+    ctx.stroke(mouth);
+  }
 }
 
 /** 布のしわ：影の形と、短い主線 */
@@ -674,6 +809,28 @@ function pinstripes(ctx: CanvasRenderingContext2D, color: string, w: number, h: 
   for (let i = 0; i < count; i++) ctx.fillRect(((i + 0.5) * w) / count - width / 2, 0, width, h);
 }
 
+function vertical(ctx: CanvasRenderingContext2D, x: number, w: number, y0: number, y1: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x - w / 2, y0, w, y1 - y0);
+}
+
+/** 縦じまの布。fine と wide は、細いしま・太いしまの本数と幅 */
+function stripeCloth(ctx: CanvasRenderingContext2D, kind: StripeKind, color: string, w: number, h: number, fine: number, fineW: number, wide: number, wideW: number) {
+  if (kind === 'PIN') pinstripes(ctx, color, w, h, fine, fineW);
+  if (kind === 'WIDE') pinstripes(ctx, color, w, h, wide, wideW);
+  if (kind === 'PAIR') {
+    // 2本1組。組と組の間は、組の中の間の約4倍
+    const n = Math.round(wide * 1.1);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) vertical(ctx, ((i + 0.5) * w) / n + s * fineW * 1.5, fineW, 0, h, color);
+  }
+  if (kind === 'SHADOW') {
+    // 織り方の違いで見える、地の色より少し濃い帯
+    ctx.fillStyle = 'rgba(40, 50, 84, 0.1)';
+    const n = Math.round(fine * 0.8);
+    for (let i = 0; i < n; i++) ctx.fillRect((i * w) / n, 0, w / n / 2, h);
+  }
+}
+
 /**
  * ユニフォームの胴体（createCelTorsoGeometry 用）。x=0/512 が胸の正面、x=256 が背中。
  * @param mirrored 左右反転したリグに貼るとき、背番号が裏返らないように逆向きに描く
@@ -689,7 +846,29 @@ export function createJerseyTorsoTexture(
   return paint(512, 512, 2, (ctx) => {
     ctx.fillStyle = shirtHex;
     ctx.fillRect(0, 0, 512, 512);
-    if (pattern === 'PINSTRIPE') pinstripes(ctx, lineHex, 512, 512, 26, 2.1);
+    const l = linesOf(pattern);
+    stripeCloth(ctx, l.stripe, lineHex, 512, 512, 26, 2.1, 16, 5);
+    // 首から肩の頂点を通って袖へ続く線と、わきの下からすそへ下りる線（x=128と384が肩とわき）
+    for (const x of [128, 384]) {
+      for (const b of bands(l.shoulder, lineHex, l.trim, 7, 30, 6)) vertical(ctx, x + b.at, b.w, 0, 150, b.color);
+      for (const b of bands(l.side, lineHex, l.trim, 6, 24, 5)) vertical(ctx, x + b.at, b.w, 170, 512, b.color);
+    }
+    // 袖の付け根の縫い目に沿う線
+    if (l.arm !== '0') {
+      ctx.strokeStyle = lineHex;
+      ctx.lineWidth = 6;
+      for (const s of [-1, 1]) {
+        const X = (x: number) => (s > 0 ? x : 512 - x);
+        ctx.beginPath();
+        ctx.moveTo(X(52), 20);
+        ctx.quadraticCurveTo(X(66), 90, X(104), 170);
+        if (l.arm === 'B') {
+          ctx.moveTo(X(206), 20);
+          ctx.quadraticCurveTo(X(190), 90, X(152), 170);
+        }
+        ctx.stroke();
+      }
+    }
 
     // しわ：わきの下と、ベルトの上のたるみ
     for (const s of [-1, 1]) {
@@ -721,11 +900,24 @@ export function createJerseyTorsoTexture(
     ctx.moveTo(9, 0);
     ctx.lineTo(9, 512);
     ctx.stroke();
-    if (pattern === 'ACCENT_LINE') {
-      // 前立てと襟を縁取る1本線
-      ctx.fillStyle = lineHex;
-      for (const x of [13, 494]) ctx.fillRect(x, 0, 5, 512);
-      ctx.fillRect(0, 12, 512, 11);
+    // 前立ての両わきの線。太い1本は、ボタンの下を通る帯
+    const down = l.front === 'H' ? 214 : 512;
+    if (l.front === 'T') {
+      const [edge, core] = l.trim ? [l.trim, lineHex] : [lineHex, lineHex];
+      for (const [x, w] of [[0, 17], [495, 17]]) vertical(ctx, x + w / 2, w, 0, 512, edge);
+      for (const [x, w] of [[0, 11], [501, 11]]) vertical(ctx, x + w / 2, w, 0, 512, core);
+    } else {
+      const second = l.trim ?? lineHex;
+      const cols = l.front === '0' ? [] : l.front === '2' ? [lineHex, second] : l.front === '3' ? [lineHex, second, lineHex] : [lineHex];
+      cols.forEach((color, i) => {
+        for (const x of [15.5 + i * 9, 496.5 - i * 9]) vertical(ctx, x, 5, 0, down, color);
+      });
+    }
+    // 襟ぐり
+    const [thin, mid] = l.collar === '1' ? [11, 17.5] : [7, 20];
+    for (const b of bands(l.collar, lineHex, l.trim, thin, 24, 6)) {
+      ctx.fillStyle = b.color;
+      ctx.fillRect(0, mid + (l.collar === '3' ? 6 : 0) + b.at - b.w / 2, 512, b.w);
     }
     for (const y of [92, 172, 252, 332, 412]) {
       for (const x of [0, 512]) {
@@ -771,18 +963,21 @@ export function createSleeveTexture(shirtHex: string, lineHex: string, pattern: 
 function paintSleeve(ctx: CanvasRenderingContext2D, lineHex: string, pattern: UniformPattern, y0: number, y1: number, dir: 1 | -1) {
   // dir=1：上が肩
   const Y = (t: number) => (dir > 0 ? y0 + (y1 - y0) * t : y1 - (y1 - y0) * t);
-  if (pattern === 'PINSTRIPE') {
-    ctx.fillStyle = lineHex;
-    for (let i = 0; i < 10; i++) ctx.fillRect((i + 0.5) * 25.6 - 1.3, y0, 2.6, y1 - y0);
-  }
+  const l = linesOf(pattern);
+  ctx.save();
+  ctx.translate(0, y0);
+  stripeCloth(ctx, l.stripe, lineHex, 256, y1 - y0, 10, 2.6, 6, 6);
+  ctx.restore();
+  for (const x of [64, 192]) for (const b of bands(l.shoulder, lineHex, l.trim, 8, 32, 7)) vertical(ctx, x + b.at, b.w, y0, y1, b.color);
   for (const x of [20, 148]) {
     fold(ctx, [x, Y(0.42)], [x + 62, Y(0.6)], 6, 14);
     fold(ctx, [x + 86, Y(0.66)], [x + 30, Y(0.8)], -6, -12);
   }
-  if (pattern === 'ACCENT_LINE') {
-    ctx.fillStyle = lineHex;
-    const a = Y(0.86);
-    const b = Y(0.93);
+  // 袖口の線。t は肩0〜袖口1
+  const [thin, mid] = l.sleeve === '1' ? [0.07, 0.895] : l.sleeve === '3' ? [0.05, 0.81] : [0.05, l.sleeve === 'T' ? 0.845 : 0.84];
+  for (const s of bands(l.sleeve, lineHex, l.trim, thin, 0.17, 0.06)) {
+    const [a, b] = [Y(mid + s.at - s.w / 2), Y(mid + s.at + s.w / 2)];
+    ctx.fillStyle = s.color;
     ctx.fillRect(0, Math.min(a, b), 256, Math.abs(b - a));
   }
   ctx.fillStyle = 'rgba(28, 32, 52, 0.8)';
@@ -804,12 +999,12 @@ export function createArmTexture(shirtHex: string, lineHex: string, underHex: st
 }
 
 function paintPants(ctx: CanvasRenderingContext2D, lineHex: string, pattern: UniformPattern, h: number, sides: number[]) {
-  if (pattern === 'PINSTRIPE') pinstripes(ctx, lineHex, 256, h, 12, 2.4);
-  else if (pattern === 'ACCENT_LINE') {
-    ctx.fillStyle = lineHex;
-    for (const u of sides) {
-      ctx.fillRect(u * 256 - 3.5, 0, 7, h);
-      if (u === 0) ctx.fillRect(252.5, 0, 3.5, h);
+  const l = linesOf(pattern);
+  stripeCloth(ctx, l.stripe, lineHex, 256, h, 12, 2.4, 8, 5.5);
+  for (const u of sides) {
+    for (const b of bands(l.pants, lineHex, l.trim, l.pants === '1' ? 7 : 6, 20, 5)) {
+      vertical(ctx, u * 256 + b.at, b.w, 0, h, b.color);
+      if (u === 0) vertical(ctx, 256 + b.at, b.w, 0, h, b.color);
     }
   }
 }
@@ -828,8 +1023,40 @@ export function createPantsTexture(pantsHex: string, lineHex: string, pattern: U
   });
 }
 
+export interface SockLine {
+  type: SockType;
+  color: string;
+  /** 2色目の線 */
+  trim?: string;
+}
+const DEFAULT_SOCK_LINE: SockLine = { type: 'TWO_LINE', color: '#fbfbfd' };
+
+/** ソックスの柄。y0 はパンツのすそ、y1 はくつの上（足首へ向かう向き）。front は、絵の中で正面と真後ろにあたる横の位置（0〜1） */
+function paintSock(ctx: CanvasRenderingContext2D, line: SockLine, w: number, y0: number, y1: number, front: readonly number[]) {
+  const len = y1 - y0;
+  for (const b of sockBands(line.type, line.color, line.trim)) {
+    const [a, z] = [y0 + len * b.from, y0 + len * b.to];
+    ctx.fillStyle = b.color;
+    ctx.fillRect(0, Math.min(a, z), w, Math.abs(z - a));
+  }
+  ctx.fillStyle = line.color;
+  if (line.type === 'SIDE_LINE') {
+    for (const u of front) for (const k of [-1, 0, 1]) ctx.fillRect((u + 0.25 + k) * w - w * 0.035, Math.min(y0, y0 + len * 1.6), w * 0.07, Math.abs(len) * 1.6);
+  }
+  if (line.type === 'STIRRUP') {
+    // 足の裏にかけるストッキング。前と後ろが切れこんで、下にはいたソックスが見える
+    for (const u of front) {
+      for (const k of [-1, 0, 1]) {
+        ctx.beginPath();
+        ctx.ellipse((u + k) * w, y0 + len * 1.3, w * 0.17, Math.abs(len) * 0.92, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
 /** 1本の筒で作る脚（打者）。hem はすその位置（股0〜足首1）、その下はソックス */
-export function createLegTexture(pantsHex: string, lineHex: string, sockHex: string, pattern: UniformPattern, hem: number): THREE.CanvasTexture {
+export function createLegTexture(pantsHex: string, lineHex: string, sockHex: string, pattern: UniformPattern, hem: number, sockLine: SockLine = DEFAULT_SOCK_LINE): THREE.CanvasTexture {
   return paint(256, 512, 2, (ctx) => {
     const Y = (u: number) => 512 * (1 - u);
     ctx.fillStyle = pantsHex;
@@ -843,23 +1070,25 @@ export function createLegTexture(pantsHex: string, lineHex: string, sockHex: str
     }
     ctx.fillStyle = sockHex;
     ctx.fillRect(0, 0, 256, Y(hem));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, 256, Y(hem));
+    ctx.clip();
+    paintSock(ctx, sockLine, 256, Y(hem), Y(hem + 0.2), [0.25, 0.75]);
+    ctx.restore();
     ctx.fillStyle = 'rgba(20, 22, 34, 0.85)';
     ctx.fillRect(0, Y(hem) - 2, 256, 4);
-    ctx.fillStyle = '#fbfbfd';
-    for (const u of [hem + 0.055, hem + 0.095]) ctx.fillRect(0, Y(u) - 5, 256, 10);
   });
 }
 
-/** ソックス（白2本線） */
-export function createSocksTexture(sockHex: string): THREE.CanvasTexture {
-  return paint(128, 128, 1, (ctx) => {
+/** ソックス */
+export function createSocksTexture(sockHex: string, line: SockLine = DEFAULT_SOCK_LINE): THREE.CanvasTexture {
+  return paint(128, 128, 2, (ctx) => {
     ctx.fillStyle = sockHex;
     ctx.fillRect(0, 0, 128, 128);
+    paintSock(ctx, line, 128, 22, 104, [0, 0.5]);
     ctx.fillStyle = 'rgba(20, 22, 34, 0.5)';
     ctx.fillRect(0, 22, 128, 5);
-    ctx.fillStyle = '#fbfbfd';
-    ctx.fillRect(0, 42, 128, 9);
-    ctx.fillRect(0, 60, 128, 9);
   });
 }
 

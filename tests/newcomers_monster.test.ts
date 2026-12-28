@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACE_PART_COUNTS, decodeFace, faceCombinationCount, generateFaceSeed } from '../src/core/face';
 import { Rng } from '../src/core/rng';
-import { COMMON_SURNAMES, PREFECTURE_REGION, REGIONAL_SURNAMES, generateUniqueName, scoreboardNames } from '../src/core/names';
+import { GIVEN_NAMES, NATIONAL_SURNAMES, PREFECTURE_SURNAMES, generateUniqueName, readingOf, scoreboardNames } from '../src/core/names';
 import { FRESHMEN_PER_SCHOOL, MONSTER_ANNUAL_PROBABILITY, monsterVelocity, rollAnnualMonster } from '../src/core/monster';
 import { freshmanMean, freshmanSigma, generateFreshmen } from '../src/core/newcomers';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../src/core/constants';
@@ -23,9 +23,11 @@ describe('テーブル整合性', () => {
     const total = Object.values(GROWTH_TYPE_TABLE).reduce((s, g) => s + g.weight, 0);
     expect(total).toBe(100);
   });
-  it('47都道府県すべてに名字地域が定義されている', () => {
-    expect(Object.keys(PREFECTURE_REGION).length).toBe(47);
-    for (const r of new Set(Object.values(PREFECTURE_REGION))) expect(REGIONAL_SURNAMES[r].length).toBeGreaterThan(0);
+  it('47都道府県すべてに、読みの付いた地元の名字がある', () => {
+    expect(Object.keys(PREFECTURE_SURNAMES).length).toBe(47);
+    for (const table of Object.values(PREFECTURE_SURNAMES)) expect(table.size).toBeGreaterThanOrEqual(30);
+    expect(NATIONAL_SURNAMES.size).toBeGreaterThanOrEqual(1000);
+    expect(GIVEN_NAMES.size).toBeGreaterThanOrEqual(300);
   });
 });
 
@@ -81,10 +83,28 @@ describe('名前生成', () => {
     const N = 4000;
     for (let i = 0; i < N; i++) {
       const n = generateUniqueName('福岡県', new Set(), rng);
-      if (REGIONAL_SURNAMES.kyushu.includes(n.family) && !COMMON_SURNAMES.includes(n.family)) local++;
+      if (PREFECTURE_SURNAMES.福岡県.has(n.family)) local++;
     }
     expect(local / N).toBeGreaterThan(0.6);
     expect(local / N).toBeLessThan(0.8);
+  });
+  it('同じ名字は1校に2人まで。どの名前にも読みがなが付く', () => {
+    for (const prefecture of Object.keys(PREFECTURE_SURNAMES)) {
+      const taken = new Set<string>();
+      const rng = new Rng(`kana-${prefecture}`);
+      const names = Array.from({ length: 30 }, () => generateUniqueName(prefecture, taken, rng));
+      const count = new Map<string, number>();
+      for (const n of names) {
+        count.set(n.family, (count.get(n.family) ?? 0) + 1);
+        expect(n.kana).toMatch(/^[ぁ-んー]+ [ぁ-んー]+$/);
+      }
+      expect(Math.max(...count.values())).toBeLessThanOrEqual(2);
+    }
+  });
+  it('一覧を増やす前のセーブにある名前にも、読みがなを付けられる', () => {
+    expect(readingOf({ family: '白水', given: '慎之介' }, '福岡県')).toBe('しろうず しんのすけ');
+    expect(readingOf({ family: '梶谷', given: '忠' }, '福岡県')).toBe('かじたに ただし');
+    expect(readingOf({ family: '自分で付けた名字', given: '健' }, '福岡県')).toBeUndefined();
   });
   it('同姓がいる場合のスコアボード表記は名の頭文字付き', () => {
     const r = scoreboardNames([
@@ -166,12 +186,20 @@ describe('新入生生成', () => {
     expect(new Set(ps.map((p) => p.id)).size).toBe(10);
     for (const p of ps) expect(p.grade).toBe(1);
   });
-  it('ポジション構成：投3・捕1・内野3・外野3', () => {
-    const ps = generateFreshmen(school('a'), 2026, 'w');
-    expect(ps.filter((p) => p.position === 'P')).toHaveLength(3);
-    expect(ps.filter((p) => p.position === 'C')).toHaveLength(1);
-    expect(ps.filter((p) => ['1B', '2B', '3B', 'SS'].includes(p.position))).toHaveLength(3);
-    expect(ps.filter((p) => ['LF', 'CF', 'RF'].includes(p.position))).toHaveLength(3);
+  it('ポジション構成：投手は年によって1〜4人で必ず1人はいる。捕手1人、残りは内野と外野に分かれる', () => {
+    const seen = new Set<number>();
+    for (let y = 0; y < 200; y++) {
+      const ps = generateFreshmen(school('a'), 2026 + y, 'w');
+      const n = (list: string[]) => ps.filter((p) => list.includes(p.position)).length;
+      const pitchers = n(['P']);
+      seen.add(pitchers);
+      expect(pitchers).toBeGreaterThanOrEqual(1);
+      expect(n(['C'])).toBe(1);
+      const [inn, out] = [n(['1B', '2B', '3B', 'SS']), n(['LF', 'CF', 'RF'])];
+      expect(inn + out).toBe(9 - pitchers);
+      expect(inn - out === 0 || inn - out === 1).toBe(true);
+    }
+    expect([...seen].sort()).toEqual([1, 2, 3, 4]);
   });
   it('決定論的に再現できる', () => {
     expect(generateFreshmen(school('a'), 2026, 'w')).toEqual(generateFreshmen(school('a'), 2026, 'w'));

@@ -28,12 +28,37 @@ export const BASE_POINTS: readonly P2[] = [
   { x: -0.15, z: -0.1 },
 ];
 
+/** 送球を受けるときの、グラブの位置 */
+export const THROW_SPOTS: Record<1 | 2 | 3 | 4, { x: number; y: number; z: number }> = {
+  1: { x: BASE_DIAG_M - 0.25, y: 1.15, z: -(BASE_DIAG_M - 0.25) },
+  2: { x: 0, y: 1.1, z: -(BASE_DIAG_M * 2 - 0.5) },
+  3: { x: -(BASE_DIAG_M - 0.25), y: 1.15, z: -(BASE_DIAG_M - 0.25) },
+  4: { x: -0.35, y: 0.95, z: -0.25 },
+};
+
 /** 投球前のリード位置 */
 export const LEAD_POINTS: Record<1 | 2 | 3, P2> = {
   1: { x: BASE_DIAG_M - 2.1, z: -BASE_DIAG_M - 2.1 },
   2: { x: -2.3, z: -(BASE_DIAG_M * 2) + 2.0 },
   3: { x: -BASE_DIAG_M + 1.6, z: -BASE_DIAG_M + 2.4 },
 };
+
+/** 走者ごとのリード。足の速い走者ほど大きく取る（足50で LEAD_POINTS の位置） */
+export function leadPoint(base: 1 | 2 | 3, speed = 50): P2 {
+  const p = LEAD_POINTS[base];
+  const bag = BASE_POINTS[base];
+  const k = 1 + 0.28 * Math.max(-1, Math.min(1, (speed - 50) / 40));
+  return { x: bag.x + (p.x - bag.x) * k, z: bag.z + (p.z - bag.z) * k };
+}
+
+/** 投球と同時にスタートを切る走者が走り出す時刻（インパクトを 0 とする） */
+export const EARLY_START_SEC = -0.95;
+
+/** 三塁走者が、ゴロゴー・ギャンブルスタートの指示で、投球に合わせて本塁側へ踏み出しておく距離 (m) */
+export type ThirdJump = 'GROUND_GO' | 'GAMBLE';
+const JUMP_LEAD_M: Record<ThirdJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8 };
+/** 踏み出しを終える時刻と、そのときの速さ */
+const JUMP_END_SEC = -0.06;
 
 // ---------------------------------------------------------------------------
 // 走路
@@ -181,7 +206,9 @@ export type RunnerPosture =
   /** タッチアップの構え */
   | 'TAG_UP'
   /** 打者がまだ打席でフォロースルー中 */
-  | 'BATTING';
+  | 'BATTING'
+  /** 点が入って喜ぶ */
+  | 'CHEER';
 
 export interface RunnerSample {
   x: number;
@@ -371,8 +398,8 @@ export class RunnerTimeline {
     return this;
   }
 
-  /** 今の動きを tCut で打ち切り、同じ向きのまま減速して止まる。止まった位置を返す */
-  brakeAt(tCut: number, brakeSec: number): P2 {
+  /** 今の動きを tCut で打ち切り、そのときの位置と向きを返す */
+  cutAt(tCut: number): RunnerSample {
     const cur = this.sample(tCut);
     const idx = this.segs.findIndex((s) => tCut < s.t1);
     if (idx >= 0) {
@@ -380,6 +407,12 @@ export class RunnerTimeline {
       const s = this.segs[idx];
       this.segs[idx] = { ...s, t1: Math.max(s.t0 + 1e-3, tCut) };
     }
+    return cur;
+  }
+
+  /** 今の動きを tCut で打ち切り、同じ向きのまま減速して止まる。止まった位置を返す */
+  brakeAt(tCut: number, brakeSec: number): P2 {
+    const cur = this.cutAt(tCut);
     const v = cur.speedMps;
     if (v < 0.4) return { x: cur.x, z: cur.z };
     this.push(brakeSec, (t) => {
@@ -403,10 +436,31 @@ export interface RunnerMoveInput {
   speed: number;
   accel: number;
   reaction: number;
+  via?: 0 | 1 | 2 | 3;
+  /** 投球と同時にスタートを切っている（フルカウント） */
+  early?: boolean;
+  /** 三塁走者が、投球に合わせて踏み出している（ゴロゴー・ギャンブルスタート） */
+  jump?: ThirdJump;
+  steps?: Array<{ to: 1 | 2 | 3 | 4; goSec: number; arriveSec?: number; slide?: boolean }>;
+}
+
+/**
+ * アウトにするのに、塁を踏めばよいプレー（フォース）か。違えば走者に触れなければならない（タッチ）。
+ * 打者走者の一塁と、後ろの走者に押し出されて必ず次の塁へ行く走者だけがフォースになる。
+ */
+export function isForceAt(
+  move: { from: number; to: number },
+  before: { b1: boolean; b2: boolean },
+  situation: { caughtInAir?: boolean; steal?: boolean; batterOut?: boolean } = {},
+): boolean {
+  if (move.to !== move.from + 1) return false;
+  if (move.from === 0) return true;
+  if (situation.caughtInAir || situation.steal || situation.batterOut) return false;
+  return move.from === 1 || (before.b1 && (move.from === 2 || before.b2));
 }
 
 export interface PlayRunContext {
-  outcome?: 'GROUNDOUT' | 'FLYOUT' | 'LINEOUT' | 'DOUBLE_PLAY' | '1B' | '2B' | '3B' | 'HR' | 'ERROR' | 'SAC_BUNT' | 'SAC_FLY';
+  outcome?: 'GROUNDOUT' | 'FLYOUT' | 'LINEOUT' | 'DOUBLE_PLAY' | '1B' | '2B' | '3B' | 'HR' | 'ERROR' | 'FIELDERS_CHOICE' | 'SAC_BUNT' | 'SAC_FLY';
   isFoul: boolean;
   bats: 'R' | 'L';
   /** 打者走者が一塁に着く時刻（守備判定で使った値） */
@@ -421,6 +475,8 @@ export interface PlayRunContext {
   outsBefore: number;
   /** 打球が空中を飛ぶ当たりか */
   isAirBall: boolean;
+  /** 打っていない投球を捕手が逸らしたプレー。走者はリードの位置で待ち、逸れたのを見て走る */
+  isPitch?: boolean;
 }
 
 const toCenter = (p: P2) => ({ x: -p.x, z: -(BASE_DIAG_M + p.z) });
@@ -523,9 +579,13 @@ export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): Ru
 
 /** 塁上の走者 */
 export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
-  const tl = new RunnerTimeline();
+  const early = Boolean(move.early);
+  const jump = !early && move.from === 3 ? move.jump : undefined;
+  const tl = new RunnerTimeline(early || jump ? -3 : 0);
   const from = move.from as 1 | 2 | 3;
-  const lead = LEAD_POINTS[from];
+  const stance = leadPoint(from, move.speed);
+  const toHome = Math.hypot(stance.x, stance.z);
+  const lead = jump ? { x: stance.x * (1 - JUMP_LEAD_M[jump] / toHome), z: stance.z * (1 - JUMP_LEAD_M[jump] / toHome) } : stance;
   const bag = BASE_POINTS[from];
   const nextBag = BASE_POINTS[from + 1];
   const profile = buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R');
@@ -570,6 +630,43 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
     return tl;
   };
 
+  if (early) tl.hold(EARLY_START_SEC + 3, lead, faceHome.x, faceHome.z, 'LEAD');
+  if (jump) {
+    const pace = 3.4;
+    tl.hold(JUMP_END_SEC - JUMP_LEAD_M[jump] / pace + 3, stance, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([stance, lead]), pace, 'SHUFFLE');
+  }
+  const goOn = buildBasePath(lead, from, Math.min(4, from + 2));
+  if (early && (ctx.isFoul || (caughtInAir && ctx.outsBefore < 2))) {
+    // 走り出していたが、ファウルや捕られた飛球なので塁へ戻る
+    tl.run(goOn, go, 'STOP', undefined, 0.6);
+    const stop = tl.brakeAt(ctx.isFoul ? 0.55 : Math.max(0.35, Math.min(1.0, ctx.interceptSec - 0.6)), 0.7);
+    tl.hold(0.15, stop, faceHome.x, faceHome.z, 'STAND');
+    tl.jog(buildPath([stop, bag]), ctx.isFoul ? 3.4 : 6.2);
+    standOn(from);
+    return tl;
+  }
+
+  if (caughtInAir && move.out && move.to === from) {
+    // 飛び出していて、捕られたライナーを塁へ投げられ、戻れない
+    if (!early) tl.hold(0.04, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.run(goOn, go, 'STOP', undefined, 1.6);
+    const stop = tl.brakeAt(Math.max(0.3, ctx.interceptSec + 0.18), 0.6);
+    const ball = ctx.ballAtBase[from] ?? ctx.interceptSec + 1.2;
+    const run = planSprint(Math.hypot(stop.x - bag.x, stop.z - bag.z), go, 'SLIDE').arriveSec;
+    tl.run(linePath(stop, bag), go, 'SLIDE', Math.max(tl.endSec + run, ball + 0.14));
+    return finish();
+  }
+
+  if (!moves && !ctx.isFoul && !caughtInAir && ctx.outsBefore >= 2 && ctx.outcome) {
+    // 二死のゴロ：打つと同時に走り、3つ目のアウトを見て足を緩める
+    if (!early) tl.hold(0.16, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.run(goOn, go, 'STOP', undefined, 0.6);
+    const p = tl.brakeAt(Math.max(tl.endSec > 0 ? 0.8 : 0, Math.min(tl.endSec - 0.2, (ctx.ballAtBase[1] ?? ctx.firstBaseArrivalSec) + 0.25)), 1.3);
+    tl.hold(30, p, 0, 1, 'STAND');
+    return tl;
+  }
+
   if (ctx.isFoul || (!moves && !caughtInAir)) {
     // 二、三歩出て、塁へ戻る
     const out = along(ctx.isFoul ? 1.6 : 2.6);
@@ -600,8 +697,8 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
     }
     // 途中まで出て、捕られたのを見て戻る（二死なら打つと同時に走っている）
     if (ctx.outsBefore >= 2) {
-      tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
-      tl.run(buildBasePath(lead, from, Math.min(4, from + 2)), go, 'STOP');
+      if (!early) tl.hold(0.16, lead, faceHome.x, faceHome.z, 'LEAD');
+      tl.run(goOn, go, 'STOP');
       const p = tl.brakeAt(ctx.interceptSec + 0.15, 1.2);
       tl.hold(30, p, 0, 1, 'STAND');
       return tl;
@@ -618,8 +715,13 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
   }
 
   if (ctx.outcome === 'HR') {
-    tl.hold(0.35, lead, faceHome.x, faceHome.z, 'LEAD');
-    tl.jog(buildBasePath(lead, from, 4), 5.6);
+    // 次の塁の途中まで出て打球を見届け、入ると分かったら、打者に追いつかれない速さで還る
+    const half = along(from === 3 ? 1.5 : from === 1 ? 6.5 : 3.5);
+    tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, half]), 3.4, 'SHUFFLE');
+    const sureSec = Math.max(1, Math.min(3.2, ctx.firstImpactSec - 1.6));
+    if (tl.endSec < sureSec) tl.hold(sureSec - tl.endSec, half, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildBasePath(half, from, 4), 5.2);
     tl.arriveSec = tl.endSec;
     const end = BASE_POINTS[4];
     const wait = { x: end.x + 1.6 + (3 - from) * 0.8, z: end.z + 3.2 };
@@ -631,19 +733,34 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
   // 進塁する（または先の塁でアウトになる）
   let v0 = 0;
   let origin: P2 = lead;
-  if (ctx.isAirBall && ctx.outsBefore < 2 && ctx.firstImpactSec > 0.9) {
+  if (early) {
+    // 打つ前から走っているので、そのまま先の塁へ
+    v0 = 0.6;
+  } else if (jump === 'GAMBLE') {
+    // 打つ瞬間に合わせて、踏み出した勢いのまま走る
+    v0 = 4;
+  } else if (jump && !ctx.isAirBall) {
+    // ゴロと分かったところで走る
+    tl.hold(0.1, lead, faceHome.x, faceHome.z, 'LEAD');
+    v0 = 2.4;
+  } else if (ctx.isAirBall && ctx.outsBefore < 2 && ctx.firstImpactSec > 0.9) {
     // 落ちるのを確かめてから走る
     const half = along(from === 1 ? 5 : 3);
     tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
     tl.jog(buildPath([lead, half]), 3.4, 'SHUFFLE');
     // 抜けたと分かる当たりは、落ちる前に判断して走り出す
-    const goSec = Math.min(ctx.firstImpactSec - 0.15, Math.max(1.0, ctx.firstImpactSec * 0.55));
+    // 落球は、捕りそこねたのを見てから走る
+    const goSec = ctx.outcome === 'ERROR'
+      ? ctx.interceptSec + 0.15
+      : Math.min(ctx.firstImpactSec - 0.15, ctx.outcome === '1B' ? Math.max(0.5, ctx.firstImpactSec * 0.3) : Math.max(1.0, ctx.firstImpactSec * 0.55));
     if (tl.endSec < goSec) {
       tl.hold(goSec - tl.endSec, half, faceHome.x, faceHome.z, 'LEAD');
     }
     origin = half;
+    v0 = 1.2;
   } else {
-    tl.hold(ctx.outsBefore >= 2 ? 0.16 : 0.26, lead, faceHome.x, faceHome.z, 'LEAD');
+    // 二死なら打つと同時に走る。無死・一死の二塁走者は、打球が抜けるのを見てから
+    tl.hold(ctx.outsBefore >= 2 ? 0.16 : from === 2 ? 0.4 : 0.26, lead, faceHome.x, faceHome.z, 'LEAD');
     v0 = 0.6;
   }
   const path = buildBasePath(origin, from, move.to);
@@ -656,6 +773,66 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
   return finish();
 }
 
+/** 走者1人の動き。こぼれ球の間の進塁（steps）があれば、もともとの動きの続きにつなぐ */
+export function planRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
+  const base = (to: number) => {
+    const m = { ...move, to: to as RunnerMoveInput['to'] };
+    return move.from === 0 ? planBatterRunner(ctx, m) : planBaseRunner(ctx, m);
+  };
+  const steps = [...(move.steps ?? [])];
+  let tl: RunnerTimeline;
+  if (ctx.isPitch) {
+    const at = move.from === 0 ? { x: ctx.bats === 'L' ? 0.92 : -0.92, z: 0.18 } : leadPoint(move.from, move.speed);
+    tl = new RunnerTimeline().hold(60, at, move.from === 0 ? 0 : -at.x, move.from === 0 ? -1 : -at.z, move.from === 0 ? 'STAND' : 'LEAD');
+    tl.arriveSec = 0;
+  } else {
+    if (steps.length === 0) return base(move.to);
+    tl = base(move.via ?? move.to);
+    // 塁に着く前に「もう1つ行ける」と分かったら、止まらずに塁を回る
+    if (move.via !== move.from && steps[0].goSec < tl.arriveSec - 0.2) {
+      const direct = base(steps[0].to);
+      if (steps[0].arriveSec === undefined || Math.abs(direct.arriveSec - steps[0].arriveSec) < 0.05) {
+        tl = direct;
+        steps.shift();
+      }
+    }
+  }
+  const go: RunnerSprintProfile = { ...buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R'), tReact: 0 };
+  for (const st of steps) {
+    const goal = BASE_POINTS[st.to];
+    const t = Math.max(st.goSec, tl.arriveSec + 0.02);
+    const cur = tl.sample(t);
+    const len = Math.hypot(goal.x - cur.x, goal.z - cur.z) || 1;
+    const along = (cur.dirX * (goal.x - cur.x) + cur.dirZ * (goal.z - cur.z)) / len;
+    let from: P2 = cur;
+    let v0 = 0;
+    if (cur.speedMps > 0.4 && along < 0.75) {
+      from = tl.brakeAt(t, 0.45);
+    } else {
+      tl.cutAt(t);
+      v0 = cur.speedMps > 0.4 ? cur.speedMps * along : 0;
+    }
+    const style: StopStyle = st.slide ? 'SLIDE' : st.to === 4 ? 'THROUGH' : 'STOP';
+    tl.run(st.to === 1 && move.from === 0 ? buildBasePath(from, 0, 1) : linePath(from, goal), go, style, st.arriveSec, v0);
+    const at = tl.arriveSec;
+    const end = tl.sample(at - 0.01);
+    const c = toCenter(goal);
+    if (st.to === 4 && !st.slide) {
+      tl.hold(30, tl.brakeAt(at - 0.002, 1.2), -0.4, -1, 'STAND');
+    } else {
+      if (st.slide) tl.hold(0.45, goal, end.dirX, end.dirZ, 'SLIDE');
+      if (st.to === 4) {
+        tl.jog(buildPath([goal, { x: 1.6, z: 3.4 }]), 1.8);
+        tl.hold(30, { x: 1.6, z: 3.4 }, -0.4, -1, 'STAND');
+      } else {
+        tl.hold(30, goal, c.x, c.z, 'STAND');
+      }
+    }
+    tl.arriveSec = at;
+  }
+  return tl;
+}
+
 /** 盗塁の走者がスタートを切る時刻の範囲（捕手が捕る瞬間を 0 とする） */
 const STEAL_START_RANGE = { earliest: -1.75, latest: -0.95 };
 
@@ -665,7 +842,7 @@ const STEAL_START_RANGE = { earliest: -1.75, latest: -0.95 };
  */
 export function planStealRunner(move: RunnerMoveInput, tagSec: number): RunnerTimeline {
   const from = move.from as 1 | 2 | 3;
-  const lead = LEAD_POINTS[from];
+  const lead = leadPoint(from, move.speed);
   const goal = BASE_POINTS[move.to];
   const profile: RunnerSprintProfile = { ...buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R'), tReact: 0 };
   const path = linePath(lead, goal);

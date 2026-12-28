@@ -1,0 +1,123 @@
+# デバッグ用URLのまとめ
+
+開発中の確認や調整に使うページの一覧です（2026年12月26日時点）。
+
+**まず開くページ: [デバッグ用ポータル](http://localhost:5173/debug.html)**。下のページや場面を、左の一覧から選んで右で見られます。
+
+## 1. 開き方
+
+プロジェクトのフォルダで開発サーバーを起動してから、下のURLをブラウザで開きます。
+
+いちばん簡単なのは、プロジェクトのフォルダにある `ゲーム起動.bat` のダブルクリック（サーバーを起動してブラウザで開く。もう動いていれば、開くだけ）。コマンドで起動するなら、次のとおり。
+
+```powershell
+npx vite --port 5173
+```
+
+- 「localhost」のURLなので、開けるのは起動したパソコンだけです。
+- 2章の確認ページは開発サーバー専用で、`npm run build` で作る公開用のゲームには入りません。
+- セーブデータはブラウザごとに別です。
+
+## 2. 確認・調整ページ
+
+| ページ | URL | できること |
+|---|---|---|
+| **デバッグ用ポータル** | <http://localhost:5173/debug.html> | すべての確認ページと場面を、一覧から選んで見る。名前で探す、URLのコピー、別のタブで開く |
+| ゲーム本体 | <http://localhost:5173/> | ふだんの遊び方と同じ |
+| 選手の顔ジェネレータ | <http://localhost:5173/face-generator.html> | 部品を選んで選手の顔を作る。全種類の一覧、位置と大きさの調整、画像の保存 |
+| マネージャーの顔ジェネレータ | <http://localhost:5173/manager-generator.html> | 部品・服装・表情を選んでマネージャーを作る。全表情の一覧、位置と大きさの調整、画像の保存 |
+| 球場を見る | <http://localhost:5173/stadium-view.html> | 試合を始めずに、全球場を見て回る。大リーグ30球団の本拠地もここだけで見られる（絞り込みの「MLB ア・リーグ」「MLB ナ・リーグ」） |
+| TV中継を見る | <http://localhost:5173/tv-view.html> | バックホーム・長打・本塁打などの打球画面と、緊迫の場面の寄り、試合終了の場面（ハイタッチ・マウンドに集まる）を再生する |
+| フォームの確認 | <http://localhost:5173/form-check.html> | 投球・打撃・走塁の動きを見比べる |
+| 投球フォームの編集 | <http://localhost:5173/pitch-form-editor.html> | 投げ方ごとに、コマの姿勢を直す |
+| 打撃フォームの編集 | <http://localhost:5173/batting-form-editor.html> | 打ち方ごとに、コマの姿勢を直す |
+| 走塁フォームの編集 | <http://localhost:5173/runner-form-editor.html> | 走る・滑り込みなどの姿勢を直す |
+| 抽選会の映像 | <http://localhost:5173/ceremony-view.html?scene=draw> | 甲子園の組み合わせ抽選会を見る |
+| 開会式の映像 | <http://localhost:5173/ceremony-view.html?scene=opening> | 甲子園の開会式を見る |
+| 背番号渡しの映像 | <http://localhost:5173/ceremony-view.html?scene=number> | 夏の予選前の背番号渡しを見る |
+
+### 2.1 アドレスで場面を指定する
+
+顔ジェネレータと球場のページは、操作するとアドレスが変わります。そのアドレスを控えておけば、同じ状態をもう一度開けます。
+
+| ページ | 指定のしかた | 例 |
+|---|---|---|
+| 選手の顔 | `#seed=顔の番号&headwear=かぶり物` | <http://localhost:5173/face-generator.html#seed=a1&headwear=NONE> |
+| マネージャーの顔 | `#seed=顔の番号&outfit=服装&mood=表情` | <http://localhost:5173/manager-generator.html#seed=a1&outfit=WINTER&mood=JOY> |
+| 球場を見る | `?name=球場名の一部&view=見る場所&crowd=観客の入り`（0〜1。省くと球場のふだんの入り） | <http://localhost:5173/stadium-view.html?name=甲子園&view=BACKNET>、<http://localhost:5173/stadium-view.html?name=リグレー&view=AIR> |
+| フォームの確認 | `#pitching`・`#batting`・`#running` | <http://localhost:5173/form-check.html#batting> |
+| フォームの編集 | `#型の名前` | <http://localhost:5173/runner-form-editor.html#SLIDE> |
+
+**式典の映像**: `cut=場面の番号（0から）&t=秒` を足すと、その場面で止まる。`sheet=0.6` で全場面の一覧。`own=1` で自校の主将が選手宣誓、`left=1` で自校が最後に入場、`pref=県名&school=番号` で学校、`seed=文字` で組み合わせが変わる。例: <http://localhost:5173/ceremony-view.html?scene=opening&own=1&cut=11&t=2>
+
+**ゲーム本体を確認用に開く**: `/?debug=…` を付けると、作りたてのチームで途中から始まる。セーブデータは読まず、変えもしない（開発サーバーだけ）。`name=球場名の一部`・`speed=1`（1・2・4・8・10倍）・`school=番号` を足せる。
+
+| 指定 | 開くもの |
+|---|---|
+| `?debug=screen#/main` | 各画面（`#/players`・`#/order` など）。`&date=2026-11-28` でその日から、`&tour=AUTUMN_AREA&area=九州` で記録室の大会を選ぶ。`&date=2026-07-14#/match` で大会の期間中の試合画面、`&bench=1` で背番号を決めたあと |
+| `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り |
+| `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
+| `?debug=trigger-demo&pitch=FOUR_SEAM&hit=false&umpire=STRIKE_BOW` | 球審の動き（`STRIKE`・`STRIKE_MANJI` 卍・`STRIKE_PUNCH` 正拳突き・`STRIKE_BOW` 弓引き）。`umpire` を外すと、球種（`pitch`）と打球（`hit`）だけ |
+| `?debug=test-callout&kind=STRIKEOUT` | 判定の文字。`&kind=HOMERUN&runs=3&lead=-1` でホームランの文字（`runs` 打点、`lead` 打つ前の点差、`walkoff=1` サヨナラ） |
+| `?debug=test-tactic&strikes=2&want=kSwing` | 判定の文字を、実際の投球・打球から見る。`want` は `strike` 見逃し・`miss` 空振り・`ball`・`foul`・`kSwing`／`kLook` 三振（`&strikes=2`）・`walk`（`&balls=3`）・`hbp` 死球・`out` 内野ゴロ・`fly`・`liner`・`infieldHit` 内野安打。打球の音は `justOut` 会心で好捕・`justHit` 会心でヒット・`normalHit` 普通。盗塁は `&tactic=STEAL&bases=1&want=stolen`／`caught` |
+| `?debug=test-tactic&want=homer&bases=12&lead=-2` | ホームランを打球から再生（`bases` 走者、`lead` 打つ前の点差。負けていればマイナス、`walkoff=1` で9回裏のサヨナラ） |
+| `?debug=test-game-set&kind=final` | 試合終了（`touch`・`final`・`walkoff`） |
+| `?debug=set-shift&val=FORWARD` | 守備の位置取り |
+| `?debug=test-tactic&tactic=SQUEEZE&bases=3&want=run` | 作戦を、結果を決めて再生（`tactic` 作戦、`third` 三塁走者への指示、`bases` 走者、`want` 結果）。`&want=ground` でエンタイトル二塁打。`&inning=9&outs=2&want=out` でタイブレークへ、`&pinch=1&outs=2&want=out` で投手に代打を出したあとの投手選び（どちらもそのまま自動で進む） |
+| `?debug=test-messenger&kind=OFFENSE` | 伝令（`OFFENSE`・`DEFENSE`）。`&foe=1` を付けると相手校の伝令（8回・同点・二塁） |
+| `?debug=test-strikeout&batter=SLUMP&pitcher=BIG` | 三振のあとのしぐさ。`batter`＝`SKY` 天を仰ぐ・`SLUMP` うなだれる・`REGRET` 残念がる・`BUCKLE` 腰砕け、`pitcher`＝`SMALL`・`BIG`（省くと動かない）、`called=1` で見逃し、`x`・`z` で球の来る所 (m) |
+| `?debug=panel&tab=PHYSICS_LAB` | 試合画面の「開発用」パネル（`SIMULATION`・`FORM_EDITOR`・`BATTER_EDITOR`・`PHYSICS_LAB`・`EFFECTS_TEST`） |
+
+**連続写真にする**: 場面を再生するURLに `&shots=20&from=1&to=8&cols=5` を足すと、1〜8秒の20枚を1画面に並べる。
+
+ポータルに場面を足すときは、`src/dev/debugPages.ts` の一覧に1行足す。
+
+**守備の場面**: `/tv-view.html?play=場面`（`overhead` 頭上を越す、`gap` 左右中間、`runCatch` 走りながら捕る、`ofDive`・`ofMiss` 外野の飛びつき、`ifDive`・`ifMiss` 内野の飛びつき、`ifDeflect` はじく、`homeWide` それた返球）。`&sheet=0.08&near=4.5` で、捕る瞬間だけを近くから並べる。
+
+**TV中継**: `play=場面`（`homeOut` 本塁アウト、`homeSafe` 本塁セーフ、`hit` 逆転打、`double` 二塁打、`hr` 本塁打、`walkoff` サヨナラ、`grounder` 内野ゴロ など。ページのボタンでも選べる）、`seed=数字` で別の打球、`name=球場名の一部` で球場、`style=DYNAMIC` でダイナミック。`tense=PITCHER,BATTER,RUNNER,PITCHER_BACK,PRAY_ATTACK,PRAY_DEFENSE` で緊迫の場面だけ。`end=touch` で試合終了のハイタッチ、`end=gather` で優勝してマウンドに集まる場面（`win=A` で先攻が勝つ）。`sheet=0.4&cols=5` で、0.4秒おきの連続写真（`from`・`to` で秒の範囲）。`eye=x,y,z&look=x,y,z&fov=34` でカメラを固定。例: <http://localhost:5173/tv-view.html?play=homeOut&sheet=0.4>
+
+**マネージャーの服装（outfit）**: `SUMMER` 夏の制服、`WINTER` 冬の制服、`JERSEY` ジャージ
+
+**マネージャーの表情（mood）**: `NORMAL` ふだん、`SMILE` 笑顔、`JOY` 大喜び、`GLAD` うれしい、`CALM` 目を閉じる、`WORRY` 心配、`SAD` しょんぼり、`SURPRISE` 驚き、`SERIOUS` 真剣、`TEARS` 涙、`WINK` ウインク
+
+**球場を見る場所（view）**: `AIR` 上空、`BACKNET` バックネット裏、`FIRST_BASE` 一塁側、`THIRD_BASE` 三塁側、`RIGHT` ライト側、`CENTER` センター側、`LEFT` レフト側、`HOME` 打席、`MOUND` マウンド、`CENTER_FIELD` 外野の守備位置
+
+**型の名前**:
+
+- 投球: `OVERHAND_HIGH` オーバースロー（足を高く上げる）、`OVERHAND_LOW` オーバースロー（すり足）、`THREE_QUARTERS` スリークォーター、`SIDEARM` サイドスロー、`SUBMARINE` アンダースロー
+- 打撃: `STANDARD` 標準、`HIGH_LEG` 足を高く上げる、`TOE_TAP` ノーステップ、`SLIDE_STEP` すり足、`OPEN` オープンスタンス、`FLAMINGO` 一本足、`PRIEST` 神主、`FACING` 正面向き、`WIDE_KNEES` ガニ股、`SKY_POINT` 天つき、`AXE` まさかり、`NOODLE` こんにゃく、`CROUCH` 前かがみ、`KNEELING` 片ひざ、`WHIRL` 大回し
+- 走塁: `RUN` 走る、`SLIDE` 滑り込み、`LEAD` リード・横歩き、`TAG_UP` タッチアップの構え、`STAND` 塁上で立つ
+
+## 3. ゲーム画面を直接開く
+
+セーブデータがあるときは、次のURLで画面を直接開けます。セーブデータがないときは、監督就任の画面になります。
+
+| 画面 | URL | 画面 | URL |
+|---|---|---|---|
+| タイトル | <http://localhost:5173/#/title> | オーダー | <http://localhost:5173/#/order> |
+| 学校の編集 | <http://localhost:5173/#/schools> | 練習試合の見せ方 | <http://localhost:5173/?debug=match&practice=1> |
+| 監督就任 | <http://localhost:5173/#/setup> | 部費・設備 | <http://localhost:5173/#/facility> |
+| メイン | <http://localhost:5173/#/main> | 記録室 | <http://localhost:5173/#/records> |
+| 選手一覧 | <http://localhost:5173/#/players> | 試合 | <http://localhost:5173/#/match> |
+| 練習指示 | <http://localhost:5173/#/training> | 大会 | <http://localhost:5173/#/cup> |
+| ベンチ入り（大会の前だけ） | <http://localhost:5173/#/bench> | | |
+| 入部式 | <http://localhost:5173/#/entrance> | 卒業式 | <http://localhost:5173/#/graduation> |
+
+試合画面の「🛠️ 開発用」ボタンはなくした。`?debug=panel` で同じパネルが開き、球種・打球の指定、球審の動きの確認（「演出」タブのいちばん上）、試合終了・優勝・バックホーム・緊迫の場面などの再生（「演出」タブ）、球場を見る、フォームの確認と編集を開けます。
+
+## 4. 以前の資料ページ
+
+打撃フォームを作り直す前の試作や、画面の見本です。**今のゲームの表示とは一致しません。**
+
+| ページ | URL | 内容 |
+|---|---|---|
+| 96コマ打撃アニメーション | <http://localhost:5173/batting_player_96f.html> | 骨組みの打撃の試作を再生する |
+| 打撃の絵コンテ | <http://localhost:5173/batting_storyboard.html> | 絵コンテの画像 |
+| 打撃の3D原画シート | <http://localhost:5173/batting_storyboard_3d.html> | 今は絵が表示されない（枠と説明文だけ） |
+| スプライトの切り抜き | <http://localhost:5173/sprite_viewer.html> | 投手・打者の絵を切り抜いた試作 |
+| 画面の見本 | <http://localhost:5173/doc/order_screen_viewer.html> | オーダー画面 |
+| | <http://localhost:5173/doc/training_screen_viewer.html> | 練習指示画面 |
+| | <http://localhost:5173/doc/facility_screen_viewer.html> | 部費・設備画面 |
+| | <http://localhost:5173/doc/record_screen_viewer.html> | 記録室画面 |
+| | <http://localhost:5173/doc/player_detail_mockup.html> | 選手の詳細 |
+| | <http://localhost:5173/doc/tournament_guide_sample.html> | 大会の案内 |

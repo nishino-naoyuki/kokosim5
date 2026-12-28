@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import type { Vec3Like } from '../src/render/broadcastCamera';
+import type { CameraPlacement } from '../src/render/cameraViews';
 import { getAllStadiumCatalog } from '../src/render/stadium';
-import { dragTour, startTour, TOUR_VIEWS, tourPlacement, zoomTour } from '../src/render/stadiumTour';
+import { dragTour, findStadiums, panTour, startTour, TOUR_VIEWS, tourPlacement, zoomTour } from '../src/render/stadiumTour';
 
 const specs = getAllStadiumCatalog().map((e) => e.spec);
 const finite = (o: object) => Object.values(o).every(Number.isFinite);
@@ -33,5 +36,105 @@ describe('球場を見るモードの視点', () => {
       expect(zoomTour(s, 1e-6)).toEqual(zoomTour(s, 1e-9));
       expect(zoomTour(s, 1e6)).toEqual(zoomTour(s, 1e9));
     }
+  });
+
+  /** 画面の高さを1とした、画面の中心からの位置（右と下が正） */
+  const onScreen = (p: CameraPlacement, at: Vec3Like) => {
+    const cam = new THREE.PerspectiveCamera(p.fov, 1);
+    cam.position.copy(p.pos as THREE.Vector3);
+    cam.lookAt(p.lookAt.x, p.lookAt.y, p.lookAt.z);
+    cam.updateMatrixWorld();
+    const v = new THREE.Vector3(at.x, at.y, at.z).project(cam);
+    return { x: v.x / 2, y: -v.y / 2 };
+  };
+  const ASPECT = 16 / 9;
+
+  it('右ドラッグでは向きを変えずに動き、つかんだ場所がマウスについてくる', () => {
+    for (const { id } of TOUR_VIEWS) for (const zoom of [1, 0.4]) {
+      const s = zoomTour(startTour(specs[0], id, ASPECT), zoom);
+      const before = tourPlacement(specs[0], s, ASPECT);
+      const f = new THREE.Vector3().subVectors(before.lookAt as THREE.Vector3, before.pos as THREE.Vector3).normalize();
+      const grab = { x: before.pos.x + f.x * 40, y: before.pos.y + f.y * 40, z: before.pos.z + f.z * 40 };
+      const after = panTour(specs[0], s, 0.05, 0.03, ASPECT, grab);
+      const p = tourPlacement(specs[0], after, ASPECT);
+      expect([after.yaw, after.pitch, after.fov, after.dist]).toEqual([s.yaw, s.pitch, s.fov, s.dist]);
+      const at = onScreen(p, grab);
+      expect(at.x, `${id} 横`).toBeCloseTo(0.05, 3);
+      expect(at.y, `${id} 縦`).toBeCloseTo(0.03, 3);
+    }
+  });
+
+  it('上空で回る中心が地面まで下がっても、つかんだ場所はついてくる', () => {
+    const s = startTour(specs[0], 'AIR', ASPECT);
+    const grab = { x: 0, y: 0, z: tourPlacement(specs[0], s, ASPECT).lookAt.z };
+    let now = panTour(specs[0], s, 0, -0.04, ASPECT, grab);
+    expect(tourPlacement(specs[0], now, ASPECT).lookAt.y).toBe(0);
+    const start = onScreen(tourPlacement(specs[0], now, ASPECT), grab).y;
+    for (let i = 0; i < 10; i++) now = panTour(specs[0], now, 0, -0.01, ASPECT, grab);
+    expect(onScreen(tourPlacement(specs[0], now, ASPECT), grab).y - start).toBeCloseTo(-0.1, 1);
+  });
+
+  it('いくら動かしても、地面の下や球場から遠くへは行かず、見る場所を選び直すと戻る', () => {
+    for (const spec of specs) for (const { id } of TOUR_VIEWS) {
+      const s = startTour(spec, id, ASPECT);
+      const home = tourPlacement(spec, s, ASPECT);
+      for (const [dx, dy] of [[99, 0], [-99, 0], [0, 99], [0, -99], [99, 99], [-99, -99]]) {
+        const p = tourPlacement(spec, panTour(spec, s, dx, dy, ASPECT, home.lookAt), ASPECT);
+        const c = id === 'AIR' ? p.lookAt : p.pos;
+        expect(p.pos.y, `${spec.name} ${id}`).toBeGreaterThanOrEqual(0.5);
+        expect(p.pos.y).toBeLessThan(300);
+        expect(Math.hypot(c.x, c.z + spec.center * 0.42), `${spec.name} ${id}`).toBeLessThan(190);
+      }
+      expect(tourPlacement(spec, startTour(spec, id, ASPECT), ASPECT)).toEqual(home);
+    }
+  });
+
+  it('Ctrl＋右ドラッグは、上で前へ、下で後ろへ動き、範囲からは出ない', () => {
+    for (const { id } of TOUR_VIEWS) {
+      const s = startTour(specs[0], id, ASPECT);
+      const a = tourPlacement(specs[0], s, ASPECT);
+      const f = new THREE.Vector3().subVectors(a.lookAt as THREE.Vector3, a.pos as THREE.Vector3).normalize();
+      const grab = { x: a.pos.x + f.x * 30, y: a.pos.y + f.y * 30, z: a.pos.z + f.z * 30 };
+      const go = (dy: number) => {
+        const p = tourPlacement(specs[0], panTour(specs[0], s, 0.3, dy, ASPECT, grab, true), ASPECT);
+        return { p, by: new THREE.Vector3().subVectors(p.pos as THREE.Vector3, a.pos as THREE.Vector3) };
+      };
+      expect(go(-0.02).by.dot(f), id).toBeGreaterThan(0.5);
+      expect(go(0.02).by.dot(f), id).toBeLessThan(-0.5);
+      if (id === 'AIR') expect(go(-0.02).by.y).toBeCloseTo(0, 6);
+      else expect(go(-0.02).by.normalize().dot(f), id).toBeCloseTo(1, 6);
+      for (const dy of [-99, 99]) {
+        const { p } = go(dy);
+        const c = id === 'AIR' ? p.lookAt : p.pos;
+        expect(p.pos.y).toBeGreaterThanOrEqual(0.5);
+        expect(Math.hypot(c.x, c.z + specs[0].center * 0.42), id).toBeLessThan(190);
+      }
+    }
+  });
+
+  it('動かしたあとも、見回しと拡大はその場で働く', () => {
+    const s = startTour(specs[0], 'BACKNET', ASPECT);
+    const m = panTour(specs[0], s, 0.2, 0.1, ASPECT, { x: 0, y: 0, z: -20 });
+    const eye = tourPlacement(specs[0], m, ASPECT).pos;
+    expect(tourPlacement(specs[0], zoomTour(dragTour(m, 0.3, 0.1), 0.5), ASPECT).pos).toEqual(eye);
+  });
+});
+
+describe('球場の絞り込み', () => {
+  const list = getAllStadiumCatalog();
+  const names = (pref: string, word: string) => [...new Set(findStadiums(list, pref, word).map((i) => list[i].spec.name))];
+
+  it('名前の一部で見つかり、ひらがなや旧名・説明の言葉でも探せる', () => {
+    for (const word of ['モエレ', 'もえれ', 'ﾓｴﾚ', ' モエレ沼 ', 'モエレ山']) expect(names('', word), word).toEqual(['札幌市モエレ沼公園野球場']);
+    expect(names('', '釧路市民球場')).toEqual(['ウインドヒルひがし北海道スタジアム']);
+    expect(names('', 'j:com')).toEqual(names('', 'Ｊ：ＣＯＭ'));
+    expect(names('', 'そんな球場はない')).toEqual([]);
+  });
+
+  it('都道府県で絞れて、北海道は南北をまとめる', () => {
+    expect(findStadiums(list, '', '')).toHaveLength(list.length);
+    const hokkaido = names('北海道', '');
+    for (const n of ['旭川スタルヒン球場', 'エスコンフィールドHOKKAIDO', '札幌市モエレ沼公園野球場']) expect(hokkaido).toContain(n);
+    expect(names('福岡県', 'モエレ')).toEqual([]);
   });
 });

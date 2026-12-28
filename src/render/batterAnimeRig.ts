@@ -1,3 +1,4 @@
+import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import type { PlayerStyleOptions } from './matchPlayers';
 import { numToHex } from './matchPlayers';
@@ -920,7 +921,7 @@ export function createOrganicAnimeBatter(options: PlayerStyleOptions) {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 760;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', CPU_CANVAS)!;
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

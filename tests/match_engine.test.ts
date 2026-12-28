@@ -37,6 +37,7 @@ function createDummyRoster(teamPrefix: string): Player[] {
       breaking: pos === 'P' ? 70 : 30,
       form: 60,
       guts: 70,
+      bunt: 70,
     },
     fatigue: 0,
     injury: null,

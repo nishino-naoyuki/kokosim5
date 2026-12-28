@@ -1,8 +1,14 @@
 {
-  "catcher_mitt": "",
+  "siren": "siren.wav",
+  "crowd": "crowd.wav",
+  "bat_weak": "bat_bunt.wav",
+  "bat_normal": "bat_normal.wav",
+  "bat_just_meet": "bat_solid.wav",
+  "crowd_oh": "crowd_oh.wav",
+  "mitt_lt100": "mitt_lt100.wav",
+  "mitt_100_139": "mitt_100_139.wav",
+  "mitt_140_149": "mitt_140_149.wav",
+  "mitt_150_179": "mitt_150_179.wav",
   "fielder_catch": "",
-  "bat_just_meet": "",
-  "bat_normal": "",
-  "bat_weak": "",
   "fence_hit": ""
 }

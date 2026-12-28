@@ -1,10 +1,13 @@
+import { PlayerHead, type PlayerFace } from './playerHead';
+import type { UniformPattern } from '../core/types';
 import * as THREE from 'three';
 import {
   CEL_LEATHER,
   CEL_SHOE,
   CEL_SKIN,
+  NECK_CURL_RAD,
+  TorsoCurl,
   createAnimeCelMaterial,
-  createAnimeHeadTexture,
   createCapSeamTexture,
   createCelCrownGeometry,
   createCelEarsGeometry,
@@ -20,8 +23,10 @@ import {
   createJerseyTorsoTexture,
   createPantsTexture,
   createSleeveTexture,
+  TextureSlot,
   createSocksTexture,
 } from './celStyle';
+import { Footwork, gaitShape, solveHipKnee, type FootTarget } from './gait';
 import { numToHex, type PlayerStyleOptions } from './matchPlayers';
 
 export type FielderMotionMode =
@@ -30,6 +35,7 @@ export type FielderMotionMode =
   | 'SPRINT'
   | 'CATCH_GROUND'
   | 'CATCH_HIGH'
+  /** 塁を踏んだまま、送球へ体を伸ばす。後ろ足は体の中心から STRETCH_BACK_M うしろ */
   | 'STRETCH_1B'
   | 'THROW'
   | 'LOOK_UP_WALL'
@@ -44,7 +50,13 @@ export type FielderMotionMode =
   /** 塁で走者にタッチする */
   | 'TAG'
   /** 膝に手をついて見守る */
-  | 'WATCH';
+  | 'WATCH'
+  /** 気をつけの姿勢から礼をする（actionP 0：気をつけ 〜 1：深く頭を下げる） */
+  | 'BOW'
+  | 'JOY'
+  /** 投手が三振を奪った後の、小さく握る拳／大きなガッツポーズ（actionP は始めてからの秒） */
+  | 'FIST_SMALL'
+  | 'FIST_BIG';
 
 export interface FielderMotionParams {
   mode: FielderMotionMode;
@@ -54,27 +66,25 @@ export interface FielderMotionParams {
   speedMps?: number;
   /** 送球モーション進捗 (0.0 .. 1.0) */
   throwProgress?: number;
-  /** DIVE / JUMP_CATCH / TAG の進み具合 (0〜1) */
+  /** DIVE / JUMP_CATCH / TAG / BOW の進み具合 (0〜1) */
   actionP?: number;
   /** 顔だけを向ける左右の角度 (rad) */
   headYaw?: number;
+  /** うなずく角度（正で下を向く rad） */
+  nod?: number;
   /** 右手にボールを保持しているか */
   hasBall?: boolean;
+  /** 1歩の長さを決めたいとき（ラダーなど）。省略すると速さから決める */
+  stepLenM?: number;
   /** フレーム経過秒（指定時は関節角・骨盤位置に人間らしい慣性補間を適用） */
   dtSec?: number;
 }
 
-/**
- * 実測移動速度 vMps (m/s) から、スパイクの接地歩幅と整合する人間らしい走行ピッチ角速度 ω (rad/s) を算出する。
- * - 2.0 m/s（軽いジョグ）：歩幅約 1.28m → 約 1.56 歩/秒（4.9 rad/s）
- * - 5.0 m/s（中速走行）：歩幅約 1.71m → 約 2.92 歩/秒（9.2 rad/s）
- * - 8.1 m/s（全力疾走）：歩幅約 2.15m → 約 3.77 歩/秒（11.8 rad/s）
- */
+/** 前へ走る速さ (m/s) に合う、足の回転の速さ (rad/s)。歩幅は gait.ts の表に従う */
 export function calcHumanRunCadenceRadPerSec(vMps: number): number {
   const v = Math.max(0, vMps);
   if (v < 0.08) return 0;
-  const stepLenM = 1.00 + 0.142 * v;
-  return (Math.PI * v) / stepLenM;
+  return gaitShape(v).omega;
 }
 
 export interface FielderRigBones {
@@ -95,6 +105,8 @@ export interface FielderRigBones {
   handBallMesh?: THREE.Object3D;
   shadowMesh?: THREE.Object3D;
   /** 足の裏を地面に合わせるための脚の寸法（野手リグのみ） */
+  /** 背中を丸める（0 = まっすぐ、1 = いちばん丸い） */
+  curlBack?: (k: number) => void;
   legLens?: { hipDrop: number; thigh: number; shin: number; sole: number };
 }
 
@@ -104,6 +116,8 @@ export interface AnimatedFielder3D {
   bones: FielderRigBones;
   setMotion: (params: FielderMotionParams) => void;
   resetReady: () => void;
+  setFace: (face: PlayerFace | undefined) => void;
+  setJersey: (jersey: number) => void;
   /** グラブを target（ワールド座標）へ伸ばす。setMotion の後に呼ぶ */
   aimGlove: (target: THREE.Vector3, w: number) => void;
   /** 送球する手の位置（ワールド座標） */
@@ -111,10 +125,15 @@ export interface AnimatedFielder3D {
 }
 
 export interface FielderAssetPool {
-  createFielder: (role: string) => AnimatedFielder3D;
+  /** jersey を渡すと、守備位置の番号の代わりにその背番号にする */
+  createFielder: (role: string, jersey?: number, face?: PlayerFace) => AnimatedFielder3D;
   setTeamColors: (opts: Partial<PlayerStyleOptions>) => void;
   dispose: () => void;
 }
+
+/** 伸びて捕るときの、体の中心から後ろ足（塁）まで・グラブまでの距離 */
+export const STRETCH_BACK_M = 0.7;
+export const STRETCH_REACH_M = 0.86;
 
 function clampVal(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -130,14 +149,33 @@ interface TargetRigPose {
   lShX: number; lShY: number; lShZ: number; lElX: number;
   rShX: number; rShY: number; rShZ: number; rElX: number;
   shadowZ: number;
+  /** 背中の丸まり 0〜1 */
+  curl: number;
+  /** 走りの腕と腰の振りの効き具合 0〜1 */
+  run: number;
 }
+
+/** 走りの1歩ごとの振り。遅れると足とずれるので、姿勢のならしを通さずに足す */
+type RunSwing = Partial<Record<keyof TargetRigPose, number>>;
 
 interface RigSmoothState {
   pose: TargetRigPose;
   lastMode: FielderMotionMode;
+  /** 走る速さと、ならした加速度（前傾を決める） */
+  speed: number;
+  accel: number;
+  swing: RunSwing;
 }
 
 const rigSmoothMap = new WeakMap<FielderRigBones, RigSmoothState>();
+const footworkMap = new WeakMap<THREE.Object3D, Footwork>();
+const _hipAt = new THREE.Vector3();
+const _pelvisInv = new THREE.Quaternion();
+const _bankQ = new THREE.Quaternion();
+const _legInv = new THREE.Quaternion();
+const _legQ = new THREE.Quaternion();
+const _legE = new THREE.Euler();
+const _forward = new THREE.Vector3(0, 0, 1);
 
 function lerpPose(cur: TargetRigPose, tgt: TargetRigPose, alphaBody: number, alphaLimbs: number): void {
   const lb = (a: number, b: number) => a + (b - a) * alphaBody;
@@ -156,6 +194,8 @@ function lerpPose(cur: TargetRigPose, tgt: TargetRigPose, alphaBody: number, alp
   cur.hry = lb(cur.hry, tgt.hry);
   cur.hrz = lb(cur.hrz, tgt.hrz);
   cur.shadowZ = lb(cur.shadowZ, tgt.shadowZ);
+  cur.curl = lb(cur.curl, tgt.curl);
+  cur.run = lb(cur.run, tgt.run);
 
   cur.lHipX = ll(cur.lHipX, tgt.lHipX);
   cur.lHipZ = ll(cur.lHipZ, tgt.lHipZ);
@@ -177,12 +217,24 @@ function lerpPose(cur: TargetRigPose, tgt: TargetRigPose, alphaBody: number, alp
 }
 
 const _aimLocal = new THREE.Vector3();
-const _aimHand = new THREE.Vector3();
+const _aimPole = new THREE.Vector3();
+const _aimUp = new THREE.Vector3();
+const _aimX = new THREE.Vector3();
+const _aimY = new THREE.Vector3();
+const _aimZ = new THREE.Vector3();
+const _aimM = new THREE.Matrix4();
 const _aimQ = new THREE.Quaternion();
+
+/** 肩から見て、グラブの腕が無理なく届く向き（正面から外へ・内へ）(rad) */
+const AIM_OUT_RAD = 1.5;
+const AIM_IN_RAD = 0.85;
+/** 腕で足りないときに、上体をひねる上限 (rad) */
+const AIM_TWIST_RAD = 0.75;
 
 /**
  * グラブの手を target（ワールド座標）へ伸ばす。applyFielderRigMotion の後に呼ぶ。
  * 届かない距離なら、その方向へ腕を伸ばし切る。w は効き具合 0〜1。
+ * 横や後ろの球へは、まず上体をひねり、腕は肩の動く範囲までにする。ひじは必ず下か外へ張り、逆には曲がらない。
  */
 export function aimGloveAt(bones: FielderRigBones, target: THREE.Vector3, w: number): void {
   const { lShoulderBone, lElbowBone } = bones;
@@ -190,13 +242,39 @@ export function aimGloveAt(bones: FielderRigBones, target: THREE.Vector3, w: num
   if (w <= 0.001 || !torso) return;
   const upper = Math.max(0.1, Math.abs(lElbowBone.position.y));
   const fore = upper * 0.92 + 0.07; // 前腕＋グラブの捕球面まで
+  const side = Math.sign(lShoulderBone.position.x) || -1;
   torso.updateWorldMatrix(true, false);
   torso.worldToLocal(_aimLocal.copy(target)).sub(lShoulderBone.position);
+  // 外向きを正にした、水平の角度。真上や真下に近い球では向きの意味が薄いので、動く範囲を広げる
+  const flat = Math.hypot(_aimLocal.x, _aimLocal.z);
+  const len = Math.max(0.01, _aimLocal.length());
+  const level = clampVal((flat / len - 0.12) / 0.3, 0, 1);
+  const outMax = AIM_OUT_RAD + (Math.PI - AIM_OUT_RAD) * (1 - level);
+  const inMax = AIM_IN_RAD + (Math.PI - AIM_IN_RAD) * (1 - level);
+  let want = Math.atan2(_aimLocal.x * side, _aimLocal.z);
+  // 真後ろの球は、グラブの側から取りにいく
+  if (level > 0.5 && want < -2.4) want += Math.PI * 2;
+  const over = want > outMax ? want - outMax : want < -inMax ? want + inMax : 0;
+  const twist = clampVal(over, -AIM_TWIST_RAD, AIM_TWIST_RAD);
+  if (twist !== 0) torso.rotateY(twist * side * w);
+  const yaw = clampVal(want - twist, -inMax, outMax);
+  _aimLocal.set(Math.sin(yaw) * side * flat, _aimLocal.y, Math.cos(yaw) * flat);
+
   const reach = clampVal(_aimLocal.length(), Math.abs(upper - fore) + 0.12, (upper + fore) * 0.985);
   _aimLocal.normalize();
   const bend = Math.PI - Math.acos(clampVal((upper * upper + fore * fore - reach * reach) / (2 * upper * fore), -1, 1));
-  _aimHand.set(0, -upper - fore * Math.cos(bend), fore * Math.sin(bend)).normalize();
-  _aimQ.setFromUnitVectors(_aimHand, _aimLocal);
+  // ひじの出る向き：下と外。腕を上げるほど外、下ろすほど後ろへ
+  _aimPole.set(side * (0.45 + 0.35 * _aimLocal.y), -1.0 + 0.6 * Math.abs(_aimLocal.y), -0.25 - 0.6 * Math.max(0, -_aimLocal.y));
+  _aimPole.addScaledVector(_aimLocal, -_aimPole.dot(_aimLocal)).normalize();
+  // 肩→ひじ
+  const along = (upper * upper + reach * reach - fore * fore) / (2 * reach);
+  const off = Math.sqrt(Math.max(0, upper * upper - along * along));
+  _aimUp.copy(_aimLocal).multiplyScalar(along).addScaledVector(_aimPole, off).normalize();
+  // 上腕の骨は -Y へ伸び、ひじは前腕を +Z 側へ折る
+  _aimY.copy(_aimUp).negate();
+  _aimZ.copy(_aimPole).negate().addScaledVector(_aimUp, _aimPole.dot(_aimUp)).normalize();
+  _aimX.crossVectors(_aimY, _aimZ);
+  _aimQ.setFromRotationMatrix(_aimM.makeBasis(_aimX, _aimY, _aimZ));
   lShoulderBone.quaternion.slerp(_aimQ, w);
   lElbowBone.rotation.x += (-bend - lElbowBone.rotation.x) * w;
 }
@@ -209,7 +287,7 @@ type ThrowPose = Pick<
 >;
 
 /** 送球動作でボールが手を離れる進み具合 */
-const THROW_RELEASE_P = 0.55;
+export const THROW_RELEASE_P = 0.55;
 
 /**
  * 送球の要点となる姿勢（r = 投げる手、l = グラブの手）。
@@ -275,14 +353,35 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     shadowMesh,
   } = bones;
 
+  const mode = params.mode;
+
+  // 実際に動いた距離と向きから、足の運びを決める
+  const lens = bones.legLens;
+  let foot = footworkMap.get(rigRoot);
+  if (!foot && lens) {
+    foot = new Footwork({ legM: lens.thigh + lens.shin, ankleM: lens.sole });
+    footworkMap.set(rigRoot, foot);
+  }
+  if (foot && rigRoot.parent) {
+    rigRoot.parent.updateWorldMatrix(true, false);
+    const mirror = Math.sign(rigRoot.parent.matrixWorld.determinant()) * Math.sign(rigRoot.scale.x);
+    const dtFoot = params.dtSec !== undefined && params.dtSec < 0.25 ? params.dtSec : 0;
+    foot.update(rigRoot.parent, dtFoot, mirror, mode === 'SPRINT' ? params.speedMps : 0, params.stepLenM);
+  }
+  const jumpP = params.actionP ?? 0.5;
+  const airborne = mode === 'DIVE' || (mode === 'JUMP_CATCH' && jumpP > 0.15 && jumpP < 0.85);
+  const stepW = foot && !airborne ? foot.weight : 0;
+  const step = foot && stepW > 0 ? foot.pose() : null;
+
   rigRoot.scale.set(1, 1, 1);
   rigRoot.rotation.set(0, 0, 0);
   if (handBallMesh) {
     handBallMesh.visible = Boolean(params.hasBall);
   }
 
-  const mode = params.mode;
-  const phase = params.cycleRad ?? 0;
+  // 走る・横や後ろへ動くときの上半身は、足に合わせて振る（グラブ側の足は x が負）
+  const stepping = mode === 'SPRINT' || mode === 'SHUFFLE' || mode === 'BACKPEDAL';
+  const phase = stepping && step ? step.swing + Math.PI : params.cycleRad ?? 0;
 
   const tgt: TargetRigPose = {
     px: 0, py: 0.82, pz: 0,
@@ -293,14 +392,17 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     rHipX: 0, rHipZ: 0.10, rKneeX: 0.3, rAnkX: -0.1,
     lShX: -0.3, lShY: 0, lShZ: -0.12, lElX: -0.4,
     rShX: -0.3, rShY: 0, rShZ: 0.12, rElX: -0.4,
-    shadowZ: 0,
+    shadowZ: 0, curl: 0, run: 0,
   };
+  let swing: RunSwing | null = null;
 
   if (mode === 'SPRINT') {
     const speed = params.speedMps ?? 6.5;
     const vNorm = clampVal(speed / 8.2, 0.12, 1.15);
     const stride = clampVal(0.16 + 0.86 * vNorm, 0.16, 1.06);
-    const lean = 0.06 + 0.24 * Math.min(1.0, vNorm);
+    // 速いほど、また走り出しで加速しているほど前へ倒れ、止まるときは起き上がる
+    const drive = Math.min(1.0, vNorm);
+    const lean = 0.25 + 0.32 * drive + clampVal((rigSmoothMap.get(bones)?.accel ?? 0) * 0.05, -0.16, 0.24);
 
     const sL = Math.sin(phase);
     const bounce = Math.cos(phase * 2.0 - 0.35) * 0.026 * stride;
@@ -308,14 +410,12 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     tgt.px = 0;
     tgt.py = 0.895 - 0.02 * stride + bounce;
     tgt.pz = 0;
-    tgt.prx = lean * 0.36;
-    tgt.pry = -sL * 0.11 * stride;
-    tgt.prz = sL * 0.025 * stride;
+    tgt.prx = lean * 0.40;
 
-    tgt.srx = lean * 0.68;
-    tgt.sry = sL * 0.17 * stride;
-    tgt.hrx = -lean * 0.82;
-    tgt.hry = -sL * 0.07 * stride;
+    tgt.srx = lean * 0.60;
+    tgt.curl = 0.6 + 0.4 * drive;
+    // 顔は、丸めた背中と前へ出た首の分だけ起こして、行く先を見る
+    tgt.hrx = 0.06 - lean - NECK_CURL_RAD * tgt.curl;
 
     const calcRunLeg = (phi: number, sideSign: number) => {
       const sinP = Math.sin(phi);
@@ -339,14 +439,26 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     tgt.lHipX = legL.hipX; tgt.lHipZ = legL.hipZ; tgt.lKneeX = legL.kneeX; tgt.lAnkX = legL.ankleX;
     tgt.rHipX = legR.hipX; tgt.rHipZ = legR.hipZ; tgt.rKneeX = legR.kneeX; tgt.rAnkX = legR.ankleX;
 
-    const armAmp = 0.25 + 0.75 * stride;
-    tgt.rShX = -0.10 - 0.64 * sL * armAmp;
-    tgt.rShZ = 0.10;
-    tgt.rElX = -1.18 - 0.26 * Math.max(0, sL) * armAmp;
-
-    tgt.lShX = -0.12 + 0.58 * sL * armAmp;
-    tgt.lShZ = -0.12;
-    tgt.lElX = -1.12 - 0.24 * Math.max(0, -sL) * armAmp;
+    // 腕：ひじを直角より少し深く曲げ、肩から前後に振る。後ろではひじが背中の後ろへ抜け、前では手があごの高さへ来る。後ろへ引くほどひじが開き、手は体の外へ抜ける
+    const armAmp = 0.5 + 0.5 * drive;
+    const hang = 0.2 - lean;
+    tgt.rShX = hang; tgt.rShY = -0.18; tgt.rShZ = 0.18; tgt.rElX = -1.42;
+    tgt.lShX = hang; tgt.lShY = 0.18; tgt.lShZ = -0.16; tgt.lElX = -1.32;
+    tgt.run = 1;
+    // 腰は前へ出る足について回り、肩はその逆へ回る。着いた足の側の腰が上がり、踏み切りで腰が反る
+    const cL = Math.cos(phase);
+    const amp = 0.45 + 0.55 * drive;
+    const hipTurn = 0.26 * amp * sL;
+    const hipRoll = 0.085 * amp * cL;
+    const hipTilt = -0.07 * amp * Math.cos(phase * 2);
+    swing = {
+      pry: hipTurn, prz: hipRoll, prx: hipTilt,
+      sry: -hipTurn - 0.24 * amp * sL, srz: -hipRoll * 1.25, srx: -hipTilt * 0.8,
+      hry: 0.24 * amp * sL,
+      rShX: -1.0 * armAmp * sL, rShY: -0.14 * sL, rShZ: -0.12 * sL, rElX: (-0.5 * sL - 0.12 * cL) * armAmp,
+      // グラブは重いので、前は胸の高さまで
+      lShX: (sL < 0 ? 0.66 : 0.95) * armAmp * sL, lShY: -0.14 * sL, lShZ: -0.1 * sL, lElX: (0.38 * sL + 0.12 * cL) * armAmp,
+    };
     tgt.shadowZ = 0.02;
   } else if (mode === 'CATCH_GROUND') {
     // 腰を落とし、両手を体の前の地面近くへ下ろす
@@ -370,20 +482,24 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     tgt.lHipX = -0.30; tgt.lHipZ = -0.10; tgt.lKneeX = 0.50; tgt.lAnkX = -0.20;
     tgt.rHipX = -0.18; tgt.rHipZ = 0.10; tgt.rKneeX = 0.38; tgt.rAnkX = -0.18;
 
-    tgt.lShX = -1.68; tgt.lShY = 0.10; tgt.lShZ = -0.12; tgt.lElX = -0.48;
-    tgt.rShX = -1.36; tgt.rShY = -0.15; tgt.rShZ = 0.14; tgt.rElX = -0.68;
+    // 低い球では、両手とも胸から腰の高さへ下ろす（actionP は低さ 0〜1）
+    const low = clampVal(params.actionP ?? 0, 0, 1);
+    tgt.srx += 0.22 * low;
+    tgt.lShX = -1.68 + 0.85 * low; tgt.lShY = 0.10; tgt.lShZ = -0.12; tgt.lElX = -0.48 - 0.1 * low;
+    tgt.rShX = -1.36 + 0.75 * low; tgt.rShY = -0.15; tgt.rShZ = 0.14; tgt.rElX = -0.68 - 0.2 * low;
     tgt.shadowZ = 0;
   } else if (mode === 'STRETCH_1B') {
-    tgt.px = 0; tgt.py = 0.74; tgt.pz = 0.18;
-    tgt.prx = 0.18; tgt.pry = -0.16;
-    tgt.srx = 0.34; tgt.sry = -0.18;
-    tgt.hrx = -0.38; tgt.hry = 0.22;
+    // 投げる手側の足で塁を踏み、グラブ側の足を送球のほうへ大きく踏み出して、体ごと腕を伸ばす
+    tgt.px = 0; tgt.py = 0.62; tgt.pz = 0;
+    tgt.prx = 0.18; tgt.pry = -0.12;
+    tgt.srx = 0.5; tgt.sry = -0.22;
+    tgt.hrx = -0.56; tgt.hry = 0.26;
 
-    tgt.lHipX = -0.90; tgt.lHipZ = -0.08; tgt.lKneeX = 0.60; tgt.lAnkX = -0.18;
-    tgt.rHipX = 0.44; tgt.rHipZ = 0.10; tgt.rKneeX = 0.32; tgt.rAnkX = 0.15;
+    tgt.lHipX = -1.27; tgt.lHipZ = -0.08; tgt.lKneeX = 0.36; tgt.lAnkX = 0.66;
+    tgt.rHipX = 0.62; tgt.rHipZ = 0.1; tgt.rKneeX = 0.2; tgt.rAnkX = -0.25;
 
-    tgt.lShX = -1.40; tgt.lShY = 0.08; tgt.lShZ = -0.06; tgt.lElX = -0.16;
-    tgt.rShX = 0.30; tgt.rShY = 0; tgt.rShZ = 0.24; tgt.rElX = -0.60;
+    tgt.lShX = -1.95; tgt.lShY = 0.08; tgt.lShZ = -0.06; tgt.lElX = -0.08;
+    tgt.rShX = 0.55; tgt.rShY = 0; tgt.rShZ = 0.42; tgt.rElX = -0.5;
     tgt.shadowZ = 0.16;
   } else if (mode === 'THROW') {
     // 握り替え → 肩を閉じて踏み出す → 肘を上げて割れを作る → 頭の横で放す → 振り切る
@@ -447,7 +563,7 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     const sw = Math.sin(phase);
     const hop = Math.abs(Math.cos(phase)) * 0.035;
     tgt.px = sw * 0.03; tgt.py = 0.79 + hop;
-    tgt.prx = 0.12; tgt.srx = 0.26; tgt.hrx = -0.3;
+    tgt.prx = 0.16; tgt.srx = 0.32; tgt.curl = 0.7; tgt.hrx = -0.62;
     const open = 0.30 + 0.20 * sw;
     tgt.lHipX = -0.46; tgt.lHipZ = -open; tgt.lKneeX = 0.78; tgt.lAnkX = -0.3;
     tgt.rHipX = -0.46; tgt.rHipZ = open; tgt.rKneeX = 0.78; tgt.rAnkX = -0.3;
@@ -490,6 +606,50 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     tgt.rHipX = -0.42; tgt.rHipZ = 0.14; tgt.rKneeX = 0.42; tgt.rAnkX = -0.24;
     tgt.lShX = -0.62; tgt.lShZ = -0.14; tgt.lElX = -0.22;
     tgt.rShX = -0.62; tgt.rShZ = 0.14; tgt.rElX = -0.22;
+  } else if (mode === 'JOY') {
+    // 両腕を突き上げて喜ぶ。actionP は跳ぶ前のしゃがみ具合
+    const e = clampVal(params.actionP ?? 0, 0, 1);
+    tgt.py = 0.85 - 0.1 * e;
+    tgt.prx = 0.04 + 0.12 * e; tgt.srx = -0.04 + 0.12 * e; tgt.hrx = -0.2;
+    tgt.lHipX = -0.12 - 0.5 * e; tgt.lHipZ = -0.12; tgt.lKneeX = 0.26 + 0.85 * e; tgt.lAnkX = -0.12 - 0.3 * e;
+    tgt.rHipX = -0.04 - 0.58 * e; tgt.rHipZ = 0.12; tgt.rKneeX = 0.3 + 0.8 * e; tgt.rAnkX = -0.12 - 0.3 * e;
+    tgt.lShX = -2.75 + 0.35 * e; tgt.lShY = 0; tgt.lShZ = -0.28; tgt.lElX = -0.3 - 0.35 * e;
+    tgt.rShX = -2.7 + 0.35 * e; tgt.rShY = 0; tgt.rShZ = 0.3; tgt.rElX = -0.35 - 0.35 * e;
+  } else if (mode === 'FIST_SMALL') {
+    // 腰の横で拳を握り、短く引く
+    const sec = params.actionP ?? 0;
+    const up = clampVal(sec / 0.3, 0, 1);
+    const pump = Math.exp(-(((sec - 0.5) / 0.13) ** 2));
+    tgt.py = 0.9 - 0.025 * pump;
+    tgt.prx = 0.03; tgt.srx = 0.05 + 0.1 * pump; tgt.sry = 0.1 * up; tgt.hrx = 0.05 + 0.16 * pump;
+    tgt.lHipX = -0.14; tgt.lHipZ = -0.1; tgt.lKneeX = 0.24; tgt.lAnkX = -0.11;
+    tgt.rHipX = -0.1; tgt.rHipZ = 0.1; tgt.rKneeX = 0.22; tgt.rAnkX = -0.12;
+    tgt.lShX = -0.2; tgt.lShZ = -0.14; tgt.lElX = -0.5;
+    tgt.rShX = -0.1 - 0.42 * up + 0.55 * pump; tgt.rShZ = 0.16; tgt.rElX = -0.4 - 1.25 * up - 0.2 * pump;
+  } else if (mode === 'FIST_BIG') {
+    // 沈んでためる → 拳を突き上げる → 叫びながら腰の横へ強く引く。もう一度、小さく引く
+    const sec = params.actionP ?? 0;
+    const ease = (from: number, len: number) => { const u = clampVal((sec - from) / len, 0, 1); return u * u * (3 - 2 * u); };
+    const coil = ease(0, 0.22) * (1 - ease(0.24, 0.16));
+    const up = ease(0.24, 0.18) * (1 - ease(0.66, 0.16));
+    const pull = ease(0.66, 0.16);
+    const again = Math.exp(-(((sec - 1.4) / 0.14) ** 2));
+    const crouch = Math.max(coil, pull * (1 - 0.45 * ease(1.05, 0.25)) + 0.35 * again);
+    tgt.py = 0.89 - 0.15 * crouch;
+    tgt.prx = 0.1 * crouch; tgt.srx = 0.42 * crouch - 0.16 * up; tgt.sry = -0.25 * coil + 0.3 * pull; tgt.hrx = 0.12 * coil - 0.34 * up - 0.3 * pull + 0.1 * again;
+    tgt.lHipX = -0.24 - 0.42 * crouch; tgt.lHipZ = -0.24; tgt.lKneeX = 0.34 + 0.66 * crouch; tgt.lAnkX = -0.12 - 0.26 * crouch;
+    tgt.rHipX = -0.1 - 0.42 * crouch; tgt.rHipZ = 0.24; tgt.rKneeX = 0.3 + 0.66 * crouch; tgt.rAnkX = -0.2 - 0.22 * crouch;
+    tgt.lShX = -0.35 - 0.3 * up - 0.45 * pull; tgt.lShZ = -0.36; tgt.lElX = -0.75 - 0.75 * pull;
+    tgt.rShX = 0.3 * coil - 2.6 * up - 0.42 * pull + 0.4 * again; tgt.rShZ = 0.24; tgt.rElX = -0.6 - 0.25 * up - 1.4 * pull - 0.2 * again;
+  } else if (mode === 'BOW') {
+    // 脚はまっすぐのまま、腰から折る。手は体の横に添える
+    const e = clampVal(params.actionP ?? 0, 0, 1);
+    tgt.pz = -0.1 * e;
+    tgt.prx = 0.42 * e; tgt.srx = 0.02 + 0.5 * e; tgt.hrx = -0.02 + 0.18 * e;
+    tgt.lHipX = -0.42 * e - 0.02; tgt.lHipZ = -0.04; tgt.lKneeX = 0.05; tgt.lAnkX = -0.03;
+    tgt.rHipX = -0.42 * e - 0.02; tgt.rHipZ = 0.04; tgt.rKneeX = 0.05; tgt.rAnkX = -0.03;
+    tgt.lShX = -0.02 - 0.5 * e; tgt.lShZ = -0.1; tgt.lElX = -0.12;
+    tgt.rShX = -0.02 - 0.5 * e; tgt.rShZ = 0.1; tgt.rElX = -0.12;
   } else {
     const swayY = Math.sin(phase) * 0.009;
     const swayX = Math.sin(phase * 0.5) * 0.015;
@@ -506,6 +666,7 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
     tgt.shadowZ = 0;
   }
 
+  if (params.nod) tgt.hrx += params.nod;
   if (params.headYaw) tgt.hry += clampVal(params.headYaw, -1.2, 1.2);
 
   let outPose = tgt;
@@ -513,27 +674,36 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
   if (typeof dt === 'number' && dt > 0 && dt < 0.25) {
     const prev = rigSmoothMap.get(bones);
     if (!prev) {
-      rigSmoothMap.set(bones, { pose: { ...tgt }, lastMode: mode });
+      rigSmoothMap.set(bones, { pose: { ...tgt }, lastMode: mode, speed: params.speedMps ?? 0, accel: 0, swing: swing ?? {} });
     } else {
       const sameSprint = mode === 'SPRINT' && prev.lastMode === 'SPRINT';
       // 進み具合で動く動作（送球・飛びつき等）は遅れると形にならないので、追従を速くする
-      const scripted = mode === 'THROW' || mode === 'DIVE' || mode === 'JUMP_CATCH' || mode === 'TAG';
+      const scripted = mode === 'THROW' || mode === 'DIVE' || mode === 'JUMP_CATCH' || mode === 'TAG' || mode === 'FIST_BIG' || mode === 'FIST_SMALL';
       const lowering = mode === 'CATCH_GROUND';
-      const stepping = mode === 'SHUFFLE' || mode === 'BACKPEDAL';
       const alphaBody = 1 - Math.exp(-dt * (sameSprint ? 13.0 : scripted ? 20.0 : 10.5));
-      const alphaLimbs = 1 - Math.exp(-dt * (sameSprint || stepping ? 26.0 : scripted ? 24.0 : lowering ? 15.0 : 11.5));
+      const alphaLimbs = 1 - Math.exp(-dt * (stepping && (sameSprint || mode !== 'SPRINT') ? 26.0 : scripted ? 24.0 : lowering ? 15.0 : 11.5));
       lerpPose(prev.pose, tgt, alphaBody, alphaLimbs);
       prev.lastMode = mode;
+      const now = mode === 'SPRINT' ? params.speedMps ?? 0 : 0;
+      prev.accel += (clampVal((now - prev.speed) / dt, -8, 8) - prev.accel) * (1 - Math.exp(-dt * 9));
+      prev.speed = now;
+      if (swing) prev.swing = swing;
       outPose = prev.pose;
     }
   } else {
-    rigSmoothMap.set(bones, { pose: { ...tgt }, lastMode: mode });
+    rigSmoothMap.set(bones, { pose: { ...tgt }, lastMode: mode, speed: params.speedMps ?? 0, accel: 0, swing: swing ?? {} });
+  }
+
+  const swinging = rigSmoothMap.get(bones)?.swing;
+  if (swinging && outPose.run > 0.002) {
+    outPose = { ...outPose };
+    for (const k of Object.keys(swinging) as Array<keyof TargetRigPose>) outPose[k] += swinging[k]! * outPose.run;
   }
 
   let pelvisY = outPose.py;
-  if (bones.legLens && mode !== 'DIVE') {
+  if (lens && mode !== 'DIVE') {
     // 足の裏の高さから腰の高さを決める（浮き・めり込みを防ぐ）
-    const { hipDrop, thigh, shin, sole } = bones.legLens;
+    const { hipDrop, thigh, shin, sole } = lens;
     const legDown = (hipX: number, hipZ: number, kneeX: number) =>
       hipDrop * Math.cos(outPose.prx) +
       (thigh * Math.cos(outPose.prx + hipX) + shin * Math.cos(outPose.prx + hipX + kneeX)) * Math.cos(hipZ) + sole;
@@ -549,18 +719,46 @@ export function applyFielderRigMotion(bones: FielderRigBones, params: FielderMot
       pelvisY = standing;
     }
   }
+  if (step && lens) {
+    const low = Math.min(outPose.py, step.hipY + lens.hipDrop);
+    pelvisY += (low - pelvisY) * stepW;
+  }
   pelvisBone.position.set(outPose.px, pelvisY, outPose.pz);
   pelvisBone.rotation.set(outPose.prx, outPose.pry, outPose.prz);
   spineBone.rotation.set(outPose.srx, outPose.sry, outPose.srz);
   headBone.rotation.set(outPose.hrx, outPose.hry, outPose.hrz);
+  // 曲がりながら走るときは、着いた足を残して体ごと内側へ倒れる。顔は水平に近く保つ
+  const bank = (foot?.bank ?? 0) * outPose.run * stepW;
+  _bankQ.setFromAxisAngle(_forward, -bank);
+  if (Math.abs(bank) > 0.002) {
+    pelvisBone.position.applyAxisAngle(_forward, -bank);
+    pelvisBone.quaternion.premultiply(_bankQ);
+    headBone.rotation.z += bank * 0.6;
+  }
+  bones.curlBack?.(outPose.curl);
 
-  lHipBone.rotation.set(outPose.lHipX, 0, outPose.lHipZ);
-  lKneeBone.rotation.set(outPose.lKneeX, 0, 0);
-  lAnkleBone.rotation.set(outPose.lAnkX, 0, 0);
-
-  rHipBone.rotation.set(outPose.rHipX, 0, outPose.rHipZ);
-  rKneeBone.rotation.set(outPose.rKneeX, 0, 0);
-  rAnkleBone.rotation.set(outPose.rAnkX, 0, 0);
+  _pelvisInv.copy(pelvisBone.quaternion).invert();
+  const setLeg = (
+    hip: THREE.Group, knee: THREE.Group, ankle: THREE.Group,
+    hipX: number, hipZ: number, kneeX: number, ankX: number, target: FootTarget | undefined,
+  ) => {
+    hip.rotation.set(hipX, 0, hipZ);
+    if (target && lens) {
+      _hipAt.copy(hip.position).applyQuaternion(pelvisBone.quaternion).add(pelvisBone.position);
+      _hipAt.set(target.x - _hipAt.x, target.y - _hipAt.y, target.z - _hipAt.z).applyQuaternion(_legInv.copy(_bankQ).invert());
+      const ik = solveHipKnee(_hipAt.x, _hipAt.y, _hipAt.z, lens.thigh, lens.shin);
+      const flat = target.pitch - (ik.hipX + ik.knee);
+      // 腰が回っても、ひざは進む向きを向いたままにする
+      _legQ.setFromEuler(_legE.set(ik.hipX, 0, ik.hipZ)).premultiply(_bankQ).premultiply(_pelvisInv);
+      hip.quaternion.slerp(_legQ, stepW);
+      kneeX += (ik.knee - kneeX) * stepW;
+      ankX += (flat - ankX) * stepW;
+    }
+    knee.rotation.set(kneeX, 0, 0);
+    ankle.rotation.set(ankX, 0, 0);
+  };
+  setLeg(lHipBone, lKneeBone, lAnkleBone, outPose.lHipX, outPose.lHipZ, outPose.lKneeX, outPose.lAnkX, step?.neg);
+  setLeg(rHipBone, rKneeBone, rAnkleBone, outPose.rHipX, outPose.rHipZ, outPose.rKneeX, outPose.rAnkX, step?.pos);
 
   lShoulderBone.rotation.set(outPose.lShX, outPose.lShY, outPose.lShZ);
   lElbowBone.rotation.set(outPose.lElX, 0, 0);
@@ -592,7 +790,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   let curPantsColor = initialOpts.pantsColor ?? 0xf8fafc;
   let curUndershirtColor = initialOpts.undershirtColor ?? curCapColor;
   let curAccentColor = initialOpts.accentColor ?? curCapColor;
-  let curPattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE' =
+  let curVisorColor = initialOpts.visorColor;
+  let curSocksColor = initialOpts.socksColor;
+  let curSocksLine = initialOpts.socksLine;
+  let curPattern: UniformPattern =
     initialOpts.uniformPattern ?? 'ACCENT_LINE';
 
   const capHex = numToHex(curCapColor);
@@ -601,21 +802,21 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  const headTex = createAnimeHeadTexture();
   const capSeamTex = createCapSeamTexture();
-  let sleeveTex = createSleeveTexture(shirtHex, lineHex, curPattern);
-  let pantsTex = createPantsTexture(pantsHex, lineHex, curPattern);
-  let socksTex = createSocksTexture(underHex);
-  const roleTorsoTextures: THREE.CanvasTexture[] = [];
+  const sleeveTexSlot = new TextureSlot();
+  let sleeveTex = sleeveTexSlot.use(createSleeveTexture, shirtHex, lineHex, curPattern);
+  const pantsTexSlot = new TextureSlot();
+  let pantsTex = pantsTexSlot.use(createPantsTexture, pantsHex, lineHex, curPattern);
+  const socksTexSlot = new TextureSlot();
+  let socksTex = socksTexSlot.use(createSocksTexture, numToHex(curSocksColor ?? curUndershirtColor), curSocksLine);
 
   const capMat = createAnimeCelMaterial({ color: capHex, map: capSeamTex });
-  const visorMat = createAnimeCelMaterial({ color: capHex });
+  const visorMat = createAnimeCelMaterial({ color: numToHex(curVisorColor ?? curCapColor) });
   const underMat = createAnimeCelMaterial({ color: underHex });
   const shirtPlainMat = createAnimeCelMaterial({ map: sleeveTex });
   const pantsMat = createAnimeCelMaterial({ map: pantsTex });
   const socksMat = createAnimeCelMaterial({ map: socksTex });
-  const headMat = createAnimeCelMaterial({ map: headTex, face: true });
-  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+  const heads: { head: PlayerHead; mats: THREE.ShaderMaterial[] }[] = [];
   const beltMat = createAnimeCelMaterial({ color: '#111827' });
   const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
   const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
@@ -628,7 +829,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     depthWrite: false,
   });
 
-  const roleTorsoMats: Array<{ role: string; mat: THREE.ShaderMaterial; jersey: number }> = [];
+  const roleTorsoMats: Array<{ role: string; mat: THREE.ShaderMaterial; jersey: number; slot: TextureSlot }> = [];
 
   // 共有ジオメトリ（全野手で1セットのみ生成し VRAM・初期化時間を最小化）
   const pelvisGeo = createCelTube([[-0.13, 0.092], [-0.09, 0.132], [0, 0.146], [0.09, 0.136]], 18, 8);
@@ -638,6 +839,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   beltGeo.scale(1.10, 1.0, 0.85);
 
   const torsoGeo = createCelTorsoGeometry(1, 22, 18);
+  const torsoCurl = new TorsoCurl(torsoGeo);
 
   const chestProtectorGeo = new THREE.BoxGeometry(0.28, 0.36, 0.06);
 
@@ -650,7 +852,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const crownGeo = createCelCrownGeometry(HEAD_R, 0.108, 22);
   const visorGeo = createCelVisorGeometry(HEAD_R, 0.074);
 
-  const shoulderCapGeo = new THREE.SphereGeometry(0.0615, 14, 12);
+  // 球の関節は、絵の向きを筒の袖・パンツに合わせて90度回す（横の線がつながる）
+  const shoulderCapGeo = new THREE.SphereGeometry(0.0615, 14, 12).rotateY(Math.PI / 2);
   const sleeveGeo = createCelTube([[-0.092, 0.066], [-0.03, 0.0635], [0.04, 0.0605], [0.08, 0.055]], 16, 6);
   const upperArmGeo = createCelTube([[-0.12, 0.043], [0.1, 0.05]], 14, 2);
   const elbowJointGeo = new THREE.SphereGeometry(0.040, 12, 10);
@@ -660,9 +863,9 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
 
   const gloveGeo = createCelGloveGeometry();
 
-  const hipJointGeo = new THREE.SphereGeometry(0.086, 14, 12);
+  const hipJointGeo = new THREE.SphereGeometry(0.086, 14, 12).rotateY(Math.PI / 2);
   const thighGeo = createCelTube([[-0.23, 0.070], [-0.1, 0.077], [0.08, 0.091], [0.23, 0.088]], 18, 8);
-  const kneeJointGeo = new THREE.SphereGeometry(0.0695, 14, 12);
+  const kneeJointGeo = new THREE.SphereGeometry(0.0695, 14, 12).rotateY(Math.PI / 2);
   const upperCalfGeo = createCelTube([[-0.1, 0.052], [-0.085, 0.066], [-0.045, 0.073], [0.04, 0.069], [0.1, 0.0685]], 18, 12);
   const sockGeo = createCelTube([[-0.135, 0.033], [-0.05, 0.039], [0.05, 0.051], [0.135, 0.05]], 16, 6);
   const shoeGeo = createCelShoeGeometry();
@@ -698,7 +901,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     shadowGeo,
   ];
 
-  function createFielder(role: string): AnimatedFielder3D {
+  function createFielder(role: string, jersey?: number, face?: PlayerFace): AnimatedFielder3D {
     const rootGroup = new THREE.Group();
     const rigRoot = new THREE.Group();
     // ボーン名の r/l は「送球する手／グラブの手」。リグは左投げの並びで組まれているので、
@@ -727,11 +930,20 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     spineBone.position.set(0, 0.09, 0);
     pelvisBone.add(spineBone);
 
-    const jerseyNum = ROLE_JERSEY_NUMBER[role] ?? 6;
-    const tTex = createJerseyTorsoTexture(shirtHex, lineHex, curPattern, jerseyNum, true);
-    roleTorsoTextures.push(tTex);
+    // 肌と顔は1人ずつ持つ（遠くに映る人数が多いので、絵は小さめ）
+    const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+    const head = new PlayerHead(skinMat, { scale: 1 });
+    head.set(face);
+    const headMat = createAnimeCelMaterial({ map: head.focus, face: true });
+    heads.push({ head, mats: [skinMat, headMat] });
+
+    const jerseyNum = jersey ?? ROLE_JERSEY_NUMBER[role] ?? 6;
+    // あとから作る選手（伝令など）も、いまのチームの服にする
+    const slot = new TextureSlot();
+    const tTex = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, jerseyNum, true);
     const tMat = createAnimeCelMaterial({ map: tTex });
-    roleTorsoMats.push({ role, mat: tMat, jersey: jerseyNum });
+    const torso = { role, mat: tMat, jersey: jerseyNum, slot };
+    roleTorsoMats.push(torso);
 
     const torsoMesh = createCelMesh(torsoGeo, tMat);
     torsoMesh.position.set(0, 0.225, 0);
@@ -766,7 +978,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     headBone.position.set(0, 0.08, 0);
     neckBone.add(headBone);
 
-    const headMesh = createCelMesh(headGeo, headMat);
+    const headMesh = createCelMesh(head.attach(headGeo.clone()), headMat);
     headMesh.position.set(0, 0.062, 0);
     headBone.add(headMesh);
 
@@ -874,6 +1086,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       kneeBone.add(sockMesh);
 
       const ankleBone = new THREE.Group();
+      ankleBone.name = 'foot';
       ankleBone.position.set(0, -0.43, 0);
       kneeBone.add(ankleBone);
 
@@ -906,6 +1119,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       lAnkleBone: lLeg.ankleBone,
       handBallMesh,
       shadowMesh,
+      curlBack: (k) => {
+        torsoCurl.apply(torsoMesh, k);
+        neckBone.rotation.x = NECK_CURL_RAD * k;
+      },
       legLens: { hipDrop: 0.04, thigh: 0.45, shin: 0.43, sole: 0.054 },
     };
 
@@ -920,6 +1137,11 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       },
       resetReady: () => {
         applyFielderRigMotion(bones, { mode: 'READY', cycleRad: 0, hasBall: false });
+      },
+      setFace: (f) => head.set(f),
+      setJersey: (no) => {
+        torso.jersey = no;
+        tMat.uniforms.uMap.value = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, no, true);
       },
       aimGlove: (target, w) => aimGloveAt(bones, target, w),
       getThrowHandWorldPosition: (out) => {
@@ -936,6 +1158,9 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     if (opts.undershirtColor !== undefined) curUndershirtColor = opts.undershirtColor;
     if (opts.accentColor !== undefined) curAccentColor = opts.accentColor;
     if (opts.uniformPattern !== undefined) curPattern = opts.uniformPattern;
+    if ('visorColor' in opts) curVisorColor = opts.visorColor;
+    if ('socksColor' in opts) curSocksColor = opts.socksColor;
+    if ('socksLine' in opts) curSocksLine = opts.socksLine;
 
     const nextCapHex = numToHex(curCapColor);
     const nextShirtHex = numToHex(curShirtColor);
@@ -944,46 +1169,43 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const nextLineHex = numToHex(curAccentColor);
 
     capMat.uniforms.uColor.value.set(nextCapHex);
-    visorMat.uniforms.uColor.value.set(nextCapHex);
+    visorMat.uniforms.uColor.value.set(numToHex(curVisorColor ?? curCapColor));
     protectorMat.uniforms.uColor.value.set(nextCapHex);
     underMat.uniforms.uColor.value.set(nextUnderHex);
-    sleeveTex.dispose();
-    sleeveTex = createSleeveTexture(nextShirtHex, nextLineHex, curPattern);
+    sleeveTex = sleeveTexSlot.use(createSleeveTexture, nextShirtHex, nextLineHex, curPattern);
     shirtPlainMat.uniforms.uMap.value = sleeveTex;
 
-    pantsTex.dispose();
-    socksTex.dispose();
-    pantsTex = createPantsTexture(nextPantsHex, nextLineHex, curPattern);
-    socksTex = createSocksTexture(nextUnderHex);
+    pantsTex = pantsTexSlot.use(createPantsTexture, nextPantsHex, nextLineHex, curPattern);
+    socksTex = socksTexSlot.use(createSocksTexture, numToHex(curSocksColor ?? curUndershirtColor), curSocksLine);
     pantsMat.uniforms.uMap.value = pantsTex;
     socksMat.uniforms.uMap.value = socksTex;
 
     for (const entry of roleTorsoMats) {
-      const oldTex = entry.mat.uniforms.uMap.value as THREE.Texture | null;
-      if (oldTex) oldTex.dispose();
-      const newTex = createJerseyTorsoTexture(nextShirtHex, nextLineHex, curPattern, entry.jersey, true);
-      roleTorsoTextures.push(newTex);
-      entry.mat.uniforms.uMap.value = newTex;
+      entry.mat.uniforms.uMap.value = entry.slot.use(createJerseyTorsoTexture, nextShirtHex, nextLineHex, curPattern, entry.jersey, true);
     }
   }
 
   function dispose() {
     for (const g of allGeos) g.dispose();
-    headTex.dispose();
+    torsoCurl.dispose();
+    for (const h of heads) {
+      h.head.dispose();
+      for (const m of h.mats) m.dispose();
+    }
     capSeamTex.dispose();
     sleeveTex.dispose();
     pantsTex.dispose();
     socksTex.dispose();
-    for (const t of roleTorsoTextures) t.dispose();
-    for (const entry of roleTorsoMats) entry.mat.dispose();
+    for (const entry of roleTorsoMats) {
+      entry.slot.dispose();
+      entry.mat.dispose();
+    }
     capMat.dispose();
     visorMat.dispose();
     underMat.dispose();
     shirtPlainMat.dispose();
     pantsMat.dispose();
     socksMat.dispose();
-    headMat.dispose();
-    skinMat.dispose();
     beltMat.dispose();
     gloveMat.dispose();
     cleatMat.dispose();

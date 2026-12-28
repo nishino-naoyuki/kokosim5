@@ -1,0 +1,158 @@
+import * as THREE from 'three';
+
+/** 式典（抽選会・開会式・背番号渡し）の、1つの場面の見せ方 */
+export interface Shot {
+  pos: [number, number, number];
+  look: [number, number, number];
+  fov: number;
+}
+
+/** 差し込む一枚絵（public/ceremony）。元の画像は ceremony_parts */
+export type ArtName = 'number_table' | 'draw_box' | 'trumpets' | 'number_sewing' | 'flag_hands' | 'cap_chest' | 'bench_out' | 'draw_seats';
+
+export interface Art {
+  name: ArtName;
+  /** 絵の見せる高さ（0＝上端、100＝下端）と大きさを、場面の間にゆっくり変える */
+  y: [number, number];
+  zoom: [number, number];
+}
+
+export interface Cut {
+  sec: number;
+  /** 一枚絵の場面。3Dは描かず、この絵を画面いっぱいに出す */
+  art?: Art;
+  /** 画面の下に出す言葉。話す人の名前を付けられる */
+  text?: string;
+  who?: string;
+  /** 大きな題字（場面の始まり） */
+  title?: string;
+  sub?: string;
+  /** 左下の名札（選手の紹介） */
+  plate?: { main: string; sub: string };
+  sound?: 'CHEER' | 'APPLAUSE' | 'CARD' | 'WHISTLE';
+  /** u は場面の中の進み（0〜1）、t は場面が始まってからの秒 */
+  cam: (u: number, t: number) => Shot;
+  enter?: () => void;
+  tick?: (t: number, dt: number, u: number) => void;
+}
+
+export interface CeremonyWorld {
+  scene: THREE.Scene;
+  cuts: Cut[];
+  exposure?: number;
+  dispose: () => void;
+}
+
+export const ease = (v: number): number => {
+  const c = Math.max(0, Math.min(1, v));
+  return c * c * (3 - 2 * c);
+};
+export const mix = (a: number, b: number, w: number): number => a + (b - a) * w;
+export const mix3 = (a: readonly number[], b: readonly number[], w: number): [number, number, number] => [mix(a[0], b[0], w), mix(a[1], b[1], w), mix(a[2], b[2], w)];
+/** 1つの構図から、もう1つの構図へゆっくり動く */
+export const glide = (a: Shot, b: Shot) => (u: number): Shot => ({ pos: mix3(a.pos, b.pos, ease(u)), look: mix3(a.look, b.look, ease(u)), fov: mix(a.fov, b.fov, ease(u)) });
+
+/** 一枚絵だけの場面 */
+export const artCut = (art: Art, cut: Omit<Cut, 'cam' | 'art'>): Cut => ({ ...cut, art, cam: () => ({ pos: [0, 2, 5], look: [0, 1, 0], fov: 40 }) });
+
+const FRAME_MS = 1000 / 40;
+
+/** 場面を順に見せる。押すと次の場面へ進む */
+export class CeremonyPlayer {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 1200);
+  private index = -1;
+  private t = 0;
+  private last = 0;
+  private raf = 0;
+  private over = false;
+  /** 確認用：時間を止める */
+  paused = false;
+
+  constructor(private readonly host: HTMLElement, private readonly world: CeremonyWorld, private readonly on: { cut: (c: Cut, index: number) => void; end: () => void }) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = world.exposure ?? 1.15;
+    this.renderer.domElement.className = 'film-canvas';
+    host.append(this.renderer.domElement);
+    this.show(0);
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  get cuts(): readonly Cut[] { return this.world.cuts; }
+
+  private show(i: number): void {
+    this.index = i;
+    this.t = 0;
+    const cut = this.world.cuts[i];
+    cut.enter?.();
+    cut.tick?.(0, 0, 0);
+    this.on.cut(cut, i);
+  }
+
+  next(): void {
+    if (this.over) return;
+    if (this.index + 1 < this.world.cuts.length) this.show(this.index + 1);
+    else {
+      this.over = true;
+      this.on.end();
+    }
+  }
+
+  /** 確認用：i 番目の場面の、t 秒の姿を出す */
+  seek(i: number, t: number): void {
+    for (let k = 0; k <= i; k++) this.show(k);
+    const cut = this.world.cuts[i];
+    for (let s = 0; s < t; s += 1 / 30) cut.tick?.(s, 1 / 30, s / cut.sec);
+    this.t = t;
+    this.paint();
+  }
+
+  private readonly loop = (now: number): void => {
+    if (this.over) return;
+    this.raf = requestAnimationFrame(this.loop);
+    if (this.last && now - this.last < FRAME_MS - 3) return;
+    const dt = this.last ? Math.min(0.06, (now - this.last) / 1000) : 0.016;
+    this.last = now;
+    if (!this.paused) {
+      this.t += dt;
+      if (this.t >= this.world.cuts[this.index].sec) {
+        this.next();
+        return;
+      }
+      const cut = this.world.cuts[this.index];
+      cut.tick?.(this.t, dt, this.t / cut.sec);
+    }
+    this.paint();
+  };
+
+  private paint(): void {
+    const [w, h] = [this.host.clientWidth || 960, this.host.clientHeight || 540];
+    const shown = this.host.getBoundingClientRect().width / w || 1;
+    const ratio = Math.min(window.devicePixelRatio, 1.75) * shown;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    if (size.x !== w || size.y !== h || this.renderer.getPixelRatio() !== ratio) {
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(w, h);
+    }
+    const cut = this.world.cuts[this.index];
+    if (cut.art) return;
+    const s = cut.cam(Math.min(1, this.t / cut.sec), this.t);
+    this.camera.aspect = w / h;
+    this.camera.fov = s.fov;
+    this.camera.position.set(...s.pos);
+    this.camera.lookAt(...s.look);
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.world.scene, this.camera);
+  }
+
+  dispose(): void {
+    this.over = true;
+    cancelAnimationFrame(this.raf);
+    this.world.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
+}

@@ -150,7 +150,7 @@ describe('Fatigue / Injury', () => {
 
   it('安全域では絶対にケガをしない', () => {
     const rng = new Rng('safe');
-    for (let i = 0; i < 5000; i++) expect(rollInjury(59, 'BATTING', rng)).toBeNull();
+    for (let i = 0; i < 5000; i++) expect(rollInjury(79, 'BATTING', rng)).toBeNull();
   });
 
   it('休養ではケガしない', () => {
@@ -158,25 +158,25 @@ describe('Fatigue / Injury', () => {
     for (let i = 0; i < 2000; i++) expect(rollInjury(100, 'REST', rng)).toBeNull();
   });
 
-  it('ケガ発生率: 危険域≈8%、限界≈25%（統計）', () => {
+  it('ケガ発生率: 危険域≈0.1%、限界≈0.4%（統計）', () => {
     const rng = new Rng('rate');
-    const N = 20000;
+    const N = 200000;
     let danger = 0;
     let limit = 0;
     for (let i = 0; i < N; i++) {
       if (rollInjury(85, 'BATTING', rng)) danger++;
       if (rollInjury(100, 'BATTING', rng)) limit++;
     }
-    expect(danger / N).toBeGreaterThan(0.07);
-    expect(danger / N).toBeLessThan(0.09);
-    expect(limit / N).toBeGreaterThan(0.23);
-    expect(limit / N).toBeLessThan(0.27);
+    expect(danger / N).toBeGreaterThan(0.0007);
+    expect(danger / N).toBeLessThan(0.0013);
+    expect(limit / N).toBeGreaterThan(0.0034);
+    expect(limit / N).toBeLessThan(0.0046);
   });
 
   it('ケガの重さの比率と離脱日数: 軽傷3〜5日 / 中等度10〜21日 / 重傷30〜60日', () => {
     const rng = new Rng('sev');
     const counts = { MINOR: 0, MODERATE: 0, SEVERE: 0 };
-    for (let i = 0; i < 30000; i++) {
+    for (let i = 0; i < 400000; i++) {
       const inj = rollInjury(100, 'BATTING', rng);
       if (!inj) continue;
       counts[inj.severity]++;
@@ -185,8 +185,8 @@ describe('Fatigue / Injury', () => {
       if (inj.severity === 'SEVERE') expect(inj.totalDays).toBeGreaterThanOrEqual(30), expect(inj.totalDays).toBeLessThanOrEqual(60);
     }
     const total = counts.MINOR + counts.MODERATE + counts.SEVERE;
-    expect(counts.MINOR / total).toBeGreaterThan(0.66);
-    expect(counts.MINOR / total).toBeLessThan(0.74);
+    expect(counts.MINOR / total).toBeGreaterThan(0.76);
+    expect(counts.MINOR / total).toBeLessThan(0.84);
     expect(counts.SEVERE / total).toBeLessThan(0.04);
   });
 
@@ -244,13 +244,30 @@ describe('processTrainingDay', () => {
 
   it('中等度以上のケガで safetyStop が立つ', () => {
     let stopped = false;
-    for (let i = 0; i < 200 && !stopped; i++) {
+    for (let i = 0; i < 8000 && !stopped; i++) {
       const p = makePlayer({ id: 'x', fatigue: 100 });
       const r = processTrainingDay([p], new Map([['x', 'BATTING']] as const), { isSunday: false }, new Rng(`s${i}`));
       stopped = r.safetyStop;
       if (r.safetyStop) expect(r.injuries[0].injury.severity).not.toBe('MINOR');
     }
     expect(stopped).toBe(true);
+  });
+
+  it('休ませずに練習を続けても、30人でケガは月に4件まで、日程が止まるのは月に1回まで', () => {
+    const menus = ['BATTING', 'INFIELD', 'OUTFIELD', 'PITCHING', 'PHYSICAL'] as const;
+    let hurt = 0;
+    let stops = 0;
+    const MONTHS = 24;
+    const roster = Array.from({ length: 30 }, (_, i) => makePlayer({ id: `m${i}` }));
+    const plan = new Map(roster.map((p, i) => [p.id, menus[i % menus.length]] as const));
+    for (let d = 0; d < MONTHS * 30; d++) {
+      const r = processTrainingDay(roster, plan, { isSunday: d % 7 === 6 }, new Rng(`month${d}`));
+      hurt += r.injuries.length;
+      if (r.safetyStop) stops++;
+    }
+    expect(hurt / MONTHS).toBeGreaterThan(0.3);
+    expect(hurt / MONTHS).toBeLessThan(4);
+    expect(stops / MONTHS).toBeLessThan(1);
   });
 
   it('キャプテン肌が同じ練習枠にいると他の部員の成長率が+10%', () => {

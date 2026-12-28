@@ -1,1252 +1,553 @@
-import { allSchools, ratingRank, schoolsOf } from '../../core/schools';
+import { isNameFlipped, toggleNameFlip } from '../../core/schoolNames';
+import { allSchools, findSchool, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
+import { POWER_LABELS, powerRank } from '../../core/schoolPower';
+import { activeMonsters, schoolYearOf, seasonOf, type Term } from '../../core/opponents';
+import { leagueTable } from '../../core/cupDraw';
+import { autumnDates, autumnRegion, hostOf, jinguDates, REGION_NAMES, REGIONS, springRegion, type Region } from '../../data/cupFormats';
+import { PREFECTURE_STADIUMS } from '../../render/stadium';
+import { drawDay, isCentury, isNational, isSeasonKind, ownSeasonCup, runCup, seasonNumber, seasonTitle, springHeld, type CupRun, type SeasonKind } from '../../game/season';
+import { cupNumber, currentCup, currentQualifier, homeArea, isDrawn, nationalKoshien, otherQualifier, summerAreas } from '../../game/qualifier';
+import { champion, type TournamentTeam } from '../../core/tournament';
+import { simulateTournament, tournamentRecords, type SimTournament } from '../../core/tournamentSim';
+import { individualRecords, teamRecords, type PlayedMatch, type RecordEntry } from '../../game/history';
+import { currentLineup } from '../../game/lineup';
 import { game } from '../../game/state';
-import { registerActions, requestRender, schoolFull, shell } from '../core';
+import { seasonStrength, strengthOf, type Strength } from '../../game/strength';
+import { bracketPageSvg, bracketPages, bracketTabs, pageOfTeam, roundName } from '../bracketView';
+import { calledText, type GameResult } from '../../core/matchSim';
+import { closeModal, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
 import { esc } from '../format';
+import { playedBox, simBoxRows } from '../simBox';
+import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
+import { avgText, batTable, eraText, inningsText, pitTable, type BoxPos } from '../statTable';
+import { uniformMini } from '../uniformSvg';
 
 type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'RANKING';
 let tab: RecTab = 'TOURNAMENT';
-let selectedMatchNo = 142;
-let rankScope: 'NATIONAL' | 'PREF' = 'NATIONAL';
+/** 戦績で選んでいる試合（古い順の番号）。-1 なら最新 */
+let selectedMatchNo = -1;
+/** 戦力ランキングの範囲。'NATIONAL' か都道府県名 */
+let rankScope = 'NATIONAL';
 
 // 過去大会トーナメント用状態
-let selectedTourId = 'FUKUOKA_SUMMER_2026';
-let selectedTourMatchId = 'FINAL';
-let showScorebookModal = false;
-
-interface TourMatchDetail {
-  id: string;
-  roundName: string;
-  date: string;
-  stadium: string;
-  weather: string;
-  attendance: string;
-  teamA: string;
-  teamB: string;
-  scoreA: number;
-  scoreB: number;
-  lineA: (number | string)[];
-  lineB: (number | string)[];
-  hitsA: number;
-  hitsB: number;
-  errA: number;
-  errB: number;
-  pitcherWin: string;
-  pitcherLose: string;
-  hr?: string;
-  keyStats: { player: string; pos: string; grade: number; stats: string }[];
-  comment: string;
-  scorebookRows?: { num: number; name: string; pos: string; ab: string[] }[];
-}
-
-interface TournamentData {
-  id: string;
-  name: string;
-  year: number;
-  region: string;
-  schoolsCount: number;
-  champion: string;
-  championSub: string;
-  runnerUp: string;
-  bracketType: 'FUKUOKA_12' | 'KOSHIEN_8';
-  matches: Record<string, TourMatchDetail>;
-}
-
-const TOURNAMENTS: Record<string, TournamentData> = {
-  FUKUOKA_SUMMER_2026: {
-    id: 'FUKUOKA_SUMMER_2026',
-    name: '第108回 全国高校野球選手権 福岡大会（2026年 夏）',
-    year: 2026,
-    region: '福岡県（全135校 / 決勝トーナメント12校）',
-    schoolsCount: 135,
-    champion: '青雲高校（福岡）',
-    championSub: '★ 3年ぶり4回目 甲子園出場決定！',
-    runnerUp: '福岡大大濠',
-    bracketType: 'FUKUOKA_12',
-    matches: {
-      FINAL: {
-        id: 'FINAL',
-        roundName: '決勝戦',
-        date: '2026/07/28',
-        stadium: '北九州市民球場',
-        weather: '晴れ・32℃',
-        attendance: '21,000人（満員御礼）',
-        teamA: '福岡大大濠',
-        teamB: '青雲',
-        scoreA: 2,
-        scoreB: 3,
-        lineA: [0, 0, 1, 0, 0, 1, 0, 0, 0],
-        lineB: [0, 0, 0, 0, 1, 0, 1, 0, '1x'],
-        hitsA: 6,
-        hitsB: 9,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '神崎 晴樹（3年） 9回 132球 被安打6 奪三振11 四死球2 自責点2',
-        pitcherLose: '馬原 孝浩（3年） 8回2/3 128球 被安打9 奪三振7 四死球3 自責点3',
-        hr: '逢坂 慶次 1号ソロ（7回裏・青雲）',
-        keyStats: [
-          { player: '神崎 晴樹', pos: '投', grade: 3, stats: '9回2失点11Kの熱投完投 ＆ 9回裏同点打の起点' },
-          { player: '逢坂 慶次', pos: '三', grade: 3, stats: '4打数2安打1本塁打1打点（7回裏に同点ソロ弾）' },
-          { player: '坂本 健吾', pos: '捕', grade: 2, stats: '9回裏2死満塁から右中間へ劇的サヨナラ適時打！' },
-        ],
-        comment:
-          '1点を追う9回裏2死満塁、坂本が放った打球は右中間を真っ二つに破る劇的サヨナラ打！3年ぶり4回目の全国選手権出場を掴み取った。神崎のエースとしての力投と、最後まで諦めなかった選手たちを誇りに思う。',
-        scorebookRows: [
-          { num: 1, name: '五十嵐 翔', pos: '遊', ab: ['四球', '三振', '左安', '三ゴ', '中安'] },
-          { num: 2, name: '早坂 隼人', pos: '二', ab: ['投犠', '右飛', '遊直', '一ゴ', '敬遠'] },
-          { num: 3, name: '成瀬 翔', pos: '中', ab: ['三振', '左飛', '四球', '左安', '投ゴ'] },
-          { num: 4, name: '神崎 晴樹', pos: '投', ab: ['中安', '三邪', '三振', '二直', '中安'] },
-          { num: 5, name: '逢坂 慶次', pos: '三', ab: ['二ゴ', '四球', '左本', '三振', '四球'] },
-          { num: 6, name: '坂本 健吾', pos: '捕', ab: ['三振', '中安', '遊ゴ', '三振', '右2x'] },
-          { num: 7, name: '神保 陸', pos: '右', ab: ['右飛', '三振', '右安', '遊ゴ', '—'] },
-          { num: 8, name: '橘 慎之介', pos: '一', ab: ['投ゴ', '左直', '三ゴ', '捕邪', '—'] },
-          { num: 9, name: '宮本 健太郎', pos: '左', ab: ['三振', '一ゴ', '中安', '三振', '—'] },
-        ],
-      },
-      SF1: {
-        id: 'SF1',
-        roundName: '準決勝 第1試合',
-        date: '2026/07/26',
-        stadium: '平和台球場',
-        weather: '晴れ・31℃',
-        attendance: '16,500人',
-        teamA: '九州国際大付',
-        teamB: '青雲',
-        scoreA: 3,
-        scoreB: 5,
-        lineA: [1, 0, 0, 2, 0, 0, 0, 0, 0],
-        lineB: [0, 1, 0, 0, 3, 0, 1, 0, 'X'],
-        hitsA: 7,
-        hitsB: 11,
-        errA: 0,
-        errB: 1,
-        pitcherWin: '神崎 晴樹（3年） 9回 124球 被安打7 奪三振9 自責点3',
-        pitcherLose: '楠本 豪（3年） 6回 102球 被安打8 奪三振6 自責点4',
-        hr: '神保 陸 1号2ラン（5回裏・青雲）',
-        keyStats: [
-          { player: '神保 陸', pos: '右', grade: 1, stats: '4打数3安打2打点 逆転2ラン本塁打' },
-          { player: '五十嵐 翔', pos: '遊', grade: 2, stats: '4打数2安打2得点 2盗塁' },
-        ],
-        comment:
-          '宿敵・九国大付との一騎打ち。1年生神保の起死回生2ランで5回裏に逆転。終盤は神崎が気迫の投球で反撃を断った。',
-      },
-      SF2: {
-        id: 'SF2',
-        roundName: '準決勝 第2試合',
-        date: '2026/07/26',
-        stadium: '平和台球場',
-        weather: '晴れ・33℃',
-        attendance: '15,000人',
-        teamA: '西日本短大付',
-        teamB: '福岡大大濠',
-        scoreA: 2,
-        scoreB: 4,
-        lineA: [0, 0, 1, 0, 1, 0, 0, 0, 0],
-        lineB: [2, 0, 0, 0, 0, 2, 0, 0, 'X'],
-        hitsA: 6,
-        hitsB: 8,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '馬原 孝浩（3年） 9回 115球 被安打6 奪三振8 自責点2',
-        pitcherLose: '西短エース 8回 120球 被安打8 奪三振7 自責点4',
-        keyStats: [{ player: '馬原 孝浩', pos: '投', grade: 3, stats: '9回2失点完投 投打でチームを牽引' }],
-        comment:
-          '福大大濠が初回に2点を先制、同点とされた6回に下位打線の連打で突き放し、西短大付の反撃を振り切った。',
-      },
-      QF1: {
-        id: 'QF1',
-        roundName: '準々決勝 第1試合',
-        date: '2026/07/23',
-        stadium: '小郡市野球場',
-        weather: '曇り・29℃',
-        attendance: '7,800人',
-        teamA: '福岡第一',
-        teamB: '青雲',
-        scoreA: 2,
-        scoreB: 7,
-        lineA: [0, 0, 1, 0, 0, 0, 1, 0, 0],
-        lineB: [2, 0, 0, 3, 0, 1, 0, 1, 'X'],
-        hitsA: 5,
-        hitsB: 13,
-        errA: 2,
-        errB: 0,
-        pitcherWin: '浅川 颯太（2年） 7回 95球 被安打4 奪三振6 自責点2',
-        pitcherLose: '福岡第一先発 5回 88球 被安打8 自責点5',
-        keyStats: [{ player: '成瀬 翔', pos: '中', grade: 2, stats: '5打数4安打3打点 2本の二塁打' }],
-        comment:
-          '序盤から打線が好調で13安打7得点。先発の2年生浅川が7回2失点と好投し快勝でベスト4進出を果たした。',
-      },
-      QF2: {
-        id: 'QF2',
-        roundName: '準々決勝 第2試合',
-        date: '2026/07/23',
-        stadium: '小郡市野球場',
-        weather: '曇り・29℃',
-        attendance: '6,200人',
-        teamA: '東福岡',
-        teamB: '九州国際大付',
-        scoreA: 4,
-        scoreB: 6,
-        lineA: [1, 0, 2, 0, 0, 1, 0, 0, 0],
-        lineB: [0, 0, 1, 2, 0, 0, 3, 0, 'X'],
-        hitsA: 8,
-        hitsB: 10,
-        errA: 1,
-        errB: 1,
-        pitcherWin: '九国大付リリーフ 4回 無失点',
-        pitcherLose: '東福岡先発 6回1/3 5失点',
-        keyStats: [{ player: '九国4番', pos: '一', grade: 3, stats: '7回裏逆転2点タイムリー' }],
-        comment: '九国大付が7回裏に長打攻勢で3点を奪い逆転。東福岡の粘りを振り切った。',
-      },
-      QF3: {
-        id: 'QF3',
-        roundName: '準々決勝 第3試合',
-        date: '2026/07/23',
-        stadium: '北九州市民球場',
-        weather: '晴れ・31℃',
-        attendance: '5,500人',
-        teamA: '自由ケ丘',
-        teamB: '西日本短大付',
-        scoreA: 1,
-        scoreB: 4,
-        lineA: [0, 0, 0, 1, 0, 0, 0, 0, 0],
-        lineB: [1, 0, 2, 0, 1, 0, 0, 0, 'X'],
-        hitsA: 4,
-        hitsB: 9,
-        errA: 0,
-        errB: 0,
-        pitcherWin: '西短エース 9回 4安打1失点完投',
-        pitcherLose: '自由ケ丘先発 6回 4失点',
-        keyStats: [{ player: '西短3番', pos: '遊', grade: 3, stats: '3打数2安打2打点' }],
-        comment: '西短のエースが安定した制球で自由ケ丘打線を4安打に抑え込み完投勝利。',
-      },
-      QF4: {
-        id: 'QF4',
-        roundName: '準々決勝 第4試合',
-        date: '2026/07/23',
-        stadium: '北九州市民球場',
-        weather: '晴れ・32℃',
-        attendance: '6,100人',
-        teamA: '真颯館',
-        teamB: '福岡大大濠',
-        scoreA: 3,
-        scoreB: 5,
-        lineA: [0, 0, 0, 2, 0, 1, 0, 0, 0],
-        lineB: [0, 2, 0, 0, 3, 0, 0, 0, 'X'],
-        hitsA: 7,
-        hitsB: 8,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '大濠先発 6回 3失点',
-        pitcherLose: '真颯館先発 5回 5失点',
-        keyStats: [{ player: '大濠5番', pos: '捕', grade: 2, stats: '5回裏勝ち越しタイムリー二塁打' }],
-        comment: '福大大濠が中盤5回に集中打で勝ち越し。真颯館の終盤の追い上げをリリーフが断った。',
-      },
-      R1_1: {
-        id: 'R1_1',
-        roundName: '1回戦',
-        date: '2026/07/20',
-        stadium: '春日公園野球場',
-        weather: '晴れ・30℃',
-        attendance: '3,200人',
-        teamA: '飯塚',
-        teamB: '福岡第一',
-        scoreA: 1,
-        scoreB: 5,
-        lineA: [0, 0, 0, 0, 1, 0, 0, 0, 0],
-        lineB: [1, 0, 2, 0, 0, 2, 0, 0, 'X'],
-        hitsA: 5,
-        hitsB: 9,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '福岡第一先発 9回 1失点完投',
-        pitcherLose: '飯塚先発 5回 3失点',
-        keyStats: [{ player: '福岡第一1番', pos: '中', grade: 3, stats: '4打数3安打3得点' }],
-        comment: '福岡第一が機動力を絡めた攻撃で着実に加点し、飯塚を破り2回戦で青雲への挑戦権を獲得。',
-      },
-      R1_2: {
-        id: 'R1_2',
-        roundName: '1回戦',
-        date: '2026/07/20',
-        stadium: '春日公園野球場',
-        weather: '晴れ・31℃',
-        attendance: '3,500人',
-        teamA: '筑陽学園',
-        teamB: '東福岡',
-        scoreA: 3,
-        scoreB: 4,
-        lineA: [0, 1, 0, 0, 2, 0, 0, 0, 0],
-        lineB: [2, 0, 0, 0, 0, 1, 0, 1, 'X'],
-        hitsA: 7,
-        hitsB: 8,
-        errA: 0,
-        errB: 1,
-        pitcherWin: '東福岡リリーフ 3回 無失点',
-        pitcherLose: '筑陽学園先発 8回 4失点',
-        keyStats: [{ player: '東福岡4番', pos: '三', grade: 3, stats: '8回裏決勝タイムリー安打' }],
-        comment: '強豪私立対決。東福岡が8回裏に一打勝ち越し、9回を抑えて2回戦進出。',
-      },
-      R1_3: {
-        id: 'R1_3',
-        roundName: '1回戦',
-        date: '2026/07/20',
-        stadium: '久留米市野球場',
-        weather: '晴れ・32℃',
-        attendance: '2,900人',
-        teamA: '祐誠',
-        teamB: '自由ケ丘',
-        scoreA: 1,
-        scoreB: 8,
-        lineA: [0, 0, 1, 0, 0, 0, 0],
-        lineB: [3, 0, 1, 2, 0, 2, 'X'],
-        hitsA: 4,
-        hitsB: 11,
-        errA: 2,
-        errB: 0,
-        pitcherWin: '自由ケ丘エース 7回 1失点（7回コールド）',
-        pitcherLose: '祐誠先発 4回 6失点',
-        keyStats: [{ player: '自由ケ丘打線', pos: 'チ', grade: 3, stats: '11安打8得点 猛打爆発' }],
-        comment: '自由ケ丘が序盤から打線爆発、7回コールド勝ちで2回戦へ駒を進めた。',
-      },
-      R1_4: {
-        id: 'R1_4',
-        roundName: '1回戦',
-        date: '2026/07/20',
-        stadium: '久留米市野球場',
-        weather: '晴れ・33℃',
-        attendance: '3,100人',
-        teamA: '小倉',
-        teamB: '真颯館',
-        scoreA: 2,
-        scoreB: 3,
-        lineA: [1, 0, 0, 0, 0, 1, 0, 0, 0],
-        lineB: [0, 0, 0, 1, 0, 0, 1, 0, '1x'],
-        hitsA: 6,
-        hitsB: 7,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '真颯館エース 9回 2失点完投',
-        pitcherLose: '小倉エース 8回2/3 3失点',
-        keyStats: [{ player: '真颯館6番', pos: '一', grade: 2, stats: '9回裏サヨナラ犠牲フライ' }],
-        comment: '伝統公立・小倉と新興勢力・真颯館の好投手戦。9回裏1死三塁から犠飛でサヨナラ決着。',
-      },
-    },
-  },
-
-  KOSHIEN_SUMMER_2025: {
-    id: 'KOSHIEN_SUMMER_2025',
-    name: '第107回 全国高校野球選手権大会（2025年 夏の甲子園）',
-    year: 2025,
-    region: '全国47都道府県（甲子園49代表 / 準々決勝以降8校）',
-    schoolsCount: 49,
-    champion: '青雲高校（福岡県代表）',
-    championSub: '★ 初出場 初優勝・全国制覇！深紅の大優勝旗を獲得！',
-    runnerUp: '仙台育英（宮城県代表）',
-    bracketType: 'KOSHIEN_8',
-    matches: {
-      FINAL: {
-        id: 'FINAL',
-        roundName: '決勝戦',
-        date: '2025/08/23',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・34℃',
-        attendance: '45,000人（満員札止め）',
-        teamA: '仙台育英',
-        teamB: '青雲',
-        scoreA: 3,
-        scoreB: 5,
-        lineA: [0, 1, 0, 0, 0, 2, 0, 0, 0],
-        lineB: [2, 0, 0, 1, 0, 2, 0, 0, 'X'],
-        hitsA: 8,
-        hitsB: 11,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '神崎 晴樹（2年） 9回 138球 被安打8 奪三振12 自責点3',
-        pitcherLose: '仙台育英エース 6回 5失点',
-        hr: '逢坂 慶次 大会第6号2ラン（6回裏・青雲）',
-        keyStats: [
-          { player: '逢坂 慶次', pos: '三', grade: 2, stats: '4打数3安打1本塁打3打点（大会新記録タイ6HR）' },
-          { player: '神崎 晴樹', pos: '投', grade: 2, stats: '9回3失点12奪三振完投勝利で胴上げ投手' },
-        ],
-        comment:
-          '満員の甲子園。同点に追いつかれた直後の6回裏、4番逢坂がバックスクリーンへ叩き込む勝ち越し2ラン！2年生エース神崎が最終回を3者連続三振で締めくくり、青雲高校が悲願の全国制覇を達成！',
-      },
-      SF1: {
-        id: 'SF1',
-        roundName: '準決勝 第1試合',
-        date: '2025/08/21',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・33℃',
-        attendance: '42,000人',
-        teamA: '大阪桐蔭',
-        teamB: '仙台育英',
-        scoreA: 3,
-        scoreB: 5,
-        lineA: [1, 0, 0, 0, 2, 0, 0, 0, 0],
-        lineB: [0, 2, 0, 0, 0, 3, 0, 0, 'X'],
-        hitsA: 7,
-        hitsB: 9,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '仙台育英先発 9回 3失点完投',
-        pitcherLose: '大阪桐蔭先発 6回 5失点',
-        keyStats: [{ player: '仙台育英3番', pos: '左', grade: 3, stats: '6回裏逆転2点適時打' }],
-        comment: '名門対決。仙台育英が6回裏の集中打で大阪桐蔭を逆転、2年連続の決勝進出を決めた。',
-      },
-      SF2: {
-        id: 'SF2',
-        roundName: '準決勝 第2試合',
-        date: '2025/08/21',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・35℃',
-        attendance: '43,000人',
-        teamA: '広陵',
-        teamB: '青雲',
-        scoreA: 2,
-        scoreB: 4,
-        lineA: [0, 0, 0, 1, 0, 1, 0, 0, 0],
-        lineB: [1, 0, 1, 0, 2, 0, 0, 0, 'X'],
-        hitsA: 6,
-        hitsB: 8,
-        errA: 0,
-        errB: 0,
-        pitcherWin: '神崎 晴樹（2年） 9回 118球 被安打6 奪三振10 自責点2',
-        pitcherLose: '広陵先発 8回 4失点',
-        keyStats: [{ player: '神崎 晴樹', pos: '投', grade: 2, stats: '最速154km/h計測 9回2失点完投' }],
-        comment: '広陵の巧打線を神崎が最速154km/hの剛速球でねじ伏せ、九州勢として堂々の決勝進出。',
-      },
-      QF1: {
-        id: 'QF1',
-        roundName: '準々決勝 第1試合',
-        date: '2025/08/19',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・32℃',
-        attendance: '38,000人',
-        teamA: '横浜',
-        teamB: '大阪桐蔭',
-        scoreA: 4,
-        scoreB: 6,
-        lineA: [0, 2, 0, 0, 1, 0, 1, 0, 0],
-        lineB: [1, 0, 3, 0, 0, 2, 0, 0, 'X'],
-        hitsA: 8,
-        hitsB: 10,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '大阪桐蔭リリーフ 4回 1失点',
-        pitcherLose: '横浜先発 6回 6失点',
-        keyStats: [{ player: '桐蔭4番', pos: '三', grade: 3, stats: '3回逆転3ラン本塁打' }],
-        comment: '東西の横綱対決。大阪桐蔭が中盤の本塁打で主導権を握り逃げ切り。',
-      },
-      QF2: {
-        id: 'QF2',
-        roundName: '準々決勝 第2試合',
-        date: '2025/08/19',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・33℃',
-        attendance: '39,000人',
-        teamA: '智弁和歌山',
-        teamB: '仙台育英',
-        scoreA: 3,
-        scoreB: 5,
-        lineA: [1, 0, 0, 2, 0, 0, 0, 0, 0],
-        lineB: [0, 1, 0, 0, 3, 1, 0, 0, 'X'],
-        hitsA: 7,
-        hitsB: 9,
-        errA: 0,
-        errB: 1,
-        pitcherWin: '仙台育英先発 9回 3失点',
-        pitcherLose: '智弁先発 6回 5失点',
-        keyStats: [{ player: '仙台育英5番', pos: '一', grade: 3, stats: '5回同点適時打' }],
-        comment: '激戦の末、仙台育英の投手陣の継投が冴え智弁和歌山に競り勝った。',
-      },
-      QF3: {
-        id: 'QF3',
-        roundName: '準々決勝 第3試合',
-        date: '2025/08/19',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・34℃',
-        attendance: '36,000人',
-        teamA: '星稜',
-        teamB: '広陵',
-        scoreA: 1,
-        scoreB: 4,
-        lineA: [0, 0, 0, 1, 0, 0, 0, 0, 0],
-        lineB: [0, 2, 0, 0, 1, 0, 1, 0, 'X'],
-        hitsA: 5,
-        hitsB: 8,
-        errA: 0,
-        errB: 0,
-        pitcherWin: '広陵先発 9回 1失点完投',
-        pitcherLose: '星稜先発 7回 4失点',
-        keyStats: [{ player: '広陵先発', pos: '投', grade: 3, stats: '5安打1失点完投' }],
-        comment: '広陵が堅実な守備と小技を絡めた攻撃で星稜を圧倒し4強へ。',
-      },
-      QF4: {
-        id: 'QF4',
-        roundName: '準々決勝 第4試合',
-        date: '2025/08/19',
-        stadium: '阪神甲子園球場',
-        weather: '晴れ・34℃',
-        attendance: '37,000人',
-        teamA: '健大高崎',
-        teamB: '青雲',
-        scoreA: 2,
-        scoreB: 6,
-        lineA: [0, 0, 0, 2, 0, 0, 0, 0, 0],
-        lineB: [1, 0, 3, 0, 0, 1, 1, 0, 'X'],
-        hitsA: 6,
-        hitsB: 11,
-        errA: 1,
-        errB: 0,
-        pitcherWin: '神崎 晴樹（2年） 9回 125球 被安打6 奪三振11 自責点2',
-        pitcherLose: '健大高崎先発 5回 4失点',
-        hr: '逢坂 慶次 大会第5号3ラン（3回裏・青雲）',
-        keyStats: [{ player: '逢坂 慶次', pos: '三', grade: 2, stats: '3回裏に右中間へ豪快な先制3ランHR' }],
-        comment: '機動力の健大高崎に対し、青雲は逢坂の3ランと神崎の快速球で圧倒。初のベスト4進出！',
-      },
-    },
-  },
-};
-
-const SAMPLE_MATCHES = [
-  {
-    no: 142,
-    tournament: '春季地区予選 2回戦',
-    kind: 'OFFICIAL',
-    win: true,
-    myScore: 5,
-    oppScore: 3,
-    opponent: '東福岡',
-    date: '2026/04/19',
-    stadium: '北九州市民球場',
-    lineA: [0, 1, 0, 2, 0, 0, 1, 1, 0],
-    lineB: [1, 0, 0, 0, 2, 0, 0, 0, 0],
-    hitsA: 10,
-    hitsB: 7,
-    errA: 0,
-    errB: 1,
-    comment: '7回表に4番のタイムリー二塁打で勝ち越し。エースが9回7安打3失点完投で接戦を制した。',
-  },
-  {
-    no: 141,
-    tournament: '春季地区予選 1回戦',
-    kind: 'OFFICIAL',
-    win: true,
-    myScore: 7,
-    oppScore: 2,
-    opponent: '修猷館',
-    date: '2026/04/15',
-    stadium: '春日公園野球場',
-    lineA: [2, 0, 1, 0, 3, 0, 0, 1, 0],
-    lineB: [0, 0, 1, 0, 0, 1, 0, 0, 0],
-    hitsA: 12,
-    hitsB: 6,
-    errA: 1,
-    errB: 2,
-    comment: '初回から打線が繋がり12安打7得点。投打が噛み合い初戦を快勝。',
-  },
-  {
-    no: 140,
-    tournament: '春季練習試合',
-    kind: 'PRACTICE',
-    win: false,
-    myScore: 3,
-    oppScore: 4,
-    opponent: '九州国際大付',
-    date: '2026/04/11',
-    stadium: '自校グラウンド',
-    lineA: [0, 0, 1, 0, 0, 2, 0, 0, 0],
-    lineB: [0, 2, 0, 0, 0, 1, 0, 0, 1],
-    hitsA: 8,
-    hitsB: 9,
-    errA: 1,
-    errB: 0,
-    comment: '強豪・九国大付と互角の投手戦を演じるも、9回裏にサヨナラ打を許し惜敗。大きな収穫のある一戦。',
-  },
+/** 'SUMMER' = 夏の県大会、'KOSHIEN' = 夏の甲子園（どちらも全校の計算）。ほかは春季・秋季・神宮・選抜 */
+let selectedTourId: TourId = 'SUMMER';
+/** 自校の新しい大会が始まったら、記録室はその大会から開く */
+let openedCup = '';
+type TourId = 'SUMMER' | 'KOSHIEN' | SeasonKind;
+const TOURS: readonly (readonly [TourId, string])[] = [
+  ['SPRING', '5月 春季県大会'], ['SPRING_AREA', '5月 春季地区大会'], ['SUMMER', '7月 夏の地方大会'], ['KOSHIEN', '8月 夏の甲子園'],
+  ['AUTUMN', '9月 秋季県大会'], ['AUTUMN_AREA', '10月 秋季地区大会'], ['JINGU', '11月 明治神宮大会'], ['SENBATSU', '3月 春のセンバツ'],
 ];
+/** 春季と秋季で見ている県と地区。'' なら自校のいる所 */
+let tourPref = '';
+let tourRegion = '';
+/** 段階と組（`段階の番号-組の番号`）。'' なら、いちばん新しい段階の、自校のいる組 */
+let tourGroup = '';
+let tourArea = '';
+let bkPage = 'ALL';
+let bkMatch: string | null = null;
 
-/**
- * 昔ながらの日刊スポーツ風 新聞トーナメント勝敗表 (SVGレンダラー)
- * シード校（青雲、九国、西短、大濠）は1回戦をスキップして2回戦縦線へ直通！
- * 勝者ラインは赤太線(2.5px)、敗者はグレー細線(1.2px)
- * 各山にスコアをダイレクト刻印、クリックで右ペイン連動
- */
-function renderTournamentSvg(tour: TournamentData, activeMatchId: string): string {
-  const isKoshien = tour.bracketType === 'KOSHIEN_8';
+/** 回ごとの得点。us は自校の行（太字にする） */
+function lineScore(rows: { name: string; line: (number | string)[]; r: number; h: number; e: number; us?: boolean }[]): string {
+  return `<table class="rec-line"><thead><tr><th></th>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<th>${i}</th>`).join('')}<th>計</th><th>安</th><th>失</th></tr></thead>
+    <tbody>${rows.map((t) => `<tr class="${t.us ? 'us' : ''}"><th>${esc(t.name)}</th>${[...Array(9).keys()].map((i) => `<td>${t.line[i] ?? '-'}</td>`).join('')}<td class="r">${t.r}</td><td>${t.h}</td><td>${t.e}</td></tr>`).join('')}</tbody></table>`;
+}
 
-  if (isKoshien) {
-    // 甲子園 8校トーナメント
-    const schools = [
-      { name: '大阪桐蔭（大阪）', isMy: false },
-      { name: '横浜（神奈川）', isMy: false },
-      { name: '仙台育英（宮城）', isMy: false },
-      { name: '智弁和歌山（和歌山）', isMy: false },
-      { name: '広陵（広島）', isMy: false },
-      { name: '星稜（石川）', isMy: false },
-      { name: '青雲（福岡）★自校', isMy: true },
-      { name: '健大高崎（群馬）', isMy: false },
-    ];
+/** その大会のときの強さ（総合）。自校だけは今の部員で数える */
+function cupTotal(x: SchoolEntry, term: Term): number {
+  const s = game();
+  return (x.id === s.school.id ? strengthOf(s, x) : seasonStrength(s.worldSeed, x, { schoolYear: schoolYearOf(s.date), term })).total;
+}
+const summerTotal = (x: SchoolEntry): number => cupTotal(x, 'SUMMER');
 
-    const rowY = [40, 100, 160, 220, 280, 340, 400, 460];
-    const xSchool = 170;
-    const xQf = 300;
-    const xSf = 430;
-    const xFinal = 550;
-    const xChamp = 650;
-
-    const yQf = [70, 190, 310, 430];
-    const ySf = [130, 370];
-    const yFinal = 250;
-
-    return `
-    <svg viewBox="0 0 780 520" style="width:100%;min-width:680px;height:auto;background:#ffffff;border-radius:8px;font-family:'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif;">
-      <!-- 背景罫線・新聞風微細ボーダー -->
-      <rect x="0" y="0" width="780" height="520" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-      
-      <!-- ラウンドヘッダー -->
-      <g font-size="11" font-weight="800" fill="#64748b" text-anchor="middle">
-        <text x="235" y="20">準々決勝（ベスト8）</text>
-        <text x="365" y="20">準決勝（ベスト4）</text>
-        <text x="490" y="20">決勝戦</text>
-        <text x="630" y="20">深紅の大優勝旗</text>
-      </g>
-
-      <!-- 学校名リスト -->
-      ${schools
-        .map((sc, i) => {
-          const y = rowY[i];
-          const bg = sc.isMy ? '#fef3c7' : '#f8fafc';
-          const stroke = sc.isMy ? '#f59e0b' : '#e2e8f0';
-          const textFill = sc.isMy ? '#b45309' : '#1e293b';
-          const fontW = sc.isMy ? '900' : '700';
-          return `
-          <g>
-            <rect x="10" y="${y - 14}" width="150" height="28" rx="5" fill="${bg}" stroke="${stroke}" stroke-width="${sc.isMy ? 1.5 : 1}"/>
-            <text x="85" y="${y + 4}" font-size="12" font-weight="${fontW}" fill="${textFill}" text-anchor="middle">${esc(sc.name)}</text>
-          </g>`;
-        })
-        .join('')}
-
-      <!-- 水平線 (学校 -> QF) -->
-      ${rowY
-        .map((y, i) => {
-          // 青雲(6), 仙台育英(2), 広陵(4), 大阪桐蔭(0) がQF勝者
-          const isWinner = i === 0 || i === 2 || i === 4 || i === 6;
-          const stroke = isWinner ? '#dc2626' : '#94a3b8';
-          const width = isWinner ? '2.5' : '1.2';
-          return `<line x1="${xSchool}" y1="${y}" x2="${xQf}" y2="${y}" stroke="${stroke}" stroke-width="${width}"/>`;
-        })
-        .join('')}
-
-      <!-- QF コの字 & ジャンクション -->
-      <!-- QF1: 桐蔭 vs 横浜 (y=40 vs 100) -->
-      <path d="M ${xQf} 40 V 100" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xQf} 40 V 70" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xQf}" y1="${yQf[0]}" x2="${xSf}" y2="${yQf[0]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-      <!-- QF2: 仙台育英 vs 智弁和歌山 (y=160 vs 220) -->
-      <path d="M ${xQf} 160 V 220" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xQf} 160 V 190" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xQf}" y1="${yQf[1]}" x2="${xSf}" y2="${yQf[1]}" stroke="#dc2626" stroke-width="2.5"/>
-
-      <!-- QF3: 広陵 vs 星稜 (y=280 vs 340) -->
-      <path d="M ${xQf} 280 V 340" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xQf} 280 V 310" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xQf}" y1="${yQf[2]}" x2="${xSf}" y2="${yQf[2]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-      <!-- QF4: 青雲 vs 健大高崎 (y=400 vs 460) -->
-      <path d="M ${xQf} 400 V 460" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xQf} 400 V 430" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xQf}" y1="${yQf[3]}" x2="${xSf}" y2="${yQf[3]}" stroke="#dc2626" stroke-width="2.5"/>
-
-      <!-- SF コの字 -->
-      <!-- SF1: 桐蔭(y=70) vs 仙台育英(y=190) -->
-      <path d="M ${xSf} 70 V 190" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xSf} 130 V 190" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xSf}" y1="${ySf[0]}" x2="${xFinal}" y2="${ySf[0]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-      <!-- SF2: 広陵(y=310) vs 青雲(y=430) -->
-      <path d="M ${xSf} 310 V 430" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xSf} 370 V 430" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xSf}" y1="${ySf[1]}" x2="${xFinal}" y2="${ySf[1]}" stroke="#dc2626" stroke-width="2.5"/>
-
-      <!-- FINAL コの字 -->
-      <path d="M ${xFinal} 130 V 370" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-      <path d="M ${xFinal} 250 V 370" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-      <line x1="${xFinal}" y1="${yFinal}" x2="${xChamp}" y2="${yFinal}" stroke="#dc2626" stroke-width="3"/>
-
-      <!-- 優勝フラッグ -->
-      <g transform="translate(${xChamp + 5}, ${yFinal - 20})">
-        <rect x="0" y="0" width="105" height="40" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-        <text x="52" y="16" font-size="11" font-weight="900" fill="#b45309" text-anchor="middle">🏆 全国制覇</text>
-        <text x="52" y="32" font-size="12" font-weight="900" fill="#dc2626" text-anchor="middle">青雲高校</text>
-      </g>
-
-      <!-- インタラクティブ試合ノード（クリックで詳細連動） -->
-      ${renderMatchNode('FINAL', xFinal + 20, yFinal - 8, '5 - 3', activeMatchId === 'FINAL', '決勝')}
-      ${renderMatchNode('SF1', xSf + 15, ySf[0] - 8, '5 - 3', activeMatchId === 'SF1', '準決勝1')}
-      ${renderMatchNode('SF2', xSf + 15, ySf[1] - 8, '4 - 2', activeMatchId === 'SF2', '準決勝2')}
-      ${renderMatchNode('QF1', xQf + 10, yQf[0] - 8, '6 - 4', activeMatchId === 'QF1', '準々決1')}
-      ${renderMatchNode('QF2', xQf + 10, yQf[1] - 8, '5 - 3', activeMatchId === 'QF2', '準々決2')}
-      ${renderMatchNode('QF3', xQf + 10, yQf[2] - 8, '4 - 1', activeMatchId === 'QF3', '準々決3')}
-      ${renderMatchNode('QF4', xQf + 10, yQf[3] - 8, '6 - 2', activeMatchId === 'QF4', '準々決4')}
-    </svg>`;
+const simCache = new Map<string, SimTournament>();
+function simOf(areaId: string, schools: () => SchoolEntry[]): SimTournament {
+  const s = game();
+  const key = `${s.worldSeed}/${schoolYearOf(s.date)}/${areaId}`;
+  let sim = simCache.get(key);
+  if (!sim) {
+    sim = simulateTournament(schools(), `summer/${key}`, {
+      worldSeed: s.worldSeed,
+      schoolYear: schoolYearOf(s.date),
+      mine: { schoolId: s.school.id, roster: s.roster, starters: currentLineup() },
+    }, undefined, summerTotal, areaId !== 'KOSHIEN');
+    simCache.set(key, sim);
   }
-
-  // 福岡県大会 12校トーナメント（シードバイパス正統新聞スタイル）
-  const schools = [
-    { seed: '第1シード', name: '青雲 ★自校', isMy: true, isSeed: true },
-    { seed: '', name: '福岡第一', isMy: false, isSeed: false },
-    { seed: '', name: '飯塚', isMy: false, isSeed: false },
-    { seed: '', name: '東福岡', isMy: false, isSeed: false },
-    { seed: '', name: '筑陽学園', isMy: false, isSeed: false },
-    { seed: '第4シード', name: '九州国際大付', isMy: false, isSeed: true },
-    { seed: '第2シード', name: '西日本短大付', isMy: false, isSeed: true },
-    { seed: '', name: '自由ケ丘', isMy: false, isSeed: false },
-    { seed: '', name: '祐誠', isMy: false, isSeed: false },
-    { seed: '', name: '真颯館', isMy: false, isSeed: false },
-    { seed: '', name: '小倉', isMy: false, isSeed: false },
-    { seed: '第3シード', name: '福岡大大濠', isMy: false, isSeed: true },
-  ];
-
-  const rowY = [24, 68, 112, 156, 200, 244, 288, 332, 376, 420, 464, 508];
-  const xSchool = 180;
-  const xR1 = 290;
-  const xR2 = 400; // QF
-  const xR3 = 510; // SF
-  const xFinal = 620;
-  const xChamp = 710;
-
-  const yR1 = [90, 178, 354, 442];
-  const yQf = [57, 211, 321, 475];
-  const ySf = [134, 398];
-  const yFinal = 266;
-
-  return `
-  <svg viewBox="0 0 830 540" style="width:100%;min-width:720px;height:auto;background:#ffffff;border-radius:8px;font-family:'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif;">
-    <rect x="0" y="0" width="830" height="540" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-
-    <!-- ラウンドヘッダー -->
-    <g font-size="11" font-weight="800" fill="#64748b" text-anchor="middle">
-      <text x="235" y="16">1回戦</text>
-      <text x="345" y="16">準々決勝（シード合流）</text>
-      <text x="455" y="16">準決勝</text>
-      <text x="565" y="16">決勝戦</text>
-      <text x="730" y="16">甲子園出場校</text>
-    </g>
-
-    <!-- 学校名リスト -->
-    ${schools
-      .map((sc, i) => {
-        const y = rowY[i];
-        const bg = sc.isMy ? '#fef3c7' : sc.isSeed ? '#eff6ff' : '#f8fafc';
-        const stroke = sc.isMy ? '#f59e0b' : sc.isSeed ? '#bfdbfe' : '#e2e8f0';
-        const textFill = sc.isMy ? '#b45309' : sc.isSeed ? '#1e3a8a' : '#1e293b';
-        const fontW = sc.isMy || sc.isSeed ? '900' : '700';
-        return `
-        <g>
-          <rect x="10" y="${y - 14}" width="160" height="28" rx="5" fill="${bg}" stroke="${stroke}" stroke-width="${sc.isMy ? 1.5 : 1}"/>
-          ${sc.seed ? `<text x="18" y="${y + 4}" font-size="10" font-weight="800" fill="#b45309">${esc(sc.seed)}</text>` : ''}
-          <text x="${sc.seed ? 100 : 90}" y="${y + 4}" font-size="11.5" font-weight="${fontW}" fill="${textFill}" text-anchor="middle">${esc(sc.name)}</text>
-        </g>`;
-      })
-      .join('')}
-
-    <!-- 1. シード校の直通水平線（1回戦スキップして2回戦柱へスーッと直通！） -->
-    <!-- Row 0: 青雲 (自校・優勝) -> 赤太線 (2.5px) -->
-    <line x1="${xSchool}" y1="${rowY[0]}" x2="${xR2}" y2="${rowY[0]}" stroke="#dc2626" stroke-width="2.5"/>
-    
-    <!-- Row 5: 九州国際大付 (Seed) -> 赤太線(QF勝利) -->
-    <line x1="${xSchool}" y1="${rowY[5]}" x2="${xR2}" y2="${rowY[5]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- Row 6: 西日本短大付 (Seed) -> 赤太線(QF勝利) -->
-    <line x1="${xSchool}" y1="${rowY[6]}" x2="${xR2}" y2="${rowY[6]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- Row 11: 福岡大大濠 (Seed) -> 赤太線(QF, SF勝利) -->
-    <line x1="${xSchool}" y1="${rowY[11]}" x2="${xR2}" y2="${rowY[11]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- 2. ノーシード校の1回戦（コの字山） -->
-    <!-- Row 1: 福岡第一 (勝) vs Row 2: 飯塚 (敗) -->
-    <line x1="${xSchool}" y1="${rowY[1]}" x2="${xR1}" y2="${rowY[1]}" stroke="#dc2626" stroke-width="2.5"/>
-    <line x1="${xSchool}" y1="${rowY[2]}" x2="${xR1}" y2="${rowY[2]}" stroke="#94a3b8" stroke-width="1.2"/>
-    <path d="M ${xR1} ${rowY[1]} V ${rowY[2]}" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR1} ${rowY[1]} V ${yR1[0]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR1}" y1="${yR1[0]}" x2="${xR2}" y2="${yR1[0]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- Row 3: 東福岡 (勝) vs Row 4: 筑陽学園 (敗) -->
-    <line x1="${xSchool}" y1="${rowY[3]}" x2="${xR1}" y2="${rowY[3]}" stroke="#dc2626" stroke-width="2.5"/>
-    <line x1="${xSchool}" y1="${rowY[4]}" x2="${xR1}" y2="${rowY[4]}" stroke="#94a3b8" stroke-width="1.2"/>
-    <path d="M ${xR1} ${rowY[3]} V ${rowY[4]}" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR1} ${rowY[3]} V ${yR1[1]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR1}" y1="${yR1[1]}" x2="${xR2}" y2="${yR1[1]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- Row 7: 自由ケ丘 (勝) vs Row 8: 祐誠 (敗) -->
-    <line x1="${xSchool}" y1="${rowY[7]}" x2="${xR1}" y2="${rowY[7]}" stroke="#dc2626" stroke-width="2.5"/>
-    <line x1="${xSchool}" y1="${rowY[8]}" x2="${xR1}" y2="${rowY[8]}" stroke="#94a3b8" stroke-width="1.2"/>
-    <path d="M ${xR1} ${rowY[7]} V ${rowY[8]}" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR1} ${rowY[7]} V ${yR1[2]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR1}" y1="${yR1[2]}" x2="${xR2}" y2="${yR1[2]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- Row 9: 真颯館 (勝) vs Row 10: 小倉 (敗) -->
-    <line x1="${xSchool}" y1="${rowY[9]}" x2="${xR1}" y2="${rowY[9]}" stroke="#dc2626" stroke-width="2.5"/>
-    <line x1="${xSchool}" y1="${rowY[10]}" x2="${xR1}" y2="${rowY[10]}" stroke="#94a3b8" stroke-width="1.2"/>
-    <path d="M ${xR1} ${rowY[9]} V ${rowY[10]}" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR1} ${rowY[9]} V ${yR1[3]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR1}" y1="${yR1[3]}" x2="${xR2}" y2="${yR1[3]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- 3. 2回戦（準々決勝 QF）コの字柱 -->
-    <!-- QF1: 青雲(Row 0: 24) vs 福岡第一(yR1[0]: 90) -> 青雲勝利 -->
-    <path d="M ${xR2} 24 V 90" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR2} 24 V ${yQf[0]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR2}" y1="${yQf[0]}" x2="${xR3}" y2="${yQf[0]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- QF2: 東福岡(yR1[1]: 178) vs 九国大付(Row 5: 244) -> 九国大付勝利 -->
-    <path d="M ${xR2} 178 V 244" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR2} ${yQf[1]} V 244" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR2}" y1="${yQf[1]}" x2="${xR3}" y2="${yQf[1]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- QF3: 西短大付(Row 6: 288) vs 自由ケ丘(yR1[2]: 354) -> 西短大付勝利 -->
-    <path d="M ${xR2} 288 V 354" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR2} 288 V ${yQf[2]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR2}" y1="${yQf[2]}" x2="${xR3}" y2="${yQf[2]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- QF4: 真颯館(yR1[3]: 442) vs 福大大濠(Row 11: 508) -> 福大大濠勝利 -->
-    <path d="M ${xR2} 442 V 508" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR2} ${yQf[3]} V 508" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR2}" y1="${yQf[3]}" x2="${xR3}" y2="${yQf[3]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- 4. 準決勝（SF）コの字柱 -->
-    <!-- SF1: 青雲(57) vs 九国大付(211) -> 青雲勝利 -->
-    <path d="M ${xR3} 57 V 211" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR3} 57 V ${ySf[0]}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR3}" y1="${ySf[0]}" x2="${xFinal}" y2="${ySf[0]}" stroke="#dc2626" stroke-width="2.5"/>
-
-    <!-- SF2: 西短大付(321) vs 福大大濠(475) -> 福大大濠勝利 -->
-    <path d="M ${xR3} 321 V 475" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xR3} ${ySf[1]} V 475" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xR3}" y1="${ySf[1]}" x2="${xFinal}" y2="${ySf[1]}" stroke="#94a3b8" stroke-width="1.2"/>
-
-    <!-- 5. 決勝戦（FINAL）コの字柱 -->
-    <!-- FINAL: 青雲(134) vs 福大大濠(398) -> 青雲劇的サヨナラ勝ち！ -->
-    <path d="M ${xFinal} 134 V 398" stroke="#94a3b8" stroke-width="1.2" fill="none"/>
-    <path d="M ${xFinal} 134 V ${yFinal}" stroke="#dc2626" stroke-width="2.5" fill="none"/>
-    <line x1="${xFinal}" y1="${yFinal}" x2="${xChamp}" y2="${yFinal}" stroke="#dc2626" stroke-width="3"/>
-
-    <!-- 優勝栄誉枠 -->
-    <g transform="translate(${xChamp + 5}, ${yFinal - 24})">
-      <rect x="0" y="0" width="105" height="48" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-      <text x="52" y="17" font-size="11" font-weight="900" fill="#b45309" text-anchor="middle">🏆 優勝（甲子園）</text>
-      <text x="52" y="32" font-size="13" font-weight="900" fill="#dc2626" text-anchor="middle">青雲高校</text>
-      <text x="52" y="44" font-size="9" font-weight="700" fill="#78350f" text-anchor="middle">3年ぶり4回目</text>
-    </g>
-
-    <!-- インタラクティブ試合ノード（スコア刻印＆クリック連動） -->
-    ${renderMatchNode('FINAL', xFinal + 20, yFinal - 10, '3x - 2 (サヨナラ)', activeMatchId === 'FINAL', '決勝')}
-    ${renderMatchNode('SF1', xR3 + 12, ySf[0] - 8, '5 - 3', activeMatchId === 'SF1', '準決勝1')}
-    ${renderMatchNode('SF2', xR3 + 12, ySf[1] - 8, '4 - 2', activeMatchId === 'SF2', '準決勝2')}
-    ${renderMatchNode('QF1', xR2 + 10, yQf[0] - 8, '7 - 2', activeMatchId === 'QF1', '準々決1')}
-    ${renderMatchNode('QF2', xR2 + 10, yQf[1] - 8, '6 - 4', activeMatchId === 'QF2', '準々決2')}
-    ${renderMatchNode('QF3', xR2 + 10, yQf[2] - 8, '4 - 1', activeMatchId === 'QF3', '準々決3')}
-    ${renderMatchNode('QF4', xR2 + 10, yQf[3] - 8, '5 - 3', activeMatchId === 'QF4', '準々決4')}
-    ${renderMatchNode('R1_1', xR1 + 10, yR1[0] - 8, '5 - 1', activeMatchId === 'R1_1', '1回戦')}
-    ${renderMatchNode('R1_2', xR1 + 10, yR1[1] - 8, '4 - 3', activeMatchId === 'R1_2', '1回戦')}
-    ${renderMatchNode('R1_3', xR1 + 10, yR1[2] - 8, '8 - 1 (7コ)', activeMatchId === 'R1_3', '1回戦')}
-    ${renderMatchNode('R1_4', xR1 + 10, yR1[3] - 8, '3 - 2', activeMatchId === 'R1_4', '1回戦')}
-  </svg>`;
+  return sim;
 }
 
-function renderMatchNode(
-  id: string,
-  x: number,
-  y: number,
-  scoreLabel: string,
-  isActive: boolean,
-  roundShort: string,
-): string {
-  const isSelected = isActive;
-  const bg = isSelected ? '#f59e0b' : '#ffffff';
-  const stroke = isSelected ? '#d97706' : '#cbd5e1';
-  const textFill = isSelected ? '#ffffff' : '#dc2626';
-
-  return `
-  <g class="clickable" data-act="tour-pick-match" data-mid="${id}" style="cursor:pointer">
-    <title>${esc(roundShort)}: ${esc(scoreLabel)}</title>
-    <!-- 当たり判定拡張領域 -->
-    <rect x="${x - 6}" y="${y - 12}" width="80" height="24" fill="transparent"/>
-    
-    <!-- スコア刻印バッジ -->
-    <rect x="${x - 4}" y="${y - 10}" width="76" height="20" rx="4" fill="${bg}" stroke="${stroke}" stroke-width="${isSelected ? 2 : 1}"/>
-    <text x="${x + 34}" y="${y + 4}" font-size="10" font-weight="900" fill="${textFill}" text-anchor="middle">${esc(scoreLabel)}</text>
-    
-    ${
-      isSelected
-        ? `
-      <!-- 選択中リング＆インジケータ -->
-      <circle cx="${x - 12}" cy="${y}" r="6" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>
-      <rect x="${x - 4}" y="${y - 24}" width="76" height="13" rx="3" fill="#1e3a8a"/>
-      <text x="${x + 34}" y="${y - 14}" font-size="9" font-weight="900" fill="#fef3c7" text-anchor="middle">詳細表示中 ▶</text>`
-        : ''
-    }
-  </g>`;
+/** 全国の学校データに自分の高校を混ぜる。自分で作った高校も、地元の大会に出る */
+function withMine(list: SchoolEntry[], areaId: string): SchoolEntry[] {
+  const mine = game().school;
+  if (mine.id !== 'custom') return list;
+  return homeArea(mine).id === areaId ? [...list, mine] : list;
 }
 
 /**
- * 過去大会戦績タブ（新聞風トーナメント表 ＆ 山クリック連動スコアボード詳細）
+ * 地方大会。抽選会のあとは、実際の組み合わせと、今日までに終わった試合だけを見せる（real）。
+ * 抽選会の前や、自校が出そびれた年の地元の大会は、全試合を計算した予想を見せる。
  */
-function tabTournament(): string {
-  const tour = TOURNAMENTS[selectedTourId] ?? TOURNAMENTS.FUKUOKA_SUMMER_2026;
-  const match = tour.matches[selectedTourMatchId] ?? tour.matches.FINAL ?? Object.values(tour.matches)[0];
-
-  const svgHtml = renderTournamentSvg(tour, match.id);
-
-  const scorebookModalHtml = showScorebookModal && match.scorebookRows
-    ? `
-    <div class="modal-back" data-act="tour-close-scorebook-bg">
-      <div class="modal" style="max-width:840px">
-        <div class="modal-head">
-          <h2>📖 全打席スコアブック — ${esc(match.roundName)}（${esc(match.teamB)} vs ${esc(match.teamA)}）</h2>
-          <button class="x" data-act="tour-close-scorebook">✕ 閉じる</button>
-        </div>
-        <div style="padding:16px 20px">
-          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
-            実施日: ${match.date} / 球場: ${esc(match.stadium)} / 観客: ${esc(match.attendance)}
-          </div>
-          <div class="tbl-wrap">
-            <table class="tbl" style="font-size:12px">
-              <thead>
-                <tr>
-                  <th>打順</th><th>守備</th><th>選手名</th>
-                  <th>1回</th><th>2回</th><th>3回</th><th>4回</th><th>5回</th><th>6回</th><th>7回</th><th>8回</th><th>9回</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${match.scorebookRows
-                  .map(
-                    (r) => `<tr>
-                    <td><b>${r.num}</b></td>
-                    <td><span class="badge navy">${r.pos}</span></td>
-                    <td><b>${esc(r.name)}</b></td>
-                    ${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => `<td>${r.ab[i] ?? '—'}</td>`).join('')}
-                  </tr>`,
-                  )
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
-          <div class="note-box" style="margin-top:14px">
-            <b>📝 監督スコア総括:</b><br>${esc(match.comment)}
-          </div>
-        </div>
-      </div>
-    </div>`
-    : '';
-
-  return `
-  <div style="display:flex;flex-direction:column;height:100%;min-height:0;gap:10px">
-    <!-- 大会切り替えツールバー -->
-    <div class="card" style="padding:8px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span style="font-weight:900;color:var(--navy);font-size:13px">🏆 大会選択:</span>
-        <select class="field" style="padding:5px 10px;font-weight:800;border-radius:6px;border:1px solid #cbd5e1" data-act="tour-select-tour">
-          <option value="FUKUOKA_SUMMER_2026" ${selectedTourId === 'FUKUOKA_SUMMER_2026' ? 'selected' : ''}>第108回 全国高校野球選手権 福岡大会（2026年 夏）</option>
-          <option value="KOSHIEN_SUMMER_2025" ${selectedTourId === 'KOSHIEN_SUMMER_2025' ? 'selected' : ''}>第107回 全国高校野球選手権大会（2025年 夏の甲子園）</option>
-        </select>
-        <span class="badge gold" style="font-size:12px;padding:4px 10px">${esc(tour.championSub)}</span>
-      </div>
-      <div style="font-size:12px;color:var(--muted);font-weight:700">
-        地域: <b>${esc(tour.region)}</b>
-      </div>
-    </div>
-
-    <!-- メイン2ペイン構成 (左: 新聞風トーナメント表 / 右: スコアボード詳細) -->
-    <div style="flex:1;min-height:0;display:grid;grid-template-columns:1.2fr 1fr;gap:12px">
-      
-      <!-- 左ペイン: 新聞風トーナメント勝敗表 -->
-      <div class="card" style="display:flex;flex-direction:column;min-height:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <h3 style="margin:0">📰 昔ながらの日刊スポーツ風 新聞トーナメント勝敗表</h3>
-          <span style="font-size:11px;color:var(--muted);font-weight:700">※山のスコアをクリックすると右ペイン連動</span>
-        </div>
-        <div style="flex:1;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#ffffff;padding:6px">
-          ${svgHtml}
-        </div>
-      </div>
-
-      <!-- 右ペイン: 山クリック連動 スコアボード詳細パネル -->
-      <div class="card" style="display:flex;flex-direction:column;min-height:0;overflow:auto">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <h3 style="margin:0">🏟️ 試合詳細スコアボード — ${esc(match.roundName)}</h3>
-          <span class="badge navy">${match.date}</span>
-        </div>
-        
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">
-          📍 ${esc(match.stadium)} ｜ 天候: ${esc(match.weather)} ｜ 観客: ${esc(match.attendance)}
-        </div>
-
-        <!-- 試合カードヘッダー -->
-        <div style="background:linear-gradient(135deg,#1e3a8a,#0f172a);color:#fff;padding:10px 14px;border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center">
-          <div>
-            <div style="font-size:12px;opacity:.85">${match.scoreA > match.scoreB ? '勝者' : '敗戦'}: ${esc(match.teamA)}</div>
-            <div style="font-size:22px;font-weight:900;letter-spacing:.05em">
-              ${esc(match.teamA)} <span style="color:#f59e0b">${match.scoreA}</span> - <span style="color:#f59e0b">${match.scoreB}</span> ${esc(match.teamB)}
-            </div>
-          </div>
-          <div style="text-align:right">
-            <span class="badge gold" style="font-size:12px;padding:4px 10px">${match.scoreB > match.scoreA ? '○ 勝利' : '● 敗戦'}</span>
-            <div style="font-size:11px;opacity:.85;margin-top:4px">${match.roundName}</div>
-          </div>
-        </div>
-
-        <!-- 9イニング本格スコアボード -->
-        <table class="stat-table" style="margin-bottom:10px">
-          <thead>
-            <tr>
-              <th style="text-align:left">チーム</th>
-              ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<th>${i}</th>`).join('')}
-              <th style="background:#fef3c7;color:#b45309">R</th>
-              <th>H</th>
-              <th>E</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="text-align:left;font-weight:900">${esc(match.teamA)}</td>
-              ${match.lineA.map((r) => `<td>${r}</td>`).join('')}
-              ${match.lineA.length < 9 ? Array.from({ length: 9 - match.lineA.length }).map(() => '<td>-</td>').join('') : ''}
-              <td style="background:#fef3c7;font-weight:900;color:#b45309">${match.scoreA}</td>
-              <td>${match.hitsA}</td>
-              <td>${match.errA}</td>
-            </tr>
-            <tr>
-              <td style="text-align:left;font-weight:900;color:var(--navy)">${esc(match.teamB)}</td>
-              ${match.lineB.map((r) => `<td>${r}</td>`).join('')}
-              ${match.lineB.length < 9 ? Array.from({ length: 9 - match.lineB.length }).map(() => '<td>-</td>').join('') : ''}
-              <td style="background:#fef3c7;font-weight:900;color:#b45309">${match.scoreB}</td>
-              <td>${match.hitsB}</td>
-              <td>${match.errB}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <!-- 責任投手・バッテリー・本塁打 -->
-        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.6;margin-bottom:10px">
-          <div><b>勝 投手:</b> ${esc(match.pitcherWin)}</div>
-          <div><b>負 投手:</b> ${esc(match.pitcherLose)}</div>
-          ${match.hr ? `<div style="color:#b45309;font-weight:800"><b>⚾ 本塁打:</b> ${esc(match.hr)}</div>` : ''}
-        </div>
-
-        <!-- 主要選手スタッツ -->
-        <div style="margin-bottom:10px">
-          <div style="font-size:12px;font-weight:800;color:var(--navy);margin-bottom:4px">🌟 キーマンスタッツ</div>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            ${match.keyStats
-              .map(
-                (k) => `
-              <div style="font-size:11.5px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:5px 8px;display:flex;align-items:center;gap:8px">
-                <span class="badge navy">${k.pos}</span>
-                <span style="font-weight:800;color:#1e293b">${esc(k.player)} (${k.grade}年)</span>
-                <span style="color:#475569;margin-left:auto">${esc(k.stats)}</span>
-              </div>`,
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <!-- 監督戦評 -->
-        <div class="note-box" style="margin-top:auto">
-          <b>📝 監督戦評・試合ハイライト</b><br>
-          ${esc(match.comment)}
-        </div>
-
-        <!-- スコアブック開くボタン -->
-        ${
-          match.scorebookRows
-            ? `<button class="btn primary" style="width:100%;margin-top:10px" data-act="tour-open-scorebook">
-            📖 この決勝戦の全打席スコアブックを開く
-          </button>`
-            : ''
-        }
-      </div>
-    </div>
-  </div>
-  ${scorebookModalHtml}
-  `;
+function summerSim(areaId: string): { sim: SimTournament; real: boolean } {
+  const s = game();
+  const area = summerAreas(areaId.split('/')[0]).find((a) => a.id === areaId)!;
+  const isHome = homeArea(s.school).id === areaId;
+  const cup = isHome ? currentQualifier(s) : null;
+  if (cup) return { sim: cup.sim, real: true };
+  if (!isHome && isDrawn(s, area)) return { sim: otherQualifier(s, area), real: true };
+  return { sim: simOf(areaId, () => withMine(area.schools, areaId)), real: false };
 }
+
+/** 自校の出ている大会（地方大会か甲子園）の、自校のいるブロックを開いておく */
+export function showHomeCup(): void {
+  tab = 'TOURNAMENT';
+  const cup = currentCup(game());
+  selectedTourId = cup?.kind ?? 'SUMMER';
+  tourArea = homeArea(game().school).id;
+  tourPref = tourRegion = tourGroup = '';
+  selectTeam(game().school.id);
+}
+
+/** 大会と、その県か地区を選んで開く（確認用のページから） */
+export function pickTour(id: string, area: string): void {
+  if (!TOURS.some(([k]) => k === id)) return;
+  tab = 'TOURNAMENT';
+  selectedTourId = id as TourId;
+  tourRegion = tourPref = area;
+  tourGroup = '';
+}
+
+/** 夏の甲子園：49の地方大会で勝った学校どうしで戦う。抽選の日からは実際の結果、それまでは予想 */
+function koshien(): { sim: SimTournament; real: boolean } {
+  const real = nationalKoshien(game());
+  if (real) return { sim: real, real: true };
+  const sim = simOf('KOSHIEN', () => PREFECTURES.flatMap((p) => summerAreas(p.name)).map((a) => {
+    const c = champion(summerSim(a.id).sim.bracket) ?? champion(simOf(a.id, () => withMine(a.schools, a.id)).bracket)!;
+    return schoolOf(c);
+  }));
+  return { sim, real: false };
+}
+
+const schoolOf = (t: TournamentTeam): SchoolEntry => (t.id === 'custom' ? game().school : findSchool(t.id)!);
+
+let bkSide: 'a' | 'b' = 'a';
+/** GAME=この試合の成績、BEFORE=この試合を迎えるまでの大会成績 */
+let bkStat: 'GAME' | 'BEFORE' = 'GAME';
+
+/** 選んだ試合の、選手ごとの成績 */
+function matchStats(sim: SimTournament, key: string, a: TournamentTeam, b: TournamentTeam): string {
+  const g = sim.results.get(key)!;
+  const round = Number(key.split('-')[0]);
+  const [team, box] = bkSide === 'a' ? [a, g.boxA] : [b, g.boxB];
+  const { roster, starters } = sim.squads.get(team.id)!;
+  const man = (id: string) => roster.find((p) => p.id === id)!;
+  const records = tournamentRecords(sim, bkStat === 'GAME' ? round + 1 : round);
+  const tab = (on: boolean, act: string, v: string, label: string) => `<button class="${on ? 'on' : ''}" data-act="${act}" data-v="${v}">${label}</button>`;
+  const tabs = `<div class="tabset bk-stat">${tab(bkSide === 'a', 'bk-side', 'a', esc(schoolName(a.name)))}${tab(bkSide === 'b', 'bk-side', 'b', esc(schoolName(b.name)))}</div>
+    <div class="tabset bk-stat">${tab(bkStat === 'GAME', 'bk-stat', 'GAME', 'この試合')}${tab(bkStat === 'BEFORE', 'bk-stat', 'BEFORE', 'ここまでの大会成績')}</div>`;
+  if (bkStat === 'GAME') {
+    // 試合直後と同じ、回ごとの打撃成績。自校が戦った試合は戦績に残した記録、ほかは計算した試合の記録から出す
+    const mine = game().school.id;
+    const kept = a.id === mine || b.id === mine ? playedBox(game().history ?? [], g, a.id === mine) : null;
+    const rows = kept?.map((x) => ({ bat: unpackBat(x.bat), pit: unpackPit(x.pit) }))
+      ?? simBoxRows(g, [sim.squads.get(a.id)!, sim.squads.get(b.id)!], records, `${a.id}/${b.id}/${key}/${g.scoreA}-${g.scoreB}`);
+    const shown = rows?.[bkSide === 'a' ? 0 : 1];
+    if (shown) return `${tabs}<div class="bk-box">${boxBatting(shown.bat, Math.max(9, g.innings))}<div class="bx-gap"></div>${boxPitching(shown.pit)}</div>${BOX_LEGEND}`;
+  }
+  const played = box.bat.some(([id]) => records.has(id));
+  const lines = new Map(box.bat);
+  const pitchers = bkStat === 'GAME'
+    ? box.pit.map(([id, line]) => ({ player: man(id), line }))
+    : roster.flatMap((player) => (records.get(player.id)?.pit ? [{ player, line: records.get(player.id)!.pit! }] : []));
+  // 実際に戦った試合は、その日のスタメンと、途中から出た選手を出す
+  const fielders = bkStat === 'GAME' && box.pos
+    ? box.bat.map(([id], i) => ({ player: man(id), pos: box.pos![i] as BoxPos, sub: i >= 9 }))
+    : starters.map((l) => ({ player: man(l.playerId), pos: l.pos }));
+  const rows = fielders.map((f) => ({ ...f, line: bkStat === 'GAME' ? lines.get(f.player.id) : records.get(f.player.id)?.bat }));
+  return `${tabs}
+    ${bkStat === 'BEFORE' && !played
+      ? '<p class="rec-say">この大会の初戦なので、まだ成績はありません。</p>'
+      : `${batTable(rows, (id) => avgText(records.get(id)?.bat))}
+    ${pitTable(pitchers, (id) => eraText(records.get(id)?.pit))}${bkStat === 'GAME' ? '<p class="st-note">打率と防御率は、この試合までの大会通算です。この試合は、打席ごとの記録を残す前に行われたため、合計だけを出しています。</p>' : ''}`}`;
+}
+
+/** 春季・秋季・神宮・選抜の、いま選んでいる大会。組み合わせがまだなら run は null */
+function seasonCup(kind: SeasonKind) {
+  const s = game();
+  const home = s.school.prefecture;
+  const byRegion = kind.endsWith('AREA');
+  const spring = kind.startsWith('SPRING');
+  const homeRegion = spring ? springRegion(home) : autumnRegion(home);
+  const regions = REGION_NAMES.filter((r) => !spring || REGIONS[r].spring);
+  if (!regions.some((r) => r === tourRegion)) tourRegion = homeRegion;
+  tourPref ||= home;
+  const area = isNational(kind) ? '' : byRegion ? tourRegion : tourPref;
+  // 自校の出ている大会は、今の部員の名簿に差しかえておく
+  ownSeasonCup(s, kind);
+  const run = runCup(s, kind, area);
+  const groups = run?.stages.flatMap((st, i) => st.groups.map((g, k) => ({ key: `${i}-${k}`, stage: st, g }))) ?? [];
+  let pick = groups.find((x) => x.key === tourGroup);
+  if (!pick && groups.length) {
+    const mine = groups.filter((x) => x.g.sim.bracket.slots.some((t) => t?.id === s.school.id)).at(-1);
+    const main = groups.filter((x) => x.stage.id === 'MAIN');
+    pick = mine ?? main[0] ?? groups[0];
+  }
+  tourGroup = pick?.key ?? '';
+  return { run, regions, groups, pick, area, byRegion };
+}
+
+/** その大会が、まだ始まっていないときの案内 */
+function notYet(kind: SeasonKind, area: string): string {
+  const s = game();
+  const year = schoolYearOf(s.date);
+  if (kind.startsWith('SPRING') && !springHeld(s, year)) return '春季大会は、次の年度の5月から行われます。';
+  const d = drawDay(kind, year, area);
+  const host = kind.endsWith('AREA') ? hostOf(area as Region, year, kind.startsWith('SPRING')) : '';
+  return `${host && host !== area && !host.startsWith(area) ? `今年の開催県は${host}です。` : ''}${TOURS.find(([k]) => k === kind)![1].replace(/^\d+月 /, '')}の組み合わせは、${d.month}月${d.day}日に決まります。`;
+}
+
+/** 地区大会と神宮大会の、開催県・会場・日程・出場枠・その先の大会 */
+function areaFacts(kind: SeasonKind, area: string, run: CupRun | null): string {
+  if (kind !== 'AUTUMN_AREA' && kind !== 'JINGU') return '';
+  const year = run?.year ?? schoolYearOf(game().date);
+  const md = (d: { month: number; day: number }) => `${d.month}/${d.day}`;
+  const days = run?.plan.find((p) => p.id === 'MAIN')?.dates ?? (kind === 'JINGU' ? jinguDates(year) : autumnDates(area as Region, year)).days;
+  const row = (k: string, v: string) => `<span><b>${k}</b>${v}</span>`;
+  const when = row('日程', `${md(days[0])}〜${md(days.at(-1)!)}`);
+  if (kind === 'JINGU') return `<p class="bk-facts">${row('会場', '明治神宮野球場')}${when}${row('出場', '10地区の優勝校')}${row('センバツ', '優勝した地区の出場枠が1つ増える')}</p>`;
+  const region = area as Region;
+  const host = run?.host ?? hostOf(region, year);
+  const { prefs, senbatsu, autumn: [each, more] } = REGIONS[region];
+  const venue = PREFECTURE_STADIUMS[host];
+  const entry = region === '北海道' ? '支部予選を勝った20校' : region === '東京' ? '一次予選を勝った64校'
+    : region === '近畿' ? '大阪・兵庫は3校、ほかは2校と、3位どうしの決定戦の勝者2校'
+    : `各県${each}校${more > each ? `、開催県の${host.replace(/[都府県]$/, '')}は${more}校` : ''}`;
+  return `<p class="bk-facts">${prefs.length > 1 ? row('開催', host) : ''}${venue ? row('会場', esc([...new Set([venue.main.name, venue.sub.name])].join('・'))) : ''}${when}${row('出場', entry)}${row('センバツ', region === '東京' || region === '関東' ? `${senbatsu}校（関東と東京を比べて、もう1校）` : `上位${senbatsu}校が目安`)}</p>`;
+}
+
+/** 春季・秋季・神宮・選抜の表 */
+function tabSeasonCup(kind: SeasonKind): string {
+  const mine = game().school;
+  const { run, regions, groups, pick, area, byRegion } = seasonCup(kind);
+  const where = isNational(kind) ? '' : byRegion
+    ? `<select aria-label="地区" data-rec="region">${regions.map((r) => `<option value="${r}" ${r === area ? 'selected' : ''}>${r}</option>`).join('')}</select>`
+    : `<select aria-label="都道府県" data-rec="pref">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl).map((p) => `<option value="${p.name}" ${p.name === area ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  if (!run || !pick) return `<div class="bd-panel rec-big"><div class="bk-bar">${tourSelect()}${where}</div><p class="rec-say">${notYet(kind, area)}</p>${areaFacts(kind, area, null)}</div>`;
+  const { sim } = pick.g;
+  const b = sim.bracket;
+  const teams = b.slots.filter((t): t is TournamentTeam => !!t);
+  const hasMine = teams.some((t) => t.id === mine.id);
+  const pages = bracketPages(b);
+  if (!pages.some((p) => p.key === bkPage)) bkPage = 'ALL';
+  const stages = run.stages.map((st) => `<optgroup label="${st.label}">${groups.filter((x) => x.stage === st).map((x) => `<option value="${x.key}" ${x === pick ? 'selected' : ''}>${st.label}${x.g.label ? ` ${x.g.label}` : ''}${x.g.sim.bracket.slots.some((t) => t?.id === mine.id) ? '（自校）' : ''}</option>`).join('')}</optgroup>`).join('');
+  const width = Math.min(1180, window.innerWidth - (pages.length > 1 ? 112 : 56));
+  const pref = (t: TournamentTeam) => schoolOf(t).prefecture.replace(/[都府県]$/, '');
+  const century = kind === 'SENBATSU' ? game().season?.senbatsu?.ids ?? [] : [];
+  const no = seasonNumber(kind, run.year);
+  return `<div class="bd-panel rec-big">
+    <div class="bk-bar">${tourSelect()}${where}
+      ${groups.length > 1 ? `<select aria-label="段階と組" data-rec="group">${stages}</select>` : ''}
+      <select aria-label="学校を探す" data-rec="team"><option value="">🔍 学校を探す</option>${findable(run).map(({ t, n }) => `<option value="${t.id}">${esc(n)}</option>`).join('')}</select>
+      ${findable(run).some((x) => x.t.id === mine.id) ? '<button class="btn gold" data-act="bk-mine">自校の組へ</button>' : ''}</div>
+    ${areaFacts(kind, area, run)}<div class="bk-main">${b.league ? '' : bracketTabs(b, bkPage, hasMine ? mine.id : null)}
+      <div class="rec-scroll">${b.league ? leagueHtml(sim) : bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: byRegion || isNational(kind) ? (t) => (isCentury(century, t.id) ? '21世紀枠' : `${kind === 'JINGU' ? autumnRegion(schoolOf(t).prefecture) : pref(t)}${run.places?.has(t.id) ? `${run.places.get(t.id)}位` : ''}`) : undefined, prize: prizeOf(kind, pick.stage.id), stage: stageName(pick.stage), width, height: window.innerHeight - 250 })}
+        <p class="bk-note">${no ? `第${no}回 ` : ''}${esc(seasonTitle(kind, area))}${pick.stage.label && groups.length > 1 ? ` ${pick.stage.label}` : ''}（${sim.played ? (b.league ? `${sim.played}日目まで終了` : `${roundName(b, sim.played - 1, false, stageName(pick.stage))}まで終了`) : 'これから開幕'}）。スコアを押すと、その試合の詳しい結果が出ます。</p></div></div>
+  </div>`;
+}
+/** 表で使う回の呼び名。県大会などの本戦では、ふつうの呼び名のまま */
+const stageName = (s: { id: string; label: string }): string | undefined => (s.id === 'MAIN' ? undefined : s.id === 'PRE' ? 'PRE' : s.label);
+const prizeOf = (kind: SeasonKind, stage: string): string => (stage === 'PRE' ? '予選突破' : stage === 'REV' ? '県大会へ' : stage === 'THIRD' ? '3位' : stage === 'DECIDER' ? '出場決定' : kind === 'AUTUMN_AREA' ? '神宮大会へ' : kind === 'SENBATSU' ? '全国制覇' : '優勝');
+
+/** その大会に出ている学校すべて（名前の順） */
+function findable(run: CupRun): { t: TournamentTeam; n: string }[] {
+  const all = new Map(run.stages.flatMap((s) => s.groups.flatMap((g) => g.sim.bracket.slots.flatMap((t) => (t ? [[t.id, t] as const] : [])))));
+  return [...all.values()].map((t) => ({ t, n: schoolName(t.name) })).sort((x, y) => x.n.localeCompare(y.n, 'ja'));
+}
+
+/** リーグ戦の順位表と、試合の一覧 */
+function leagueHtml(sim: SimTournament): string {
+  const mine = game().school.id;
+  const name = (t: TournamentTeam) => esc(schoolName(t.name));
+  return `<table class="tbl lg-table"><thead><tr><th>順位</th><th>高校</th><th>勝</th><th>敗</th><th>得点</th><th>失点</th></tr></thead><tbody>${leagueTable(sim).map((r, i) => `<tr class="${r.team.id === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm"><b>${name(r.team)}</b>${i < 2 && sim.results.size ? '<span class="lg-in">通過圏</span>' : ''}</td><td>${r.win}</td><td>${r.loss}</td><td>${r.scored}</td><td>${r.lost}</td></tr>`).join('')}</tbody></table>
+    <div class="lg-games">${sim.bracket.matches.map((round, i) => `<b>第${i + 1}戦</b>${round.map((m) => {
+      const key = `${m.round}-${m.index}`;
+      const g = sim.results.get(key);
+      return `<button class="btn" ${g ? `data-act="bk-match" data-key="${key}"` : 'disabled'}>${name(m.a!)} ${g ? `<i>${g.scoreA}-${g.scoreB}</i>` : '対'} ${name(m.b!)}</button>`;
+    }).join('')}`).join('')}</div>`;
+}
+
+const tourSelect = (): string => `<select aria-label="大会" data-rec="tour" class="bk-tour">${TOURS.map(([k, l]) => `<option value="${k}" ${k === selectedTourId ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+
+/** いま選んでいる大会 */
+function pickedCup() {
+  const mine = game().school;
+  const national = selectedTourId === 'KOSHIEN';
+  const areas = PREFECTURES.flatMap((p) => summerAreas(p.name).map((a) => ({ ...a, block: p.block })));
+  if (!areas.some((a) => a.id === tourArea)) tourArea = (areas.find((a) => a.id === mine.prefecture || a.id === `${mine.prefecture}/${mine.district}`) ?? areas[0]).id;
+  return { national, areas, ...(national ? koshien() : summerSim(tourArea)) };
+}
+
+/** 全校が出る大会。上の1段で大会や学校を選び、残りの画面いっぱいにトーナメント表を出す */
+function tabBigTournament(): string {
+  if (isSeasonKind(selectedTourId)) return tabSeasonCup(selectedTourId);
+  const mine = game().school;
+  const { national, areas, sim, real } = pickedCup();
+  const b = sim.bracket;
+  const teams = b.slots.filter((t): t is TournamentTeam => !!t);
+  const hasMine = teams.some((t) => t.id === mine.id);
+  const pages = bracketPages(b);
+  if (!pages.some((p) => p.key === bkPage)) bkPage = 'ALL';
+  // 左右の余白と、ブロックのボタンの分を除いた幅
+  const width = Math.min(1180, window.innerWidth - (pages.length > 1 ? 112 : 56));
+  return `<div class="bd-panel rec-big">
+    <div class="bk-bar">${tourSelect()}
+      ${national ? '' : `<select aria-label="地方大会" data-rec="area">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${areas.filter((a) => a.block === bl).map((a) => `<option value="${a.id}" ${a.id === tourArea ? 'selected' : ''}>${esc(a.label)}（${withMine(a.schools, a.id).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`}
+      <select aria-label="学校を探す" data-rec="team"><option value="">🔍 学校を探す（${teams.length}校）</option>${teams.map((t) => ({ t, n: schoolName(t.name) })).sort((x, y) => x.n.localeCompare(y.n, 'ja')).map(({ t, n }) => `<option value="${t.id}">${esc(n)}</option>`).join('')}</select>
+      ${hasMine ? '<button class="btn gold" data-act="bk-mine">自校の山へ</button>' : ''}</div>
+    <div class="bk-main">${bracketTabs(b, bkPage, hasMine ? mine.id : null)}
+      <div class="rec-scroll">${bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: national ? (t) => schoolOf(t).prefecture.replace(/[都府県]$/, '') : undefined, prize: national ? '全国制覇' : '甲子園出場', width, height: window.innerHeight - 250 })}
+        <p class="bk-note">${real
+          ? `第${cupNumber(schoolYearOf(game().date))}回大会の結果です（${sim.played ? `${roundName(b, sim.played - 1)}まで終了` : 'これから開幕'}）。`
+          : '今の各校の選手で、全試合を1打席ずつ行った予想です。'}スコアを押すと、その試合の詳しい結果が出ます。</p></div></div>
+  </div>`;
+}
+
+/** スコアを押したときに出す、その試合の詳しい結果 */
+function openMatchModal(): void {
+  const season = isSeasonKind(selectedTourId) ? seasonCup(selectedTourId).pick : null;
+  const { national, sim } = season ? { national: isNational(selectedTourId) || selectedTourId.endsWith('AREA'), sim: season.g.sim } : pickedCup();
+  const term = isSeasonKind(selectedTourId) && !selectedTourId.startsWith('SPRING') ? 'AUTUMN' : 'SUMMER';
+  const g = bkMatch ? sim.results.get(bkMatch) : undefined;
+  if (!bkMatch || !g) return;
+  const [r, i] = bkMatch.split('-').map(Number);
+  const m = sim.bracket.matches[r][i];
+  if (!m.a || !m.b) return;
+  const mineId = game().school.id;
+  const side = (t: TournamentTeam) => {
+    const s = schoolOf(t);
+    return `<div class="bk-side ${m.winner?.id === t.id ? 'win' : ''}">${uniformMini(s.uniform, 46)}<b>${esc(schoolName(s.name))}</b><span>${national ? `${esc(s.prefecture)}<br>` : ''}${powerRank(cupTotal(s, term))}ランク・総合${cupTotal(s, term)}</span></div>`;
+  };
+  const cell = (v: number) => (v < 0 ? 'X' : v);
+  const called = calledText(g.innings);
+  const scroll = modalHost().querySelector('.bk-modal')?.scrollTop ?? 0;
+  openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="modal bk-modal">
+    <div class="modal-head"><h2>${sim.bracket.league ? `第${r + 1}戦` : roundName(sim.bracket, r, false, season ? stageName(season.stage) : undefined)}${called ? `（${called}）` : ''}</h2><button class="x" data-act="close-modal">✕ 閉じる</button></div>
+    <div class="modal-pane rec-detail">
+      <div class="bk-vs">${side(m.a)}<strong>${g.scoreA} - ${g.scoreB}</strong>${side(m.b)}</div>
+      ${bigLine(battingOrder(g, [schoolName(m.a.name), g.lineScoreA.map(cell), g.scoreA, g.hitsA, g.errorsA, m.a.id === mineId], [schoolName(m.b.name), g.lineScoreB.map(cell), g.scoreB, g.hitsB, g.errorsB, m.b.id === mineId]))}
+      ${matchStats(sim, bkMatch, m.a, m.b)}
+    </div></div></div>`);
+  modalHost().querySelector('.bk-modal')!.scrollTop = scroll;
+}
+
+type LineRow = [string, (number | string)[], number, number, number, boolean];
+/** 先攻を上にする */
+const battingOrder = (g: GameResult, a: LineRow, b: LineRow): LineRow[] => (g.aBatsLast ? [b, a] : [a, b]);
+
+/** 延長まで入る得点表 */
+function bigLine(rows: LineRow[]): string {
+  const n = Math.max(9, rows[0][1].length);
+  const from = n > 10 ? n - 9 : 0; // 長い延長は、終わりの回を出す
+  const cols = Array.from({ length: Math.min(n, 10) }, (_, i) => i + from);
+  return `<table class="rec-line"><thead><tr><th></th>${cols.map((i) => `<th>${i + 1}</th>`).join('')}<th>計</th><th>安</th><th>失</th></tr></thead><tbody>${rows
+    .map(([name, line, run, h, e, us]) => `<tr class="${us ? 'us' : ''}"><th>${esc(name)}</th>${cols.map((i) => `<td>${line[i] ?? ''}</td>`).join('')}<td class="r">${run}</td><td>${h}</td><td>${e}</td></tr>`).join('')}</tbody></table>`;
+}
+
+type HistoryScope = 'ALL' | 'OFFICIAL' | 'PRACTICE';
+let historyScope: HistoryScope = 'ALL';
 
 function tabHistory(): string {
-  const s = game();
-  const sel = SAMPLE_MATCHES.find((m) => m.no === selectedMatchNo) ?? SAMPLE_MATCHES[0];
-
-  const rows = SAMPLE_MATCHES.map(
-    (m) => `<tr class="clickable ${m.no === sel.no ? 'sel' : ''}" data-act="rec-pick-match" data-no="${m.no}">
-      <td><b>${m.no}</b></td>
-      <td>${esc(m.tournament)}</td>
-      <td><span class="badge ${m.win ? 'gold' : 'navy'}">${m.win ? '○ 勝' : '● 敗'}</span> <b>${m.myScore}-${m.oppScore}</b> vs ${esc(m.opponent)}</td>
-      <td>${m.date}</td>
-    </tr>`,
-  ).join('');
-
-  return `<div style="display:grid;grid-template-columns:1fr 1.15fr;gap:12px;height:100%;min-height:0">
-    <div class="card" style="display:flex;flex-direction:column;min-height:0">
-      <h3>📋 自チーム全対戦戦績一覧（最新順・行クリックでスコアボード表示）</h3>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>No ▲▼</th><th>大会名 ▲▼</th><th>スコア / 対戦相手 ▲▼</th><th>日付 ▲▼</th></tr></thead><tbody>${rows}</tbody></table></div>
-    </div>
-    <div class="card" style="overflow:auto">
-      <h3>🏟️ スコアボード詳細 — No.${sel.no} ${esc(sel.tournament)} (${sel.date} / ${esc(sel.stadium)})</h3>
-      <table class="stat-table" style="margin-bottom:10px">
-        <thead>
-          <tr><th style="text-align:left">チーム</th>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<th>${i}</th>`).join('')}<th>R</th><th>H</th><th>E</th></tr>
-        </thead>
-        <tbody>
-          <tr><td style="text-align:left;font-weight:900;color:var(--navy)">${esc(s.school.name)}</td>${sel.lineA.map((r) => `<td>${r}</td>`).join('')}<td><b>${sel.myScore}</b></td><td>${sel.hitsA}</td><td>${sel.errA}</td></tr>
-          <tr><td style="text-align:left;font-weight:900">${esc(sel.opponent)}</td>${sel.lineB.map((r) => `<td>${r}</td>`).join('')}<td><b>${sel.oppScore}</b></td><td>${sel.hitsB}</td><td>${sel.errB}</td></tr>
-        </tbody>
-      </table>
-      <div class="note-box"><b>📝 監督戦評・試合ハイライト</b><br>${esc(sel.comment)}</div>
-    </div>
+  const all = game().history ?? [];
+  const list = all.map((m, no) => ({ m, no })).filter(({ m }) => historyScope === 'ALL' || (m.level === 'PRACTICE') === (historyScope === 'PRACTICE')).reverse();
+  const won = (m: PlayedMatch) => m.me.runs > m.foe.runs;
+  const picked = list.find((x) => x.no === selectedMatchNo) ?? list[0];
+  const scopes: [HistoryScope, string][] = [['ALL', 'すべて'], ['OFFICIAL', '公式戦'], ['PRACTICE', '練習試合']];
+  const wins = list.filter(({ m }) => won(m)).length;
+  return `<div class="board rec-hist">
+    <div class="bd-panel"><div class="tabset">${scopes.map(([k, l]) => `<button class="${historyScope === k ? 'on' : ''}" data-act="rec-hist-scope" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="bd-head">${list.length}試合 ${wins}勝${list.length - wins}敗</div>
+      <div class="rec-games pane-scroll">${list.map((x) => `
+      <button class="rec-game ${won(x.m) ? 'win' : 'lose'} ${x === picked ? 'on' : ''}" data-act="rec-pick-match" data-no="${x.no}">
+        <span class="rg-res">${won(x.m) ? '○' : '●'}</span><span class="rg-mid"><b>${x.m.me.runs}-${x.m.foe.runs}　${esc(x.m.foe.name)}</b><span>${esc(x.m.title)}</span></span><span class="rg-date">${x.m.date.slice(5).replace('-', '/')}</span>
+      </button>`).join('') || '<p class="rec-say">まだ試合をしていません。試合が終わると、ここに残ります。</p>'}</div></div>
+    ${picked ? playedDetail(picked.m, won(picked.m)) : ''}
   </div>`;
 }
 
-function tabIndividual(): string {
-  const cards = [
-    ['1試合最多本塁打', '3 本塁打', '逢坂 慶次（甲子園2回戦 vs仙台育英）'],
-    ['1試合最多打点', '8 打点', '逢坂 慶次（満塁弾含む2発）'],
-    ['1試合最多安打', '5 安打', '早坂 隼人（5打数5安打の猛打賞）'],
-    ['1試合最多盗塁', '4 盗塁', '五十嵐 翔（快足リードオフマン）'],
-    ['1試合最多奪三振', '19 奪三振', '神崎 晴樹（県大会決勝 vs九国大付）'],
-    ['公式戦最速球速', '154 km/h', '神崎 晴樹（甲子園準決勝計測）'],
-  ];
-  return `<div class="card">
-    <h3>🏅 公式大会 歴代個人最高記録（1試合・大会通算殿堂アーカイブ）</h3>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
-      ${cards
-        .map(
-          ([title, val, holder]) => `<div class="card" style="background:#f8fafc">
-          <div style="font-size:12px;color:var(--muted);font-weight:800">${title}</div>
-          <div style="font-size:24px;font-weight:900;color:var(--navy);margin:4px 0">${val}</div>
-          <div style="font-size:12px;color:#b45309;font-weight:700">👑 ${holder}</div>
-        </div>`,
-        )
-        .join('')}
-    </div>
-  </div>`;
+/** 試合直後の成績表と同じ、打席ごとの記録 */
+function openPlayedBox(m: PlayedMatch): void {
+  if (!m.box) return;
+  const { me, foe } = m.box;
+  const innings = Math.max(9, m.me.line.length, m.foe.line.length);
+  const pane = (label: string, side: typeof me, key: string) => ({ key, label, html: `<div class="pane-scroll">${boxBatting(unpackBat(side.bat), innings)}<div class="bx-gap"></div>${boxPitching(unpackPit(side.pit))}${BOX_LEGEND}</div>` });
+  openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="modal pb-modal">
+    <div class="modal-head"><h2>${esc(m.title)}　${esc(m.me.name)} ${m.me.runs} - ${m.foe.runs} ${esc(m.foe.name)}</h2><button class="x" data-act="close-modal">✕</button></div>
+    ${tabbed('played-box', [pane(esc(m.me.name), me, 'me'), pane(esc(m.foe.name), foe, 'foe')])}</div></div>`);
 }
 
-function tabTeam(): string {
-  const cards = [
-    ['1試合最多得点', '22 得点', '県大会2回戦（7回コールド）'],
-    ['1試合最多安打', '25 安打', '先発全員安打・チーム打率.581'],
-    ['1試合最多本塁打', '5 本塁打', '秋季地区大会準々決勝'],
-    ['1イニング最多得点', '11 得点', '打者15人の猛攻'],
-    ['連続イニング無失点', '34 回連続', '秋季地区大会〜明治神宮大会'],
-    ['連続無失策試合', '7 試合連続', '計63イニング失策ゼロ・守備率1.000'],
-  ];
-  return `<div class="card">
-    <h3>🏆 公式大会 チーム歴代最高記録（攻撃・守備）</h3>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
-      ${cards
-        .map(
-          ([title, val, sub]) => `<div class="card" style="background:#f8fafc">
-          <div style="font-size:12px;color:var(--muted);font-weight:800">${title}</div>
-          <div style="font-size:24px;font-weight:900;color:var(--navy);margin:4px 0">${val}</div>
-          <div style="font-size:12px;color:#475569;font-weight:700">${sub}</div>
-        </div>`,
-        )
-        .join('')}
-    </div>
-  </div>`;
+function playedDetail(m: PlayedMatch, won: boolean): string {
+  const rows = [{ ...m.me, us: true }, { ...m.foe, us: false }].map((t) => ({ name: t.name, line: t.line.map((r) => (r < 0 ? 'X' : r)), r: t.runs, h: t.hits, e: t.errors, us: t.us }));
+  const called = calledText(m.foe.line.length > m.me.line.length ? m.foe.line.length : m.me.line.length);
+  const bat = m.bat.filter((b) => b[4] || b[7]).sort((a, b) => b[7] - a[7] || b[4] - a[4]).slice(0, 5);
+  return `<div class="bd-panel"><div class="bd-head">${esc(m.title)}${called ? `　${called}` : ''}</div><div class="rec-detail pane-scroll">
+      <div class="rec-card ${won ? 'win' : 'lose'}"><span>${m.date.replaceAll('-', '/')}・${esc(m.stadium)}</span><b>${esc(m.me.name)} <i>${m.me.runs}</i> - <i>${m.foe.runs}</i> ${esc(m.foe.name)}　${won ? '勝ち' : '負け'}</b></div>
+      ${lineScore(m.first ? rows : rows.reverse())}
+      ${m.box ? '<button class="btn primary pb-open" data-act="rec-open-box">📋 打席ごとの記録を見る（両校）</button>' : ''}
+      <dl class="rec-dl">${m.pit.map((p) => `<dt>${p[8] ? '勝ち' : p[9] ? '負け' : '投手'}</dt><dd><b>${esc(p[1])}</b> ${inningsText(p[2])}回 安打${p[3]} 三振${p[5]} 失点${p[6]}${p[10] ? ` 最速${p[10]}km/h` : ''}</dd>`).join('')}
+        ${bat.map((b) => `<dt>打者</dt><dd><b>${esc(b[1])}</b> ${b[3]}打数${b[4]}安打${b[6] ? ` 本塁打${b[6]}` : ''}${b[7] ? ` 打点${b[7]}` : ''}</dd>`).join('')}
+        ${m.best.map((t) => `<dt>場面</dt><dd>${esc(t)}</dd>`).join('')}</dl>
+    </div></div>`;
 }
+
+const trophyCards = (cards: RecordEntry[], mark: string): string => `<div class="rec-cards">${cards
+  .map((c) => `<div class="rec-tro"><span class="rt-t">${mark} ${c.title}</span><span class="rt-v">${c.value === null ? '<b>—</b>' : `<b>${c.value}</b>${c.unit}`}</span><span class="rt-w">${esc(c.by)}</span></div>`)
+  .join('')}</div>`;
+
+const tabIndividual = (): string => trophyCards(individualRecords(game().history ?? []), '🏅');
+const tabTeam = (): string => trophyCards(teamRecords(game().history ?? []), '🏆');
 
 function tabChampions(): string {
-  const champs = [
-    ['第107回 夏の選手権', '青雲高校（福岡県）', '仙台育英（宮城県）', '5 - 3'],
-    ['第97回 春のセンバツ', '横浜（神奈川県）', '智弁和歌山（和歌山県）', '4 - 2'],
-    ['第106回 夏の選手権', '京都国際（京都府）', '関東一（東京都）', '2 - 1 (延長10回TB)'],
-    ['第96回 春のセンバツ', '健大高崎（群馬県）', '報徳学園（兵庫県）', '3 - 2'],
-    ['第105回 夏の選手権', '慶應義塾（神奈川県）', '仙台育英（宮城県）', '8 - 2'],
-  ];
-  return `<div class="card">
-    <h3>👑 甲子園全国大会（センバツ・夏の選手権）歴代優勝校アーカイブ</h3>
-    <div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th>大会回次・名称</th><th>🏆 優勝校</th><th>🥈 準優勝校</th><th>決勝スコア</th></tr></thead>
-      <tbody>
-        ${champs.map(([t, w, r, sc]) => `<tr><td><b>${t}</b></td><td><span class="badge gold">優勝</span> <b>${w}</b></td><td>${r}</td><td><b>${sc}</b></td></tr>`).join('')}
-      </tbody>
-    </table></div>
-  </div>`;
+  const list = [...(game().champions ?? [])].reverse();
+  if (!list.length) return '<p class="rec-say">夏の甲子園・明治神宮大会・春のセンバツが終わると、優勝校がここに残ります。</p>';
+  const from = (name: string, pref: string) => `${esc(schoolName(name))}（${esc(pref)}）`;
+  return `<div class="rec-champs pane-scroll">${list.map((c) => `<div class="rec-ch ${c.cup === 'SENBATSU' ? 'spring' : 'summer'}"><span class="rc-t">${c.cup === 'JINGU' ? `第${c.year - 1969}回 明治神宮大会` : c.cup === 'SENBATSU' ? `第${c.year - 1928}回 春のセンバツ` : `第${cupNumber(c.year)}回 夏の選手権`}</span><span class="rc-w">${c.mine ? '👑' : '🏆'} <b>${from(c.winner, c.winnerFrom)}</b></span><span class="rc-s">${c.score}</span><span class="rc-r">${c.year}年　準優勝 ${from(c.runnerUp, c.runnerUpFrom)}</span></div>`).join('')}</div>`;
 }
+
+type Row = SchoolEntry & { now: Strength };
+let rankKey: 'total' | keyof SchoolEntry['powers'] = 'total';
+const stars = (n: number): string => `<span class="st5" aria-label="安定度${n}">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 
 function tabRanking(): string {
   const s = game();
-  const pool = rankScope === 'NATIONAL' ? allSchools() : schoolsOf(s.school.prefecture);
-  const top = pool
-    .slice()
-    .sort((a, b) => b.baseRating - a.baseRating || b.stability - a.stability)
-    .slice(0, 50);
-
-  return `<div class="card" style="display:flex;flex-direction:column;height:100%;min-height:0">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h3 style="margin:0">📊 全国4,000校 AI戦力格付けランキング（上位50校表示）</h3>
-      <div class="chips">
-        <button class="${rankScope === 'NATIONAL' ? 'on' : ''}" data-act="rec-rank-scope" data-v="NATIONAL">全国ランキング (${allSchools().length}校)</button>
-        <button class="${rankScope === 'PREF' ? 'on' : ''}" data-act="rec-rank-scope" data-v="PREF">${esc(s.school.prefecture)}内ランキング (${schoolsOf(s.school.prefecture).length}校)</button>
-      </div>
-    </div>
-    <div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th>順位</th><th>高校名</th><th>都道府県</th><th>区分</th><th>総合ランク</th><th>基準戦力</th><th>投手力</th><th>打撃力</th><th>守備力</th><th>特徴</th></tr></thead>
-      <tbody>
-        ${top
-          .map(
-            (sch, idx) => `<tr class="${sch.name === s.school.name ? 'sel' : ''}">
-            <td><b>#${idx + 1}</b></td>
-            <td><b>${esc(schoolFull(sch.name))}</b></td>
-            <td>${esc(sch.prefecture)}</td>
-            <td><span class="badge ${sch.isPublic ? 'green' : 'navy'}">${sch.isPublic ? '公立' : '私立'}</span></td>
-            <td><span class="badge gold">Rank ${ratingRank(sch.baseRating)}</span></td>
-            <td><b>${sch.baseRating}</b></td>
-            <td>${ratingRank(sch.pitching)}${sch.pitching}</td>
-            <td>${ratingRank(sch.batting)}${sch.batting}</td>
-            <td>${ratingRank(sch.defense)}${sch.defense}</td>
-            <td style="color:#475569">${esc(sch.note)}</td>
-          </tr>`,
-          )
-          .join('')}
-      </tbody>
-    </table></div>
+  const national = rankScope === 'NATIONAL';
+  const home = s.school.prefecture;
+  // 今いる部員の平均で比べる。部員は毎年入れかわるので、順位も変わる
+  const v = ({ now }: Row) => (rankKey === 'total' ? now.total : now.powers[rankKey]);
+  const everyone = (s.school.id === 'custom' ? [...allSchools(), s.school] : allSchools())
+    .map((x): Row => ({ ...x, now: strengthOf(s, x) }))
+    .sort((a, b) => v(b) - v(a) || b.now.total - a.now.total || b.steadiness - a.steadiness);
+  const season = seasonOf(s.date);
+  const monsters = activeMonsters(s.worldSeed, season);
+  const remark = (x: Row) => {
+    const m = monsters.get(x.id);
+    return `${m ? `<b class="rk-monster">🔥怪物${m.kind === 'PITCHER' ? '投手' : '打者'}（${m.grade}年）</b>` : ''}${esc(x.note)}`;
+  };
+  const natlRank = new Map(everyone.map((x, i) => [x.id, i + 1]));
+  const ranked = national ? everyone : everyone.filter((x) => x.prefecture === rankScope);
+  const mine = ranked.findIndex((x) => x.id === s.school.id);
+  const val = (n: number, key: string) => `<td class="${n >= 17 ? 'hi' : ''} ${rankKey === key ? 'key' : ''}">${n}</td>`;
+  const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<b>${esc(schoolName(x.name))}</b><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span></td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}<td>${stars(x.steadiness)}</td><td class="nt">${remark(x)}</td></tr>`;
+  const scope = (k: string, label: string) => `<button class="${rankScope === k ? 'on' : ''}" data-act="rec-rank-scope" data-v="${k}">${label}</button>`;
+  const prefs = `<select aria-label="都道府県のランキング" data-rec="rank" class="${national ? '' : 'on'}"><option value="NATIONAL" ${national ? 'selected' : ''}>都道府県を選ぶ</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl)
+    .map((p) => `<option value="${p.name}" ${p.name === rankScope ? 'selected' : ''}>${p.name}（${schoolsOf(p.name).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
+  const head = (k: typeof rankKey, label: string) => `<th><button class="${rankKey === k ? 'on' : ''}" data-act="rec-rank-key" data-v="${k}">${label}${rankKey === k ? '▼' : ''}</button></th>`;
+  return `<div class="rec-rank">
+    <div class="rec-rankbar"><div class="tabset">${scope('NATIONAL', '全国')}${scope(home, `自県（${esc(home)}）`)}</div>${prefs}${mine >= 0 ? `<span>自校 <b>${mine + 1}位</b></span>` : ''}<button class="btn flip ${isNameFlipped() ? 'on' : ''}" data-act="name-flip">⇄ 校名を反転</button></div>
+    <div class="pane-scroll rec-ranklist"><table class="tbl"><thead><tr><th>順位</th><th>高校</th>${head('total', '総合')}${POWER_LABELS.map(([k, l]) => head(k, l)).join('')}<th>安定度</th><th>この10年</th></tr></thead>
+      <tbody>${(national ? ranked.slice(0, 100) : ranked).map(row).join('')}${national && mine >= 100 ? row(ranked[mine], mine) : ''}</tbody></table></div>
   </div>`;
 }
 
+const REC_TABS: [RecTab, string, () => string][] = [
+  ['TOURNAMENT', 'トーナメント', tabBigTournament],
+  ['HISTORY', '戦績', tabHistory],
+  ['INDIVIDUAL', '個人記録', tabIndividual],
+  ['TEAM', 'チーム記録', tabTeam],
+  ['CHAMPIONS', '歴代優勝校', tabChampions],
+  ['RANKING', '戦力ランキング', tabRanking],
+];
+
 export function renderRecords(): string {
-  const content =
-    tab === 'TOURNAMENT'
-      ? tabTournament()
-      : tab === 'HISTORY'
-        ? tabHistory()
-        : tab === 'INDIVIDUAL'
-          ? tabIndividual()
-          : tab === 'TEAM'
-            ? tabTeam()
-            : tab === 'CHAMPIONS'
-              ? tabChampions()
-              : tabRanking();
+  const cup = currentCup(game());
+  const key = cup ? `${game().school.id}/${cup.kind}/${cup.year}` : '';
+  if (key && key !== openedCup) {
+    openedCup = key;
+    selectedTourId = cup!.kind;
+    tourPref = tourRegion = tourGroup = '';
+  }
+  const body = `<div class="fit"><div class="rec">
+    <div class="tabset">${REC_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="rec-tab" data-v="${k}">${l}</button>`).join('')}</div>
+    <div class="rec-body">${REC_TABS.find(([k]) => k === tab)![2]()}</div>
+  </div></div>`;
+  return shell('records', null, body);
+}
 
-  const body = `<div style="padding:10px 16px;height:100%;display:flex;flex-direction:column;gap:10px">
-    <div class="card" style="padding:8px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <div class="chips">
-        <button class="${tab === 'TOURNAMENT' ? 'on' : ''}" data-act="rec-tab" data-v="TOURNAMENT">🏆 過去大会戦績（新聞風トーナメント）</button>
-        <button class="${tab === 'HISTORY' ? 'on' : ''}" data-act="rec-tab" data-v="HISTORY">📋 戦績（全対戦スコア連動）</button>
-        <button class="${tab === 'INDIVIDUAL' ? 'on' : ''}" data-act="rec-tab" data-v="INDIVIDUAL">🏅 個人記録</button>
-        <button class="${tab === 'TEAM' ? 'on' : ''}" data-act="rec-tab" data-v="TEAM">🛡️ チーム記録</button>
-        <button class="${tab === 'CHAMPIONS' ? 'on' : ''}" data-act="rec-tab" data-v="CHAMPIONS">👑 歴代優勝校</button>
-        <button class="${tab === 'RANKING' ? 'on' : ''}" data-act="rec-tab" data-v="RANKING">📊 全国4,000校 戦力ランキング</button>
-      </div>
-    </div>
-    <div style="flex:1;min-height:0">${content}</div>
-  </div>`;
+export function bindRecords(root: HTMLElement): void {
+  // 縦に並ぶブロックのボタンと、選んでいる試合は、見える所まで送っておく
+  const tabs = root.querySelector<HTMLElement>('.bk-tabs');
+  const on = tabs?.querySelector<HTMLElement>('.on');
+  if (tabs && on) tabs.scrollTop = on.offsetTop - tabs.offsetTop - (tabs.clientHeight - on.offsetHeight) / 2;
+  root.querySelector('.rb-node.on')?.scrollIntoView({ block: 'nearest' });
+  const choose = (name: string, set: (v: string) => void) => root.querySelector<HTMLSelectElement>(`[data-rec=${name}]`)?.addEventListener('change', (ev) => {
+    set((ev.target as HTMLSelectElement).value);
+    bkPage = 'ALL';
+    bkMatch = null;
+    requestRender();
+  });
+  choose('area', (v) => { tourArea = v; });
+  choose('tour', (v) => { selectedTourId = v as TourId; tourGroup = ''; });
+  choose('pref', (v) => { tourPref = v; tourGroup = ''; });
+  choose('region', (v) => { tourRegion = v; tourGroup = ''; });
+  choose('group', (v) => { tourGroup = v; });
+  root.querySelector<HTMLSelectElement>('[data-rec=team]')?.addEventListener('change', (ev) => showTeam((ev.target as HTMLSelectElement).value));
+  root.querySelector<HTMLSelectElement>('[data-rec=rank]')?.addEventListener('change', (ev) => {
+    rankScope = (ev.target as HTMLSelectElement).value;
+    requestRender();
+  });
+}
 
-  return shell('records', '栄光の記録室（レコードルーム）', body);
+/** その学校のいるブロックを開き、最後に戦った試合を選ぶ */
+function showTeam(id: string): void {
+  if (!id) return;
+  selectTeam(id);
+  requestRender();
+}
+
+function selectTeam(id: string): void {
+  let sim: SimTournament;
+  if (isSeasonKind(selectedTourId)) {
+    // その学校がいちばん新しく出ている組を開く
+    const { groups } = seasonCup(selectedTourId);
+    const last = groups.filter((x) => x.g.sim.bracket.slots.some((t) => t?.id === id)).at(-1);
+    if (!last) return;
+    tourGroup = last.key;
+    sim = last.g.sim;
+  } else sim = selectedTourId === 'KOSHIEN' ? koshien().sim : summerSim(tourArea).sim;
+  bkPage = pageOfTeam(sim.bracket, id);
+  const played = sim.bracket.matches.flat().filter((m) => sim.results.has(`${m.round}-${m.index}`) && (m.a?.id === id || m.b?.id === id));
+  const page = bracketPages(sim.bracket).find((p) => p.key === bkPage)!;
+  const inPage = played.filter((m) => m.round < page.baseRound + Math.log2(page.count));
+  const m = (inPage.length ? inPage : played).at(-1);
+  bkMatch = m ? `${m.round}-${m.index}` : null;
 }
 
 registerActions({
+  'bk-page': (el) => {
+    bkPage = el.dataset.page!;
+    bkMatch = null;
+    requestRender();
+  },
+  'bk-match': (el) => {
+    bkMatch = el.dataset.key!;
+    bkSide = 'a';
+    bkStat = 'GAME';
+    closeModal();
+    openMatchModal();
+    requestRender();
+  },
+  'bk-side': (el) => {
+    bkSide = el.dataset.v as typeof bkSide;
+    openMatchModal();
+  },
+  'bk-stat': (el) => {
+    bkStat = el.dataset.v as typeof bkStat;
+    openMatchModal();
+  },
+  'bk-mine': () => showTeam(game().school.id),
+  'name-flip': () => {
+    toggleNameFlip();
+    requestRender();
+  },
   'rec-tab': (el) => {
     tab = el.dataset.v as RecTab;
     requestRender();
@@ -1255,34 +556,24 @@ registerActions({
     selectedMatchNo = Number(el.dataset.no);
     requestRender();
   },
+  'rec-open-box': () => {
+    // 選んでいない・絞り込みで消えたときは、一覧の先頭と同じ試合
+    const all = game().history ?? [];
+    const shown = all.map((m, no) => ({ m, no })).filter(({ m }) => historyScope === 'ALL' || (m.level === 'PRACTICE') === (historyScope === 'PRACTICE'));
+    const picked = shown.find((x) => x.no === selectedMatchNo) ?? shown.at(-1);
+    if (picked) openPlayedBox(picked.m);
+  },
+  'rec-rank-key': (el) => {
+    rankKey = el.dataset.v as typeof rankKey;
+    requestRender();
+  },
   'rec-rank-scope': (el) => {
-    rankScope = el.dataset.v as 'NATIONAL' | 'PREF';
+    rankScope = el.dataset.v!;
     requestRender();
   },
-  'tour-select-tour': (el) => {
-    selectedTourId = (el as HTMLSelectElement).value;
-    selectedTourMatchId = 'FINAL';
+  'rec-hist-scope': (el) => {
+    historyScope = el.dataset.v as HistoryScope;
+    selectedMatchNo = -1;
     requestRender();
-  },
-  'tour-pick-match': (el) => {
-    const mid = el.dataset.mid;
-    if (mid) {
-      selectedTourMatchId = mid;
-      requestRender();
-    }
-  },
-  'tour-open-scorebook': () => {
-    showScorebookModal = true;
-    requestRender();
-  },
-  'tour-close-scorebook': () => {
-    showScorebookModal = false;
-    requestRender();
-  },
-  'tour-close-scorebook-bg': (el, ev) => {
-    if (ev.target === el) {
-      showScorebookModal = false;
-      requestRender();
-    }
   },
 });

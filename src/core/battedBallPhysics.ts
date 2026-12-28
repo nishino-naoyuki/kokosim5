@@ -66,6 +66,8 @@ export interface BattedBallSimResult {
   isFoulDirection: boolean;
   clearedFenceHR: boolean;
   hitFenceWall: boolean;
+  /** フェアの打球が、グラウンドで弾んでから外野フェンスを越えた（エンタイトル二塁打） */
+  bouncedOverFence: boolean;
   /** 壁・防球金網・客席境界に最初に到達した時刻（未到達時は Infinity） */
   firstWallOrStandTimeSec: number;
 }
@@ -116,6 +118,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
   let carryDistanceM = 0;
   let clearedFenceHR = false;
   let hitFenceWall = false;
+  let bouncedOverFence = false;
   let wallBouncedOnce = false;
   let firstWallOrStandTimeSec = Infinity;
   const isFoulDirection = Math.abs(input.sprayAngleDeg) > 45.0;
@@ -180,11 +183,13 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           const isFairPoleAngle = !isFoulDirection && Math.abs(curPhi) <= Math.PI / 4 + 0.018;
 
           if (yAtFence > totalOutfieldWallH) {
-            if (isFairPoleAngle) {
+            // 本塁打は、一度も地面に触れずに越えたときだけ
+            if (isFairPoleAngle && bounces.length === 0) {
               clearedFenceHR = true;
               if (firstImpactTimeSec < 0) carryDistanceM = localFenceDist;
             } else {
               enteredOutfieldStands = true;
+              bouncedOverFence = isFairPoleAngle;
             }
           } else if (yAtFence > Math.min(localFenceH, input.stadium.fenceSolid ?? Infinity)) {
             // 外野フェンス上の防球金網ネット（またはフェンス上側の網）に直撃：網がたわんでエネルギーを吸収し手前へポトリと落下
@@ -352,14 +357,10 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
         if (clearedFenceHR || enteredOutfieldStands) {
           const clampedPhi = Math.max(-Math.PI / 4, Math.min(Math.PI / 4, curPhi));
           const fDist = fenceDistance(input.stadium, clampedPhi);
-          standFloorY = input.stadium.isSchoolGround
-            ? BALL_RADIUS
-            : metrics.fenceHeight + 0.15 + Math.max(0, Math.min(22, radialDist - fDist)) * (8.4 / 18.5);
+          standFloorY = metrics.fenceHeight + 0.15 + Math.max(0, Math.min(22, radialDist - fDist)) * (8.4 / 18.5);
         } else if (enteredFoulStands) {
           const depthP = Math.max(0, pFoul - foulWallAt(metrics, signX, sLine));
-          standFloorY = input.stadium.isSchoolGround
-            ? Math.min(4.2, 0.2 + depthP * 0.35)
-            : 1.45 + Math.min(26.0, depthP) * 0.65;
+          standFloorY = 1.45 + Math.min(26.0, depthP) * 0.65;
         } else if (enteredBackstopStands) {
           const depthBs = Math.max(0, radialDist - metrics.backstopRadius);
           standFloorY = 3.5 + Math.min(30.0, depthBs) * (3.6 / 4.4);
@@ -518,6 +519,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
     totalSimTimeSec: last.t,
     isFoulDirection,
     clearedFenceHR,
+    bouncedOverFence,
     hitFenceWall,
     firstWallOrStandTimeSec,
   };

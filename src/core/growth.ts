@@ -35,6 +35,8 @@ export function conditionMultiplier(condition: number): number {
 /** メニュー適合度（M_menu）: メイン=1.0 / サブ=0.4 / 無関係=0 */
 export function menuMultiplier(menu: TrainingMenu, ability: AbilityKey): number {
   const t = MENU_TARGETS[menu];
+  // バント練習は、1つの技だけを繰り返すので早く身につく
+  if (menu === 'BUNT' && ability === 'bunt') return 2.5;
   if (t.main.includes(ability)) return 1.0;
   if (t.sub.includes(ability)) return SUB_TARGET_RATIO;
   return 0;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
-  batterCloseUpPlacement, resolveGaze, SPECTATOR_SEATS, spectatorGaze, spectatorPlacement, tvPitchPlacement, type CameraPlacement,
+  batterCloseUpPlacement, benchEyePosition, FIRST_PERSON_ROLES, resolveGaze, SPECTATOR_SEATS, spectatorGaze, spectatorPlacement, tvPitchPlacement, type CameraPlacement,
 } from '../src/render/cameraViews';
+import { dugoutOf, fieldToLine } from '../src/render/openingPlan';
 import { computeStadiumBoundaryMetrics, fenceDistance, getAllStadiumCatalog } from '../src/render/stadium';
 
 const project = (c: CameraPlacement, aspect: number, p: [number, number, number]) => {
@@ -45,6 +46,28 @@ describe('試合画面の視点', () => {
     expect(x('THIRD_BASE')).toBeLessThan(-20);
     expect(x('RIGHT')).toBeGreaterThan(20);
     expect(x('LEFT')).toBeLessThan(-20);
+  });
+
+  it('ベンチの視点は一塁側・三塁側のベンチの中にあり、投手と打者が画面に入る', () => {
+    expect(FIRST_PERSON_ROLES.filter((r) => r.group === 'ベンチ').map((r) => r.label)).toEqual(['1塁側ベンチ', '3塁側ベンチ']);
+    for (const spec of specs) for (const side of [1, -1] as const) {
+      const pos = benchEyePosition(spec, side);
+      expect(Math.sign(pos.x), spec.name).toBe(side);
+      const d = dugoutOf(spec, side);
+      if (d) {
+        const { s, p } = fieldToLine(side, pos);
+        expect(s, spec.name).toBeGreaterThan(d.s0);
+        // 開く扉には重ならない
+        expect(s, spec.name).toBeLessThan(d.gateS - 1.2);
+        expect(p, spec.name).toBeGreaterThan(d.wall);
+        expect(p, spec.name).toBeLessThan(d.wall + 2.8);
+      }
+      for (const p of [[0, 1, 0.5], [0, 1.5, -18.44]] as [number, number, number][]) {
+        const q = project({ pos, lookAt: { x: 0, y: 1.2, z: -8 }, fov: 44 }, 16 / 9, p);
+        expect(Math.abs(q.x), spec.name).toBeLessThan(0.95);
+        expect(q.z).toBeLessThan(1);
+      }
+    }
   });
 
   it('観客席の首振りで、フェアの打球がどこへ飛んでも画面に入る', () => {

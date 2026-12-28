@@ -1,31 +1,27 @@
-import { decodeFace } from '../core/face';
+import { facePartsFromSeed } from '../core/faceParts';
 import type { UniformDesign } from '../core/types';
+import { sockBands } from '../core/socks';
+import { bands, linesOf, type FrontKind, type UniformLines } from '../core/uniformLines';
+import { OUTLINE_ATLAS } from '../data/faceAtlas';
+import { FACE_FIT, PORTRAIT_SIZE, SKINS } from '../render/facePortrait';
+import { faceHeadSvg, type FaceOwner } from './faceImg';
 
 interface FigureOptions {
   /** 胸のロゴ文字（漢字2〜4字） */
   mark?: string;
-  /** 背番号 */
+  /** 胸番号 */
   number?: number;
-  /** 表示幅（px）。高さは 2.2 倍 */
+  /** 表示幅（px）。高さは形に合わせて決まる */
   width?: number;
   /** 台座を描くか */
   stage?: boolean;
-  /** 選手の個別顔シード（指定時はアバターと同じ顔・髪型・肌色・瞳色を適用） */
-  faceSeed?: string;
+  /** 顔を描く選手。なければ見本の選手 */
+  face?: FaceOwner;
+  /** 帽子の選手はグラブ、ヘルメットの選手はバットを持つ */
+  headwear?: 'CAP' | 'HELMET';
+  /** BUST は胸から上だけ */
+  crop?: 'FULL' | 'BUST';
 }
-
-const SKIN_TONES = [
-  '#fde7d6', '#fbdcc4', '#f8cfa9', '#f3c193',
-  '#ebb17d', '#dfa16a', '#f7d6be', '#eec3a3',
-];
-
-const HAIR_COLORS = [
-  '#18181b', '#27272a', '#29211c', '#3b281e', '#1e293b', '#33241b',
-];
-
-const IRIS_COLORS = [
-  '#1e1b18', '#3e2723', '#2d3748', '#4a3525', '#1a202c', '#5c4033',
-];
 
 /** 2段階の濃淡（輪郭線・影）を作るため、HEXを少し暗くする */
 export function shade(hex: string, amount: number): string {
@@ -44,354 +40,100 @@ export function contrastText(hex: string): string {
   return y > 0.62 ? '#14213d' : '#ffffff';
 }
 
+/** 上着。c は、襟の開きの半分 */
+const shirtPath = (c: number): string => `M${130 - c} 113 L130 146 L${130 + c} 113 Q170 117 181 125 L203 184 L174 197 L168 172 Q165 226 170 280 L90 280 Q95 226 92 172 L86 197 L57 184 L79 125 Q90 117 ${130 - c} 113 Z`;
+/** 頭の絵の、描く大きさ */
+const HEAD_SIDE = 146;
+const PANTS = 'M89 276 L171 276 Q181 330 177 398 Q176 414 170 424 L138 424 L131 322 L129 322 L122 424 L90 424 Q84 414 83 398 Q79 330 89 276 Z';
+const SOCK = 'M92 418 Q86 448 98 498 L116 498 Q122 452 120 418 Z';
+const ARM = 'M60 180 Q50 230 55 288 L74 290 Q80 240 89 192 Z';
+const SHOE = 'M97 492 L117 492 Q121 506 120 517 Q104 525 80 521 Q76 512 86 503 Z';
+let figures = 0;
+
 /**
- * ユニフォーム全身立ち姿（帽子の先からスパイクまで）を描画するSVG。
+ * ユニフォームの立ち姿（帽子の先からスパイクまで）を描画するSVG。
  * UniformDesign の全項目（帽子/ヘルメット/柄/上着/アンダー/パンツ/ソックス）を反映する。
- * faceSeed が指定された場合は、選手一覧と同じ肌色・髪型・瞳色・目・眉・鼻・口の造形を完全連動して再現する。
+ * 顔は、選手一覧と同じ部品の画像を重ねたものを使う。
  */
 export function uniformFigureSvg(u: UniformDesign, opt: FigureOptions): string {
+  const headwear = opt.headwear ?? 'CAP';
+  const bust = opt.crop === 'BUST';
+  const [vx, vy, vw, vh] = bust ? [42, -14, 176, 230] : [0, -6, 260, 550];
   const w = opt.width ?? 260;
-  const h = Math.round(w * 2.15);
   const ink = '#1b1f2a';
+  const id = `uf${figures++}`;
 
-  // faceSeed による個別顔復元（未指定時は標準アスリート）
-  let skin = '#f7d3b4';
-  let hair = '#1f1a17';
-  let iris = '#24303f';
-  let hairType = 3;
-  let eyeType = 1;
-  let browType = 1;
-  let noseType = 0;
-  let mouthType = 1;
-  let browTilt = 0;
-
-  if (opt.faceSeed) {
-    const spec = decodeFace(opt.faceSeed);
-    skin = SKIN_TONES[spec.parts.skinTone % SKIN_TONES.length];
-    hair = HAIR_COLORS[spec.parts.hairColor % HAIR_COLORS.length];
-    iris = IRIS_COLORS[spec.parts.irisColor % IRIS_COLORS.length];
-    hairType = spec.parts.hairStyle % 8;
-    eyeType = spec.parts.eye % 8;
-    browType = spec.parts.eyebrow % 8;
-    noseType = spec.parts.nose % 6;
-    mouthType = spec.parts.mouth % 6;
-    browTilt = spec.offsets.browAngleDeg * 0.45;
-  }
-
-  const shirtLine = shade(u.shirtColor, 0.32);
-  const pantsLine = shade(u.pantsColor, 0.32);
+  const owner = opt.face ?? { faceSeed: 'uniform-model-3' };
+  const parts = facePartsFromSeed(owner.faceSeed, owner);
+  const skin = SKINS[parts.skin];
+  // 首の太さは輪郭ごとに違う。襟の開きと体の幅を、首に合わせる
+  const neck = (OUTLINE_ATLAS[parts.outline].neck * FACE_FIT.scale * HEAD_SIDE) / PORTRAIT_SIZE;
+  const c = Math.round(Math.max(22, Math.min(30, neck + 3)));
+  const SHIRT = shirtPath(c);
+  const build = Math.max(1, Math.min(1.1, 1 + (neck - 22) * 0.012)).toFixed(3);
   const accent = u.accentLineColor ?? shade(u.shirtColor, 0.5);
-  const helmet = u.helmetColor ?? u.capColor;
-  const num = opt.number !== undefined ? String(opt.number) : '';
-  const logoColor = u.numberColor;
   const markText = opt.mark ?? '';
+  const mirror = (inner: string) => `<g transform="translate(260 0) scale(-1 1)">${inner}</g>`;
+  const both = (inner: string) => inner + mirror(inner);
+  const line = (d: string, color: string, width: number) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
+  const shape = (d: string, fill: string, width = 2.4) => `<path d="${d}" fill="${fill}" stroke="${ink}" stroke-width="${width}" stroke-linejoin="round"/>`;
+  /** 服のしわと影 */
+  const fold = (d: string) => `<path d="${d}" fill="none" stroke="#1b2440" stroke-opacity=".28" stroke-width="1.8" stroke-linecap="round"/>`;
+  const shadow = (d: string) => `<path d="${d}" fill="#1b2440" fill-opacity=".15"/>`;
 
-  // 縦じま（ピンストライプ）：シャツ・パンツのクリップ内に描画
-  const stripes = (x0: number, x1: number, y0: number, y1: number, color: string): string => {
-    let s = '';
-    for (let x = x0; x <= x1; x += 7) s += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="${color}" stroke-width="1.1" opacity="0.7"/>`;
-    return s;
-  };
+  const l = linesOf(u.style);
+  const stripes = (y0: number, y1: number) => stripeSvg(l, accent, 130, 90, y0, y1, 8);
+  /** 1か所の線。at は、線のならびの中心からのずれ */
+  const lay = (kind: FrontKind, thin: number, thick: number, gap: number, d: (at: number) => string) => bands(kind, accent, l.trim, thin, thick, gap).map((b) => line(d(b.at), b.color, b.w)).join('');
+  /** 袖口から、線のならびの中心までの距離 */
+  const cuff = { 0: 0, 1: 4, 2: 7, 3: 10, T: 7 }[l.sleeve];
+  const sockLines = sockArt(u, 80, 126, 106, 424, 494);
+  const hand = `<path d="M55 287 Q51 300 56 311 Q62 319 70 314 Q77 304 74 289 Z" fill="${skin}" stroke="${ink}" stroke-width="2"/><path d="M71 293 Q78 298 75 306" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`;
+  const glove = `<path d="M176 292 Q174 276 188 276 Q206 270 214 286 Q224 304 216 324 Q208 340 190 334 Q176 326 176 312 Z" fill="#a8622c" stroke="${ink}" stroke-width="2.2"/><path d="M188 280Q184 300 190 330M199 277Q198 300 203 334M209 282Q212 302 213 326" fill="none" stroke="#6d3b16" stroke-width="2"/><path d="M178 296Q188 304 186 322" fill="none" stroke="#6d3b16" stroke-width="3"/>`;
+  const bat = `<path d="M61 296 L48 504 Q42 512 35 503 L58 296 Z" fill="#d9b077" stroke="${ink}" stroke-width="2.2" stroke-linejoin="round" transform="rotate(4 60 300)"/><path d="M57 262 L65 262 L64 306 L56 306 Z" fill="#2a2d35" stroke="${ink}" stroke-width="1.6"/><ellipse cx="61" cy="261" rx="7" ry="3.500" fill="#2a2d35" stroke="${ink}" stroke-width="1.6"/>`;
 
-  const sockLines =
-    u.socksType === 'TWO_LINE'
-      ? (x: number) => `<rect x="${x}" y="371" width="23" height="4" fill="${u.socksLineColor ?? '#fff'}"/><rect x="${x}" y="380" width="23" height="4" fill="${u.socksLineColor ?? '#fff'}"/>`
-      : u.socksType === 'ONE_LINE'
-        ? (x: number) => `<rect x="${x}" y="375" width="23" height="5" fill="${u.socksLineColor ?? '#fff'}"/>`
-        : () => '';
+  const lower = bust ? '' : `
+  ${opt.stage === false ? '' : `<ellipse cx="130" cy="523" rx="126" ry="18" fill="#c5cfde" stroke="#9fb0c8" stroke-width="1.5"/><ellipse cx="130" cy="517" rx="126" ry="18" fill="#f6f9fd" stroke="#b7c4d8" stroke-width="1.5"/>`}
+  <ellipse cx="130" cy="520" rx="62" ry="8" fill="#1b2440" opacity=".16"/>
+  ${both(`${shape(SOCK, u.socksBaseColor, 2.2)}<g clip-path="url(#${id}k)">${sockLines}${shadow('M112 418 Q114 460 108 498 H124 V418 Z')}</g>
+    ${shape(SHOE, '#17191f', 2.2)}<path d="M80 517Q104 521 120 513" fill="none" stroke="#e7eaf0" stroke-width="2.4"/><path d="M98 499l15 1M93 504l19 2" stroke="#e7eaf0" stroke-width="1.8" stroke-linecap="round"/>`)}
+  ${shape(PANTS, u.pantsColor)}
+  <g clip-path="url(#${id}p)">${stripes(276, 424)}
+    ${both(lay(l.pants, 4, 11, 3, (at) => `M${91 + at} 276 Q${83 + at} 340 ${88 + at} 424`))}
+    ${shadow('M131 322 L122 424 H112 Q120 370 116 322 Q124 316 131 322 Z')}${shadow('M158 290 Q168 350 156 424 H182 V276 Z')}
+    ${both(fold('M129 318 Q116 326 104 324M120 340 Q110 350 98 350M90 392 Q102 402 118 398M94 410 Q106 416 120 411'))}</g>
+  ${fold('M130 286V318')}`;
 
-  const pinstripe = u.style === 'PINSTRIPE';
-  const accentLine = u.style === 'ACCENT_LINE';
-
-  // 髪型パス（帽子下の前髪・もみあげ）
-  let bangsSvg = '';
-  if (hairType <= 1) {
-    // 坊主・丸刈り
-    bangsSvg = `<path d="M84 54 Q120 46 156 54" stroke="${hair}" stroke-width="${hairType === 0 ? 1.8 : 3.2}" opacity="${hairType === 0 ? 0.35 : 0.75}"/>`;
-  } else if (hairType === 2) {
-    // 角刈り・スポーツ刈り
-    bangsSvg = `<path d="M84 56 L94 48 L104 54 L114 46 L124 54 L136 46 L146 54 L156 50 L156 60 L84 60 Z" fill="${hair}"/>`;
-  } else if (hairType === 3) {
-    // 短髪ツンツン
-    bangsSvg = `<path d="M84 56 L90 44 L98 52 L108 42 L118 52 L128 42 L138 52 L146 44 L154 56 Z" fill="${hair}"/>`;
-  } else if (hairType === 4) {
-    // センター分け
-    bangsSvg = `<path d="M84 56 Q94 44 116 50 L120 44 L124 50 Q146 44 156 56 L150 62 Q136 50 120 54 Q104 50 90 62 Z" fill="${hair}"/>`;
-  } else if (hairType === 5) {
-    // 斜め流し
-    bangsSvg = `<path d="M84 56 Q106 42 144 48 L156 56 L146 62 Q116 52 92 62 Z" fill="${hair}"/>`;
-  } else if (hairType === 6) {
-    // くせ毛ショート
-    bangsSvg = `<path d="M84 56 Q92 46 102 52 Q112 44 124 52 Q138 46 156 56 L150 62 Q134 54 122 60 Q108 54 90 62 Z" fill="${hair}"/>`;
-  } else {
-    // ギザギザ前髪
-    bangsSvg = `<path d="M84 56 L92 48 L100 56 L110 46 L120 56 L130 46 L140 56 L148 48 L156 56 Z" fill="${hair}"/>`;
-  }
-
-  // もみあげ
-  const sideburns = `
-    <polygon points="82,56 82,74 86,72 86,58" fill="${hair}"/>
-    <polygon points="158,56 158,74 154,72 154,58" fill="${hair}"/>
-  `;
-
-  // 眉の形状（8タイプ）
-  const browBaseY = 71;
-  let browSvg = '';
-  if (browType === 0) {
-    // 剛毛太眉
-    browSvg = `
-      <polygon points="90,${browBaseY - browTilt} 114,${browBaseY - 2 - browTilt} 115,${browBaseY + 3 - browTilt} 91,${browBaseY + 3 - browTilt}" fill="${hair}"/>
-      <polygon points="150,${browBaseY - browTilt} 126,${browBaseY - 2 - browTilt} 125,${browBaseY + 3 - browTilt} 149,${browBaseY + 3 - browTilt}" fill="${hair}"/>
-    `;
-  } else if (browType === 1) {
-    // キリッとした凛々しい太三角眉
-    browSvg = `
-      <polygon points="90,${browBaseY + 2 - browTilt} 103,${browBaseY - 4 - browTilt} 115,${browBaseY - 1 - browTilt} 104,${browBaseY - browTilt}" fill="${hair}"/>
-      <polygon points="150,${browBaseY + 2 - browTilt} 137,${browBaseY - 4 - browTilt} 125,${browBaseY - 1 - browTilt} 136,${browBaseY - browTilt}" fill="${hair}"/>
-    `;
-  } else if (browType === 2) {
-    // 細上がり眉
-    browSvg = `
-      <path d="M90 ${browBaseY + 2 - browTilt} L114 ${browBaseY - 3 - browTilt}" stroke="${hair}" stroke-width="2.6" stroke-linecap="round"/>
-      <path d="M150 ${browBaseY + 2 - browTilt} L126 ${browBaseY - 3 - browTilt}" stroke="${hair}" stroke-width="2.6" stroke-linecap="round"/>
-    `;
-  } else if (browType === 3) {
-    // への字眉
-    browSvg = `
-      <path d="M90 ${browBaseY - 2 - browTilt} Q102 ${browBaseY - 4 - browTilt} 114 ${browBaseY + 2 - browTilt}" stroke="${hair}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-      <path d="M150 ${browBaseY - 2 - browTilt} Q138 ${browBaseY - 4 - browTilt} 126 ${browBaseY + 2 - browTilt}" stroke="${hair}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-    `;
-  } else {
-    // 平行太眉
-    browSvg = `
-      <line x1="90" y1="${browBaseY - browTilt}" x2="114" y2="${browBaseY - browTilt}" stroke="${hair}" stroke-width="3.8" stroke-linecap="round"/>
-      <line x1="150" y1="${browBaseY - browTilt}" x2="126" y2="${browBaseY - browTilt}" stroke="${hair}" stroke-width="3.8" stroke-linecap="round"/>
-    `;
-  }
-
-  // 目の形状（8タイプ）
-  const eyeBaseY = 84;
-  let eyesSvg = '';
-  if (eyeType === 0) {
-    // 鋭いツリ目
-    eyesSvg = `
-      <path d="M93 ${eyeBaseY + 2} Q103 ${eyeBaseY - 5} 113 ${eyeBaseY - 2}" stroke="${ink}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-      <path d="M96 ${eyeBaseY + 3} Q103 ${eyeBaseY + 6} 111 ${eyeBaseY + 1}" stroke="${ink}" stroke-width="1.4" fill="none"/>
-      <ellipse cx="103" cy="${eyeBaseY}" rx="4.8" ry="4.5" fill="#fff"/>
-      <circle cx="104" cy="${eyeBaseY}" r="3.4" fill="${iris}"/>
-      <circle cx="102" cy="${eyeBaseY - 1}" r="1.3" fill="#fff"/>
-
-      <path d="M147 ${eyeBaseY + 2} Q137 ${eyeBaseY - 5} 127 ${eyeBaseY - 2}" stroke="${ink}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-      <path d="M144 ${eyeBaseY + 3} Q137 ${eyeBaseY + 6} 129 ${eyeBaseY + 1}" stroke="${ink}" stroke-width="1.4" fill="none"/>
-      <ellipse cx="137" cy="${eyeBaseY}" rx="4.8" ry="4.5" fill="#fff"/>
-      <circle cx="136" cy="${eyeBaseY}" r="3.4" fill="${iris}"/>
-      <circle cx="134" cy="${eyeBaseY - 1}" r="1.3" fill="#fff"/>
-    `;
-  } else if (eyeType === 1) {
-    // パッチリ二重
-    eyesSvg = `
-      <path d="M95 ${eyeBaseY - 7} Q103 ${eyeBaseY - 9} 111 ${eyeBaseY - 7}" stroke="#a86a45" stroke-width="1.4" fill="none"/>
-      <path d="M145 ${eyeBaseY - 7} Q137 ${eyeBaseY - 9} 129 ${eyeBaseY - 7}" stroke="#a86a45" stroke-width="1.4" fill="none"/>
-      
-      <ellipse cx="103" cy="${eyeBaseY}" rx="7" ry="6.8" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="104" cy="${eyeBaseY}" r="4.6" fill="${iris}"/>
-      <circle cx="102" cy="${eyeBaseY - 1.8}" r="1.8" fill="#fff"/>
-      <circle cx="105" cy="${eyeBaseY + 1.8}" r="1" fill="#fff"/>
-
-      <ellipse cx="137" cy="${eyeBaseY}" rx="7" ry="6.8" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="136" cy="${eyeBaseY}" r="4.6" fill="${iris}"/>
-      <circle cx="134" cy="${eyeBaseY - 1.8}" r="1.8" fill="#fff"/>
-      <circle cx="137" cy="${eyeBaseY + 1.8}" r="1" fill="#fff"/>
-    `;
-  } else if (eyeType === 2) {
-    // タレ目
-    eyesSvg = `
-      <path d="M94 ${eyeBaseY - 3} Q103 ${eyeBaseY - 5} 113 ${eyeBaseY + 3}" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>
-      <ellipse cx="103" cy="${eyeBaseY}" rx="6" ry="5.5" fill="#fff"/>
-      <circle cx="103" cy="${eyeBaseY + 0.5}" r="3.8" fill="${iris}"/>
-      <circle cx="101" cy="${eyeBaseY - 1}" r="1.4" fill="#fff"/>
-
-      <path d="M146 ${eyeBaseY - 3} Q137 ${eyeBaseY - 5} 127 ${eyeBaseY + 3}" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>
-      <ellipse cx="137" cy="${eyeBaseY}" rx="6" ry="5.5" fill="#fff"/>
-      <circle cx="137" cy="${eyeBaseY + 0.5}" r="3.8" fill="${iris}"/>
-      <circle cx="135" cy="${eyeBaseY - 1}" r="1.4" fill="#fff"/>
-    `;
-  } else if (eyeType === 3) {
-    // 三白眼
-    eyesSvg = `
-      <path d="M94 ${eyeBaseY - 2} L112 ${eyeBaseY - 2}" stroke="${ink}" stroke-width="3"/>
-      <path d="M95 ${eyeBaseY + 4} L111 ${eyeBaseY + 4}" stroke="${ink}" stroke-width="1.8"/>
-      <ellipse cx="103" cy="${eyeBaseY + 1}" rx="6" ry="4.5" fill="#fff"/>
-      <circle cx="103" cy="${eyeBaseY}" r="2.8" fill="${iris}"/>
-      <circle cx="101.5" cy="${eyeBaseY - 1}" r="0.9" fill="#fff"/>
-
-      <path d="M146 ${eyeBaseY - 2} L128 ${eyeBaseY - 2}" stroke="${ink}" stroke-width="3"/>
-      <path d="M145 ${eyeBaseY + 4} L129 ${eyeBaseY + 4}" stroke="${ink}" stroke-width="1.8"/>
-      <ellipse cx="137" cy="${eyeBaseY + 1}" rx="6" ry="4.5" fill="#fff"/>
-      <circle cx="137" cy="${eyeBaseY}" r="2.8" fill="${iris}"/>
-      <circle cx="135.5" cy="${eyeBaseY - 1}" r="0.9" fill="#fff"/>
-    `;
-  } else if (eyeType === 5) {
-    // 糸目 ^ ^
-    eyesSvg = `
-      <path d="M94 ${eyeBaseY + 1} Q103 ${eyeBaseY - 4.5} 112 ${eyeBaseY + 1}" stroke="${ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-      <path d="M146 ${eyeBaseY + 1} Q137 ${eyeBaseY - 4.5} 128 ${eyeBaseY + 1}" stroke="${ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-    `;
-  } else {
-    // 涼しげな切れ長・標準
-    eyesSvg = `
-      <ellipse cx="103" cy="${eyeBaseY}" rx="6.5" ry="5.5" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="104" cy="${eyeBaseY}" r="4" fill="${iris}"/>
-      <circle cx="102" cy="${eyeBaseY - 1.2}" r="1.5" fill="#fff"/>
-
-      <ellipse cx="137" cy="${eyeBaseY}" rx="6.5" ry="5.5" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="136" cy="${eyeBaseY}" r="4" fill="${iris}"/>
-      <circle cx="134" cy="${eyeBaseY - 1.2}" r="1.5" fill="#fff"/>
-    `;
-  }
-
-  // 鼻の形状（6タイプ）
-  let noseSvg = '';
-  if (noseType === 0) {
-    // 筋の通った高い鼻
-    noseSvg = `
-      <path d="M119 86 L117 97 L123 97" fill="none" stroke="#a86a45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <polygon points="119,87 117,97 120,96" fill="#a86a45" opacity="0.25"/>
-    `;
-  } else if (noseType === 1) {
-    // 鷲鼻
-    noseSvg = `<path d="M119 85 Q115 91 117 98 L123 97" fill="none" stroke="#a86a45" stroke-width="2.2" stroke-linecap="round"/>`;
-  } else if (noseType === 2) {
-    // 団子鼻
-    noseSvg = `
-      <path d="M114 96 Q120 92 126 96" fill="none" stroke="#a86a45" stroke-width="2.2" stroke-linecap="round"/>
-      <circle cx="115" cy="96.5" r="1.2" fill="#a86a45"/>
-      <circle cx="125" cy="96.5" r="1.2" fill="#a86a45"/>
-    `;
-  } else if (noseType === 3) {
-    // 小鼻・点鼻
-    noseSvg = `<circle cx="118" cy="96" r="1.1" fill="#a86a45"/><circle cx="122" cy="96" r="1.1" fill="#a86a45"/>`;
-  } else {
-    // 直線シャドウ鼻
-    noseSvg = `<polygon points="119,86 117,97 122,97" fill="#a86a45"/>`;
-  }
-
-  // 口の形状（6タイプ）
-  let mouthSvg = '';
-  if (mouthType === 0) {
-    // 歯を見せてニカッ
-    mouthSvg = `
-      <path d="M108 103 Q120 114 132 103 Z" fill="#881337" stroke="#7a3a2a" stroke-width="1.8"/>
-      <path d="M110 103 Q120 106 130 103 L129 105.5 Q120 108 111 105.5 Z" fill="#fff"/>
-    `;
-  } else if (mouthType === 1) {
-    // 真剣一文字
-    mouthSvg = `<path d="M110 105 L130 105" fill="none" stroke="#7a3a2a" stroke-width="2.8" stroke-linecap="round"/>`;
-  } else if (mouthType === 2) {
-    // 爽やかな微笑み
-    mouthSvg = `<path d="M109 104 Q120 111 131 104" fill="none" stroke="#7a3a2a" stroke-width="2.6" stroke-linecap="round"/>`;
-  } else if (mouthType === 3) {
-    // 不敵なニヤリ笑い
-    mouthSvg = `<path d="M110 107 Q119 107 131 101" fill="none" stroke="#7a3a2a" stroke-width="2.8" stroke-linecap="round"/>`;
-  } else if (mouthType === 4) {
-    // 開口咆哮
-    mouthSvg = `<ellipse cx="120" cy="106" rx="6.5" ry="4.5" fill="#881337" stroke="#7a3a2a" stroke-width="2"/>`;
-  } else {
-    // への字口
-    mouthSvg = `<path d="M110 107 Q120 102 130 107" fill="none" stroke="#7a3a2a" stroke-width="2.6" stroke-linecap="round"/>`;
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 516" width="${w}" height="${h}" role="img" aria-label="ユニフォーム全身プレビュー">
-  <defs>
-    <clipPath id="clipShirt"><path d="M62 128 Q120 112 178 128 L190 178 L172 182 L170 262 L70 262 L68 182 L50 178 Z"/></clipPath>
-    <clipPath id="clipPants"><path d="M70 258 L170 258 L176 380 L124 380 L120 296 L116 380 L64 380 Z"/></clipPath>
-    <radialGradient id="stageG" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d9dfe9"/></radialGradient>
-  </defs>
-  ${opt.stage === false ? '' : `<ellipse cx="120" cy="486" rx="108" ry="22" fill="url(#stageG)" stroke="#c3cad6" stroke-width="2"/><ellipse cx="120" cy="480" rx="100" ry="17" fill="#f3f5f9"/>`}
-
-  <!-- スパイク -->
-  <path d="M66 462 Q62 448 70 442 L92 442 Q96 452 102 460 Q104 468 92 470 L70 470 Q64 470 66 462 Z" fill="#14161c" stroke="${ink}" stroke-width="2"/>
-  <path d="M138 460 Q144 452 148 442 L170 442 Q178 448 174 462 Q176 470 170 470 L148 470 Q136 468 138 460 Z" fill="#14161c" stroke="${ink}" stroke-width="2"/>
-  <path d="M74 458 L88 450 M80 462 L92 456 M150 450 L164 458 M146 456 L160 462" stroke="#e7eaf0" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- ソックス（ふくらはぎ〜足首） -->
-  <rect x="73" y="362" width="23" height="84" rx="8" fill="${u.socksBaseColor}" stroke="${ink}" stroke-width="2"/>
-  <rect x="144" y="362" width="23" height="84" rx="8" fill="${u.socksBaseColor}" stroke="${ink}" stroke-width="2"/>
-  ${sockLines(73)}${sockLines(144)}
-
-  <!-- パンツ -->
-  <path d="M70 258 L170 258 L176 384 L124 384 L120 296 L116 384 L64 384 Z" fill="${u.pantsColor}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>
-  <g clip-path="url(#clipPants)">
-    ${pinstripe ? stripes(66, 176, 258, 384, accent) : ''}
-    ${accentLine ? `<line x1="73" y1="262" x2="68" y2="384" stroke="${accent}" stroke-width="5"/><line x1="167" y1="262" x2="172" y2="384" stroke="${accent}" stroke-width="5"/>` : ''}
+  // 頭は襟より先に描き、首の下が上着の中に入って見えるようにする
+  const bodyOpen = `<g transform="translate(130 0) scale(${build} 1) translate(-130 0)">`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${w}" height="${Math.round((w * vh) / vw)}" role="img" aria-label="${headwear === 'CAP' ? '帽子' : 'ヘルメット'}をかぶった選手">
+  <defs><clipPath id="${id}s"><path d="${SHIRT}"/></clipPath><clipPath id="${id}p"><path d="${PANTS}"/></clipPath><clipPath id="${id}k"><path d="${SOCK}"/></clipPath><clipPath id="${id}a"><path d="${ARM}"/></clipPath></defs>
+  ${bodyOpen}${headwear === 'HELMET' && !bust ? bat : ''}
+  ${both(`${bust ? '' : hand}${shape(ARM, u.underShirtColor, 2.2)}<g clip-path="url(#${id}a)">${shadow('M74 180 Q66 240 66 292 H92 V180 Z')}${fold('M57 236 Q64 242 72 240M56 246 Q62 250 68 249')}</g>`)}
+  ${headwear === 'CAP' && !bust ? glove : ''}
+  <path d="M115 84 H145 V118 H115 Z" fill="${skin}" stroke="${ink}" stroke-width="2"/>
+  </g>${faceHeadSvg(owner, { uniform: u, insignia: markText[0] ?? 'S', headwear }, 130, 100, HEAD_SIDE)}${bodyOpen}
+  <path d="M${128 - c} 114 L${133 - c} 107 Q130 128 ${127 + c} 107 L${132 + c} 114 L130 152 Z" fill="${u.underShirtColor}" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/>
+  ${lower}
+  ${shape(SHIRT, u.shirtColor)}
+  <g clip-path="url(#${id}s)">
+    ${stripes(100, 290)}
+    ${both(lay(l.side, 4, 11, 3, (at) => `M${96 + at} 170 Q${99 + at} 226 ${94 + at} 282`))}
+    ${both(lay(l.shoulder, 4, 13, 3, (at) => `M${128 - c} ${109 + at} Q${82 + at} ${122 + at} ${68 + at} 196`))}
+    ${l.arm === '0' ? '' : both(line('M99 110 Q90 140 93 176', accent, 4))}
+    ${both(lay(l.sleeve, 4, 12, 2.5, (at) => `M${55 + (cuff + at) * 0.4} ${184 - (cuff + at) * 0.92} L${88 + (cuff + at) * 0.4} ${199 - (cuff + at) * 0.92}`))}
+    ${lay(l.collar, 4, 10, 2.5, (at) => `M${124 - c} ${112 + at} L130 ${151 + at} L${136 + c} ${112 + at}`)}
+    ${lay(l.front, 4, 11, 2.5, (at) => `M${130 + at} 146V${l.front === 'H' ? 204 : 280}`)}
+    ${shadow('M154 120 Q146 200 158 282 H206 V113 Z')}${shadow('M79 190 L92 168 L94 200 Z')}
+    ${both(fold('M92 172 Q100 184 112 186M93 210 Q102 216 110 215M92 262 Q104 256 112 258M70 160 Q78 168 86 168'))}
   </g>
-  <path d="M120 296 L120 384" stroke="${pantsLine}" stroke-width="1.6"/>
-  <path d="M64 384 L116 384 M124 384 L176 384" stroke="${pantsLine}" stroke-width="3"/>
-
-  <!-- ベルト -->
-  <rect x="68" y="254" width="104" height="11" rx="2" fill="#15171d" stroke="${ink}" stroke-width="1.6"/>
-  <rect x="113" y="255" width="14" height="9" rx="1.5" fill="#cfd4dc" stroke="${ink}" stroke-width="1"/>
-
-  <!-- 長袖アンダーシャツ（腕） -->
-  <path d="M52 170 Q36 214 38 262 L58 266 Q60 222 68 186 Z" fill="${u.underShirtColor}" stroke="${ink}" stroke-width="2.2"/>
-  <path d="M188 170 Q202 214 198 258 L178 258 Q178 222 172 186 Z" fill="${u.underShirtColor}" stroke="${ink}" stroke-width="2.2"/>
-  <!-- 手 -->
-  <ellipse cx="46" cy="272" rx="12" ry="13" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-  <ellipse cx="188" cy="266" rx="12" ry="13" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-
-  <!-- ヘルメット（小脇に抱える） -->
-  <g transform="translate(8 238)">
-    <path d="M4 22 Q4 -4 30 -4 Q58 -4 58 24 L52 34 L12 34 Z" fill="${helmet}" stroke="${ink}" stroke-width="2.2"/>
-    <path d="M30 -4 Q58 -4 58 24 L52 34 L44 34 Q50 14 30 -4" fill="#000" opacity="0.18"/>
-    <ellipse cx="22" cy="6" rx="9" ry="4.5" fill="#fff" opacity="0.4"/>
-    <path d="M4 22 L-6 26 Q-4 34 8 34 L14 34" fill="${helmet}" stroke="${ink}" stroke-width="2.2"/>
+  ${shape(SHIRT, 'none')}
+  ${l.front === '1' || l.front === '3' || l.front === 'T' ? '' : line('M130 146V280', shade(u.shirtColor, 0.32), 1.6)}
+  ${[164, 186, 208, 230, 252].map((y) => `<circle cx="130" cy="${y}" r="2.200" fill="#fff" stroke="${shade(u.shirtColor, 0.45)}"/>`).join('')}
+  ${bust ? '' : `<rect x="88" y="272" width="84" height="12" rx="2" fill="#15171d" stroke="${ink}" stroke-width="1.6"/><rect x="122" y="273.500" width="16" height="9" rx="1.500" fill="#cfd4dc" stroke="${ink}"/>`}
+  ${markText ? `<text x="130" y="200" font-size="${markText.length > 3 ? 18 : 25}" font-weight="900" text-anchor="middle" fill="${u.numberColor}" stroke="${u.shirtColor}" stroke-width="3" paint-order="stroke" font-family="'Hiragino Sans','Yu Gothic UI','Meiryo',sans-serif" letter-spacing="1">${markText}</text>` : ''}
+  ${opt.number !== undefined ? `<text x="152" y="246" font-size="22" font-weight="900" text-anchor="middle" fill="${u.numberColor}" stroke="${u.shirtColor}" stroke-width="3" paint-order="stroke" font-family="Arial,sans-serif">${opt.number}</text>` : ''}
   </g>
-  <ellipse cx="46" cy="272" rx="12" ry="13" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-
-  <!-- 首＆アンダーシャツ襟 -->
-  <rect x="106" y="106" width="28" height="30" rx="6" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-  <path d="M96 122 Q120 150 144 122 L144 134 Q120 154 96 134 Z" fill="${u.underShirtColor}" stroke="${ink}" stroke-width="2"/>
-
-  <!-- 上着（半袖） -->
-  <path d="M62 128 Q120 112 178 128 L190 178 L172 182 L170 262 L70 262 L68 182 L50 178 Z" fill="${u.shirtColor}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>
-  <g clip-path="url(#clipShirt)">
-    ${pinstripe ? stripes(52, 190, 120, 262, accent) : ''}
-    ${accentLine ? `<line x1="120" y1="132" x2="120" y2="262" stroke="${accent}" stroke-width="5"/>` : ''}
-  </g>
-  <!-- 袖口ライン -->
-  <path d="M50 178 L68 182 M190 178 L172 182" stroke="${accentLine || pinstripe ? accent : shirtLine}" stroke-width="5"/>
-  <path d="M96 124 Q120 156 144 124" fill="none" stroke="${shirtLine}" stroke-width="2"/>
-  <!-- ボタン列 -->
-  ${[150, 170, 190, 210, 230].map((y) => `<circle cx="120" cy="${y}" r="2" fill="${shirtLine}"/>`).join('')}
-  
-  <!-- 胸ロゴ -->
-  ${markText ? `<text x="120" y="184" font-size="${markText.length > 3 ? 16 : 20}" font-weight="900" text-anchor="middle" fill="${logoColor}" stroke="${shade(u.shirtColor, 0.5)}" stroke-width="0.3" font-family="'Hiragino Sans','Yu Gothic UI','Meiryo',sans-serif" letter-spacing="1">${markText}</text>` : ''}
-  ${num ? `<text x="150" y="238" font-size="22" font-weight="900" text-anchor="middle" fill="${logoColor}" font-family="Arial,sans-serif" opacity="0.9">${num}</text>` : ''}
-
-  <!-- 頭部（顔の輪郭） -->
-  <ellipse cx="82" cy="70" rx="7" ry="10" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-  <ellipse cx="158" cy="70" rx="7" ry="10" fill="${skin}" stroke="${ink}" stroke-width="2"/>
-  <path d="M84 52 L86 84 Q92 112 120 116 Q148 112 154 84 L156 52 Z" fill="${skin}" stroke="${ink}" stroke-width="2.2" stroke-linejoin="round"/>
-  
-  <!-- もみあげ＆前髪 -->
-  ${sideburns}
-  ${bangsSvg}
-
-  <!-- 眉・目（faceSeedに完全連動した多彩なアーキタイプ） -->
-  ${browSvg}
-  ${eyesSvg}
-  
-  <!-- 鼻（faceSeed連動） -->
-  ${noseSvg}
-  
-  <!-- 口（faceSeed連動） -->
-  ${mouthSvg}
-
-  <!-- 野球帽 -->
-  <path d="M80 56 Q80 18 120 18 Q160 18 160 56 Z" fill="${u.capColor}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M120 18 Q160 18 160 56 L150 56 Q150 30 120 18" fill="#000" opacity="0.16"/>
-  <path d="M74 58 Q120 44 166 58 Q166 66 158 66 Q120 56 82 66 Q74 66 74 58 Z" fill="${u.capBrimColor ?? shade(u.capColor, 0.12)}" stroke="${ink}" stroke-width="2.2"/>
-  <text x="120" y="46" font-size="20" font-weight="900" text-anchor="middle" fill="${contrastText(u.capColor)}" font-family="Arial,sans-serif">${((markText[0] ?? opt.mark?.[0] ?? 'S'))}</text>
 </svg>`;
 }
 
@@ -399,4 +141,68 @@ export function uniformFigureSvg(u: UniformDesign, opt: FigureOptions): string {
 export function uniformChip(u: UniformDesign): string {
   const dot = (c: string) => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${c};border:1px solid #94a3b8;margin-right:2px"></span>`;
   return `${dot(u.capColor)}${dot(u.shirtColor)}${dot(u.underShirtColor)}${dot(u.pantsColor)}`;
+}
+
+/** 縦じま。cx を中心に、左右 half の幅に引く。gap は細いしまの間隔 */
+function stripeSvg(l: UniformLines, color: string, cx: number, half: number, y0: number, y1: number, gap: number): string {
+  if (l.stripe === 'NONE') return '';
+  const step = l.stripe === 'PIN' ? gap : gap * 1.6;
+  const n = Math.ceil(half / step);
+  const xs = Array.from({ length: n * 2 }, (_, i) => cx + (i - n + 0.5) * step);
+  const at = l.stripe === 'PAIR' ? xs.flatMap((x) => [x - gap * 0.2, x + gap * 0.2]) : xs;
+  const [stroke, w, o] = l.stripe === 'SHADOW' ? ['#28325a', gap * 0.8, 0.12] : [color, l.stripe === 'WIDE' ? gap * 0.45 : gap * 0.16, 0.85];
+  return `<path d="${at.map((x) => `M${x.toFixed(1)} ${y0}V${y1}`).join('')}" stroke="${stroke}" stroke-width="${w.toFixed(2)}" opacity="${o}"/>`;
+}
+
+const MINI_BODY = 'M11 15 L17 12 Q20 15 23 12 L29 15 L35 22 L31 26 L28.5 23.5 V38 H11.5 V23.5 L9 26 L5 22 Z';
+const FLAT_PANTS = 'M11.5 38 H28.5 L29 62 H21 L20 45 L19 62 H11 Z';
+let flats = 0;
+
+/** 上着（幅40の絵）に入る線 */
+function shirtLines(u: UniformDesign): string {
+  const l = linesOf(u.style);
+  const color = u.accentLineColor ?? u.capColor;
+  const lay = (kind: FrontKind, thin: number, thick: number, d: (at: number) => string) => bands(kind, color, l.trim, thin, thick, 0.7).map((b) => `<path d="${d(b.at)}" stroke="${b.color}" stroke-width="${b.w.toFixed(2)}" fill="none"/>`).join('');
+  const twice = (inner: string) => (inner ? `${inner}<g transform="translate(40 0) scale(-1 1)">${inner}</g>` : '');
+  const cuff = { 0: 0, 1: 0.9, 2: 1.5, 3: 2.2, T: 1.6 }[l.sleeve];
+  return `${stripeSvg(l, color, 20, 16, 11, 38, 2.7)}${twice(lay(l.side, 0.9, 2.4, (at) => `M${12.6 + at} 23V38`))}${twice(lay(l.shoulder, 0.9, 2.8, (at) => `M16 ${12.4 + at}L${7 + at} 24`))}
+    ${l.arm === '0' ? '' : twice(`<path d="M12.6 14Q11.4 19 11.8 24" stroke="${color}" stroke-width="1" fill="none"/>`)}${twice(lay(l.sleeve, 0.9, 2.6, (at) => `M${4.6 + (cuff + at) * 0.7} ${21.8 - (cuff + at) * 0.7}L${9.4 + (cuff + at) * 0.7} ${26.4 - (cuff + at) * 0.7}`))}
+    ${lay(l.collar, 0.9, 2.2, (at) => `M16 ${11.6 + at}Q20 ${16.6 + at} 24 ${11.6 + at}`)}${lay(l.front, 0.9, 2.4, (at) => `M${20 + at} 14V${l.front === 'H' ? 25 : 38}`)}`;
+}
+
+/** 上着とパンツの平らな絵。ラインの入り方を見比べるのに使う */
+export function uniformFlat(u: UniformDesign): string {
+  const l = linesOf(u.style);
+  const color = u.accentLineColor ?? u.capColor;
+  const id = `fl${flats++}`;
+  const legs = bands(l.pants, color, l.trim, 0.9, 2.4, 0.7).map((b) => `<path d="M${12.8 + b.at} 38L${12.4 + b.at} 62M${27.2 - b.at} 38L${27.6 - b.at} 62" stroke="${b.color}" stroke-width="${b.w.toFixed(2)}"/>`).join('');
+  return `<svg class="uni-flat" viewBox="3 10 34 54" width="50" height="79" aria-hidden="true"><clipPath id="${id}"><path d="${MINI_BODY}"/></clipPath><clipPath id="${id}p"><path d="${FLAT_PANTS}"/></clipPath>
+    <path d="${FLAT_PANTS}" fill="${u.pantsColor}"/><g clip-path="url(#${id}p)">${stripeSvg(l, color, 20, 10, 38, 62, 2.7)}${legs}</g><path d="${FLAT_PANTS}" fill="none" stroke="#334155" stroke-width=".9" stroke-linejoin="round"/>
+    <path d="${MINI_BODY}" fill="${u.shirtColor}"/><g clip-path="url(#${id})">${shirtLines(u)}</g><path d="${MINI_BODY}" fill="none" stroke="#334155" stroke-width=".9" stroke-linejoin="round"/><path d="M11.500 37.300H28.500" stroke="#15171d" stroke-width="1.5"/></svg>`;
+}
+
+/** ソックスの柄。x0〜x1 の幅に、すそ y0 からくつの上 y1 まで描く。cx は足の中心 */
+function sockArt(u: UniformDesign, x0: number, x1: number, cx: number, y0: number, y1: number): string {
+  const [line, len, w] = [u.socksLineColor ?? '#ffffff', y1 - y0, x1 - x0];
+  const Y = (t: number) => (y0 + len * t).toFixed(1);
+  const rows = sockBands(u.socksType, line, u.socksTrimColor).map((b) => `<rect x="${x0}" y="${Y(b.from)}" width="${w}" height="${(len * (b.to - b.from)).toFixed(1)}" fill="${b.color}"/>`).join('');
+  if (u.socksType === 'SIDE_LINE') return `<path d="M${cx - w * 0.17} ${y0}V${Y(1.3)}" stroke="${line}" stroke-width="${w * 0.1}"/>`;
+  return u.socksType === 'STIRRUP' ? `<ellipse cx="${cx}" cy="${Y(1.3)}" rx="${w * 0.2}" ry="${len * 0.92}" fill="${line}"/>` : rows;
+}
+
+/** ひざから下の絵。ソックスのデザインを見比べるのに使う */
+export function sockFlat(u: UniformDesign): string {
+  const id = `sk${flats++}`;
+  const leg = 'M10 14 Q8 30 13 50 L12 54 H28 L27 50 Q32 30 30 14 Z';
+  return `<svg class="uni-flat" viewBox="3 2 36 62" width="44" height="76" aria-hidden="true"><clipPath id="${id}"><path d="${leg}"/></clipPath>
+    <path d="${leg}" fill="${u.socksBaseColor}"/><g clip-path="url(#${id})">${sockArt(u, 6, 34, 20, 15, 52)}</g><path d="${leg}" fill="none" stroke="#334155" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M9 3H31L31.5 15Q20 18 8.500 15Z" fill="${u.pantsColor}" stroke="#334155" stroke-width="1" stroke-linejoin="round"/><path d="M12 52H28L36 58Q37 62 33 62H12Q10 57 12 52Z" fill="#17191f" stroke="#334155" stroke-width="1"/></svg>`;
+}
+
+/** 上着と帽子だけの小さな絵。柄まで分かるので、学校の一覧や対戦カードで使う */
+export function uniformMini(u: UniformDesign, size = 34): string {
+  const id = `um${flats++}`;
+  return `<svg class="uni-mini" viewBox="0 0 40 40" width="${size}" height="${size}" aria-hidden="true"><clipPath id="${id}"><path d="${MINI_BODY}"/></clipPath>
+    <path d="${MINI_BODY}" fill="${u.shirtColor}"/><g clip-path="url(#${id})">${shirtLines(u)}</g><path d="${MINI_BODY}" fill="none" stroke="#334155" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M13.500 8.500Q13.500 1.500 20 1.500T26.500 8.500Z" fill="${u.capColor}" stroke="#334155" stroke-width="1"/><path d="M12 8.500H28Q27 11 20 10.500T12 8.500Z" fill="${u.capBrimColor ?? u.capColor}" stroke="#334155" stroke-width=".9"/></svg>`;
 }

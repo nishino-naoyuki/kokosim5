@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>デバッグ用ポータル（KokoSim 5）</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body { display: grid; grid-template-columns: 300px 1fr; background: #0f172a; color: #e2e8f0; font-family: "Yu Gothic UI", "Hiragino Sans", sans-serif; font-size: 15px; }
+      nav { overflow-y: auto; border-right: 1px solid #334155; padding: 0 12px 24px; }
+      nav header { position: sticky; top: 0; z-index: 1; background: #0f172a; padding: 12px 0 10px; }
+      h1 { margin: 0 0 8px; font-size: 18px; }
+      input { width: 100%; padding: 7px 10px; border: 1px solid #475569; border-radius: 6px; background: #1e293b; color: #fff; font: inherit; }
+      details { border-bottom: 1px solid #1e293b; }
+      summary { padding: 9px 0; font-weight: 700; cursor: pointer; }
+      summary small { display: block; padding-left: 16px; color: #94a3b8; font-size: 12px; font-weight: 400; }
+      nav a { display: block; margin-bottom: 2px; padding: 7px 10px; border-radius: 6px; color: #e2e8f0; text-decoration: none; }
+      nav a small { margin-left: 8px; color: #94a3b8; font-size: 12px; }
+      nav a:hover { background: #1e293b; }
+      nav a.on { background: #1d4ed8; }
+      nav a.on small { color: #dbeafe; }
+      details:last-of-type { margin-bottom: 8px; }
+      main { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+      #head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #334155; min-width: 0; }
+      #head b { white-space: nowrap; }
+      #head code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; font-size: 12px; }
+      #head button, #head a { flex: none; padding: 6px 12px; border: 1px solid #475569; border-radius: 6px; background: #1e293b; color: #fff; font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+      iframe { width: 100%; height: 100%; border: 0; background: #0b1220; }
+      :focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+      @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 40% 60%; } nav { border-right: 0; border-bottom: 1px solid #334155; } }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <header>
+        <h1>デバッグ用ポータル</h1>
+        <input id="find" type="search" placeholder="名前で探す（例：弓引き）" aria-label="名前で探す" />
+      </header>
+      <div id="list"></div>
+    </nav>
+    <main>
+      <div id="head">
+        <b id="name"></b><code id="url"></code>
+        <button id="copy">URLをコピー</button>
+        <button id="again">↻ 最初から</button>
+        <a id="open" target="_blank" rel="noopener">別のタブで開く</a>
+      </div>
+      <iframe id="view" title="確認する画面"></iframe>
+    </main>
+    <script type="module" src="/src/dev/debugPortal.ts"></script>
+  </body>
+</html>

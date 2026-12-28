@@ -1,0 +1,31 @@
+/* ユニフォームを決める画面（uniformEditor.ts）と、学校の編集（screens/schools.ts）。横720×縦360 に収める */
+.board.ue { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.ue > .bd-panel { padding: 5px 6px; }
+.board .tabset.ue-tabs { flex: 0 0 44px; margin-bottom: 5px; } .ue-tabs button { flex: 1 1 0; min-height: 44px; }
+.ue-body { flex: 1; min-height: 0; }
+.ue :is(.ue-types, .ue-row, .ue-parts, .ue-in, .ue-men, .ue-sides) button { min-height: 44px; border: 1px solid #b6c3d9; border-radius: 8px; background: #fff; color: #334155; font: 700 var(--fs-body)/1.25 var(--font); }
+.ue :is(.ue-types, .ue-row, .ue-parts, .ue-in, .ue-men) button.on { border-color: #1d4ed8; background: #dbe8ff; color: #12306b; box-shadow: inset 0 0 0 2px #1d4ed8; }
+.ue button:focus-visible { outline: 3px solid #f2b705; outline-offset: 1px; }
+.ue-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; }
+.ue .ue-types button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px; font-size: 12px; }
+.ue-types span { flex: 1; display: flex; align-items: center; text-align: center; }
+.ue-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; } .ue-row > b { flex: 0 0 76px; font-size: var(--fs-dense); color: #334155; }
+.ue-row > div { flex: 1; min-width: 0; display: flex; gap: 4px; } .ue .ue-row button { flex: 1 1 0; min-width: 0; padding: 0 1px; font-size: 13px; }
+.ue-parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.ue .ue-parts button { display: flex; align-items: center; gap: 5px; padding: 2px 5px; font-size: 12px; text-align: left; }
+.ue-parts i { flex: 0 0 22px; height: 22px; border: 1px solid #64748b; border-radius: 50%; } .ue-parts small { display: block; font-size: 11px; color: #475569; }
+.ue-pal { margin-top: 7px; padding-top: 6px; border-top: 1px solid #cbd5e1; } .ue-lb { display: flex; align-items: center; gap: 12px; margin-bottom: 5px; font-size: var(--fs-body); font-weight: 800; color: var(--navy); }
+.ue-in { display: flex; gap: 4px; } .ue .ue-in button { min-width: 52px; padding: 0 8px; }
+.ue-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; } .ue-colors button { height: 44px; border: 1px solid #94a3b8; border-radius: 9px; font-size: 20px; font-weight: 900; } .ue-colors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 5px #1d4ed8; }
+.ue-no { margin: 8px 0; font-size: var(--fs-body); font-weight: 700; color: #475569; }
+.ue-stage { position: relative; min-width: 0; min-height: 0; } .ue-men, .ue-sides { position: absolute; z-index: 1; top: 6px; display: flex; flex-direction: column; gap: 5px; } .ue-men { left: 6px; } .ue-sides { right: 6px; } .ue .ue-men button, .ue .ue-sides button { min-width: 50px; padding: 2px 5px; }
+.ue-view { height: 100%; position: relative; border-radius: 10px; overflow: hidden; background: #9fc58a; } .ue-canvas { position: absolute; inset: 0; touch-action: none; cursor: grab; } .ue-canvas canvas { display: block; width: 100%; height: 100%; }
+
+.se-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.se-name { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 800; color: #334155; } .se-name input { flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid #b6c3d9; border-radius: 8px; font: 700 17px var(--font); color: var(--text); }
+.se-now { flex: 1; min-height: 0; display: flex; align-items: center; gap: 14px; padding: 4px 8px; border-radius: 10px; background: #eef3fa; font-size: var(--fs-dense); line-height: 1.6; font-weight: 700; color: #475569; } .se-now svg { height: 100%; max-height: 190px; width: auto; }
+.se-form .btn { min-height: 44px; font-size: var(--fs-body); }
+.se-sub { display: flex; gap: 6px; } .se-sub .btn { flex: 1; }
+.ue-parts.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 7px; }
+.ue-tabs button { padding: 2px; }
+.ue-free { grid-column: span 3; display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border: 1px solid #b6c3d9; border-radius: 9px; background: #fff; font-size: var(--fs-dense); font-weight: 700; color: #334155; cursor: pointer; } .ue-free input { width: 40px; height: 32px; padding: 0; border: 0; background: none; }

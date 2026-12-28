@@ -1,0 +1,16 @@
+/* 確認画面だけの見た目。土台は formEditor.css */
+main { grid-template-columns: minmax(0, 1fr) 300px; }
+header .tabs { display: flex; gap: 6px; }
+header .tabs button { min-width: 84px; min-height: 40px; font-weight: 700; }
+#list { display: grid; gap: 5px; }
+#list button { min-height: 40px; text-align: left; }
+@media (max-width: 860px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #view { height: 42vh; }
+  #list { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+#info { position: absolute; left: 8px; top: 8px; padding: 3px 10px; border-radius: 6px; background: #14264de0; color: #fff; pointer-events: none; font-variant-numeric: tabular-nums; }
+#time { min-width: 118px; font-variant-numeric: tabular-nums; }
+#strip button { flex-basis: 112px; }
+header .edit-link { margin-left: auto; padding: 9px 16px; border-radius: 7px; background: #f2b705; color: #16233f; font-weight: 700; text-align: center; text-decoration: none; }
+[hidden] { display: none !important; }

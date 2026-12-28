@@ -1,8 +1,10 @@
 import type { Player } from '../../core/types';
 import { game, overall } from '../../game/state';
-import { go, registerActions, schoolFull } from '../core';
+import { go, registerActions, requestRender, schoolFull } from '../core';
 import { POS_LONG, esc, hash32 } from '../format';
-import { renderAvatarSvg } from '../../render/avatarSvg';
+import { fullName, kanaHtml } from '../lineupBoard';
+import { ceremonyTile } from './entrance';
+import { faceImg } from '../faceImg';
 
 interface CareerPath {
   badge: string;
@@ -57,52 +59,40 @@ function decideCareer(p: Player): CareerPath {
   };
 }
 
+let selected: string | null = null;
+
+const CAREER_ICON: Record<string, string> = { プロ野球: '🏟️', 社会人野球: '🏢', 大学野球: '🎓', スポーツ用品店: '🧤', 地元公務員: '🏛️' };
+
 export function renderGraduation(): string {
   const s = game();
   const grads = s.lastGraduates.length ? s.lastGraduates : s.roster.filter((p) => p.grade === 3);
-
-  const cards = grads
-    .map((p, idx) => {
-      const c = decideCareer(p);
-      return `<div class="fresh-card">
-        <div class="fresh-top">
-          ${renderAvatarSvg(p.faceSeed, '#1e293b', 62)}
-          <div>
-            <div class="fresh-nm">#${idx + 1} ${esc(p.name.family)} ${esc(p.name.given)}</div>
-            <div class="fresh-sub">3年・${POS_LONG[p.position]}</div>
-            <span class="badge red" style="margin-top:3px">🌺 卒業生</span>
-          </div>
-        </div>
-        <div><span class="badge ${c.color}">${c.badge}</span> <b>${esc(c.team)}</b></div>
-        <div style="font-size:11.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px;color:#166534;font-weight:700">${esc(c.benefit)}</div>
-      </div>`;
-    })
-    .join('');
-
-  return `
-  <header class="light-head">
-    <div class="logo">${esc(schoolFull(s.school.name))} <small>(${esc(s.school.prefecture)})</small></div>
-    <span class="badge pink" style="font-size:13px;padding:4px 10px">🌸 ${s.date.year}年3月1日 卒業証書授与式</span>
-  </header>
-  <div class="light-body">
-    <div class="ent-head">
-      <div>
-        <h1>卒業生 旅立ちの門出 ＆ OB進路発表</h1>
-        <div style="font-size:13px;color:#475569;font-weight:700;margin-top:4px">「監督、3年間熱いご指導を本当にありがとうございました！」</div>
-      </div>
-    </div>
-    <div class="fresh-grid">${cards}</div>
+  const cur = grads.find((p) => p.id === selected) ?? grads[0];
+  const plain = (c: CareerPath) => c.badge.replace(/[【】]/g, '');
+  const tiles = grads.map((p) => ceremonyTile(p, 'grad-pick', p === cur, s.school.uniform, plain(decideCareer(p)), `<span class="cer-ic">${CAREER_ICON[plain(decideCareer(p))]}</span>`)).join('');
+  let paper = '';
+  if (cur) {
+    const c = decideCareer(cur);
+    const [kind, benefit] = c.benefit.split(': ');
+    paper = `<div class="cer-paper"><div class="cp-title">卒 業 証 書</div>
+      <div class="cp-who">${faceImg(cur, { size: 104, uniform: s.school.uniform })}<div><b>${fullName(cur)}${kanaHtml(cur)}</b><span>3年・${POS_LONG[cur.position]}</span></div></div>
+      <div class="cp-next"><span>進路　${plain(c)}</span><b>${CAREER_ICON[plain(c)]} ${esc(c.team)}</b></div>
+      <div class="cp-ob"><span>${esc(kind)}</span>${esc(benefit)}</div></div>`;
+  }
+  return `<header class="cer-head"><b>🌸 ${s.date.year}年3月1日 卒業証書授与式</b><span>${esc(schoolFull(s.school.name))}（${esc(s.school.prefecture)}）</span></header>
+  <div class="cer-body">
+    <div class="cer-say"><i>🌺</i><div><b>卒業生 ${grads.length}名</b><span>「監督、3年間熱いご指導を本当にありがとうございました！」</span></div></div>
+    <div class="board cer-board"><div class="bd-panel"><div class="cer-list pane-scroll">${tiles}</div></div><div class="bd-panel">${paper}</div></div>
   </div>
-  <footer class="light-foot">
-    <div class="note">※卒業生は「名誉OB」として殿堂入りし、今後定期的にグラウンドを訪問して差し入れや指導を行います。</div>
-    <div class="acts">
-      <button class="btn big" data-act="grad-records">📸 卒業記念を記録室で確認する</button>
-      <button class="btn gold big" data-act="grad-main">🌸 卒業生を見送り、春のシーズンへ進む ▶</button>
-    </div>
-  </footer>`;
+  <footer class="cer-foot"><span>卒業生は「名誉OB」としてグラウンドを訪れます</span>
+    <button class="btn" data-act="grad-records">📸 記録室を見る</button>
+    <button class="btn gold" data-act="grad-main">🌸 見送って春へ進む ▶</button></footer>`;
 }
 
 registerActions({
+  'grad-pick': (el) => {
+    selected = el.dataset.id!;
+    requestRender();
+  },
   'grad-records': () => go('records'),
   'grad-main': () => go('main'),
 });

@@ -4,8 +4,8 @@ import type { MonsterKind, Player, SchoolMaster } from './types';
 
 /**
  * 「10年に1人の怪物」システム（設計書 3.2.1）。
- * 全国4,000校×10名＝毎年40,000人の中で、年間10%（10年に1度）の確率で全国のどこかに1名だけ誕生する。
- * 個人レベルでは 40万分の1。自校（10枠）に入部する確率は約4万分の1。
+ * 1人の新入生が怪物である確率は「1年間の入学者数×10」分の1。全国を合わせると、10年に1度、どこかの高校に1人だけ入る。
+ * 学校の強さは関係なく、どの高校も同じ確率（自校も含む）。
  */
 export const MONSTER_ANNUAL_PROBABILITY = 0.1;
 export const FRESHMEN_PER_SCHOOL = 10;
@@ -38,7 +38,7 @@ export const MONSTER_PITCHER_TRAITS = ['怪童', 'ドクターK', 'マウンド�
 export const MONSTER_BATTER_TRAITS = ['怪力アーチスト', 'スラッガーの威圧感', '勝負師'] as const;
 
 /** 怪物としての初期能力・性格・成長タイプ・金特を選手へ上書きする（1年4月時点）。 */
-export function applyMonster(player: Player, kind: MonsterKind, rng: Rng): void {
+export function applyMonster(player: Pick<Player, 'position' | 'traits' | 'abilities' | 'personality' | 'growthType' | 'monster'>, kind: MonsterKind, rng: Rng): void {
   const a = createAbilities(0);
   const base = (lo: number, hi: number) => rng.float(lo, hi);
 

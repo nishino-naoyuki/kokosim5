@@ -32,6 +32,8 @@ export interface Bracket {
   matches: BracketMatch[][];
   /** 1回戦の枠配置（null = 不戦勝用の空き枠） */
   slots: (TournamentTeam | null)[];
+  /** 総当たりのリーグ戦（勝ち上がりがなく、matches[r] は r 節の試合） */
+  league?: true;
 }
 
 export function nextPowerOfTwo(n: number): number {
@@ -43,7 +45,7 @@ export function nextPowerOfTwo(n: number): number {
 /**
  * シード枠のスロット位置を返す。
  * 第1シード：最左上 / 第2シード：最右下 / 第3・第4：準決勝まで上位2校と当たらない中央枠。
- * 第5〜8シード：各クォーターの残り（8枠の山の頭）。
+ * 第5〜8シード：各クォーターの残り（8枠の山の頭）。第9〜16シード：16に分けた山の残り。
  */
 export function seedSlots(size: number, seedCount: number): number[] {
   const slots: number[] = [];
@@ -56,6 +58,11 @@ export function seedSlots(size: number, seedCount: number): number[] {
     const q = size / 4;
     const extra = [q * 3, q - 1, q, q * 3 - 1];
     for (let i = 0; i < Math.min(seedCount - 4, 4); i++) slots.push(extra[i]);
+  }
+  if (seedCount >= 9) {
+    // 第9シードが第8シードの隣の山、…、第16シードが第1シードの隣の山
+    const e = size / 16;
+    for (const k of [10, 5, 2, 13, 6, 9, 14, 1].slice(0, seedCount - 8)) slots.push(k * e + (k % 2 ? e - 1 : 0));
   }
   return slots.slice(0, seedCount);
 }
@@ -108,7 +115,7 @@ export function generateBracket(teams: readonly TournamentTeam[], rng: Rng): Bra
 
   const slots: (TournamentTeam | null)[] = new Array(size).fill(null);
   const occupied = new Set<number>();
-  const positions = seedSlots(size, Math.min(seeded.length, 8, size));
+  const positions = seedSlots(size, Math.min(seeded.length, size >= 32 ? 16 : 8, size));
   seeded.slice(0, positions.length).forEach((team, i) => {
     slots[positions[i]] = team;
     occupied.add(positions[i]);
@@ -122,7 +129,12 @@ export function generateBracket(teams: readonly TournamentTeam[], rng: Rng): Bra
     if (occupied.has(i) || byeSet.has(i)) continue;
     slots[i] = rest[cursor++] ?? null;
   }
+  return bracketOf(slots);
+}
 
+/** 1回戦の枠の並びから、まだ1試合も行っていないトーナメント表を作る（空き枠の相手は不戦勝） */
+export function bracketOf(slots: (TournamentTeam | null)[]): Bracket {
+  const size = slots.length;
   const rounds = Math.log2(size);
   const matches: BracketMatch[][] = [];
   for (let r = 0; r < rounds; r++) {
@@ -145,6 +157,13 @@ export function generateBracket(teams: readonly TournamentTeam[], rng: Rng): Bra
     resolveBye(m);
   }
   propagate(matches);
+  // 山の片側に1校もいなければ、もう片側の学校は次の回も不戦勝（3回戦から出るシード校など）
+  let empty = matches[0].map((m) => !m.a && !m.b);
+  for (let r = 1; r < rounds; r++) {
+    for (const m of matches[r]) if (empty[m.index * 2] !== empty[m.index * 2 + 1]) resolveBye(m);
+    propagate(matches);
+    empty = matches[r].map((m) => empty[m.index * 2] && empty[m.index * 2 + 1]);
+  }
   return { size, rounds, matches, slots };
 }
 
@@ -200,4 +219,13 @@ export function playAll(
     reportResult(bracket, m.round, m.index, play(m.a!, m.b!));
   }
   return champion(bracket);
+}
+
+/** 回の呼び名。後ろから数えて決勝・準決勝・準々決勝 */
+export function roundLabel(rounds: number, round: number, short = false): string {
+  const left = rounds - 1 - round;
+  if (left === 0) return '決勝';
+  if (left === 1) return short ? '準決' : '準決勝';
+  if (left === 2) return short ? '準々' : '準々決勝';
+  return `${round + 1}回戦`;
 }

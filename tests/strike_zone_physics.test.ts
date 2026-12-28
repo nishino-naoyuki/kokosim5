@@ -32,6 +32,7 @@ function makeRoster(prefix: string, pitcherControl: number, allBase = 50): Playe
       breaking: allBase,
       form: allBase,
       guts: allBase,
+      bunt: allBase,
     },
     fatigue: 0,
     injury: null,
@@ -134,7 +135,8 @@ describe('物理座標ベース・ストライクゾーン判定＆高校野球�
 
   it('制球力(control: 0 / 50 / 100)に応じてストライク率・与四球が変動し、平均(50)が高校野球水準に収まる', () => {
     const low = simulateGamesForControl(0, 20, 'stat-low');
-    const avg = simulateGamesForControl(50, 20, 'stat-avg');
+    // 20試合では、球数の平均が3球ほど、60試合でもストライク率が0.4%ほど揺れる（1200試合の平均は64.9%で、上限の65%に近い）。基準と比べる平均の投手だけ、多めに測る
+    const avg = simulateGamesForControl(50, 300, 'stat-avg');
     const high = simulateGamesForControl(100, 20, 'stat-high');
 
     console.log('PITCH STATS BY CONTROL:', { low, avg, high });
@@ -157,5 +159,5 @@ describe('物理座標ベース・ストライクゾーン判定＆高校野球�
     expect(avg.pitchesPer9).toBeLessThanOrEqual(150);
     expect(avg.walksPer9).toBeGreaterThanOrEqual(2.5);
     expect(avg.walksPer9).toBeLessThanOrEqual(5.5);
-  });
+  }, 90000);
 });

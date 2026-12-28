@@ -120,6 +120,25 @@ describe('走者の時間割と送球', () => {
     }
   });
 
+  it('本塁打では、走者は打者に追いつかれずに、塁の順に1人ずつ還る', () => {
+    for (const land of [2.6, 4.5, 6.8]) {
+      for (const [speed, first] of [[20, 4.9], [99, 3.8]]) {
+        const ctx: PlayRunContext = {
+          outcome: 'HR', isFoul: false, bats: 'R', firstBaseArrivalSec: first, interceptSec: land, firstImpactSec: land,
+          hasInfieldThrow: false, ballAtBase: {}, outsBefore: 1, isAirBall: true,
+        };
+        const batter = planBatterRunner(ctx, { ...legs, from: 0, to: 4, out: false, speed } as RunnerMoveInput);
+        const men = ([3, 2, 1] as const).map((from) => planBaseRunner(ctx, { ...legs, from, to: 4, out: false, speed: 20 } as RunnerMoveInput));
+        const homes = [...men, batter].map((r) => r.arriveSec);
+        for (let i = 1; i < homes.length; i++) expect(homes[i] - homes[i - 1]).toBeGreaterThan(2);
+        for (let t = 0; t < men[2].arriveSec; t += 0.1) {
+          const [a, b] = [batter.sample(t), men[2].sample(t)];
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(5);
+        }
+      }
+    }
+  });
+
   it('送球は判定と同じ秒数でグラブに届き、重力どおりの山なりになる', () => {
     const from = { x: -9, y: 1.7, z: -32 };
     const to = { x: 19.1, y: 1.15, z: -19.1 };

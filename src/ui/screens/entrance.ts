@@ -1,10 +1,12 @@
 import { pitchVelocity } from '../../core/abilities';
 import { SCOUT_TABLE } from '../../core/newcomers';
 import { game, overall, touch } from '../../game/state';
-import { go, registerActions, schoolFull } from '../core';
+import { go, registerActions, requestRender, schoolFull } from '../core';
 import { HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, rank, stars } from '../format';
-import { renderAvatarSvg } from '../../render/avatarSvg';
-import type { Player } from '../../core/types';
+import { faceImg } from '../faceImg';
+import type { Player, UniformDesign } from '../../core/types';
+import { fullName, kanaHtml, tone } from '../lineupBoard';
+import { abilityBar } from './players';
 
 function scoutComment(fresh: Player[]): string {
   const monster = fresh.find((p) => p.monster);
@@ -17,53 +19,56 @@ function scoutComment(fresh: Player[]): string {
   const h = hitters[0];
   const best = fresh.slice().sort((a, b) => overall(b) - overall(a))[0];
   const kmh = p ? pitchVelocity(p.abilities.arm, p.abilities.form, p.traits) : 0;
-  return `「今年の注目は、最速${kmh}km/hの${p ? esc(p.name.family) : ''}と、長打の光る${h ? esc(h.name.family) : ''}。総合では${esc(best.name.family)}${esc(best.name.given)}が頭ひとつ抜けています」`;
+  return `「今年の注目は、最速${Math.round(kmh)}km/hの${p ? esc(p.name.family) : ''}と、長打の光る${h ? esc(h.name.family) : ''}。総合では${esc(best.name.family)}${esc(best.name.given)}が頭ひとつ抜けています」`;
 }
 
-function card(p: Player, jersey: number, pref: string): string {
-  const st = stars(p);
-  const kmh = pitchVelocity(p.abilities.arm, p.abilities.form, p.traits);
+let selected: string | null = null;
+
+/** 式典の画面（入部式・卒業式）で、名前を並べる札 */
+export function ceremonyTile(p: Player, act: string, on: boolean, uniform: UniformDesign, sub: string, mark = ''): string {
+  return `<button class="bd-row cer-tile ${tone(p)} ${on ? 'sel-a' : ''}" data-act="${act}" data-id="${p.id}">${faceImg(p, { size: 44, uniform })}
+    <span class="tr-who"><b>${fullName(p)}</b><span>${sub}</span></span>${mark}</button>`;
+}
+
+function detail(p: Player): string {
+  const s = game();
   const a = p.abilities;
-  return `<div class="fresh-card ${p.monster ? 'monster' : ''}">
-    <div class="fresh-top">${renderAvatarSvg(p.faceSeed, game().school.uniform.capColor, 62)}
-      <div style="min-width:0"><div class="fresh-nm">#${jersey} ${esc(p.name.family)} ${esc(p.name.given)}</div>
-        <div class="fresh-sub">${POS_LONG[p.position]} [${HAND(p)}]</div>
-        <div class="fresh-sub">${esc(juniorTeam(p, pref))}</div></div></div>
-    <div style="display:flex;gap:4px;flex-wrap:wrap"><span class="badge navy">${esc(personalityLabel(p))}</span><span class="badge pink">${esc(growthLabel(p))}</span>
-      ${p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join('')}</div>
-    <div class="fresh-stats">${
-      p.position === 'P'
-        ? `<span>球速 <b>${kmh}km/h</b></span><span>制球 ${rank(a.control)}</span><span>変化球 ${rank(a.breaking)}</span><span>体力 ${rank(a.stamina)}</span>`
-        : `<span>長打 ${rank(a.power)}</span><span>ミート ${rank(a.contact)}</span><span>走力 ${rank(a.speed)}</span><span>捕球 ${rank(a.fielding)}</span>`
-    }</div>
-    <div><span class="stars">${st.text}</span> ${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div>
-  </div>`;
+  const st = stars(p);
+  const bars: [string, number][] = p.position === 'P'
+    ? [['コントロール', a.control], ['変化球', a.breaking], ['スタミナ', a.stamina]]
+    : [['長打力', a.power], ['ミート力', a.contact], ['走力', a.speed], ['捕球力', a.fielding]];
+  return `<div class="pd-top ${tone(p)}">${faceImg(p, { size: 62, uniform: s.school.uniform })}
+      <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b><span>#${s.jersey[p.id]}・${POS_LONG[p.position]}・${HAND(p)}</span><br><span>${esc(juniorTeam(p, s.school.prefecture))} 出身</span></div>
+      <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>
+    <div class="cer-info pane-scroll">
+      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div>` : ''}
+      ${bars.map(([l, v]) => abilityBar(l, v)).join('')}
+      <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> ${p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ')}</div>
+    </div>`;
 }
 
 export function renderEntrance(): string {
   const s = game();
   const fresh = s.roster.filter((p) => p.grade === 1);
-  const scout = SCOUT_TABLE[s.scout];
-  return `
-  <header class="light-head">
-    <div class="logo">${esc(schoolFull(s.school.name))} <small>(${esc(s.school.prefecture)})</small></div>
-    <span class="badge pink" style="font-size:13px;padding:4px 10px">🌸 ${s.date.year}年度 新入部員入部式 (${s.date.month}月${s.date.day}日)</span>
-  </header>
-  <div class="light-body">
-    <div class="ent-head"><h1>${s.date.year}年度 新入部員入部式 ＆ スカウト成果報告</h1>
-      <div class="card scout-card"><div class="face">🕴️</div><div><b>担当スカウト: ${esc(scout.label)}</b><div class="cmt">${scoutComment(fresh)}</div></div></div></div>
-    <div class="fresh-grid">${fresh.map((p) => card(p, s.jersey[p.id], s.school.prefecture)).join('')}</div>
-  </div>
-  <footer class="light-foot">
-    <div class="note">新入部員: ${fresh.length}名合流 (全部員数: ${s.roster.length}名)</div>
-    <div class="acts">
-      <button class="btn primary big" data-act="entrance-roster">📋 選手名鑑・ロスターへ登録する ▶</button>
-      <button class="btn big" data-act="entrance-training">⚾ オーダー・練習編成へ進む</button>
+  const cur = fresh.find((p) => p.id === selected) ?? fresh[0];
+  return `<header class="cer-head"><b>🌸 ${s.date.year}年度 新入部員入部式</b><span>${esc(schoolFull(s.school.name))}（${esc(s.school.prefecture)}）</span><span class="cer-date">${s.date.month}月${s.date.day}日</span></header>
+  <div class="cer-body">
+    <div class="cer-say"><i>🕴️</i><div><b>${esc(SCOUT_TABLE[s.scout].label)}</b><span>${scoutComment(fresh)}</span></div></div>
+    <div class="board cer-board">
+      <div class="bd-panel"><div class="cer-list pane-scroll">${fresh.map((p) => ceremonyTile(p, 'entrance-pick', p === cur, s.school.uniform, POS_LONG[p.position], `<span class="cer-rk">${rank(overall(p))}</span>`)).join('')}</div></div>
+      <div class="bd-panel pl-detail">${cur ? detail(cur) : ''}</div>
     </div>
-  </footer>`;
+  </div>
+  <footer class="cer-foot"><span>${fresh.length}名が入部（全部員 ${s.roster.length}名）</span>
+    <button class="btn" data-act="entrance-training">⚾ 練習を決める</button>
+    <button class="btn primary" data-act="entrance-roster">📋 選手一覧へ登録する ▶</button></footer>`;
 }
 
 registerActions({
+  'entrance-pick': (el) => {
+    selected = el.dataset.id!;
+    requestRender();
+  },
   'entrance-roster': () => {
     game().entranceShown = true;
     touch();

@@ -1,0 +1,230 @@
+import { pitchVelocity } from '../../core/abilities';
+import { POWER_LABELS } from '../../core/schoolPower';
+import { type SchoolEntry } from '../../core/schools';
+import type { Player, Position, UniformDesign } from '../../core/types';
+import {
+  billingLabel, filterOpponents, inGroup, practiceOpponents, type Fixture, type OpponentGroup, type OpponentSort,
+} from '../../game/fixture';
+import { currentLineup } from '../../game/lineup';
+import type { Qualifier } from '../../game/qualifier';
+import { game } from '../../game/state';
+import { strengthOf, type Strength } from '../../game/strength';
+import { registerActions, requestRender, schoolFull, schoolName, shell } from '../core';
+import { condIcon } from '../condIcon';
+import { faceImg } from '../faceImg';
+import { esc, HAND, jerseyTag, POS_JA } from '../format';
+import { fullName, tone } from '../lineupBoard';
+import { recordText } from '../statTable';
+import { uniformMini } from '../uniformSvg';
+
+// 試合の画面（match.ts）が、この順に見せる：相手選び → オーダー → 両校のオーダー → 開始の場面
+
+// ---------------------------------------------------------------------------
+// 1. 練習試合の相手選び
+// ---------------------------------------------------------------------------
+const pick: { group: OpponentGroup; sort: OpponentSort; query: string; id: string | null } = { group: 'ALL', sort: 'STRONG', query: '', id: null };
+
+const GROUPS: [OpponentGroup, string][] = [['ALL', 'すべて'], ['PRIVATE', '私立'], ['PUBLIC', '公立'], ['ELITE', '強豪']];
+const SORTS: [OpponentSort, string][] = [['STRONG', '強い順'], ['NEAR', '力の近い順'], ['WEAK', '弱い順'], ['NAME', '名前順']];
+
+/** 今いる部員から求めた、今日の強さ */
+const now = (s: SchoolEntry): Strength => strengthOf(game(), s);
+const rivals = (): SchoolEntry[] => practiceOpponents(game().school);
+const shown = (): SchoolEntry[] => filterOpponents(rivals(), now(game().school).total, pick, (s) => now(s).total);
+/** 選んでいる相手。別のゲームを始めたあとなど、もう選べない学校なら null */
+export const pickedOpponent = (): SchoolEntry | null => rivals().find((s) => s.id === pick.id) ?? null;
+
+const kind = (s: SchoolEntry): string => (s.isPublic ? '公立' : '私立');
+
+/** 自校との総合力の差を、言葉で示す */
+function gapText(total: number, mine: number): string {
+  const gap = total - mine;
+  if (Math.abs(gap) <= 3) return '自校と互角';
+  return gap > 0 ? `自校より${gap}上` : `自校より${-gap}下`;
+}
+
+function opponentRows(): string {
+  const list = shown();
+  if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
+  const mine = now(game().school).total;
+  return list
+    .map((s) => ({ s, p: now(s) }))
+    .map(({ s, p }) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === pick.id ? 'sel-a' : ''}" data-act="opp-pick" data-id="${s.id}">
+      <span class="su-rk">${p.rank}</span>${uniformMini(s.uniform, 42)}<span class="tr-who"><b>${esc(schoolName(s.name))}</b><span>${kind(s)}・総合${p.total}・${gapText(p.total, mine)}</span></span></button>`)
+    .join('');
+}
+
+/** 1〜20の戦力を20個の目盛りで見せ、右に自校の値を添える */
+const powerRow = (label: string, v: number, mine: number): string =>
+  `<div class="pw"><span>${label}</span><i>${Array.from({ length: 20 }, (_, i) => `<u class="${i < v ? 'on' : ''}"></u>`).join('')}</i><b>${v}</b><small>自校${mine}</small></div>`;
+
+function opponentDetail(sel: SchoolEntry | null): string {
+  const me = game().school;
+  if (!sel) {
+    return `<div class="su-empty"><i>⚾</i><b>左の一覧から、相手の高校を選んでください</b><span>${esc(me.prefecture)}の${rivals().length}校と練習試合ができます。</span></div>`;
+  }
+  const [p, mine] = [now(sel), now(me)];
+  return `<div class="su-school"><span class="su-crest rk-${p.rank}">${p.rank}</span><div><b>${esc(schoolFull(sel.name))}</b>
+      <span>${esc(sel.prefecture)}・${esc(sel.district)}・${kind(sel)}</span></div>${uniformMini(sel.uniform, 56)}</div>
+    ${sel.note ? `<p class="rec-say">「${esc(sel.note)}」</p>` : ''}
+    ${POWER_LABELS.map(([k, l]) => powerRow(l, p.powers[k], mine.powers[k])).join('')}
+    <div class="su-facts"><span>総合 <b>${p.total}</b>/80</span><span>${gapText(p.total, mine.total)}</span></div>`;
+}
+
+/** 大会の期間中は練習試合を組めないので、次の公式戦だけを知らせる */
+export function renderCupWaitScreen(cup: Qualifier): string {
+  const next = cup.next!;
+  const foe = next.opponent;
+  return shell('match', null, `<div class="fit"><div class="su-empty cup-wait"><i>🏆</i><b>${esc(cup.title)}の期間中です</b>
+    <span>大会の間は、練習試合を組めません。自校の最後の試合が終わると、また組めるようになります。</span>
+    <div class="cup-next"><small>次の試合</small><b>${next.date.month}月${next.date.day}日　${esc(next.name)}</b><span>${foe ? `相手：${esc(schoolFull(foe.name))}（${esc(foe.prefecture)}）` : next.bye ? '不戦勝で、次の回へ進みます' : '相手は、まだ決まっていません'}</span></div>
+    <button class="btn primary" data-act="go" data-to="cup">🏆 大会の画面へ</button></div></div>`);
+}
+
+export function renderOpponentScreen(): string {
+  const all = rivals();
+  const sel = pickedOpponent();
+  return shell('match', null, `<div class="fit"><div class="board su-board opp-board">
+    <div class="bd-panel">
+      <div class="su-tools"><input id="opp-q" type="search" placeholder="🔍 校名で探す" aria-label="校名で探す" value="${esc(pick.query)}">
+        <select id="opp-sort" aria-label="並べ替え">${SORTS.map(([k, l]) => `<option value="${k}" ${pick.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="tabset su-filter">${GROUPS.map(([k, l]) => `<button class="${pick.group === k ? 'on' : ''}" data-act="opp-group" data-v="${k}">${l} ${all.filter((s) => inGroup(s, k, (x) => now(x).total)).length}</button>`).join('')}</div>
+      <div class="bd-bench opp-list pane-scroll" id="opp-list">${opponentRows()}</div>
+    </div>
+    <div class="bd-panel"><div class="bd-head">練習試合の相手（${esc(game().school.prefecture)}）</div>
+      <div class="su-info pane-scroll">${opponentDetail(sel)}</div>
+      <div class="bd-btns"><button class="btn" data-act="opp-random">🎲 おまかせ</button>
+        <button class="btn-playball" data-act="opp-decide" ${sel ? '' : 'disabled'}>この学校と試合 ▶</button></div></div>
+  </div></div>`);
+}
+
+/** 選んでいる学校が見える所まで、一覧を動かす */
+export const showPicked = (): void => document.querySelector('#opp-list .sel-a')?.scrollIntoView({ block: 'center' });
+
+/** 文字を打つたびに全体を描き直すと入力が切れるので、一覧だけを書き換える */
+export function bindOpponentScreen(): void {
+  const list = document.getElementById('opp-list');
+  const q = document.getElementById('opp-q') as HTMLInputElement | null;
+  const refresh = () => {
+    if (list) list.innerHTML = opponentRows();
+    if (list) list.scrollTop = 0;
+  };
+  q?.addEventListener('input', () => {
+    pick.query = q.value;
+    refresh();
+  });
+  document.getElementById('opp-sort')?.addEventListener('change', (e) => {
+    pick.sort = (e.target as HTMLSelectElement).value as OpponentSort;
+    refresh();
+  });
+}
+
+registerActions({
+  'opp-pick': (el) => {
+    pick.id = el.dataset.id!;
+    requestRender();
+  },
+  'opp-group': (el) => {
+    pick.group = el.dataset.v as OpponentGroup;
+    requestRender();
+    document.getElementById('opp-list')!.scrollTop = 0;
+  },
+  // いま一覧に出ている中から選ぶ
+  'opp-random': () => {
+    const list = shown().filter((s) => s.id !== pick.id);
+    if (!list.length) return;
+    pick.id = list[Math.floor(Math.random() * list.length)].id;
+    requestRender();
+    showPicked();
+  },
+});
+
+// ---------------------------------------------------------------------------
+// 2. オーダー画面の「相手・試合」
+// ---------------------------------------------------------------------------
+export function fixtureInfoHtml(f: Fixture): string {
+  const { opponent: o } = f;
+  const power = now(o);
+  const ace = f.roster.find((p) => p.id === f.starters.find((s) => s.pos === 'P')?.playerId);
+  return `<div class="pane-scroll"><div class="po-info-grid">
+      <div class="card">
+        <h3>⚔️ この試合</h3>
+        <div class="po-match-badge">${esc(billingLabel(f.billing))}</div>
+        <p>先攻: ${esc(schoolFull(o.name))}（${esc(o.prefecture)}） / 後攻: ${esc(schoolFull(game().school.name))}（自校）</p>
+        <p>球場: ${esc(f.stadium.name)}</p>
+        <p>コールドゲーム: ${f.mercyRule ? '5回で10点差、7回で7点差' : 'なし（9回まで）'}</p>
+      </div>
+      <div class="card">
+        <h3>相手の力（ランク${power.rank}・総合${power.total}）</h3>
+        <p>${POWER_LABELS.map(([k, l]) => `${l} <b>${power.powers[k]}</b>`).join(' / ')}（部員の平均・各20点満点）</p>
+        <button class="btn primary" data-act="team-foe">👥 相手の選手の能力と成績を見る</button>
+        ${ace ? `<h3>相手の先発投手</h3>
+        <p class="pi-ace">${faceImg(ace, { size: 60, uniform: o.uniform })}<span><b>${fullName(ace)}（${ace.grade}年 / ${HAND(ace)}）</b><br>最速${Math.round(pitchVelocity(ace.abilities.arm, ace.abilities.form, ace.traits))}km/h</span></p>` : ''}
+      </div>
+    </div></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// 3. 両校のオーダー
+// ---------------------------------------------------------------------------
+interface Side {
+  turn: '先攻' | '後攻';
+  school: Pick<SchoolEntry, 'name' | 'prefecture'>;
+  uniform: UniformDesign;
+  men: { player: Player; pos: Position }[];
+  /** 背番号。公式戦だけ */
+  jersey?: Record<string, number>;
+}
+
+function orderPanel({ turn, school, uniform, men, jersey }: Side, records: Fixture['records'], act: string): string {
+  return `<div class="bd-panel"><button class="bd-head vs-head" data-act="${act}" title="選手の能力と成績を見る"><i>${turn}</i>${uniformMini(uniform, 26)}<b>${esc(schoolName(school.name))}</b><span>（${esc(school.prefecture)}）</span><u>選手を見る</u></button>
+    <div class="bd-starters ${men.length > 9 ? 'ten' : ''}">${men.map(({ player: p, pos }, i) => `<div class="bd-row ${tone(p)}"><span class="bd-no">${i > 8 ? '－' : i + 1}</span><span class="bd-pos">${POS_JA[pos]}</span>${jerseyTag(jersey?.[p.id])}<span class="bd-name">${fullName(p)}</span>${condIcon(p.condition)}<span class="vs-sub">${p.grade}年</span><span class="vs-sub">${(records && recordText(records.get(p.id), pos === 'P')) || HAND(p)}</span></div>`).join('')}</div></div>`;
+}
+
+/** exit＝左下に足す、試合をやめて戻るボタン */
+export function renderConfirmScreen(f: Fixture, speedHtml: string, exit = ''): string {
+  const s = game();
+  const official = f.billing.kind === 'TOURNAMENT';
+  const men = (roster: Player[], slots: { playerId: string; pos: Position }[]) => slots.map((l) => ({ player: roster.find((p) => p.id === l.playerId)!, pos: l.pos }));
+  return shell('match', null, `<div class="fit vs-screen">
+    <div class="board vs-board">
+      ${orderPanel({ turn: '先攻', school: f.opponent, uniform: f.opponent.uniform, men: men(f.roster, f.starters), jersey: official ? f.jersey : undefined }, f.records, 'team-foe')}
+      ${orderPanel({ turn: '後攻', school: s.school, uniform: s.school.uniform, men: men(s.roster, currentLineup()), jersey: official ? s.jersey : undefined }, f.records, 'team-mine')}
+    </div>
+    <div class="bd-btns vs-foot">${exit}<button class="btn" data-act="prematch-order">◀ オーダー</button>
+      ${speedHtml}
+      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(f.stadium.name)}</span></div>
+      <button class="btn-playball" data-act="start-playball">⚾ 試合開始 ▶</button></div>
+  </div>`);
+}
+
+// ---------------------------------------------------------------------------
+// 4. 試合開始の場面（3D画面の上に重ねる文字と操作）
+// ---------------------------------------------------------------------------
+export interface OpeningCard {
+  /** 「練習試合」「○○大会 1回戦」 */
+  title: string;
+  stadium: string;
+  /** 先攻・後攻 */
+  teams: [OpeningTeam, OpeningTeam];
+}
+interface OpeningTeam {
+  name: string;
+  prefecture: string;
+  uniform: UniformDesign;
+}
+
+export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMONY', isFast: boolean, exit = ''): string {
+  const team = (t: OpeningTeam, turn: string) =>
+    `<div class="op-team" style="--cap:${t.uniform.capColor}">${uniformMini(t.uniform, 58)}<div><i>${turn}</i><b>${esc(schoolFull(t.name))}</b><span>（${esc(t.prefecture)}）</span></div></div>`;
+  const [a, b] = card.teams;
+  return `<div class="koshien-match-screen opening-screen" data-act="opening-next">
+    <div id="match-canvas-host" class="match-canvas-host"></div>
+    ${exit}
+    ${scene === 'SPLASH'
+      ? `<div class="op-title">${esc(card.title)}</div>
+      <div class="op-card"><div class="op-teams">${team(a, '先攻')}<em>対</em>${team(b, '後攻')}</div><div class="op-stadium">🏟️ ${esc(card.stadium)}</div></div>`
+      : '<div class="op-greet" id="op-greet">お願いします！</div>'}
+    <div class="op-skip"><span>タップで${scene === 'SPLASH' && !isFast ? '次へ' : '試合へ'}</span>${scene === 'SPLASH' && !isFast ? '<button data-act="opening-skip">試合開始まで飛ばす ▶▶</button>' : ''}</div>
+  </div>`;
+}

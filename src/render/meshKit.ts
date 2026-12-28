@@ -1,3 +1,4 @@
+import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 
 /** 球場名などから決まる乱数（同じ球場はいつ見ても同じ見た目になる） */
@@ -69,9 +70,34 @@ export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingCon
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  draw(canvas.getContext('2d')!);
+  draw(canvas.getContext('2d', CPU_CANVAS)!);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
+}
+
+/** 網の模様1枚の大きさ m（網目は約 4cm） */
+export const NET_TILE_M = 0.45;
+
+/** 細い糸の網。離れて見ると薄い灰色の膜に見える */
+export function meshNetMaterial(rgb = '22, 30, 30', alpha = 0.36): THREE.MeshBasicMaterial {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d', CPU_CANVAS)!;
+  ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+  ctx.lineWidth = 1.7;
+  for (let i = -8; i <= 16; i++) {
+    for (const dir of [1, -1]) {
+      ctx.beginPath();
+      ctx.moveTo(i * 32, 0);
+      ctx.lineTo(i * 32 + dir * 256, 256);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
 }

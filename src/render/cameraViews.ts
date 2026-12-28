@@ -1,6 +1,7 @@
 import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, BASE_DISTANCE, MOUND_DISTANCE, type StadiumSpec } from './stadium';
 import { getStadiumLook } from './stadiumLook';
-import { backStandY, outStandY, sideStandY } from './standShape';
+import { backStandY, outStandY, sideStandY, standFloorAt } from './standShape';
+import { dugoutOf, GATE_HALF_M, lineToField, type Side } from './openingPlan';
 import type { Vec3Like } from './broadcastCamera';
 
 /**
@@ -24,9 +25,10 @@ export const SPECTATOR_SEATS: ReadonlyArray<{ id: SpectatorSeat; label: string }
 export type FirstPersonRole =
   | 'BATTER' | 'RUNNER'
   | 'P' | 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF'
-  | 'UMP_HOME' | 'UMP_1B' | 'UMP_2B' | 'UMP_3B';
+  | 'UMP_HOME' | 'UMP_1B' | 'UMP_2B' | 'UMP_3B'
+  | 'BENCH_1B' | 'BENCH_3B';
 
-export const FIRST_PERSON_ROLES: ReadonlyArray<{ id: FirstPersonRole; label: string; group: '攻撃' | '守備' | '審判' }> = [
+export const FIRST_PERSON_ROLES: ReadonlyArray<{ id: FirstPersonRole; label: string; group: '攻撃' | '守備' | '審判' | 'ベンチ' }> = [
   { id: 'BATTER', label: '打者', group: '攻撃' },
   { id: 'RUNNER', label: '走者（先頭）', group: '攻撃' },
   { id: 'P', label: '投手', group: '守備' },
@@ -42,6 +44,8 @@ export const FIRST_PERSON_ROLES: ReadonlyArray<{ id: FirstPersonRole; label: str
   { id: 'UMP_1B', label: '一塁塁審', group: '審判' },
   { id: 'UMP_2B', label: '二塁塁審', group: '審判' },
   { id: 'UMP_3B', label: '三塁塁審', group: '審判' },
+  { id: 'BENCH_1B', label: '1塁側ベンチ', group: 'ベンチ' },
+  { id: 'BENCH_3B', label: '3塁側ベンチ', group: 'ベンチ' },
 ];
 
 export interface CameraPlacement {
@@ -98,8 +102,41 @@ export function fitPlacement(pos: Vec3Like, points: Vec3Like[], aspect: number, 
 
 const EYE_ABOVE_SEAT_M = 1.35;
 
+/** 中堅の席の方角。正面の壁と得点板を避け、ふつうは少しレフト寄り、得点板がレフト側にある球場はライト寄りに座る */
+function centerSeatDeg(spec: StadiumSpec): number {
+  const look = getStadiumLook(spec);
+  if (!look || look.board.up || look.board.twin) return -10.5;
+  const { board, screen } = look;
+  const blocks = [[board.deg ?? 0, board.width / 2 + 2], ...(screen ? [[screen.deg, screen.w / 2 + 2]] : [])];
+  const free = (deg: number) => blocks.every(([at, half]) => Math.tan(Math.abs(deg - at) * DEG) * spec.center > half);
+  return [-10.5, 10.5, 14, -14, 17.5, -17.5].find(free) ?? -10.5;
+}
+
 /** 席の位置（スタンドの斜面の上に座った人の目の高さ） */
 export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Vec3Like {
+  const eye = seatedEye(spec, seat);
+  // 外周を実測した球場は、奥行きの目盛りが場所ごとに違うので、実際の床の高さから決める
+  const measured = getStadiumLook(spec);
+  if (measured?.outline || measured?.plan) {
+    // 塀の上に数列しかない席（フェンウェイの左翼、オラクルの右翼）では、壁の裏へ出ないよう、席のある所まで前へ詰める
+    if (spec.kind === 'MLB' && (seat === 'RIGHT' || seat === 'LEFT')) {
+      const r = Math.hypot(eye.x, eye.z);
+      const on = (d: number) => standFloorAt(spec, 'OUT', eye.x * (1 + d / r), eye.z * (1 + d / r))! > 0;
+      const step = [0, 1, 2, 3, 4, 5].find((k) => on(-k) && (k === 0 || on(-k - 0.6)));
+      if (step) { const k = 1 - (step + 0.6) / r; eye.x *= k; eye.z *= k; }
+      // 塀のすぐ裏が投球練習場や通りなら、その奥の最初の席まで下がる
+      if (step === undefined) {
+        const back = Array.from({ length: 88 }, (_, i) => 1 + i * 0.25).find((k) => on(k) && on(k + 0.5));
+        if (back) { const k = 1 + (back + 0.3) / r; eye.x *= k; eye.z *= k; }
+      }
+    }
+    const zone = seat === 'BACKNET' ? 'BACK' : seat === 'FIRST_BASE' || seat === 'THIRD_BASE' ? 'SIDE' : 'OUT';
+    eye.y = Math.max(seat === 'BACKNET' ? 5.2 : zone === 'SIDE' ? 7.4 : 7.5, standFloorAt(spec, zone, eye.x, eye.z)! + EYE_ABOVE_SEAT_M);
+  }
+  return eye;
+}
+
+function seatedEye(spec: StadiumSpec, seat: SpectatorSeat): Vec3Like {
   const bm = computeStadiumBoundaryMetrics(spec);
   const look = getStadiumLook(spec);
   if (seat === 'BACKNET') {
@@ -121,15 +158,25 @@ export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Ve
       z: (-s + p) / Math.SQRT2,
     };
   }
-  // 中堅は、正面のバックスクリーンを避けて少しレフト寄りに座る
-  const phi = (seat === 'RIGHT' ? 27 : seat === 'LEFT' ? -27 : -10.5) * DEG;
-  const d = 6.0;
+  const phi = (seat === 'RIGHT' ? 27 : seat === 'LEFT' ? -27 : centerSeatDeg(spec)) * DEG;
+  // 奥行きが深くなだらかな外野席では、中ほどの段に座る
+  const d = look?.outSlope ? 17 : 6.0;
   const r = fenceDistance(spec, phi) + d;
   return {
     x: r * Math.sin(phi),
     y: Math.max(7.5, (look ? outStandY(spec, look, d) : spec.fenceHeight + 0.15 + (d - 0.35) * 0.448) + EYE_ABOVE_SEAT_M),
     z: -r * Math.cos(phi),
   };
+}
+
+/** ベンチの柵のすぐ後ろに立つ人の目の位置。扉より本塁寄りで、柵の上から身を乗り出して見る */
+export function benchEyePosition(spec: StadiumSpec, side: Side): Vec3Like {
+  const d = dugoutOf(spec, side);
+  const at = d
+    ? lineToField(side, (d.s0 + d.gateS - GATE_HALF_M) / 2, d.wall + 0.45)
+    // ベンチを作れない狭い球場では、側壁の前に立つ
+    : lineToField(side, 14, computeStadiumBoundaryMetrics(spec).foulWallOffset - 0.6);
+  return { x: at.x, y: 1.66, z: at.z };
 }
 
 /** 観客席モードの、投球を待つ間の画。席と画角はこのまま固定で、打球中は spectatorGaze で首だけ振る */
@@ -170,14 +217,15 @@ export function spectatorGaze(rest: CameraPlacement, ball: Vec3Like | null): { y
 /**
  * TV中継の投球画面：外野席からの超望遠。
  * 投手が左、打者・捕手・球審が右に、ほぼ同じ大きさで並ぶ。
+ * スマホでも選手が大きく見えるよう、画面の縦に入るのは約4.3m。四隅の札に人が隠れない位置に置く。
  */
 export function tvPitchPlacement(spec: StadiumSpec): CameraPlacement {
-  const phi = -9 * DEG;
+  const phi = -7.5 * DEG;
   const r = fenceDistance(spec, phi) - 1.5;
-  const pos = { x: r * Math.sin(phi), y: 9.0, z: -r * Math.cos(phi) };
-  const lookAt = { x: 0.15, y: 2.2, z: -MOUND_DISTANCE * 0.45 };
+  const pos = { x: r * Math.sin(phi), y: 7.5, z: -r * Math.cos(phi) };
+  const lookAt = { x: -0.15, y: 1.35, z: -MOUND_DISTANCE * 0.45 };
   const dist = Math.hypot(lookAt.x - pos.x, lookAt.y - pos.y, lookAt.z - pos.z);
-  return { pos, lookAt, fov: (2 * Math.atan(3.4 / dist)) / DEG };
+  return { pos, lookAt, fov: (2 * Math.atan(2.15 / dist)) / DEG };
 }
 
 /** 打者アップの長さ（等速再生での秒） */

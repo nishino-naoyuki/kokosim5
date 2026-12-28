@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Rng } from '../core/rng';
 import { DEFAULT_FOUL_BEND, DEFAULT_POLE_GAP, groundProfileOf } from './groundProfile';
+import { applyFence, sideNetOf } from './stadiumFence';
 import { getStadiumLook } from './stadiumLook';
+import { MLB_PARKS } from './mlb';
 import { VENUES } from './stadiumVenues';
 
 export type InfieldSurfaceType = 'DIRT' | 'NATURAL_GRASS' | 'ARTIFICIAL_TURF';
@@ -20,7 +22,7 @@ export interface StadiumSpec {
   center: number;
   /** 外野フェンス高 m */
   fenceHeight: number;
-  /** 場所で高さが違うとき [左翼, 中堅, 右翼] m。fenceHeight は客席の始まる高さ（いちばん高い所） */
+  /** 場所で高さが違うとき [左翼, 中堅, 右翼] m。fenceHeight はいちばん高い所 */
   fenceHeights?: [number, number, number];
   /** 上側が網になっているフェンスの、下のラバーの高さ m。省略時は全面ラバー */
   fenceSolid?: number;
@@ -33,7 +35,10 @@ export interface StadiumSpec {
   /** 牢獄球場フラグ（20m鉄壁） */
   isPrison?: boolean;
   /** 球場種別 */
-  kind?: 'OFFICIAL' | 'PRACTICE' | 'RARE';
+  /** 球場種別。MLB＝アメリカ大リーグの本拠地（球場ビューだけで使い、試合の会場には選ばない） */
+  kind?: 'OFFICIAL' | 'PRACTICE' | 'RARE' | 'MLB';
+  /** 球場ビューの「上空」の初めの向き [横（度）, 見下ろす角度（度）]。大きな屋根がグラウンドを隠す球場だけに書く */
+  airView?: [number, number];
   /** 内野土・ウォーニングトラックの色 HEX */
   dirtColor?: number;
   /** 外野フェンス色 HEX */
@@ -53,6 +58,13 @@ export interface StadiumSpec {
    * 両翼と中堅は書かなくてよい。省略時は、両翼と中堅を通る円弧に近い標準の曲線
    */
   fenceCurve?: [number, number][];
+  /**
+   * まっすぐな壁が折れてつながる外野フェンス。[方角（度）, 本塁からの距離 m] の並び（-45 と 45 を含む）。
+   * 点と点のあいだは平面の上で直線になる。fenceCurve より優先
+   */
+  fenceLine?: [number, number][];
+  /** 外野フェンスの高さの変わり目 [方角（度）, 高さ m]。段差は、近い方角を2つ並べて書く。fenceHeights より優先 */
+  fenceTops?: [number, number][];
   /** 収容人数 */
   capacity?: number;
   /** 特徴・解説メモ */
@@ -105,12 +117,37 @@ function measuredFence(spec: StadiumSpec, curve: [number, number][], deg: number
   return (2 * t3 - 3 * t2 + 1) * p[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * p[i + 1][1] + (t3 - t2) * h * m[i + 1];
 }
 
+/** 折れ線の、方角 deg がかかる区間の番号 */
+function pieceAt(p: readonly [number, number][], deg: number): number {
+  let i = 0;
+  while (i < p.length - 2 && deg > p[i + 1][0]) i++;
+  return i;
+}
+
+/** 平面の上で直線の壁までの距離 */
+function straightFence(p: readonly [number, number][], deg: number): number {
+  const i = pieceAt(p, deg);
+  const [[a, ra], [b, rb]] = [p[i], p[i + 1]];
+  const at = Math.max(a, Math.min(b, deg));
+  const rad = Math.PI / 180;
+  return (ra * rb * Math.sin((b - a) * rad)) / (ra * Math.sin((at - a) * rad) + rb * Math.sin((b - at) * rad));
+}
+
+/** 外野の壁を from から to まで描くときの方角。等分した n+1 か所に、壁の折れ目と高さの段を足す（折れ目のない球場は等分のまま） */
+export function fencePhis(spec: StadiumSpec, from: number, to: number, n: number): number[] {
+  const list = Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+  if (!spec.fenceLine && !spec.fenceTops) return list;
+  const extra = [...(spec.fenceLine ?? []), ...(spec.fenceTops ?? [])].map(([deg]) => (deg * Math.PI) / 180).filter((phi) => phi > from && phi < to);
+  return [...new Set([...list, ...extra])].sort((a, b) => a - b);
+}
+
 /**
  * フェアグラウンドの角度 φ（-45°〜+45°）におけるフェンスまでの距離。
  * 左中間・右中間のふくらみを測ってある球場はその曲線を、ほかは円弧に近い標準の曲線を使う。
  * 左右非対称球場（ヘンテコ球場など）にも完全対応。
  */
 export function fenceDistance(spec: StadiumSpec, phiRad: number): number {
+  if (spec.fenceLine) return straightFence(spec.fenceLine, (phiRad * 180) / Math.PI);
   if (spec.fenceCurve) return measuredFence(spec, spec.fenceCurve, (phiRad * 180) / Math.PI);
   const left = spec.leftFoulLine ?? spec.foulLine;
   const right = spec.rightFoulLine ?? spec.foulLine;
@@ -166,11 +203,11 @@ export const PRACTICE_STADIUMS = {
     dirtColor: 0x6b4f35,
     fenceColor: 0x334155,
     infieldSurface: 'DIRT',
-    infieldSurfaceLabel: '土（校庭クレー茶）',
+    infieldSurfaceLabel: '土（外野まで全面）',
     foulTerritorySize: 'NARROW',
     backstopDepthSize: 'NARROW',
     backstopDistanceMeters: 16.0,
-    note: '奥に校舎と防球ネットが見える学校グラウンド。',
+    note: '外野まで全面が土で、奥に校舎と防球ネットが見える学校グラウンド。',
   },
   rarePrison: {
     name: '牢獄球場（監獄スタジアム）',
@@ -516,7 +553,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
     },
     sub: {
       name: 'サーティーフォー保土ケ谷球場',
-      capacity: 14817,
+      capacity: 14789,
       foulLine: 95.0, center: 120.0, fenceHeight: 3.2, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合）', foulTerritorySize: 'WIDE', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 19.0,
@@ -916,7 +953,7 @@ export const PREFECTURE_STADIUMS: Record<string, PrefStadiumPair> = {
   高知県: {
     main: {
       name: '高知県立春野運動公園野球場',
-      capacity: 16000,
+      capacity: 15988,
       foulLine: 91.4, center: 120.0, fenceHeight: 3.7, kind: 'OFFICIAL',
       fenceColor: FENCE_GREEN, infieldSurface: 'DIRT', dirtColor: DIRT_BLACK_MIX,
       infieldSurfaceLabel: '土（黒土混合・クレー）', foulTerritorySize: 'NORMAL', backstopDepthSize: 'NORMAL', backstopDistanceMeters: 18.5,
@@ -1070,14 +1107,14 @@ export const STADIUMS = {
     fenceHeight: 2.6,
     kind: 'OFFICIAL',
     dirtColor: DIRT_BLACK_DEEP,
-    fenceColor: 0x1b4a4a,
+    fenceColor: 0x17544a,
     infieldSurface: 'DIRT',
     infieldSurfaceLabel: '土（特製濃い黒土）',
     foulTerritorySize: 'WIDE',
     backstopDepthSize: 'WIDE',
     backstopDistanceMeters: 18.0,
     note: '春・夏の全国大会開催。特製濃い黒土・濃緑フェンス・伝統の浜風。',
-    fenceCurve: [[-38, 102], [-31, 112], [-23, 116], [-15, 117], [15, 117], [23, 116], [31, 112], [38, 102]],
+    fenceCurve: [[-38, 107.5], [-33, 113.5], [-28, 116.5], [-15, 118], [15, 118], [28, 116.5], [33, 113.5], [38, 107.5]],
   },
   jingu: {
     name: '明治神宮野球場',
@@ -1117,11 +1154,13 @@ export const STADIUMS = {
   localB: PRACTICE_STADIUMS.practiceB,
 } as const satisfies Record<string, StadiumSpec>;
 
+for (const s of [...Object.values(STADIUMS), ...Object.values(PREFECTURE_STADIUMS).flatMap((p) => [p.main, p.sub])]) applyFence(s);
+
 export interface StadiumCatalogEntry {
   key: string;
-  category: '練習・レア' | '全国聖地' | '北海道・東北' | '関東・東京' | '北信越・東海' | '近畿' | '中国・四国' | '九州・沖縄';
+  category: '海外・MLB（ア・リーグ）' | '海外・MLB（ナ・リーグ）' | '練習・レア' | '全国聖地' | '北海道・東北' | '関東・東京' | '北信越・東海' | '近畿' | '中国・四国' | '九州・沖縄';
   prefecture: string;
-  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ' | '予選';
+  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ' | '予選' | 'MLB';
   spec: StadiumSpec;
 }
 
@@ -1139,7 +1178,6 @@ export function getAllStadiumCatalog(): StadiumCatalogEntry[] {
     { key: 'rareWeird', category: '練習・レア', prefecture: 'レア球場', roleLabel: 'レア', spec: PRACTICE_STADIUMS.rareWeird },
     { key: 'rareNeedle', category: '練習・レア', prefecture: 'レア球場', roleLabel: 'レア', spec: PRACTICE_STADIUMS.rareNeedle },
     { key: 'koshien', category: '全国聖地', prefecture: '全国大会', roleLabel: '全国', spec: STADIUMS.koshien },
-    { key: 'jingu', category: '全国聖地', prefecture: '全国大会', roleLabel: '全国', spec: STADIUMS.jingu },
     { key: 'north_hokkaido_asahikawa', category: '北海道・東北', prefecture: '北海道(北)', roleLabel: 'メイン', spec: STADIUMS.asahikawa },
   ];
 
@@ -1174,7 +1212,13 @@ export function getAllStadiumCatalog(): StadiumCatalogEntry[] {
       entries.push({ key: `venue_${venue.spec.name}`, category, prefecture: pref, roleLabel: '予選', spec: venue.spec });
     }
   }
+  // 神宮は東京都のメイン球場（東・西東京大会の準決勝・決勝）でもある。名前でまとめる画面で東京都の側が残るよう、後に置く
+  entries.push({ key: 'jingu', category: '全国聖地', prefecture: '全国大会', roleLabel: '全国', spec: STADIUMS.jingu });
 
+  for (const park of MLB_PARKS) {
+    const name = park.league === 'AL' ? 'ア・リーグ' : 'ナ・リーグ';
+    entries.push({ key: `mlb_${park.id}`, category: `海外・MLB（${name}）`, prefecture: `MLB ${name}`, roleLabel: 'MLB', spec: park.spec });
+  }
   return entries;
 }
 
@@ -1200,13 +1244,6 @@ export function getDistrictName(prefecture: string): string {
     if (prefs.includes(prefecture)) return dist;
   }
   return '九州';
-}
-
-/** 秋季地区大会の持ち回り開催県を年度から算出 */
-export function getDistrictHostPrefecture(districtName: string, year: number): string {
-  const prefs = DISTRICT_PREFECTURES[districtName] ?? DISTRICT_PREFECTURES['九州'];
-  const index = Math.abs(year) % prefs.length;
-  return prefs[index];
 }
 
 export type MatchKind = 'OFFICIAL' | 'PRACTICE' | 'KOSHIEN' | 'DISTRICT' | 'JINGU';
@@ -1514,9 +1551,9 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   const rightLineLen = spec.rightFoulLine ?? spec.foulLine;
 
   const sideWallStartS = Math.sqrt(Math.max(0, backstopRadius * backstopRadius - foulW * foulW));
-  // 公式戦球場の側壁は、内野の先からポールへ向けて狭まる。学校とレア球場はラインと平行
+  // 公式戦球場の側壁は、内野の先からポールへ向けて狭まる。学校とレア球場（牢獄・縦長・ヘンテコ・長細）はラインと平行
   const profile = groundProfileOf(spec)?.foul;
-  const foulPoleGap = !getStadiumLook(spec) ? foulW : Math.min(foulW, profile?.pole ?? DEFAULT_POLE_GAP[spec.foulTerritorySize ?? 'NORMAL']);
+  const foulPoleGap = spec.isSchoolGround || spec.kind === 'RARE' ? foulW : Math.min(foulW, profile?.pole ?? DEFAULT_POLE_GAP[spec.foulTerritorySize ?? 'NORMAL']);
   const foulBendS = Math.max(profile?.bend ?? DEFAULT_FOUL_BEND, sideWallStartS + 1);
   const leftSideWallEndS = Math.sqrt(Math.max(25, leftLineLen * leftLineLen - foulPoleGap * foulPoleGap));
   const rightSideWallEndS = Math.sqrt(Math.max(25, rightLineLen * rightLineLen - foulPoleGap * foulPoleGap));
@@ -1582,6 +1619,13 @@ export function foulWallNormal(m: StadiumBoundaryMetrics, sign: -1 | 1, s: numbe
 
 /** その方角の外野フェンスの高さ m */
 export function fenceHeightAt(spec: StadiumSpec, phiRad: number): number {
+  const tops = spec.fenceTops;
+  if (tops) {
+    const deg = (phiRad * 180) / Math.PI;
+    const i = pieceAt(tops, deg);
+    const [[a, ha], [b, hb]] = [tops[i], tops[i + 1]];
+    return ha + (hb - ha) * Math.max(0, Math.min(1, (deg - a) / (b - a)));
+  }
   const h = spec.fenceHeights;
   if (!h) return spec.fenceHeight;
   const deg = (Math.abs(phiRad) * 180) / Math.PI;
@@ -1601,8 +1645,8 @@ export function getSideFenceTotalHeightAtS(spec: StadiumSpec, sMeters: number): 
   if (spec.isSchoolGround) {
     return { solidHeight, netHeight: 4.2, totalHeight: solidHeight + 4.2 };
   }
-  // 一般球場：ダグアウト〜内野カメラ席前（s <= 36m）は低い防球ネット(2.4m)あり、アルプス席前はラバー壁のみ
-  const net = groundProfileOf(spec)?.net ?? { top: 3.45, reach: 36 };
+  // 一般球場：低い壁の上の金網が、多くはポールまで続く（球場ごとの表は stadiumFence.ts）
+  const net = sideNetOf(spec);
   const netHeight = sMeters <= net.reach ? net.top - solidHeight : 0.0;
   return { solidHeight, netHeight, totalHeight: solidHeight + netHeight };
 }

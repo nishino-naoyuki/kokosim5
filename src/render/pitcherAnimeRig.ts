@@ -1,3 +1,4 @@
+import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import type { CustomFormModifiers, PitchingFormType, PlayerStyleOptions } from './matchPlayers';
 import { numToHex } from './matchPlayers';
@@ -914,7 +915,7 @@ export function createAnimePitcherRig(options: PlayerStyleOptions) {
   let curUndershirtColor = options.undershirtColor ?? curCapColor;
   let curAccentColor = options.accentColor ?? curCapColor;
   let curJerseyNumber = options.jerseyNumber ?? 1;
-  let curUniformPattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE' =
+  let curUniformPattern: PlayerStyleOptions['uniformPattern'] =
     options.uniformPattern ?? 'ACCENT_LINE';
 
   let currentForm: PitchingFormType = options.pitchingForm || 'OVERHAND_HIGH';
@@ -935,7 +936,7 @@ export function createAnimePitcherRig(options: PlayerStyleOptions) {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 760;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', CPU_CANVAS)!;
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

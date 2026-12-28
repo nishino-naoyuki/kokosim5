@@ -31,7 +31,8 @@ export const BASE_GROWTH = 0.06;
 
 /** 練習メニューごとのメイン／サブ対象能力 — 設計書 2.1 / 同 4.1 M_menu */
 export const MENU_TARGETS: Record<TrainingMenu, { main: AbilityKey[]; sub: AbilityKey[] }> = {
-  BATTING: { main: ['power', 'contact', 'eye'], sub: ['judgment'] },
+  BATTING: { main: ['power', 'contact', 'eye'], sub: ['judgment', 'bunt'] },
+  BUNT: { main: ['bunt'], sub: ['guts', 'judgment'] },
   INFIELD: { main: ['fielding', 'reaction', 'judgment', 'control'], sub: ['arm'] },
   OUTFIELD: { main: ['speed', 'accel', 'arm'], sub: ['judgment', 'reaction'] },
   PITCHING: { main: ['arm', 'form', 'control', 'breaking'], sub: ['stamina', 'guts'] },
@@ -41,6 +42,7 @@ export const MENU_TARGETS: Record<TrainingMenu, { main: AbilityKey[]; sub: Abili
 
 export const MENU_LABELS: Record<TrainingMenu, string> = {
   BATTING: '打撃強化',
+  BUNT: 'バント',
   INFIELD: '内野守備',
   OUTFIELD: '外野・機動',
   PITCHING: '投手陣',
@@ -54,6 +56,7 @@ export const SUB_TARGET_RATIO = 0.4;
 /** 疲労：メニュー別の1日あたり変動幅（%）— 同 5.1 */
 export const FATIGUE_DELTA: Record<TrainingMenu, readonly [number, number]> = {
   BATTING: [8, 10],
+  BUNT: [4, 6],
   INFIELD: [8, 10],
   OUTFIELD: [8, 10],
   PITCHING: [12, 15],
@@ -66,15 +69,14 @@ export const SUNDAY_RECOVERY = 20;
 
 /** 疲労度帯ごとの1日あたりケガ発生率 — 同 5.2 */
 export function injuryRateByFatigue(fatigue: number): number {
-  if (fatigue >= 100) return 0.25;
-  if (fatigue >= 80) return 0.08;
-  if (fatigue >= 60) return 0.01;
+  if (fatigue >= 100) return 0.004;
+  if (fatigue >= 80) return 0.001;
   return 0;
 }
 
 /** ケガの重さ — 同 5.3 */
 export const INJURY_TABLE = [
-  { severity: 'MINOR', weight: 70, days: [3, 5] },
-  { severity: 'MODERATE', weight: 28, days: [10, 21] },
-  { severity: 'SEVERE', weight: 2, days: [30, 60] },
+  { severity: 'MINOR', weight: 80, days: [3, 5] },
+  { severity: 'MODERATE', weight: 19, days: [10, 21] },
+  { severity: 'SEVERE', weight: 1, days: [30, 60] },
 ] as const;

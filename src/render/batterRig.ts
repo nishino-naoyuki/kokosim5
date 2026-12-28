@@ -1,14 +1,18 @@
+import type { BatterGrief } from '../match/strikeoutScene';
+import { PlayerHead } from './playerHead';
+import type { UniformPattern } from '../core/types';
 import * as THREE from 'three';
+import { Footwork, gaitPose, type FootTarget, type GaitPose } from './gait';
 import {
-  CEL_HAIR,
   CEL_SHOE,
   CEL_SKIN,
+  TorsoCurl,
   createAnimeCelMaterial,
-  createAnimeHeadTexture,
   createArmTexture,
   createCelCrownGeometry,
   createCelGripGeometry,
   createCelHeadGeometry,
+  createCelOpenHandGeometry,
   createCelLoft,
   createCelMesh,
   createCelShoeGeometry,
@@ -19,10 +23,16 @@ import {
   createLegTexture,
   createOutlineMesh,
   createPantsTexture,
+  TextureSlot,
 } from './celStyle';
 import { numToHex, type PlayerStyleOptions } from './matchPlayers';
 import type { RunnerPosture } from './playDirector';
-import { CHATGPT_BATTER_96_FRAMES } from './batterBoneData';
+import { battingFrames, IMPACT_FRAME, type BattingFrame, type BattingJoint } from './battingMotion';
+import { battingFormOf, type BattingFormId } from '../core/battingForm';
+import type { BattingFormFrame } from './battingFormEdit';
+import { keepGaze } from './neckTilt';
+import { ownBatting } from './playerForms';
+import { airborneWeight, applyRunnerEdit, NECK_ROOT_Y, runEditWeight, runnerFormOf, sampleRunnerEdit, type RunnerEditOptions, type RunnerEditValues, type RunnerFormId } from './runnerFormEdit';
 
 export interface AnimatedBatter3D {
   group: THREE.Group;
@@ -35,32 +45,60 @@ export interface AnimatedBatter3D {
   setRunCycle: (cyclePhase: number, leanRad?: number, strideScale?: number) => void;
   /** 走者としての動き（走る・リード・滑り込み・塁上）。姿勢が変わるときは自動でなめらかにつなぐ */
   setRunnerMotion: (motion: RunnerMotion) => void;
+  /** 走塁の編集画面用：姿勢 form の位置 t の形を求める（画面には出さない）。edit が null なら元の形 */
+  runnerFormPose: (form: RunnerFormId, t: number, edit: RunnerEditValues | null, opt?: RunnerEditOptions) => BodyPose;
+  showRunnerForm: (form: RunnerFormId, t: number) => void;
   /** バントの構え。w=0 で今の構えのまま、w=1 で構え切る（連続して呼ぶ） */
   setBuntPose: (w: number) => void;
   /** 今のバットの位置と向き（ワールド座標） */
   getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => void;
   setBatVisible: (visible: boolean) => void;
   setHandedness: (hands: 'R' | 'L') => void;
+  /** 打撃フォームの型を変える */
+  setBattingForm: (form: BattingFormId) => void;
+  /** 選手ごとの型と直しにする。frames が無ければ、型ごとの直しに従う */
+  setFormEdit: (form: BattingFormId, frames?: BattingFormFrame[]) => void;
+  /** 見送ったあと、位相 from の姿勢から構えへ戻す（w = 0〜1） */
+  setReturnToStance: (from: number, w: number) => void;
+  /** false にすると、打点へ手を寄せず、フォームそのままの形を出す（編集画面用） */
+  setFollowsBall: (on: boolean) => void;
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
   getBatImpactWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
   dispose: () => void;
 }
 
+const RUNNER_LEG = { legM: 0.86, ankleM: 0.055 };
+
+/** 両手を上げて跳ねる / 手を伸ばして出迎える / 拳を握る / 右手を高く合わせる（t=0 で手が合う） / 口に手を添えて耳打ちする */
+export type CheerKind = 'JUMP' | 'REACH' | 'FIST' | 'CLAP' | 'WHISPER' | BatterGrief;
+
 export interface RunnerMotion {
   posture: RunnerPosture;
+  /** 右手にバットをさげて持つ */
+  bat?: boolean;
   cycleRad: number;
   speedMps: number;
   slideP?: number;
   /** 顔を向ける方向（体の正面からの左右の角度 rad） */
   headYaw?: number;
+  /** うなずく角度（立ち姿のとき。正で下を向く rad） */
+  nod?: number;
+  /** 走りながら右の拳を突き上げる強さ 0〜1 */
+  fist?: number;
+  /** 突き上げた腕の肘を曲げて、拳を振る割合 0〜1（0 は腕を伸ばしたまま） */
+  pump?: number;
+  /** 喜び方（姿勢 CHEER のとき）と、その中の時刻（秒） */
+  cheer?: { kind: CheerKind; t: number; strong?: boolean };
   /** 0 を渡すと補間せずその姿勢にする */
   dtSec: number;
+  /** 足運びとつなぎの計算だけを進め、体の形は書きかえない（確認画面で、離れた時刻まで早送りするとき） */
+  skipBody?: boolean;
 }
 
 type Vec3Arr = [number, number, number];
 
 /** 全身の関節位置と各パーツの向き（リグ座標） */
-interface BodyPose {
+export interface BodyPose {
   pos: Record<
     | 'pelvis' | 'torso' | 'head'
     | 'rHip' | 'rKnee' | 'rAnkle' | 'lHip' | 'lKnee' | 'lAnkle'
@@ -69,6 +107,10 @@ interface BodyPose {
     Vec3Arr
   >;
   rot: Record<'pelvis' | 'torso' | 'head' | 'rCleat' | 'lCleat', THREE.Quaternion>;
+  /** 背中の丸まり 0〜1 */
+  curl: number;
+  /** 首の傾き（胴の座標）。無ければまっすぐ */
+  neckQ?: THREE.Quaternion;
 }
 const DEG = Math.PI / 180;
 
@@ -463,8 +505,11 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   let curPantsColor = options.pantsColor ?? 0xf8fafc;
   let curUndershirtColor = options.undershirtColor ?? curCapColor;
   let curAccentColor = options.accentColor ?? curCapColor;
+  let curHelmetColor = options.helmetColor;
+  let curSocksColor = options.socksColor;
+  let curSocksLine = options.socksLine;
   let curJerseyNumber = options.jerseyNumber ?? 4;
-  let curUniformPattern: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE' =
+  let curUniformPattern: UniformPattern =
     options.uniformPattern ?? 'ACCENT_LINE';
   let isLefty = options.bats === 'L';
 
@@ -474,25 +519,30 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  // 高品質アニメテクスチャ（通常時＆食いしばり時の2種）
-  const headTexFocused = createAnimeHeadTexture(CEL_SKIN, CEL_HAIR, 'FOCUS', 1);
-  const headTexClenched = createAnimeHeadTexture(CEL_SKIN, CEL_HAIR, 'CLENCH', 1);
+  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+  // 顔は、ふだんと、打つ瞬間の食いしばりの2種
+  const playerHead = new PlayerHead(skinMat, { clench: true, lookX: 1 });
+  playerHead.set(options.face);
 
-  let torsoTexRight = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
-  let torsoTexLeft = createJerseyTorsoTexture(shirtHex, lineHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
-  let armTex = createArmTexture(shirtHex, lineHex, underHex, curUniformPattern, ARM_CUFF);
-  let legTex = createLegTexture(pantsHex, lineHex, underHex, curUniformPattern, LEG_HEM);
+  const torsoTexRightSlot = new TextureSlot();
+  let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
+  const torsoTexLeftSlot = new TextureSlot();
+  let torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
+  const armTexSlot = new TextureSlot();
+  let armTex = armTexSlot.use(createArmTexture, shirtHex, lineHex, underHex, curUniformPattern, ARM_CUFF);
+  const legTexSlot = new TextureSlot();
+  let legTex = legTexSlot.use(createLegTexture, pantsHex, lineHex, numToHex(curSocksColor ?? curUndershirtColor), curUniformPattern, LEG_HEM, curSocksLine);
 
   // トゥーンセルシェーダーマテリアル
-  const helmetMat = createAnimeCelMaterial({ color: capHex, gloss: true });
+  const helmetMat = createAnimeCelMaterial({ color: numToHex(curHelmetColor ?? curCapColor), gloss: true });
   const underMat = createAnimeCelMaterial({ color: underHex });
-  let pantsTex = createPantsTexture(pantsHex, lineHex, curUniformPattern);
+  const pantsTexSlot = new TextureSlot();
+  let pantsTex = pantsTexSlot.use(createPantsTexture, pantsHex, lineHex, curUniformPattern);
   const pantsMat = createAnimeCelMaterial({ map: pantsTex });
   const legMat = createAnimeCelMaterial({ map: legTex });
   const armMat = createAnimeCelMaterial({ map: armTex });
   const torsoMat = createAnimeCelMaterial({ color: 0xffffff, map: isLefty ? torsoTexLeft : torsoTexRight });
-  const headMat = createAnimeCelMaterial({ map: headTexFocused, face: true });
-  const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
+  const headMat = createAnimeCelMaterial({ map: playerHead.focus, face: true });
   const beltMat = createAnimeCelMaterial({ color: '#18181b' });
   const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
   const soleMat = createAnimeCelMaterial({ color: '#f8fafc' });
@@ -530,6 +580,8 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const torsoGeo = createBatterTorsoGeometry();
   const torsoMesh = createCelMesh(torsoGeo, torsoMat);
   torsoGroup.add(torsoMesh);
+  const torsoCurl = new TorsoCurl(torsoGeo);
+  let backCurl = 0;
 
   const neckGeo = createCelTube([[-0.06, 0.072], [0, 0.066], [0.05, 0.061]], 22, 6);
   const neckMesh = createCelMesh(neckGeo, underMat);
@@ -537,6 +589,38 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const throatMesh = createCelMesh(createCelTube([[-0.05, 0.054], [0.05, 0.05]], 18, 2), skinMat);
   throatMesh.position.set(0, 0.43, 0);
   torsoGroup.add(neckMesh, throatMesh);
+  /** 背中を丸め、首を頭の下へ合わせる */
+  function curlBack(k: number) {
+    if (k === backCurl) return;
+    backCurl = k;
+    torsoCurl.apply(torsoMesh, k);
+    straightNeck();
+  }
+  function straightNeck() {
+    const k = backCurl;
+    neckMesh.position.set(0, 0.36, 0.012 * k);
+    throatMesh.position.set(0, 0.43 - 0.012 * k, 0.034 * k);
+    neckMesh.rotation.set(0.36 * k, 0, 0);
+    throatMesh.rotation.set(0.36 * k, 0, 0);
+  }
+  const NO_TILT = new THREE.Quaternion();
+  const neckQ = new THREE.Quaternion();
+  const neckRoot = new THREE.Vector3(0, NECK_ROOT_Y, 0);
+  let neckTilted = false;
+  /** 頭に合わせて首を傾ける（胴の座標の回転）。背中を丸めたあとに呼ぶ */
+  function tiltNeck(q: THREE.Quaternion | undefined) {
+    if (neckTilted) straightNeck();
+    neckTilted = false;
+    neckQ.copy(q ?? NO_TILT);
+    if (!q || q.angleTo(NO_TILT) < 1e-3) return;
+    neckTilted = true;
+    // 襟元は半分だけ傾けて、胴とのすき間を作らない
+    for (const [mesh, w] of [[neckMesh, 0.5], [throatMesh, 1]] as const) {
+      const part = NO_TILT.clone().slerp(q, w);
+      mesh.position.sub(neckRoot).applyQuaternion(part).add(neckRoot);
+      mesh.quaternion.premultiply(part);
+    }
+  }
 
   // 骨盤・ベルト・ヒップトランク（体幹と両脚の隙間を完全に埋める一体型野球パンツ骨盤メッシュ）
   const pelvisGroup = new THREE.Group();
@@ -550,6 +634,8 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   pelvisGroup.add(pelvisTrunkMesh);
 
   const pelvisSaddleGeo = new THREE.SphereGeometry(0.138, 24, 18);
+  // 球は絵の向きが筒と90度ちがう。回しておかないと、横の線が股の正面に出る
+  pelvisSaddleGeo.rotateY(Math.PI / 2);
   pelvisSaddleGeo.scale(1.22, 0.78, 0.90);
   const pelvisSaddleMesh = createCelMesh(pelvisSaddleGeo, pantsMat);
   pelvisSaddleMesh.position.set(0, -0.095, 0.0);
@@ -588,6 +674,22 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const lHandGroup = createBattingHand();
   rigRoot.add(rHandGroup);
   rigRoot.add(lHandGroup);
+  // ハイタッチで開く手。ふだんは隠しておく
+  const openHandGeo = createCelOpenHandGeometry();
+  const rOpenHand = createCelMesh(openHandGeo, battingGloveWhiteMat);
+  rOpenHand.visible = false;
+  rigRoot.add(rOpenHand);
+  const _forearm = new THREE.Vector3();
+  /** 右手を開いて、指先を腕の先へ向ける。手が上がっていなければ、握ったままにする */
+  function openRightHand(p: BodyPose, open: boolean): void {
+    _forearm.set(p.pos.rWr[0] - p.pos.rEl[0], p.pos.rWr[1] - p.pos.rEl[1], p.pos.rWr[2] - p.pos.rEl[2]).normalize();
+    rOpenHand.visible = open && _forearm.y > 0.1;
+    rHandGroup.visible = !rOpenHand.visible;
+    if (!rOpenHand.visible) return;
+    // 手首を起こして、手のひらを相手へ向ける
+    rOpenHand.quaternion.setFromUnitVectors(_upAxis, _forearm.setZ(_forearm.z * 0.35).normalize());
+    rOpenHand.position.copy(rHandGroup.position);
+  }
 
   // -------------------------------------------------------------------------
   // 5. アニメ調プロテクター（エルボーガード ＆ レッグガード）
@@ -632,6 +734,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   }
   const rCleatGroup = createAnimeCleat();
   const lCleatGroup = createAnimeCleat();
+  rCleatGroup.name = lCleatGroup.name = 'foot';
   rigRoot.add(rCleatGroup);
   rigRoot.add(lCleatGroup);
 
@@ -643,7 +746,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   // 顔（u=0.5 が +Z 正面）
   const HEAD_R = 0.110;
-  const headGeo = createCelHeadGeometry(HEAD_R);
+  const headGeo = playerHead.attach(createCelHeadGeometry(HEAD_R));
   headGroup.add(createCelMesh(headGeo, headMat));
 
   // ヘルメット：眉のすぐ上まで被る
@@ -732,14 +835,24 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   let targetPlateX = 0.0;
   let targetPlateY = 0.76;
   let lastProgress = 0.0;
+  let followsBall = true;
+  /** 見送ったあと構え直す途中の姿勢。あるときは、フォームのコマの代わりに使う */
+  let returnFrame: BattingFrame | null = null;
+  const frames = (): readonly BattingFrame[] => (returnFrame ? [returnFrame] : battingFrames(battingForm, ownFrames));
 
-  function sampleRawJoint(frameFloat: number, joint: string): Vec3Arr {
+  // フォームは選手ごとに決まる（監督が変えていなければ、顔の番号から）
+  const formOf = (face: PlayerStyleOptions['face']): BattingFormId => ownBatting(face)?.form ?? (face ? battingFormOf(face.faceSeed) : 'STANDARD');
+  let ownFrames = ownBatting(options.face)?.frames;
+  let battingForm = formOf(options.face);
+
+  function sampleRawJoint(frameFloat: number, joint: BattingJoint): Vec3Arr {
+    const list = frames();
     const clampedF = Math.max(0, Math.min(95, frameFloat));
     const idx0 = Math.floor(clampedF);
-    const idx1 = Math.min(95, idx0 + 1);
+    const idx1 = Math.min(list.length - 1, idx0 + 1);
     const a = clampedF - idx0;
-    const p0 = CHATGPT_BATTER_96_FRAMES[idx0].joints[joint] || [0, 0, 0];
-    const p1 = CHATGPT_BATTER_96_FRAMES[idx1].joints[joint] || p0;
+    const p0 = list[idx0].joints[joint];
+    const p1 = list[idx1].joints[joint];
     return [
       p0[0] + (p1[0] - p0[0]) * a,
       p0[1] + (p1[1] - p0[1]) * a,
@@ -747,13 +860,12 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     ];
   }
 
-  const IMPACT_FRAME = 79.5;
   const SWEET_SPOT = 0.56; // グリップ中心から芯までの距離
   const BAT_LEN = 0.80;
 
   /** コース対応の効き具合：振り出しで 0、インパクトで 1、フォローで 0 */
   function getCourseWeight(frameFloat: number): number {
-    if (frameFloat <= 62 || frameFloat >= 87) return 0;
+    if (!followsBall || frameFloat <= 62 || frameFloat >= 87) return 0;
     const u = frameFloat <= IMPACT_FRAME
       ? (frameFloat - 62) / (IMPACT_FRAME - 62)
       : (87 - frameFloat) / (87 - IMPACT_FRAME);
@@ -772,9 +884,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   /** 外角・低めに届かせるため、上体をベース側へ倒す量 */
   function getReachLean(frameFloat: number): number {
-    const outside = Math.max(0, getAimSide() - 0.92);
+    const outside = Math.max(0, getAimSide() - 0.76);
     const low = Math.max(0, 0.78 - targetPlateY);
-    return Math.min(0.24, outside * 0.6 + low * 0.3) * getCourseWeight(frameFloat);
+    return Math.min(0.32, outside * 0.62 + low * 0.25) * getCourseWeight(frameFloat);
   }
 
   /**
@@ -811,10 +923,13 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       const shift = [miss[0] * 0.3, miss[1] * 0.45, miss[2] * 0.4];
       const v = [0, 1, 2].map((i) => aim[i] - gi[i] - shift[i]);
       const vLen = Math.hypot(v[0], v[1], v[2]) || 1;
+      // 先っぽや根元ではなく、芯で当たる所まで手を寄せる
+      const along = vLen - SWEET_SPOT;
 
       for (let i = 0; i < 3; i++) {
-        g[i] += shift[i] * w;
-        t[i] += (shift[i] + (v[i] / vLen - u0[i]) * BAT_LEN) * w;
+        const move = shift[i] + (v[i] / vLen) * along;
+        g[i] += move * w;
+        t[i] += (move + (v[i] / vLen - u0[i]) * BAT_LEN) * w;
       }
     }
 
@@ -889,21 +1004,23 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   }
 
   function applyPose(frameIdx0: number, frameIdx1: number, alpha: number) {
-    const f0 = CHATGPT_BATTER_96_FRAMES[frameIdx0];
-    const f1 = CHATGPT_BATTER_96_FRAMES[frameIdx1];
+    rOpenHand.visible = false;
+    rHandGroup.visible = true;
+    const f0 = frames()[frameIdx0];
+    const f1 = frames()[frameIdx1] ?? f0;
     const currentFrameFloat = frameIdx0 + alpha;
-    const joint = (name: string) => sampleRawJoint(currentFrameFloat, name);
-    const rot = (key: keyof typeof f0.rot) => f0.rot[key] + (f1.rot[key] - f0.rot[key]) * alpha;
+    const joint = (name: BattingJoint) => sampleRawJoint(currentFrameFloat, name);
+    const rot = (key: keyof BattingFrame['rot']) => f0.rot[key] + (f1.rot[key] - f0.rot[key]) * alpha;
 
     const lowPitchSinkY = getLowPitchSink(currentFrameFloat);
-    const lowered = (name: string): Vec3Arr => {
+    const lowered = (name: BattingJoint): Vec3Arr => {
       const p = joint(name);
       p[1] -= lowPitchSinkY;
       return p;
     };
 
     const reachLean = getReachLean(currentFrameFloat);
-    const upperBody = (name: string): Vec3Arr => {
+    const upperBody = (name: BattingJoint): Vec3Arr => {
       const p = lowered(name);
       p[1] -= reachLean * 0.4;
       p[2] += reachLean;
@@ -933,6 +1050,11 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       pelvis[2] + (spine[2] / spineLen) * 0.19,
     );
     orient(torsoGroup, shR, shL, spine);
+    // 首の角度の直し：付け根から頭への向きが背骨とずれていれば、首をその分だけ傾ける
+    const spineDir = new THREE.Vector3(...spine).divideScalar(spineLen);
+    const neckDir = new THREE.Vector3(...pelvis).addScaledVector(spineDir, 0.19 + NECK_ROOT_Y).sub(new THREE.Vector3(...head)).negate().normalize();
+    const neckTurn = spineDir.angleTo(neckDir) > 2e-3 ? new THREE.Quaternion().setFromUnitVectors(spineDir, neckDir) : null;
+    tiltNeck(neckTurn ? torsoGroup.quaternion.clone().invert().multiply(neckTurn).multiply(torsoGroup.quaternion) : undefined);
 
     // ② バットと両手（右手がヘッド寄り、左手がノブ寄り）
     const { grip, tip: batTip } = computeAdjustedBatEndpoints(currentFrameFloat, lowPitchSinkY);
@@ -942,6 +1064,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     const maxReach = 0.475;
     const courseW = getCourseWeight(currentFrameFloat);
     if (reach > maxReach && courseW > 0) {
+      // 手を引き戻しても、芯があった所を通る向きにする
+      const k = SWEET_SPOT / BAT_LEN;
+      for (let i = 0; i < 3; i++) batTip[i] += (grip[i] + (batTip[i] - grip[i]) * k - batTip[i]) * courseW;
       const pull = (1 - maxReach / reach) * courseW;
       for (let i = 0; i < 3; i++) grip[i] -= (grip[i] - shMid[i]) * pull;
     }
@@ -996,8 +1121,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     headGroup.position.set(head[0], head[1], head[2]);
     headGroup.rotation.order = 'YXZ';
     headGroup.rotation.set(rot('head_pitch') * DEG, rot('head_yaw') * DEG, 0);
+    if (neckTurn) headGroup.quaternion.copy(keepGaze(headGroup.quaternion, neckTurn));
     headMat.uniforms.uMap.value =
-      currentFrameFloat >= 70 && currentFrameFloat <= 83 ? headTexClenched : headTexFocused;
+      currentFrameFloat >= 70 && currentFrameFloat <= 83 ? playerHead.clench : playerHead.focus;
 
     // ⑧ 足元落ち影（骨盤直下）
     shadowMesh.position.set(pelvis[0], 0.015, pelvis[2]);
@@ -1048,6 +1174,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   // 左右打席の向き調整（自然なオープンスタンス角度：78度）
   function updateHandedness() {
     isRunningPose = false;
+    curlBack(0);
     if (isLefty) {
       rigRoot.rotation.y = -78 * DEG;
       rigRoot.scale.x = -1;
@@ -1069,130 +1196,68 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   /**
    * 3D全力疾走ランニングフォーム（2リンク定長IK ＋ 非対称スプリント軌道 ＋ 角度ベース腕振り）
    * 進行方向 = rootGroup ローカル +Z
-   * @param cyclePhase 連続走行サイクル（ラジアン、2πで左右1歩ずつ）
-   * @param leanRad 上体の前傾角度（ラジアン、全力疾走標準 ~0.30、減速ジョグ ~0.12）
+   * @param step 足の運び（gait.ts）
+   * @param leanRad 上体の前傾角度（ラジアン、全力疾走 ~0.55、流して走るとき ~0.35）
    * @param strideScale ストライド幅倍率（全力疾走 1.0〜1.08、ジョグ 0.55）
    */
-  function computeRunPose(cyclePhase: number, leanRad = 0.30, strideScale = 1.0): BodyPose {
-    const TWO_PI = Math.PI * 2;
-    const rawU = ((cyclePhase % TWO_PI) + TWO_PI) % TWO_PI;
-    const uL = rawU / TWO_PI; // 0..1
-    const uR = (uL + 0.5) % 1.0;
+  function computeRunPose(step: GaitPose, leanRad = 0.55, strideScale = 1.0, bank = 0): BodyPose {
+    // 速く走るほど、深く倒れて背中も丸くなる
+    const curl = Math.max(0, Math.min(1, leanRad / 0.45));
+    // 腕・体幹の振り（左脚がいちばん前で +1）
+    const sL = Math.sin(step.swing);
 
-    // 脚リード量に基づく腕・体幹回旋信号（左脚前最遠付近 u≈0.89 で +1、後ろ蹴り出し付近 u≈0.39 で -1）
-    const sL = -Math.sin((uL - 0.14) * TWO_PI);
-
-    // 骨盤高さ：片脚ミッドスタンス(u=0.16, 0.66付近)で加重沈み、離地〜滞空(u=0.40, 0.90付近)でわずかに上昇
     const strideClamped = Math.max(0.0, Math.min(1.20, strideScale));
-    const bounce = Math.cos((uL - 0.40) * Math.PI * 4) * (0.028 * strideClamped);
     const sinLean = Math.sin(leanRad);
     const cosLean = Math.cos(leanRad);
 
-    // 体幹・骨盤・頭部の配置（停止 stride=0 では自然な直立高 0.90m、疾走時は重心を沈める）
-    const pelvisY = 0.90 - 0.025 * Math.min(1.0, strideClamped) + bounce;
+    // 骨盤は、着いた足に届く高さに置く
+    const pelvisY = Math.min(0.9, step.hipY + 0.02);
     const torsoDx = 0;
-    const chestZ = 0.25 * sinLean + 0.02;
+    const chestZ = 0.40 * sinLean + 0.01;
     const chestY = pelvisY + 0.40 * cosLean;
     const neckZ = chestZ + 0.19 * sinLean;
     const neckY = chestY + 0.19 * cosLean;
-    const headZ = neckZ + 0.14 * sinLean;
-    const headY = neckY + 0.17 * cosLean;
+    // 首は丸めた背中の先から、胴より前へ出る
+    const headZ = neckZ + 0.17 * Math.sin(leanRad + 0.4 * curl);
+    const headY = neckY + 0.17 * Math.cos(leanRad + 0.4 * curl);
 
-    const twist = sL * 0.16 * Math.min(1.0, strideClamped);
+    // 腰は前へ出る足について回り、肩はその逆へ回る。着いた足の側の腰が上がり、踏み切りで腰が反る
+    const amp = 0.35 + 0.65 * Math.min(1, strideClamped);
+    const cL = Math.cos(step.swing);
+    const twist = sL * 0.24 * amp;
+    const hipTurn = -sL * 0.26 * amp;
+    const hipRoll = -cL * 0.085 * amp;
+    const hipTilt = -0.07 * amp * Math.cos(step.swing * 2);
 
 
-    // 非対称スプリント足首ターゲットキーフレーム (u: 0..1)
-    // 0.00-0.36: 接地・支持・後方蹴り出し期 / 0.36-1.00: 跳ね上げ・折り畳み通過・膝ドライブ・前伸ばし
-    const footKeys: Array<[number, number, number, number]> = [
-      // [u, zOffset, ankleY, cleatRotX (+が爪先下 / -が爪先上)]
-      [0.00,  0.34, 0.062, -0.18], // Front Strike: 接地瞬間
-      [0.16,  0.02, 0.052,  0.02], // Mid Stance: 重心真下で地面を捉える
-      [0.34, -0.44, 0.090,  0.65], // Toe-Off: つま先で地面を後ろへ蹴り出す
-      [0.46, -0.52, 0.345,  0.96], // Kick-Back: 蹴り上げ頂点（スパイク甲が後ろに流れる）
-      [0.64, -0.10, 0.440,  0.34], // Swing Pass: 踵を高く畳んで支持脚の横を通過
-      [0.80,  0.32, 0.325, -0.04], // Knee Drive: 膝を高く前へ突き出す
-      [0.92,  0.43, 0.145, -0.22], // Reach: 次の接地へ向けて前へ伸びる
-      [1.00,  0.34, 0.062, -0.18],
-    ];
-
-    const sampleFootTarget = (uPhase: number) => {
-      const u = ((uPhase % 1) + 1) % 1;
-      for (let i = 0; i < footKeys.length - 1; i++) {
-        const k0 = footKeys[i];
-        const k1 = footKeys[i + 1];
-        if (u >= k0[0] && u <= k1[0]) {
-          const span = Math.max(1e-5, k1[0] - k0[0]);
-          const t = (u - k0[0]) / span;
-          const s = 0.5 - 0.5 * Math.cos(t * Math.PI);
-          return {
-            z: (k0[1] + (k1[1] - k0[1]) * s) * strideClamped,
-            y: 0.052 + (k0[2] - 0.052 + (k1[2] - 0.052 - (k0[2] - 0.052)) * s) * strideClamped,
-            cleatRotX: (k0[3] + (k1[3] - k0[3]) * s) * strideClamped,
-          };
-        }
-      }
-      return { z: 0.34 * strideClamped, y: 0.062, cleatRotX: -0.18 };
+    const leg = (hipX: number, foot: FootTarget) => {
+      const hip: Vec3Arr = [hipX * Math.cos(hipTurn), pelvisY - 0.02 + hipX * Math.sin(hipRoll), 0.01 - hipX * Math.sin(hipTurn)];
+      const ankle: Vec3Arr = [foot.x, foot.y, foot.z];
+      const knee = solveTwoBone(hip, ankle, [hipX, 0.6, 1.5], 0.43, 0.43);
+      return { hip, knee, ankle, cleatRotX: foot.pitch };
     };
 
-    // 定長2リンク解析IK（大腿 L1=0.43m, 下腿 L2=0.43m、膝を常に前方 +Z へ曲げる）
-    const L1 = 0.43;
-    const L2 = 0.43;
-    const solveLegIK = (uPhase: number, hipX: number) => {
-      const hipY = pelvisY - 0.02;
-      const hipZ = 0.01;
-      const foot = sampleFootTarget(uPhase);
-
-      const dz = foot.z - hipZ;
-      const dy = foot.y - hipY;
-      const rawDist = Math.hypot(dz, dy);
-      const maxReach = L1 + L2 - 0.012;
-      const minReach = 0.22;
-      const d = Math.max(minReach, Math.min(maxReach, rawDist));
-
-      const scale = rawDist > 1e-5 ? d / rawDist : 1.0;
-      const ankleZ = hipZ + dz * scale;
-      const ankleY = Math.max(0.05, hipY + dy * scale);
-      const adjDz = ankleZ - hipZ;
-      const adjDy = ankleY - hipY;
-      const adjD = Math.max(minReach, Math.min(maxReach, Math.hypot(adjDz, adjDy)));
-
-      const baseAng = Math.atan2(adjDy, adjDz);
-      const cosKnee = Math.max(-1, Math.min(1, (adjD * adjD + L1 * L1 - L2 * L2) / (2 * adjD * L1)));
-      const kneeAngle = baseAng + Math.acos(cosKnee);
-
-      const kneeZ = hipZ + L1 * Math.cos(kneeAngle);
-      const kneeY = hipY + L1 * Math.sin(kneeAngle);
-      const kneeX = hipX * 0.94;
-      const ankleX = hipX * 0.90;
-
-      return {
-        hip: [hipX, hipY, hipZ] as Vec3Arr,
-        knee: [kneeX, kneeY, kneeZ] as Vec3Arr,
-        ankle: [ankleX, ankleY, ankleZ] as Vec3Arr,
-        cleatRotX: foot.cleatRotX,
-      };
-    };
-
-    const legL = solveLegIK(uL, 0.125);
-    const legR = solveLegIK(uR, -0.125);
+    const legL = leg(0.115, step.pos);
+    const legR = leg(-0.115, step.neg);
 
     // 定長角度ベース腕振り計算（上腕 0.29m, 前腕 0.26m、後方にしっかり肘を引き、前方は胸前〜顎高さへ振り上げ）
     const upperLen = 0.29;
     const foreLen = 0.26;
-    const calcArmByAngle = (swingSig: number, sideSign: number) => {
+    const calcArmByAngle = (swingSig: number, sideSign: number, forward: number) => {
       const shX = sideSign * (0.195 * Math.cos(twist));
-      const shZ = chestZ + 0.03 - sideSign * 0.16 * Math.sin(twist);
-      const shY = chestY + 0.08;
+      const shZ = chestZ + 0.03 - sideSign * 0.195 * Math.sin(twist);
+      const shY = chestY + 0.08 - sideSign * 0.195 * Math.sin(hipRoll * 0.25);
 
-      const sig = swingSig * Math.min(1.05, strideClamped);
-      const upperPitch = -Math.PI * 0.5 + sig * 0.92;
+      // ひじを直角より少し深く曲げ、後ろではひじを背中の後ろへ抜きながら開き、前では手をあごの高さへ上げる
+      const sig = swingSig * (0.45 + 0.55 * Math.min(1, strideClamped));
+      const upperPitch = -Math.PI * 0.5 - 0.16 + sig * (sig > 0 ? 0.88 : 1.02);
       const elX = shX + sideSign * (0.050 - sig * 0.036);
       const elY = shY + upperLen * Math.sin(upperPitch);
       const elZ = shZ + upperLen * Math.cos(upperPitch);
 
-      const elbowBend = 0.45 + 1.02 * Math.min(1.0, strideClamped) + sig * 0.32;
+      const elbowBend = 1.5 + sig * (sig > 0 ? 0.32 : 0.6) + forward * 0.12;
       const forePitch = upperPitch + elbowBend;
-      const wrX = elX - sideSign * (0.055 + Math.max(0, sig) * 0.045);
+      const wrX = elX - sideSign * (0.055 + sig * (sig > 0 ? 0.045 : 0.11));
       const wrY = elY + foreLen * Math.sin(forePitch);
       const wrZ = elZ + foreLen * Math.cos(forePitch);
 
@@ -1204,28 +1269,52 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     };
 
     // 左脚前(sL > 0)のとき右腕前(sL)、左腕後ろ(sR)
-    const armR = calcArmByAngle(sL, -1);
-    const armL = calcArmByAngle(-sL, 1);
-    return {
+    const armR = calcArmByAngle(sL, -1, cL);
+    const armL = calcArmByAngle(-sL, 1, -cL);
+    const pose: BodyPose = {
       pos: {
         pelvis: [torsoDx, pelvisY, 0.01],
-        torso: [torsoDx, (pelvisY + chestY) * 0.5, chestZ * 0.5],
+        torso: [torsoDx, (pelvisY + chestY) * 0.5, chestZ * 0.5 + 0.005],
         head: [0, headY - 0.075, headZ - 0.01],
         rHip: legR.hip, rKnee: legR.knee, rAnkle: legR.ankle,
         lHip: legL.hip, lKnee: legL.knee, lAnkle: legL.ankle,
         rSh: armR.sh, rEl: armR.el, rWr: armR.wr,
         lSh: armL.sh, lEl: armL.el, lWr: armL.wr,
-        rCleat: [legR.ankle[0], Math.max(0.042, legR.ankle[1] - 0.018), legR.ankle[2] + 0.04],
-        lCleat: [legL.ankle[0], Math.max(0.042, legL.ankle[1] - 0.018), legL.ankle[2] + 0.04],
+        rCleat: cleatAt(legR.ankle, legR.cleatRotX, 0),
+        lCleat: cleatAt(legL.ankle, legL.cleatRotX, 0),
       },
       rot: {
-        pelvis: quatOf(leanRad * 0.42, -twist * 0.65, 0),
-        torso: quatOf(leanRad, twist, 0),
-        head: quatOf(-0.04, twist * 0.18, 0),
+        pelvis: quatOf(leanRad * 0.42 + hipTilt, hipTurn, hipRoll),
+        torso: quatOf(leanRad, twist, -hipRoll * 0.25),
+        head: quatOf(0.07, twist * 0.18, 0),
         rCleat: quatOf(legR.cleatRotX, 0, 0),
         lCleat: quatOf(legL.cleatRotX, 0, 0),
       },
+      curl,
     };
+    if (Math.abs(bank) > 0.002) {
+      // 塁を回るときは、着いた足を残して体ごと内側へ倒れる。顔は水平に近く保つ
+      const axis = new THREE.Vector3(0, 0, 1);
+      for (const k of Object.keys(pose.pos) as Array<keyof BodyPose['pos']>) {
+        if (/Knee|Ankle|Cleat/.test(k)) continue;
+        pose.pos[k] = new THREE.Vector3(...pose.pos[k]).applyAxisAngle(axis, -bank).toArray() as Vec3Arr;
+      }
+      for (const k of ['pelvis', 'torso', 'head'] as const) {
+        pose.rot[k].premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -bank * (k === 'head' ? 0.35 : 1)));
+      }
+      pose.pos.rKnee = solveTwoBone(pose.pos.rHip, pose.pos.rAnkle, [pose.pos.rHip[0], 0.6, 1.5], 0.43, 0.43);
+      pose.pos.lKnee = solveTwoBone(pose.pos.lHip, pose.pos.lAnkle, [pose.pos.lHip[0], 0.6, 1.5], 0.43, 0.43);
+    }
+    return pose;
+  }
+
+  /** 足首の位置から、靴の位置を決める */
+  function cleatAt(a: Vec3Arr, pitch: number, yaw: number): Vec3Arr {
+    return [
+      a[0] + Math.sin(yaw) * 0.05 * Math.cos(pitch),
+      Math.max(0.042, a[1] - 0.018 - Math.sin(pitch) * 0.04),
+      a[2] + Math.cos(yaw) * 0.05 * Math.cos(pitch),
+    ];
   }
 
   function quatOf(x: number, y: number, z: number): THREE.Quaternion {
@@ -1237,6 +1326,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     /** 上体の前傾（負で後ろへ倒れる） */
     lean: number;
     roll?: number;
+    curl?: number;
     pelvisPitch?: number;
     headPitch?: number;
     headYaw?: number;
@@ -1252,8 +1342,20 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     footL?: [number, number];
   }
 
+  /** 動いている間は、構えや立ち姿のままでも足を運ぶ */
+  function walkInPosture(sp: PostureSpec, step: GaitPose, w: number) {
+    const mix = (a: number, b: number) => a + (b - a) * w;
+    const toward = (a: Vec3Arr, f: FootTarget): Vec3Arr => [mix(a[0], f.x), mix(a[1], f.y), mix(a[2], f.z)];
+    sp.ankleR = toward(sp.ankleR, step.neg);
+    sp.ankleL = toward(sp.ankleL, step.pos);
+    sp.footR = [mix(sp.footR?.[0] ?? 0, step.neg.pitch), mix(sp.footR?.[1] ?? 0, 0)];
+    sp.footL = [mix(sp.footL?.[0] ?? 0, step.pos.pitch), mix(sp.footL?.[1] ?? 0, 0)];
+    sp.pelvis = [sp.pelvis[0], mix(sp.pelvis[1], Math.min(sp.pelvis[1], step.hipY + 0.02)), sp.pelvis[2]];
+  }
+
   /** 手足の先の位置から全身を組み立てる（膝・肘は曲がる向きだけ指定） */
-  function buildPosture(sp: PostureSpec): BodyPose {
+  function buildPosture(sp: PostureSpec, step: GaitPose | null = null, stepW = 0): BodyPose {
+    if (step) walkInPosture(sp, step, stepW);
     const roll = sp.roll ?? 0;
     const up = new THREE.Vector3(-Math.sin(roll), Math.cos(sp.lean) * Math.cos(roll), Math.sin(sp.lean)).normalize();
     const at = (d: number): Vec3Arr => [sp.pelvis[0] + up.x * d, sp.pelvis[1] + up.y * d, sp.pelvis[2] + up.z * d];
@@ -1274,16 +1376,11 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     const lEl = solveTwoBone(lSh, lWr, sp.elbowL, 0.29, 0.26);
     const [frP, frY] = sp.footR ?? [0, 0];
     const [flP, flY] = sp.footL ?? [0, 0];
-    const cleat = (a: Vec3Arr, pitch: number, yaw: number): Vec3Arr => [
-      a[0] + Math.sin(yaw) * 0.05 * Math.cos(pitch),
-      Math.max(0.042, a[1] - 0.018 - Math.sin(pitch) * 0.04),
-      a[2] + Math.cos(yaw) * 0.05 * Math.cos(pitch),
-    ];
     return {
       pos: {
         pelvis: sp.pelvis, torso: at(0.2), head: at(0.7),
         rHip, rKnee, rAnkle, lHip, lKnee, lAnkle, rSh, rEl, rWr, lSh, lEl, lWr,
-        rCleat: cleat(rAnkle, frP, frY), lCleat: cleat(lAnkle, flP, flY),
+        rCleat: cleatAt(rAnkle, frP, frY), lCleat: cleatAt(lAnkle, flP, flY),
       },
       rot: {
         pelvis: quatOf(sp.pelvisPitch ?? sp.lean * 0.5, 0, roll * 0.5),
@@ -1292,16 +1389,142 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         rCleat: quatOf(frP, frY, 0),
         lCleat: quatOf(flP, flY, 0),
       },
+      curl: sp.curl ?? 0,
     };
+  }
+
+  /** 走る姿のまま、右の拳を頭の上へ突き上げる */
+  function raiseFist(p: BodyPose, w: number, pump = 0, t = 0): BodyPose {
+    const [x, y, z] = p.pos.rSh;
+    // 肘を肩の高さに張り、顔の横で拳を振り下ろす
+    const shake = 0.13 * Math.abs(Math.sin(t * 5.2));
+    const bent = [-0.27, 0.3 - shake, 0.17];
+    const up = [-0.1, 0.5, 0.1].map((v, i) => [x, y, z][i] + v + (bent[i] - v) * pump) as Vec3Arr;
+    p.pos.rWr = p.pos.rWr.map((v, i) => v + (up[i] - v) * w) as Vec3Arr;
+    p.pos.rEl = solveTwoBone(p.pos.rSh, p.pos.rWr, [x - 0.4, y + 0.1, z + 0.3], 0.285, 0.258);
+    return p;
+  }
+
+  /** 点が入って喜ぶ姿。跳ねている間は、足も地面を離れる */
+  /** 三振した打者。t=0 から崩れていき、そのまま止まる。バットは右手にさげる */
+  function griefPosture(kind: BatterGrief, t: number, step: GaitPose | null, stepW: number): BodyPose {
+    const ease = (from: number, sec: number) => { const u = Math.max(0, Math.min(1, (t - from) / sec)); return u * u * (3 - 2 * u); };
+    const breath = Math.sin(t * 2.6) * 0.006;
+    if (kind === 'SKY') {
+      // 空を見上げ、息を吐いて肩を落とす
+      const up = ease(0.05, 0.6);
+      const sigh = ease(1.3, 0.8);
+      const y = 0.88 - 0.015 * sigh;
+      return buildPosture({
+        pelvis: [0, y, 0.03 * up], lean: 0.04 - 0.17 * up + 0.05 * sigh, headPitch: -0.62 * up + 0.08 * sigh,
+        ankleR: [-0.17, 0.055, -0.05], ankleL: [0.17, 0.055, 0.07], kneeR: [-0.2, 0.5, 0.6], kneeL: [0.2, 0.5, 0.6],
+        wristR: [-0.31, y - 0.03 + breath, 0.02], wristL: [0.31, y - 0.04 + breath, -0.02],
+        elbowR: [-0.6, y + 0.1, -0.3], elbowL: [0.6, y + 0.1, -0.3], footR: [0, -0.25], footL: [0, 0.25],
+      }, step, stepW);
+    }
+    if (kind === 'SLUMP') {
+      // 首を落とし、背中を丸める
+      const down = ease(0.05, 0.9);
+      const y = 0.87 - 0.06 * down;
+      return buildPosture({
+        pelvis: [0, y, -0.1 * down], lean: 0.08 + 0.56 * down + breath, curl: down, pelvisPitch: 0.24 * down, headPitch: 0.1 + 0.6 * down,
+        ankleR: [-0.16, 0.055, -0.03], ankleL: [0.16, 0.055, 0.05], kneeR: [-0.2, 0.5, 0.7], kneeL: [0.2, 0.5, 0.7],
+        wristR: [-0.26, y - 0.14 * down, 0.1 + 0.2 * down], wristL: [0.24, y - 0.17 * down, 0.1 + 0.2 * down],
+        elbowR: [-0.5, y + 0.1, -0.2], elbowL: [0.5, y + 0.1, -0.2], footR: [0, -0.15], footL: [0, 0.15],
+      }, step, stepW);
+    }
+    if (kind === 'REGRET') {
+      // ヘルメットに手をやり、首を振る
+      const up = ease(0.1, 0.45);
+      const shake = Math.sin(Math.max(0, t - 0.6) * 5.2) * 0.32 * ease(0.6, 0.3) * (1 - 0.6 * ease(2, 0.8));
+      const y = 0.87;
+      return buildPosture({
+        pelvis: [0.02, y, 0], lean: 0.08 + 0.1 * up, headPitch: 0.05 + 0.2 * up, headYaw: shake,
+        ankleR: [-0.19, 0.055, -0.06], ankleL: [0.17, 0.055, 0.08], kneeR: [-0.24, 0.5, 0.7], kneeL: [0.22, 0.5, 0.7],
+        wristR: [-0.3, y - 0.02, 0.05], wristL: [0.3 - 0.17 * up, y + 0.86 * up, 0.06 + 0.17 * up],
+        elbowR: [-0.6, y + 0.1, -0.2], elbowL: [0.8, y + 0.5, 0.2], footR: [0, -0.2], footL: [0, 0.2],
+      }, step, stepW);
+    }
+    // 腰砕け：泳いだ体を支えきれず、後ろの膝をつく。バットを杖にする
+    const fall = ease(0, 0.5);
+    const y = 0.8 - 0.33 * fall;
+    const head = ease(0.7, 0.6);
+    return buildPosture({
+      pelvis: [0, y, -0.04], lean: 0.45 - 0.06 * fall, curl: 0.5 * fall, headPitch: -0.25 * fall + 0.6 * head,
+      ankleR: [-0.17, 0.055 + 0.05 * fall, -0.2 - 0.24 * fall], ankleL: [0.18, 0.055, 0.3], kneeR: [-0.19, 0, 0.5], kneeL: [0.26, 0.6, 1],
+      wristR: [-0.36, 0.76 - 0.14 * fall, 0.34], wristL: [0.22, 0.8 - 0.2 * fall, 0.36],
+      elbowR: [-0.7, 0.8, -0.1], elbowL: [0.7, 0.8, 0], footR: [0.95 * fall, -0.1], footL: [0, 0.15],
+    }, step, stepW);
+  }
+
+  function cheerPosture(kind: CheerKind, t: number, step: GaitPose | null, stepW: number, strong = false): BodyPose {
+    if (kind === 'CLAP') {
+      // 右手を引いてから高く出し、相手の手と合わせる。力強いときは大きく引いて、少し跳ぶ
+      const ease = (v: number) => { const u = Math.max(0, Math.min(1, v)); return u * u * (3 - 2 * u); };
+      const up = ease((t + 0.42) / 0.24) * (1 - ease((t - 0.1) / 0.3));
+      const hit = ease((t + 0.14) / 0.14);
+      const hop = strong ? 0.13 * Math.max(0, 1 - (t / 0.22) ** 2) : 0;
+      const y = 0.875 + hop;
+      const back = strong ? 0.22 : 0.1;
+      const mix = (a: number, bb: number) => a + (bb - a) * up;
+      return buildPosture({
+        pelvis: [0, y, 0.02 * hit], lean: 0.04 + 0.1 * hit * up, headPitch: -0.14 * up,
+        ankleR: [-0.17, 0.055 + hop, -0.08], ankleL: [0.17, 0.055 + hop, 0.1], kneeR: [-0.22, 0.5, 0.7], kneeL: [0.22, 0.5, 0.7],
+        wristR: [mix(-0.26, -0.03), mix(y - 0.02, y + 0.82), mix(0.08, 0.41 * hit - back * (1 - hit))],
+        wristL: [0.27, y + 0.02, 0.1], elbowR: [-0.6, y + 0.55, -0.2], elbowL: [0.6, y + 0.1, -0.3],
+        footR: [0.2 * hop, -0.15], footL: [0.2 * hop, 0.15],
+      }, step, stepW);
+    }
+    if (kind === 'SKY' || kind === 'SLUMP' || kind === 'REGRET' || kind === 'BUCKLE') return griefPosture(kind, t, step, stepW);
+    if (kind === 'WHISPER') {
+      const talk = Math.sin(t * 7) * 0.012;
+      return buildPosture({
+        pelvis: [0, 0.87, 0], lean: 0.2 + talk, headPitch: 0.06 + talk, headYaw: 0.18,
+        ankleR: [-0.16, 0.055, -0.1], ankleL: [0.16, 0.055, 0.1], kneeR: [-0.2, 0.5, 0.7], kneeL: [0.2, 0.5, 0.7],
+        wristR: [-0.09, 1.47, 0.3], wristL: [0.25, 1.0, 0.24], elbowR: [-0.5, 1.1, 0.2], elbowL: [0.6, 1.0, -0.1],
+        footR: [0, -0.15], footL: [0, 0.15],
+      }, step, stepW);
+    }
+    const wrap = (sec: number) => ((t / sec) % 1 + 1) % 1;
+    if (kind === 'FIST') {
+      // 胸の前で拳を握り、引き下ろす
+      const pull = 0.5 - 0.5 * Math.cos(wrap(0.7) * Math.PI * 2);
+      const y = 0.86 - 0.05 * pull;
+      return buildPosture({
+        pelvis: [0, y, 0], lean: 0.1 + 0.12 * pull, headPitch: -0.12,
+        ankleR: [-0.22, 0.055, 0.04], ankleL: [0.22, 0.055, -0.04], kneeR: [-0.28, 0.5, 0.7], kneeL: [0.28, 0.5, 0.7],
+        wristR: [-0.3, y + 0.74 - 0.34 * pull, 0.3], wristL: [0.3, y + 0.74 - 0.34 * pull, 0.3],
+        elbowR: [-0.7, y + 0.1, -0.1], elbowL: [0.7, y + 0.1, -0.1], footR: [0, -0.25], footL: [0, 0.25],
+      }, step, stepW);
+    }
+    const c = wrap(kind === 'JUMP' ? 0.68 : 0.8);
+    const u = Math.min(1, c / 0.62);
+    const air = 4 * u * (1 - u) * (kind === 'JUMP' ? 1 : 0.45);
+    const dip = c > 0.62 ? Math.sin(((c - 0.62) / 0.38) * Math.PI) : 0;
+    const lift = 0.28 * air;
+    const y = 0.875 + lift - 0.11 * dip;
+    const wave = Math.sin(t * 9) * 0.05;
+    const reach = kind === 'REACH';
+    return buildPosture({
+      pelvis: [0, y, 0], lean: reach ? 0.16 : 0.03 + 0.08 * dip, headPitch: reach ? -0.05 : -0.22,
+      ankleR: [-0.17, 0.055 + lift * 0.92, -0.07 * air], ankleL: [0.17, 0.055 + lift * 0.92, -0.12 * air],
+      kneeR: [-0.24, 0.5, 0.8], kneeL: [0.24, 0.5, 0.8],
+      wristR: [-0.3 - wave, y + (reach ? 0.8 : 0.93) - 0.1 * dip, reach ? 0.38 : 0.1], wristL: [0.3 - wave, y + (reach ? 0.8 : 0.93) - 0.1 * dip, reach ? 0.38 : 0.1],
+      elbowR: [-0.7, y + 0.6, 0.2], elbowL: [0.7, y + 0.6, 0.2],
+      footR: [0.45 * air, -0.15], footL: [0.45 * air, 0.15],
+    }, step, stepW);
   }
 
   function computePosture(m: RunnerMotion): BodyPose {
     const headYaw = Math.max(-1.25, Math.min(1.25, m.headYaw ?? 0));
+    const stepW = footwork.weight;
+    const step = stepW > 0 ? footwork.pose() : null;
     if (m.posture === 'RUN') {
       const v = Math.max(0, m.speedMps);
       const stride = Math.min(1.06, 0.14 + (v / 8.4) * 0.9);
       // 加速中ほど深く、流して走るほど上体を起こす
-      return computeRunPose(m.cycleRad, 0.05 + 0.25 * Math.min(1, v / 8), stride);
+      const pose = computeRunPose(step ?? footwork.pose(), 0.24 + 0.31 * Math.min(1, v / 8), stride, footwork.bank * stepW);
+      return m.fist ? raiseFist(pose, m.fist, m.pump, m.cycleRad / 6) : pose;
     }
     if (m.posture === 'SLIDE') {
       // 足からの滑り込み：右足を塁へ伸ばし、左足は折って尻の下、両手は上げる
@@ -1320,41 +1543,40 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       });
     }
     if (m.posture === 'LEAD' || m.posture === 'SHUFFLE') {
-      // 膝を曲げて手を前に垂らす。横歩きでは左右の足を交互に寄せて開く
-      const step = m.posture === 'SHUFFLE' ? Math.sin(m.cycleRad) : 0;
+      // 膝を曲げて手を前に垂らす。横歩きの足は footwork が運ぶ
+      const swing = m.posture === 'SHUFFLE' ? Math.sin(m.cycleRad) : 0;
       const sway = m.posture === 'LEAD' ? Math.sin(m.cycleRad * 0.8) * 0.02 : 0;
-      const open = 0.36 + step * 0.13;
-      const hop = m.posture === 'SHUFFLE' ? Math.max(0, Math.cos(m.cycleRad)) * 0.05 : 0;
       return buildPosture({
-        pelvis: [sway, 0.71 + hop * 0.5, -0.1], lean: 0.62, pelvisPitch: 0.34, headPitch: 0.02, headYaw,
-        ankleR: [-open, 0.055 + hop, 0], ankleL: [open, 0.055 + hop * 0.4, 0],
+        pelvis: [sway, 0.71, -0.1], lean: 0.62, curl: 0.8, pelvisPitch: 0.34, headPitch: 0.02, headYaw,
+        ankleR: [-0.36, 0.055, 0], ankleL: [0.36, 0.055, 0],
         kneeR: [-0.45, 0.5, 0.9], kneeL: [0.45, 0.5, 0.9],
-        wristR: [-0.24 - step * 0.05, 0.6, 0.36], wristL: [0.24 + step * 0.05, 0.6, 0.36],
+        wristR: [-0.24 - swing * 0.05, 0.6, 0.36], wristL: [0.24 + swing * 0.05, 0.6, 0.36],
         elbowR: [-0.6, 0.8, -0.1], elbowL: [0.6, 0.8, -0.1],
         footR: [0, -0.3], footL: [0, 0.3],
-      });
+      }, step, stepW);
     }
+    if (m.posture === 'CHEER') return cheerPosture(m.cheer?.kind ?? 'FIST', m.cheer?.t ?? 0, step, stepW, m.cheer?.strong);
     if (m.posture === 'TAG_UP') {
       // 塁に後ろ足を掛け、打球を肩越しに見る
       return buildPosture({
-        pelvis: [0, 0.74, 0.08], lean: 0.56, pelvisPitch: 0.3, headPitch: -0.12, headYaw,
+        pelvis: [0, 0.74, 0.08], lean: 0.56, curl: 0.7, pelvisPitch: 0.3, headPitch: -0.12, headYaw,
         ankleR: [-0.12, 0.12, -0.34], ankleL: [0.12, 0.055, 0.34],
         kneeR: [-0.14, 0.4, 0.8], kneeL: [0.14, 0.6, 1.2],
         wristR: [-0.3, 0.86, 0.36], wristL: [0.28, 0.78, -0.24],
         elbowR: [-0.5, 0.7, -0.1], elbowL: [0.5, 0.9, -0.6],
         footR: [0.55, -0.1], footL: [0, 0.05],
-      });
+      }, step, stepW);
     }
     // STAND：腰に手を当てて息を整える
     const breath = Math.sin(m.cycleRad) * 0.006;
     return buildPosture({
-      pelvis: [0.02, 0.885 + breath, 0], lean: 0.07, headPitch: -0.02, headYaw,
+      pelvis: [0.02, 0.885 + breath, 0], lean: 0.07, headPitch: -0.02 + (m.nod ?? 0), headYaw,
       ankleR: [-0.17, 0.055, 0.02], ankleL: [0.16, 0.055, -0.03],
       kneeR: [-0.2, 0.5, 0.6], kneeL: [0.2, 0.5, 0.6],
       wristR: [-0.21, 0.97 + breath, 0.05], wristL: [0.21, 0.97 + breath, 0.05],
       elbowR: [-0.75, 1.05, -0.25], elbowL: [0.75, 1.05, -0.25],
       footR: [0, -0.2], footL: [0, 0.2],
-    });
+    }, step, stepW);
   }
 
   function enterRunningRig() {
@@ -1396,22 +1618,26 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         pelvis: qt(pelvisGroup.quaternion), torso: qt(torsoGroup.quaternion), head: qt(headGroup.quaternion),
         rCleat: qt(rc.quaternion), lCleat: qt(lc.quaternion),
       },
+      curl: backCurl,
+      neckQ: mirrored ? new THREE.Quaternion(neckQ.x, -neckQ.y, -neckQ.z, neckQ.w) : neckQ.clone(),
     };
   }
 
   /** 2つの姿勢の中間。手足は骨の長さを保つように膝・肘を解き直す */
-  function mixBodyPose(a: BodyPose, b: BodyPose, w: number): BodyPose {
+  function mixBodyPose(a: BodyPose, b: BodyPose, w: number, footW = w): BodyPose {
     const pos = {} as BodyPose['pos'];
     for (const k of Object.keys(b.pos) as Array<keyof BodyPose['pos']>) {
-      pos[k] = [0, 1, 2].map((i) => a.pos[k][i] + (b.pos[k][i] - a.pos[k][i]) * w) as Vec3Arr;
+      const kw = /Ankle|Cleat/.test(k) ? footW : w;
+      pos[k] = [0, 1, 2].map((i) => a.pos[k][i] + (b.pos[k][i] - a.pos[k][i]) * kw) as Vec3Arr;
     }
     pos.rKnee = solveTwoBone(pos.rHip, pos.rAnkle, pos.rKnee, 0.43, 0.43);
     pos.lKnee = solveTwoBone(pos.lHip, pos.lAnkle, pos.lKnee, 0.43, 0.43);
     pos.rEl = solveTwoBone(pos.rSh, pos.rWr, pos.rEl, 0.285, 0.258);
     pos.lEl = solveTwoBone(pos.lSh, pos.lWr, pos.lEl, 0.285, 0.258);
     const rot = {} as BodyPose['rot'];
-    for (const k of Object.keys(b.rot) as Array<keyof BodyPose['rot']>) rot[k] = a.rot[k].clone().slerp(b.rot[k], w);
-    return { pos, rot };
+    for (const k of Object.keys(b.rot) as Array<keyof BodyPose['rot']>) rot[k] = a.rot[k].clone().slerp(b.rot[k], /Cleat/.test(k) ? footW : w);
+    const neck = a.neckQ || b.neckQ ? (a.neckQ ?? NO_TILT).clone().slerp(b.neckQ ?? NO_TILT, w) : undefined;
+    return { pos, rot, curl: a.curl + (b.curl - a.curl) * w, neckQ: neck };
   }
 
   function writeBodyPose(p: BodyPose) {
@@ -1421,9 +1647,11 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     pelvisGroup.quaternion.copy(p.rot.pelvis);
     set(torsoGroup, p.pos.torso);
     torsoGroup.quaternion.copy(p.rot.torso);
+    curlBack(p.curl);
+    tiltNeck(p.neckQ);
     set(headGroup, p.pos.head);
     headGroup.quaternion.copy(p.rot.head);
-    headMat.uniforms.uMap.value = headTexFocused;
+    headMat.uniforms.uMap.value = playerHead.focus;
     rLegHelper.update(p.pos.rHip, p.pos.rKnee, p.pos.rAnkle);
     lLegHelper.update(p.pos.lHip, p.pos.lKnee, p.pos.lAnkle);
     rArmHelper.update(p.pos.rSh, p.pos.rEl, p.pos.rWr);
@@ -1436,6 +1664,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     set(lHandGroup, p.pos.lWr);
     rHandGroup.rotation.set(0, 0, 0);
     lHandGroup.rotation.set(0, 0, 0);
+    openRightHand(p, palmOut);
     elbowGuardGroup.visible = false;
     legGuardGroup.visible = false;
     shadowMesh.position.set(p.pos.pelvis[0], 0.015, p.pos.pelvis[2]);
@@ -1444,20 +1673,67 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     impactFX.setIntensity(0, new THREE.Vector3());
   }
 
-  function applyRunPose(cyclePhase: number, leanRad = 0.30, strideScale = 1.0) {
-    lastPosture = null;
-    writeBodyPose(computeRunPose(cyclePhase, leanRad, strideScale));
+  const cycleOf = (step: GaitPose) => (step.swing - Math.PI / 2) / (Math.PI * 2) + 0.92;
+  const feetOf = (step: GaitPose): [number, number] => [airborneWeight(step.neg.air), airborneWeight(step.pos.air)];
+
+  /** 今の動きの姿勢に、走塁フォームの直しを加える */
+  function editedPosture(m: RunnerMotion): BodyPose {
+    const pose = computePosture(m);
+    const form = runnerFormOf(m.posture);
+    if (!form) return pose;
+    if (form === 'RUN') {
+      const step = footwork.pose();
+      return applyRunnerEdit(pose, sampleRunnerEdit(form, cycleOf(step)), { weight: runEditWeight(m.speedMps), feet: feetOf(step) });
+    }
+    if (form === 'SLIDE') return applyRunnerEdit(pose, sampleRunnerEdit(form, Math.max(0, Math.min(1, m.slideP ?? 1))));
+    // 歩いている間は、足は足運びに任せる
+    const still = 1 - footwork.weight;
+    return applyRunnerEdit(pose, sampleRunnerEdit(form, 0), { feet: [still, still] });
   }
 
+  function runnerFormPose(form: RunnerFormId, t: number, edit: RunnerEditValues | null, opt: RunnerEditOptions = {}): BodyPose {
+    if (form === 'RUN') {
+      const step = gaitPose(RUNNER_LEG, 8, 0, 1, t);
+      return applyRunnerEdit(computeRunPose(step, 0.55, 0.14 + (8 / 8.4) * 0.9), edit, { ...opt, feet: feetOf(step) });
+    }
+    return applyRunnerEdit(computePosture({ posture: form, cycleRad: 0, speedMps: 0, slideP: t, dtSec: 0 }), edit, opt);
+  }
+
+  function applyRunPose(cyclePhase: number, leanRad = 0.55, strideScale = 1.0) {
+    lastPosture = null;
+    // その場で見せるので、歩幅の割合から速さを逆算する
+    const v = Math.max(0.3, ((strideScale - 0.14) / 0.9) * 8.4);
+    const step = gaitPose(RUNNER_LEG, v, 0, 1, cyclePhase / (Math.PI * 2));
+    writeBodyPose(applyRunnerEdit(computeRunPose(step, leanRad, strideScale), sampleRunnerEdit('RUN', cycleOf(step)), { weight: runEditWeight(v), feet: feetOf(step) }));
+  }
+
+  const footwork = new Footwork(RUNNER_LEG);
   let lastPosture: RunnerPosture | null = null;
   let blendFrom: BodyPose | null = null;
   let blendFromYaw = 0;
   let blendT = 0;
   let blendSec = 0.2;
 
+  let carryFrom: THREE.Quaternion | null = null;
+  const _carryDir = new THREE.Vector3(-0.12, -0.74, 0.66).normalize();
+  let palmOut = false;
   function setRunnerMotion(m: RunnerMotion) {
+    palmOut = m.posture === 'CHEER' && m.cheer?.kind === 'CLAP';
+    const from = m.bat && !isRunningPose ? batGroup.getWorldQuaternion(new THREE.Quaternion()) : null;
+    moveRunner(m);
+    if (!m.bat || !isRunningPose) return;
+    if (from) carryFrom = from.premultiply(rootGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const q = batGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _carryDir);
+    if (!blendFrom) carryFrom = null;
+    // 振り終わりのバットの向きから、さげ持つ向きへ
+    if (carryFrom) q.copy(carryFrom.clone().slerp(q.clone(), blendT * blendT * (3 - 2 * blendT)));
+    batGroup.position.copy(rHandGroup.position).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(q), -0.12);
+    batGroup.visible = true;
+  }
+  function moveRunner(m: RunnerMotion) {
     if (m.posture === 'BATTING') return;
-    const target = computePosture(m);
+    footwork.update(rootGroup, m.dtSec);
+    const target = editedPosture(m);
     if (m.dtSec <= 0) {
       lastPosture = m.posture;
       blendFrom = null;
@@ -1481,12 +1757,14 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         const e = blendT * blendT * (3 - 2 * blendT);
         // 体の向きが変わっていく間も、写し取った姿勢は元の向きのまま残す
         const from = rotateBodyPose(blendFrom, blendFromYaw - rootGroup.rotation.y);
-        writeBodyPose(mixBodyPose(from, target, e));
+        // 足は先に新しい運びへ移す（つなぎの間に滑って見えないように）
+        const f = Math.min(1, blendT * 2.5);
+        if (!m.skipBody) writeBodyPose(mixBodyPose(from, target, e, m.posture === 'SLIDE' ? e : f * f * (3 - 2 * f)));
         prevGroupYaw = rootGroup.rotation.y;
         return;
       }
     }
-    writeBodyPose(target);
+    if (!m.skipBody) writeBodyPose(target);
     prevGroupYaw = rootGroup.rotation.y;
   }
   let prevGroupYaw = 0;
@@ -1540,7 +1818,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     }
     const rot = {} as BodyPose['rot'];
     for (const k of Object.keys(p.rot) as Array<keyof BodyPose['rot']>) rot[k] = p.rot[k].clone().premultiply(q);
-    return { pos, rot };
+    return { pos, rot, curl: p.curl, neckQ: p.neckQ };
   }
 
   updateHandedness();
@@ -1564,7 +1842,37 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     applyPose(f0, f1, alpha);
   }
 
+  function setReturnToStance(from: number, w: number) {
+    const list = battingFrames(battingForm, ownFrames);
+    const [a, b] = [list[Math.round(from * 95)], list[0]];
+    const mix = (x: number, y: number) => x + (y - x) * w;
+    const joints = { ...a.joints };
+    for (const k of Object.keys(joints) as BattingJoint[]) {
+      joints[k] = [mix(a.joints[k][0], b.joints[k][0]), mix(a.joints[k][1], b.joints[k][1]), mix(a.joints[k][2], b.joints[k][2])];
+    }
+    const rot = { ...a.rot };
+    for (const k of Object.keys(rot) as Array<keyof BattingFrame['rot']>) rot[k] = mix(a.rot[k], b.rot[k]);
+    // 前足は、地面のすぐ上を通して戻す
+    const lift = 0.05 * Math.sin(Math.PI * w);
+    joints.ankle_L[1] += lift;
+    joints.toe_L[1] += lift;
+    returnFrame = { ...a, joints, rot };
+    setPhase(0);
+    returnFrame = null;
+  }
+
+  function setFormEdit(form: BattingFormId, frames?: BattingFormFrame[]) {
+    if (form === battingForm && frames === ownFrames) return;
+    battingForm = form;
+    ownFrames = frames;
+    if (!isRunningPose) setPhase(lastProgress);
+  }
+
   function updateUniform(opts: Partial<PlayerStyleOptions>) {
+    if ('face' in opts) {
+      playerHead.set(opts.face);
+      setFormEdit(formOf(opts.face), ownBatting(opts.face)?.frames);
+    }
     if (opts.capColor !== undefined) curCapColor = opts.capColor;
     if (opts.shirtColor !== undefined) curShirtColor = opts.shirtColor;
     if (opts.pantsColor !== undefined) curPantsColor = opts.pantsColor;
@@ -1572,6 +1880,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     if (opts.accentColor !== undefined) curAccentColor = opts.accentColor;
     if (opts.jerseyNumber !== undefined) curJerseyNumber = opts.jerseyNumber;
     if (opts.uniformPattern !== undefined) curUniformPattern = opts.uniformPattern;
+    if ('helmetColor' in opts) curHelmetColor = opts.helmetColor;
+    if ('socksColor' in opts) curSocksColor = opts.socksColor;
+    if ('socksLine' in opts) curSocksLine = opts.socksLine;
 
     const cHex = numToHex(curCapColor);
     const sHex = numToHex(curShirtColor);
@@ -1579,26 +1890,21 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     const uHex = numToHex(curUndershirtColor);
     const lHex = numToHex(curAccentColor);
 
-    helmetMat.uniforms.uColor.value.set(cHex);
+    helmetMat.uniforms.uColor.value.set(numToHex(curHelmetColor ?? curCapColor));
     legGuardMat.uniforms.uColor.value.set(cHex);
     underMat.uniforms.uColor.value.set(uHex);
 
-    torsoTexRight.dispose();
-    torsoTexLeft.dispose();
-    torsoTexRight = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
-    torsoTexLeft = createJerseyTorsoTexture(sHex, lHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
+    torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
+    torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
     torsoMat.uniforms.uMap.value = isRunningPose ? torsoTexRight : (isLefty ? torsoTexLeft : torsoTexRight);
 
-    armTex.dispose();
-    armTex = createArmTexture(sHex, lHex, uHex, curUniformPattern, ARM_CUFF);
+    armTex = armTexSlot.use(createArmTexture, sHex, lHex, uHex, curUniformPattern, ARM_CUFF);
     armMat.uniforms.uMap.value = armTex;
 
-    pantsTex.dispose();
-    pantsTex = createPantsTexture(pHex, lHex, curUniformPattern);
+    pantsTex = pantsTexSlot.use(createPantsTexture, pHex, lHex, curUniformPattern);
     pantsMat.uniforms.uMap.value = pantsTex;
 
-    legTex.dispose();
-    legTex = createLegTexture(pHex, lHex, uHex, curUniformPattern, LEG_HEM);
+    legTex = legTexSlot.use(createLegTexture, pHex, lHex, numToHex(curSocksColor ?? curUndershirtColor), curUniformPattern, LEG_HEM, curSocksLine);
     legMat.uniforms.uMap.value = legTex;
   }
 
@@ -1625,10 +1931,15 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         setPhase(lastProgress);
       }
     },
-    setRunCycle: (cyclePhase: number, leanRad = 0.30, strideScale = 1.0) => {
+    setRunCycle: (cyclePhase: number, leanRad = 0.55, strideScale = 1.0) => {
       applyRunPose(cyclePhase, leanRad, strideScale);
     },
     setRunnerMotion,
+    runnerFormPose,
+    showRunnerForm: (form, t) => {
+      lastPosture = null;
+      writeBodyPose(runnerFormPose(form, t, sampleRunnerEdit(form, t)));
+    },
     setBuntPose,
     getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => {
       batGroup.updateWorldMatrix(true, false);
@@ -1645,12 +1956,18 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       updateHandedness();
       setPhase(0);
     },
+    setBattingForm: (form: BattingFormId) => setFormEdit(form),
+    setFormEdit,
+    setReturnToStance,
+    setFollowsBall: (on: boolean) => {
+      followsBall = on;
+    },
     setUniform: updateUniform,
     getBatImpactWorldPosition: (targetVec: THREE.Vector3) => {
       return targetVec.set(targetPlateX, targetPlateY, 0.18);
     },
     dispose: () => {
-      torsoGeo.dispose();
+      torsoCurl.dispose();
       pelvisTrunkGeo.dispose();
       pelvisSaddleGeo.dispose();
       neckGeo.dispose();
@@ -1672,9 +1989,10 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       flapGeo.dispose();
       napeGeo.dispose();
       gripGeo.dispose();
+      openHandGeo.dispose();
       shoeGeo.dispose();
       soleGeo.dispose();
-      for (const t of [headTexFocused, headTexClenched, torsoTexRight, torsoTexLeft, armTex, legTex, pantsTex]) t.dispose();
+      for (const t of [playerHead, torsoTexRight, torsoTexLeft, armTex, legTex, pantsTex]) t.dispose();
       earflapGroup.clear();
       batBarrelGeo.dispose();
       batTopGeo.dispose();

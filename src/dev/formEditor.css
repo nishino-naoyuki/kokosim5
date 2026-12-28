@@ -1,0 +1,54 @@
+* { box-sizing: border-box; }
+html { scrollbar-gutter: stable; }
+body { margin: 0; font: 15px/1.5 "Yu Gothic UI", "Hiragino Sans", sans-serif; color: #16233f; background: #e8eef7; }
+header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 14px; background: #14264d; color: #fff; }
+h1 { font-size: 18px; margin: 0 6px 0 0; }
+h2 { font-size: 16px; margin: 0 0 6px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 10px; padding: 10px; align-items: start; }
+section { background: #fff; border-radius: 10px; padding: 10px; box-shadow: 0 1px 4px #14264d2b; min-width: 0; }
+.film { grid-column: 1 / -1; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+button, select, input { font: inherit; color: #16233f; min-height: 34px; border: 1px solid #b4c1d8; border-radius: 7px; background: #fff; padding: 3px 9px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: #eef3fc; }
+button:disabled { color: #8794ad; background: #f1f4f9; cursor: default; }
+button.main { background: #f2b705; border-color: #d59f00; font-weight: 700; }
+button.main:hover:not(:disabled) { background: #ffcb2b; }
+button.on, button.on:hover { background: #1e4fb0; border-color: #1e4fb0; color: #fff; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #f2b705; outline-offset: 1px; }
+input[type='range'] { padding: 0; min-width: 0; min-height: 30px; }
+header label, .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.push { margin-left: auto; }
+#view { position: relative; height: min(54vh, 560px); min-height: 330px; border-radius: 8px; overflow: hidden; background: #9fc58a; touch-action: none; margin: 8px 0; }
+#view canvas { display: block; width: 100%; height: 100%; }
+.joint { position: absolute; left: 0; top: 0; width: 14px; height: 14px; min-height: 0; margin: -7px 0 0 -7px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #1e4fb0c9; box-shadow: 0 1px 4px #0008; cursor: grab; touch-action: none; }
+/* 丸は小さくても、まわり少しまでつかめる */
+.joint::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.dots { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.dots input { width: 20px; height: 20px; }
+.joint:hover:not(:disabled) { background: #3b74e0; }
+.joint.edited { background: #d9480fd9; }
+.joint.on { background: #f2b705; border-color: #16233f; z-index: 2; }
+#tip { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); background: #14264de0; color: #fff; border-radius: 6px; padding: 3px 9px; font-size: 14px; pointer-events: none; }
+#scrub { flex: 1 1 160px; }
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.pick .wide { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 5px; }
+.pick b { font-size: 14px; margin-top: 3px; }
+.pick div.col { display: grid; gap: 5px; align-content: start; }
+.pick button.edited::after { content: "●"; color: #d9480f; margin-left: 4px; font-size: 12px; }
+.pick button.on.edited::after { color: #ffd2a8; }
+.val { display: grid; grid-template-columns: 116px minmax(0, 1fr) 66px 20px; gap: 6px; align-items: center; margin-top: 4px; font-size: 14px; }
+.val input[type='number'] { width: 100%; padding: 3px 5px; }
+.note { font-size: 14px; color: #4a5a78; margin: 4px 0; }
+#warn { font-size: 14px; color: #b42318; }
+#strip { display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px; }
+#strip button { flex: 0 0 104px; padding: 0 0 4px; overflow: hidden; font-size: 13px; line-height: 1.35; background: #f4f8fd; }
+#strip button.on { background: #1e4fb0; outline: 3px solid #f2b705; outline-offset: -3px; }
+#strip button.edited span::after { content: " ●"; color: #d9480f; }
+#strip button.on.edited span::after { color: #ffd2a8; }
+#strip canvas { display: block; width: 100%; aspect-ratio: 104 / 110; background: #9fc58a; }
+header a { color: #ffe08a; font-weight: 700; padding: 8px 4px; }
+header [hidden] { display: none; }
+/* 文字が出ても、下の画面が動かないように場所を空けておく */
+#state { min-width: 190px; }
+#message { min-height: 22px; font-size: 14px; color: #1e4fb0; }

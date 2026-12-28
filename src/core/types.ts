@@ -1,3 +1,5 @@
+import type { SockType } from './socks';
+import type { UniformPattern } from './uniformLines';
 /**
  * 選手・学校のドメイン型定義。
  * 設計書 2.1（育成）/ 3.1〜3.2（学校・新入生）/ player_character_design.md に準拠。
@@ -19,6 +21,7 @@ export const ABILITY_KEYS = [
   'reaction', // 反応速度
   'breaking', // 変化球キレ（平均）
   'stamina', // スタミナ・基礎体力
+  'bunt', // バント（保存した配列の並びを変えないよう、最後に置く）
 ] as const;
 export type AbilityKey = (typeof ABILITY_KEYS)[number];
 export type Abilities = Record<AbilityKey, number>;
@@ -38,6 +41,7 @@ export const ABILITY_LABELS: Record<AbilityKey, string> = {
   reaction: '反応速度',
   breaking: '変化球',
   stamina: 'スタミナ',
+  bunt: 'バント',
 };
 
 /** 10大性格 */
@@ -58,13 +62,13 @@ export type GrowthType = 'SUPER_EARLY' | 'EARLY' | 'NORMAL' | 'LATE' | 'SUPER_LA
 
 export type Grade = 1 | 2 | 3;
 
-export type Position = 'P' | 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF';
+export type Position = 'P' | 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
 
 export type Handedness = 'R' | 'L';
 export type BatSide = 'R' | 'L' | 'S';
 
-/** 練習メニュー（カンバンボード6枠） */
-export type TrainingMenu = 'BATTING' | 'INFIELD' | 'OUTFIELD' | 'PITCHING' | 'PHYSICAL' | 'REST';
+/** 練習メニュー */
+export type TrainingMenu = 'BATTING' | 'BUNT' | 'INFIELD' | 'OUTFIELD' | 'PITCHING' | 'PHYSICAL' | 'REST';
 
 export type InjurySeverity = 'MINOR' | 'MODERATE' | 'SEVERE';
 
@@ -82,6 +86,19 @@ export type MonsterKind = 'PITCHER' | 'BATTER';
 export interface PlayerName {
   family: string;
   given: string;
+  /** 読みがな（「さとう けんたろう」） */
+  kana?: string;
+}
+
+/** 監督が決めた、選手1人のフォーム。form は型、edits は型ごとの「元の形との差」（JSON保存可能） */
+export interface FormChoice {
+  form: string;
+  edits: Partial<Record<string, { t: number; joints: Partial<Record<string, number[]>> }[]>>;
+}
+/** 決めていない方は、生まれつきのフォームのまま */
+export interface PlayerForms {
+  pitching?: FormChoice;
+  batting?: FormChoice;
 }
 
 export interface Player {
@@ -104,11 +121,16 @@ export interface Player {
   /** 特性（特殊能力・金特） */
   traits: string[];
   monster?: MonsterKind;
+  /** 監督が変えたフォーム（見た目だけ。能力や判定には使わない） */
+  forms?: PlayerForms;
 }
 
 /** ユニフォームデザイン（設計書 2.1 UniformDesign） */
+export type { UniformPattern };
+
 export interface UniformDesign {
-  style: 'NORMAL' | 'PINSTRIPE' | 'ACCENT_LINE' | 'CLASSIC_OPEN';
+  /** 柄と線（uniformLines.ts） */
+  style: UniformPattern;
   capColor: string;
   capBrimColor?: string;
   helmetColor?: string;
@@ -116,11 +138,17 @@ export interface UniformDesign {
   pantsColor: string;
   underShirtColor: string;
   accentLineColor?: string;
-  socksType: 'PLAIN' | 'ONE_LINE' | 'TWO_LINE';
+  /** ソックスのデザイン（socks.ts） */
+  socksType: SockType;
   socksBaseColor: string;
   socksLineColor?: string;
+  /** ソックスの2色目の線の色。なければ、線は1色 */
+  socksTrimColor?: string;
   numberColor: string;
 }
+
+/** 試合に渡すユニフォーム。4色だけでも動き、柄や線の色があれば試合の3Dにもそのまま出る */
+export type TeamUniform = Pick<UniformDesign, 'capColor' | 'shirtColor' | 'pantsColor' | 'underShirtColor'> & Partial<UniformDesign>;
 
 /** 全国高校マスタ（設計書 3.x / school_master_and_tournament_specification.md 2.1） */
 export interface SchoolMaster {

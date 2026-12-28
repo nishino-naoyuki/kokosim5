@@ -10,9 +10,15 @@
 
 | キー名 | 説明 |
 | :--- | :--- |
-| `catcher_mitt` | キャッチャーミットに収まる音 |
+| `siren` | 試合開始のサイレン（甲子園大会だけ。1試合に1回） |
+| `crowd` | 大歓声（公式戦だけ。本塁打、先制・同点・勝ち越し・逆転・サヨナラの得点） |
+| `mitt_lt100` | キャッチャーミットに収まる音：100km/h未満 |
+| `mitt_100_139` | 同：100km/h以上、140km/h未満 |
+| `mitt_140_149` | 同：140km/h以上、150km/h未満 |
+| `mitt_150_179` | 同：150km/h以上 |
 | `fielder_catch` | 野手の捕球音（フライ・ゴロ・送球捕球） |
 | `bat_just_meet` | ミート音：ジャストミート（本塁打・痛烈な打球） |
+| `crowd_oh` | ジャストミートの0.18秒後に重ねる、スタンドのどよめき（公式戦だけ。大歓声に切り替わるときは0.12秒で消える） |
 | `bat_normal` | ミート音：普通 |
 | `bat_weak` | ミート音：当たり損ね（詰まった打球・ボテボテ・バント・ポップフライ） |
 | `fence_hit` | ボールがフェンスに当たった時の音 |
@@ -22,7 +28,7 @@
 ファイル名だけで指定する場合：
 ```json
 {
-  "catcher_mitt": "mitt_catch.mp3",
+  "mitt_140_149": "mitt_140_149.wav",
   "fielder_catch": "glove_catch.wav",
   "bat_just_meet": "bat_just.mp3",
   "bat_normal": "bat_normal.mp3",
@@ -34,7 +40,7 @@
 音量を個別に調整したい場合（`volume`: 0.0 〜 2.0、デフォルト 1.0）：
 ```json
 {
-  "catcher_mitt": { "file": "mitt_catch.mp3", "volume": 0.9 },
+  "mitt_140_149": { "file": "mitt_140_149.wav", "volume": 0.9 },
   "bat_just_meet": { "file": "bat_just.mp3", "volume": 1.2 }
 }
 ```

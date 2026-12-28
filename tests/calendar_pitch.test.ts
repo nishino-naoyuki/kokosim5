@@ -131,6 +131,13 @@ describe('日程進行（3ボタン＋Safety Stop）', () => {
     expect(stops).toContain('GRADUATION');
     expect(stops).toContain('RETIREMENT');
   });
+
+  it('大きなケガや試合で止まった日が行事と重なっても、行事は抜けない', () => {
+    const run = (hooks: Partial<Parameters<typeof advanceCalendar>[3]>) =>
+      advanceCalendar(d(2027, 4, 7), 7, { days: 30, lastRechargeMs: 0, unlimited: true }, { officialMatchDates: new Set(), practiceMatchDates: new Set(), onDay: () => {}, ...hooks });
+    expect(run({ onDay: () => ({ majorInjury: true }) })).toMatchObject({ stopReason: 'MAJOR_INJURY', stopEvent: { kind: 'ENTRANCE' } });
+    expect(run({ officialMatchDates: new Set(['2027-04-08']) })).toMatchObject({ stopReason: 'OFFICIAL_MATCH', stopEvent: { kind: 'ENTRANCE' } });
+  });
 });
 
 describe('クォータ（16分で1日回復・最大90日）', () => {

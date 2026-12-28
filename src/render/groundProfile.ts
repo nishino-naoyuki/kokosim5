@@ -1,4 +1,6 @@
 import { regionalGround } from './groundRegional';
+import { mlbPark } from './mlb';
+import { RARE_GROUNDS } from './stadiumRare';
 import type { StadiumSpec } from './stadium';
 
 /**
@@ -11,14 +13,17 @@ export type InfieldShape =
   | { k: 'EGG'; radius: number; centerZ: number; side: number; apex: number; mix: number }
   /** 投手のあたりを中心にした円い土。まわりは芝 */
   | { k: 'ROUND'; radius: number }
+  /** レア球場：投手のあたりを中心にした、少し横長の土。まわりは芝 */
+  | { k: 'OVAL' }
   /** 円い土が、ファウル側の壁まで続く。reach＝ライン沿いの長さ m */
   | { k: 'FULL'; radius: number; reach: number }
   /** 弧の形の土と、その内側の四角い芝 */
-  | { k: 'SKIN'; radius: number; apron: number; path: number; home: number }
+  /** lane＝本塁からマウンドまで土の道が通る、その幅 m */
+  | { k: 'SKIN'; radius: number; apron: number; path: number; home: number; lane?: number }
   /** 塁のまわりだけ土（弧は白線） */
   | { k: 'CUTOUT'; base: number; home: number };
 
-export type Mow = 'NONE' | 'ROWS' | 'COLUMNS' | 'DIAGONAL' | 'CHEVRON' | 'CHECKER';
+export type Mow = 'NONE' | 'ROWS' | 'COLUMNS' | 'DIAGONAL' | 'CHEVRON' | 'CHECKER' | 'PLAID' | 'ARCS';
 
 export interface GroundProfile {
   infield: InfieldShape;
@@ -29,8 +34,10 @@ export interface GroundProfile {
   mow: { k: Mow; w: number; amp: number };
   /** 本塁の後ろ・ファウル側の芝の色（省略時は同じ） */
   foulTurf?: number;
+  /** 内野の四角い芝の刈り跡が外野と違うとき */
+  mowIn?: { k: Mow; w: number; amp: number };
   /** 壁ぎわの帯。幅は外野・ファウル側・本塁の後ろの順。turf は土でなく人工芝（内側の縁に白線） */
-  track: { out: number; side: number; back: number; color: number; turf?: boolean };
+  track: { out: number; side: number; back: number; color: number; turf?: boolean; /** 人工芝の帯の内側に白線がない */ noLine?: boolean };
   /** ファウルゾーンにある投球練習場 [s0, s1, p0, p1]（ライン沿いの位置と、ラインからの距離 m） */
   pens?: [number, number, number, number];
   /** ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m）。省略時は球場データの広さの区分から */
@@ -38,10 +45,14 @@ export interface GroundProfile {
   /** フェンスの上端の色と、ポールの色 */
   rail: number;
   pole: number;
+  /** ポールの高さ m（省略時17） */
+  poleH?: number;
   /** ダグアウトの屋根の色 */
   dugout: number;
-  /** 内野の防球ネット。top＝上端の高さ、reach＝ライン沿いに続く長さ */
-  net?: { top: number; reach: number };
+  /** ダグアウトの中の、壁とベンチの色 */
+  dugoutIn?: [number, number];
+  /** ダグアウトの屋根が前へ下がって張り出し、両端に高い網の囲いがある（神宮）。tilt＝傾き rad、over＝張り出し m、cage＝囲いの上端 m */
+  awning?: { tilt: number; over: number; cage: number };
 }
 
 const YELLOW = 0xf2c21c;
@@ -50,15 +61,15 @@ const ORANGE = 0xe8701f;
 export const GROUND_PROFILES: Record<string, GroundProfile> = {
   阪神甲子園球場: {
     infield: { k: 'EGG', radius: 33, centerZ: -20, side: 13, apex: 15.45, mix: 2.5 },
-    dirt: 0x655850, turf: 0x5d8245, mow: { k: 'ROWS', w: 7.5, amp: 0.06 }, foulTurf: 0x72824f,
-    track: { out: 4.57, side: 0, back: 0, color: 0x6a8346, turf: true },
-    foul: { wide: 17.5, pole: 4, bend: 30 }, rail: ORANGE, pole: ORANGE, dugout: 0x1d4038, net: { top: 5.1, reach: 54 },
+    dirt: 0x4b3f3a, turf: 0x64893f, mow: { k: 'ROWS', w: 7.5, amp: 0.04 }, foulTurf: 0x71805c,
+    track: { out: 4.57, side: 0, back: 0, color: 0x4a7040, turf: true }, pens: [43, 49, 9.6, 14.5],
+    foul: { wide: 17.5, pole: 4, bend: 30 }, rail: ORANGE, pole: 0xeab020, poleH: 20, dugout: 0x2a5b4d, dugoutIn: [0x2f7a5c, 0x9cc13f],
   },
   明治神宮野球場: {
     infield: { k: 'SKIN', radius: 29, apron: 2.6, path: 1.9, home: 4.6 },
-    dirt: 0xb5655a, turf: 0x6b845a, mow: { k: 'NONE', w: 6, amp: 0 },
-    track: { out: 0, side: 0, back: 0, color: 0xb5655a }, pens: [40, 60, 7.2, 10.2],
-    foul: { wide: 17, pole: 4, bend: 30 }, rail: YELLOW, pole: YELLOW, dugout: 0x6fb6d6,
+    dirt: 0xbd6a52, turf: 0x6c9450, mow: { k: 'NONE', w: 6, amp: 0 }, foulTurf: 0x718a50,
+    track: { out: 4.4, side: 0, back: 0, color: 0xa8573f, turf: true, noLine: true }, pens: [40, 60, 7.2, 10.2],
+    foul: { wide: 17, pole: 4, bend: 30 }, rail: YELLOW, pole: 0xf0a62c, poleH: 18, dugout: 0x3f9bdc, awning: { tilt: 0.14, over: 0.75, cage: 5.4 },
   },
   エスコンフィールドHOKKAIDO: {
     infield: { k: 'SKIN', radius: 29, apron: 1.8, path: 1.2, home: 4.1 },
@@ -82,7 +93,7 @@ export const GROUND_PROFILES: Record<string, GroundProfile> = {
     infield: { k: 'SKIN', radius: 29, apron: 1.6, path: 1.6, home: 4.8 },
     dirt: 0xc4643c, turf: 0x619a40, mow: { k: 'COLUMNS', w: 6, amp: 0.05 },
     track: { out: 4.4, side: 3, back: 3, color: 0xba5b36 },
-    foul: { wide: 20, pole: 3, bend: 27 }, rail: 0x2f6fc4, pole: 0xf08a1f, dugout: 0x1c4fa0,
+    foul: { wide: 20, pole: 3, bend: 27 }, rail: YELLOW, pole: 0xf08a1f, dugout: 0x1c4fa0,
   },
   'バンテリンドーム ナゴヤ': {
     infield: { k: 'CUTOUT', base: 3.6, home: 4.4 },
@@ -117,17 +128,19 @@ export const GROUND_PROFILES: Record<string, GroundProfile> = {
   },
   ベルーナドーム: {
     infield: { k: 'SKIN', radius: 29, apron: 2.4, path: 1.7, home: 4.6 },
-    dirt: 0xbc5a3e, turf: 0x5b9a47, mow: { k: 'NONE', w: 6, amp: 0 },
+    dirt: 0xbc5a3e, turf: 0x76954f, mow: { k: 'NONE', w: 6, amp: 0 },
     track: { out: 4.2, side: 3.6, back: 3.6, color: 0xb0543c },
-    foul: { wide: 17, pole: 3.6, bend: 28 }, rail: 0x20407c, pole: YELLOW, dugout: 0x1d3a33,
+    foul: { wide: 17, pole: 3.6, bend: 28 }, rail: 0x1d5a45, pole: YELLOW, dugout: 0x1d3a33,
   },
 };
 
 const regional = new WeakMap<StadiumSpec, GroundProfile>();
 
-/** グラウンドの形と色。学校の球場とレア球場は従来の作りのままなので undefined */
+/** グラウンドの形と色。学校の球場は全面が土なので undefined */
 export function groundProfileOf(spec: StadiumSpec): GroundProfile | undefined {
-  if (spec.isSchoolGround || spec.kind === 'RARE') return undefined;
+  if (spec.isSchoolGround) return undefined;
+  if (spec.kind === 'RARE') return RARE_GROUNDS[spec.name];
+  if (spec.kind === 'MLB') return mlbPark(spec.name)?.ground;
   const own = GROUND_PROFILES[spec.name];
   if (own) return own;
   let g = regional.get(spec);

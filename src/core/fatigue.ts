@@ -1,4 +1,5 @@
 import { FATIGUE_DELTA, INJURY_TABLE, SUNDAY_RECOVERY, injuryRateByFatigue } from './constants';
+import type { CareEffect } from './facilities';
 import { clamp, type Rng } from './rng';
 import type { Injury, Player, TrainingMenu } from './types';
 
@@ -13,20 +14,21 @@ export function fatigueZone(fatigue: number): FatigueZone {
 }
 
 /** 1日分の疲労増減量（%ポイント）。熱血漢 +15% / マイペース -25%（増加分のみ）。 */
-export function fatigueDelta(player: Pick<Player, 'personality'>, menu: TrainingMenu, rng: Rng): number {
+export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, menu: TrainingMenu, rng: Rng, care?: CareEffect): number {
   const [lo, hi] = FATIGUE_DELTA[menu];
   let delta = rng.float(lo, hi);
   if (delta > 0) {
     if (player.personality === 'HOTBLOODED') delta *= 1.15;
     if (player.personality === 'MYPACE') delta *= 0.75;
-  }
+    delta *= care?.fatigueGain ?? 1;
+  } else if (player.position === 'P') delta *= care?.pitcherRecovery ?? 1;
   return delta;
 }
 
 /** ケガ判定。発生した場合は Injury を返す。休養メニューでは発生しない。 */
-export function rollInjury(fatigueAtStart: number, menu: TrainingMenu, rng: Rng): Injury | null {
+export function rollInjury(fatigueAtStart: number, menu: TrainingMenu, rng: Rng, rateScale = 1): Injury | null {
   if (menu === 'REST') return null;
-  if (!rng.chance(injuryRateByFatigue(fatigueAtStart))) return null;
+  if (!rng.chance(injuryRateByFatigue(fatigueAtStart) * rateScale)) return null;
   const entry = rng.weighted(INJURY_TABLE.map((e) => [e, e.weight] as const));
   const days = rng.int(entry.days[0], entry.days[1]);
   return { severity: entry.severity, daysRemaining: days, totalDays: days };
@@ -50,23 +52,24 @@ export function processFatigueDay(
   menu: TrainingMenu,
   isSunday: boolean,
   rng: Rng,
+  care?: CareEffect,
 ): FatigueDayResult {
   // ケガ中：強制休養。治療日数を消化。
   if (player.injury) {
-    player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng), 0, 100);
+    player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng, care), 0, 100);
     player.injury.daysRemaining -= 1;
     if (player.injury.daysRemaining <= 0) player.injury = null;
     return { injury: null };
   }
 
   const fatigueAtStart = player.fatigue;
-  const injury = rollInjury(fatigueAtStart, menu, rng);
+  const injury = rollInjury(fatigueAtStart, menu, rng, care?.injuryRate);
   if (injury) {
     player.injury = injury;
-    player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng), 0, 100);
+    player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng, care), 0, 100);
   } else {
-    player.fatigue = clamp(player.fatigue + fatigueDelta(player, menu, rng), 0, 100);
+    player.fatigue = clamp(player.fatigue + fatigueDelta(player, menu, rng, care), 0, 100);
   }
-  if (isSunday) player.fatigue = clamp(player.fatigue - SUNDAY_RECOVERY, 0, 100);
+  if (isSunday) player.fatigue = clamp(player.fatigue - SUNDAY_RECOVERY * (player.position === 'P' ? care?.pitcherRecovery ?? 1 : 1), 0, 100);
   return { injury };
 }

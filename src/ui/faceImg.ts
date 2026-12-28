@@ -1,0 +1,132 @@
+import { facePartsFromSeed } from '../core/faceParts';
+import type { Personality, Position, UniformDesign } from '../core/types';
+import { composeFace, loadFaceSheets, PORTRAIT_SIZE, type Headwear } from '../render/facePortrait';
+
+/**
+ * 画面に出す選手の顔。文字列で画面を組み立てるので、先に空の画像を置き、
+ * 描き終えた顔をあとから入れる。一度描いた顔は覚えておき、次からはすぐに出す。
+ */
+export interface FaceOwner {
+  faceSeed: string;
+  position?: Position;
+  personality?: Personality;
+}
+
+export interface FaceLook {
+  size: number;
+  uniform?: Pick<UniformDesign, 'capColor' | 'shirtColor' | 'underShirtColor' | 'helmetColor'>;
+  headwear?: Headwear;
+  insignia?: string;
+}
+
+interface Job {
+  owner: FaceOwner;
+  headwear: Headwear;
+  cap: string;
+  shirt: string;
+  under: string;
+  insignia: string;
+  /** 'FACE' は顔のまわりだけ、'BUST' は肩まで、'HEAD' は服なしの頭だけ */
+  crop: Crop;
+}
+type Crop = 'FACE' | 'BUST' | 'HEAD';
+
+/** 切り取る範囲 [左, 上, 一辺]。顔の絵（512×512）の中の位置 */
+export const FACE_CROP: Record<Crop, readonly [number, number, number]> = {
+  FACE: [66, 62, 380],
+  BUST: [0, 0, PORTRAIT_SIZE],
+  HEAD: [0, 0, PORTRAIT_SIZE],
+};
+const STORED_PX: Record<Crop, number> = { FACE: 200, BUST: 300, HEAD: 400 };
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+/** 1コマの間に描く時間の上限。大勢が並ぶ画面でも、操作が止まらないようにする */
+const FRAME_BUDGET_MS = 12;
+const CACHE_MAX = 400;
+
+const done = new Map<string, string>();
+const waiting = new Map<string, Job>();
+let running = false;
+
+function draw(sheets: Awaited<ReturnType<typeof loadFaceSheets>>, j: Job): string {
+  const face = composeFace(sheets, facePartsFromSeed(j.owner.faceSeed, j.owner), {
+    headwear: j.headwear, capColor: j.cap, shirtColor: j.shirt, underColor: j.under, insignia: j.insignia, headOnly: j.crop === 'HEAD',
+  });
+  const [x, y, side] = FACE_CROP[j.crop];
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = STORED_PX[j.crop];
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(face, x, y, side, side, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/webp', 0.9);
+}
+
+async function run(): Promise<void> {
+  if (running) return;
+  running = true;
+  try {
+    const sheets = await loadFaceSheets();
+    while (waiting.size) {
+      const start = performance.now();
+      for (const [key, job] of waiting) {
+        waiting.delete(key);
+        const targets = document.querySelectorAll(`[data-face="${CSS.escape(key)}"]`);
+        // もう画面にない顔は描かない
+        if (!targets.length) continue;
+        const url = draw(sheets, job);
+        if (done.size >= CACHE_MAX) done.delete(done.keys().next().value!);
+        done.set(key, url);
+        for (const el of targets) el.setAttribute(el instanceof HTMLImageElement ? 'src' : 'href', url);
+        if (performance.now() - start > FRAME_BUDGET_MS) break;
+      }
+      if (waiting.size) await new Promise((r) => setTimeout(r, 0));
+    }
+  } catch (e) {
+    waiting.clear();
+    console.error(e);
+  } finally {
+    running = false;
+  }
+}
+
+function request(job: Job): [key: string, url: string] {
+  const key = [job.owner.faceSeed, job.owner.position, job.owner.personality, job.headwear, job.cap, job.shirt, job.under, job.insignia, job.crop].join('|');
+  const hit = done.get(key);
+  if (!hit) {
+    waiting.set(key, job);
+    // 画面の文字列が差し込まれたあとに描く
+    queueMicrotask(() => void run());
+  }
+  return [key, hit ?? BLANK];
+}
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+function jobOf(owner: FaceOwner, look: Omit<FaceLook, 'size'>, crop: Crop): Job {
+  const { uniform: u, headwear = 'CAP', insignia = '' } = look;
+  return {
+    owner: { faceSeed: owner.faceSeed, position: owner.position, personality: owner.personality },
+    headwear,
+    cap: (headwear === 'HELMET' ? u?.helmetColor : undefined) ?? u?.capColor ?? '#1e3a8a',
+    shirt: u?.shirtColor ?? '#f8fafc',
+    under: u?.underShirtColor ?? '#1e3a8a',
+    insignia,
+    crop,
+  };
+}
+
+/** 選手の顔。大きく出すときは肩まで、小さく出すときは顔だけを写す */
+export function faceImg(owner: FaceOwner, look: FaceLook): string {
+  const [key, url] = request(jobOf(owner, look, look.size >= 100 ? 'BUST' : 'FACE'));
+  return `<img class="face" alt="" width="${look.size}" height="${look.size}" data-face="${attr(key)}" src="${url}">`;
+}
+
+/** 全身の絵（SVG）に載せる頭。あご先を (cx, chinY) に合わせる */
+export function faceHeadSvg(owner: FaceOwner, look: Omit<FaceLook, 'size'>, cx: number, chinY: number, side: number): string {
+  const [key, url] = request(jobOf(owner, look, 'HEAD'));
+  return `<image data-face="${attr(key)}" href="${url}" x="${cx - side / 2}" y="${chinY - (side * 412) / PORTRAIT_SIZE}" width="${side}" height="${side}"/>`;
+}
+
+/** 使う前に部品の画像を読み込んでおく */
+export function preloadFaces(): void {
+  void loadFaceSheets().catch((e) => console.error(e));
+}

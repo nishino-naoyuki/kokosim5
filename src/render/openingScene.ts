@@ -1,0 +1,215 @@
+import type { PlayerFace } from './playerHead';
+import * as THREE from 'three';
+import type { CameraPlacement } from './cameraViews';
+import { createFielderAssetPool, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
+import type { PlayerStyleOptions, UmpirePose } from './matchPlayers';
+import { bowAmount, dugoutOf, lineToField, planOpening, UMPIRE_ROLES, type OpeningActor, type OpeningPlan, type Side } from './openingPlan';
+import { MOUND_DISTANCE, type StadiumSpec } from './stadium';
+import { startTour, tourPlacement } from './stadiumTour';
+
+/** 先攻（三塁側のベンチ）と後攻（一塁側のベンチ）のユニフォーム */
+export type OpeningTeams = Record<'A' | 'B', PlayerStyleOptions>;
+export type RoleFaces = Partial<Record<string, PlayerFace>>;
+export type DefenseFaces = Record<'A' | 'B', RoleFaces>;
+
+export interface OpeningHooks {
+  /** 上空の場面が終わり、挨拶の場面に入った */
+  onCeremony: () => void;
+  /** 礼を始めた */
+  onBow: () => void;
+  /** 開始の場面がすべて終わった（試合の画面に戻したあとに呼ぶ） */
+  onEnd: () => void;
+}
+
+export interface OpeningSceneOptions extends OpeningHooks {
+  scene: THREE.Scene;
+  spec: StadiumSpec;
+  teams: OpeningTeams;
+  /** 守備位置ごとの選手の顔 */
+  faces: DefenseFaces;
+  /** 球審・一塁・二塁・三塁の順 */
+  umpires: THREE.Group[];
+  /** 挨拶の場面も見せるか */
+  ceremony: boolean;
+  backstopM: number;
+  aspect: () => number;
+  /** ベンチの前の柵の扉を開く（0〜1） */
+  setGates: (open: number) => void;
+}
+
+/** 球場を上空から見せる秒数。挨拶を省くとき（高速）は短くする */
+export const SPLASH_SEC = 7;
+export const SPLASH_SHORT_SEC = 3.5;
+
+const ease = (v: number): number => {
+  const c = Math.max(0, Math.min(1, v));
+  return c * c * (3 - 2 * c);
+};
+const mix = (a: number, b: number, w: number): number => a + (b - a) * w;
+
+/** マウンドの盛り上がりに合わせた足元の高さ */
+function groundY(x: number, z: number): number {
+  const r = Math.hypot(x, z + MOUND_DISTANCE);
+  return 0.02 + 0.23 * Math.max(0, Math.min(1, (3.4 - r) / 0.7));
+}
+
+/** 上空のカメラ。球場のまわりをゆっくり回りながら、少しずつ近づく */
+export function splashPlacement(spec: StadiumSpec, sec: number, aspect: number): CameraPlacement {
+  const s = startTour(spec, 'AIR', aspect);
+  const dist = s.dist * (1 - 0.018 * sec);
+  const p = tourPlacement(spec, { ...s, yaw: s.yaw - 0.3 + sec * 0.075, dist }, aspect);
+  // 画面の下に校名の帯が重なるので、球場を上に寄せて写す
+  return { ...p, lookAt: { ...p.lookAt, y: p.lookAt.y - dist * 0.11 } };
+}
+
+/** 挨拶の場面のカメラ。自校のベンチ → 相手のベンチ → 整列 → 守備位置へ散る場面 */
+export function ceremonyPlacement(plan: OpeningPlan, spec: StadiumSpec, backstopM: number, sec: number): CameraPlacement {
+  const cutA = plan.dashSec.A - 0.15;
+  const cutLine = plan.dashSec.A + 2.1;
+  if (sec < cutLine) {
+    const side: Side = sec < cutA ? 1 : -1;
+    const since = sec - (side > 0 ? 0 : cutA);
+    const d = dugoutOf(spec, side);
+    const [gate, wall] = d ? [d.gateS, d.wall] : [18, 14];
+    const from = lineToField(side, gate - 4.6 - since * 0.35, wall - 8.2);
+    const at = lineToField(side, gate - since * 0.55, wall - 0.4 - since * 0.5);
+    return { pos: { x: from.x, y: 1.55, z: from.z }, lookAt: { x: at.x, y: 1.05, z: at.z }, fov: 34 };
+  }
+  if (sec < plan.leaveSec) {
+    const w = ease((sec - cutLine) / (plan.leaveSec - cutLine));
+    return { pos: { x: mix(2.2, 0.7, w), y: mix(4.4, 3.1, w), z: mix(-19.5, -14.5, w) }, lookAt: { x: 0, y: 0.7, z: -2.2 }, fov: 40 };
+  }
+  const w = (sec - plan.leaveSec) / (plan.endSec - plan.leaveSec);
+  return { pos: { x: 0, y: 8.5 + w, z: Math.min(13.5, backstopM - 1.2) }, lookAt: { x: 0, y: 0.4, z: mix(-9, -17, ease(w)) }, fov: 50 };
+}
+
+interface Cast {
+  actor: OpeningActor;
+  rig: AnimatedFielder3D;
+  yaw: number | null;
+}
+
+/** 試合開始の場面。選手は自分で作り、審判は試合の審判を借りる */
+export class OpeningScene {
+  readonly camera = new THREE.PerspectiveCamera(48, 16 / 9, 0.3, 1200);
+  private phase: 'SPLASH' | 'CEREMONY' | 'DONE' = 'SPLASH';
+  private sec = 0;
+  private bowed = false;
+  private readonly plan: OpeningPlan;
+  private readonly pools: FielderAssetPool[] = [];
+  private readonly cast: Cast[] = [];
+  private readonly umpireYaw: (number | null)[];
+
+  constructor(private readonly o: OpeningSceneOptions) {
+    this.plan = planOpening(o.spec, 'B');
+    this.umpireYaw = o.umpires.map(() => null);
+    if (o.ceremony) {
+      const pools = { A: createFielderAssetPool(o.teams.A), B: createFielderAssetPool(o.teams.B) };
+      this.pools.push(pools.A, pools.B);
+      for (const actor of this.plan.actors) {
+        if (!actor.team) continue;
+        // 背番号は守備位置の番号。練習試合では jerseyNumber が 0 で、付けない
+        // 防具を着けて出るのは、これから守る捕手だけ
+        const face = o.faces[actor.team][actor.role];
+        const rig = actor.team === 'A' && actor.role === 'C' ? pools.A.createFielder('BENCH', o.teams.A.jerseyNumber ?? 2, face) : pools[actor.team].createFielder(actor.role, o.teams[actor.team].jerseyNumber, face);
+        rig.group.visible = false;
+        o.scene.add(rig.group);
+        this.cast.push({ actor, rig, yaw: null });
+      }
+    }
+    this.aim(splashPlacement(o.spec, 0, o.aspect()));
+  }
+
+  get showsUmpires(): boolean {
+    return this.phase === 'CEREMONY';
+  }
+
+  update(dtSec: number): void {
+    if (this.phase === 'DONE') return;
+    this.sec += dtSec;
+    if (this.phase === 'SPLASH') {
+      this.aim(splashPlacement(this.o.spec, this.sec, this.o.aspect()));
+      if (this.sec >= (this.o.ceremony ? SPLASH_SEC : SPLASH_SHORT_SEC)) this.next();
+      return;
+    }
+    if (this.sec >= this.plan.endSec) {
+      this.finish();
+      return;
+    }
+    this.play(dtSec);
+    if (!this.bowed && this.sec >= this.plan.bowSec) {
+      this.bowed = true;
+      this.o.onBow();
+    }
+  }
+
+  /** 次の場面へ進む */
+  next(): void {
+    if (this.phase !== 'SPLASH' || !this.o.ceremony) {
+      this.finish();
+      return;
+    }
+    this.phase = 'CEREMONY';
+    this.sec = 0;
+    this.o.setGates(1);
+    for (const c of this.cast) c.rig.group.visible = true;
+    for (const u of this.o.umpires) u.userData.resetPose?.();
+    this.play(0);
+    this.o.onCeremony();
+  }
+
+  finish(): void {
+    if (this.phase === 'DONE') return;
+    this.phase = 'DONE';
+    this.o.onEnd();
+  }
+
+  dispose(): void {
+    this.phase = 'DONE';
+    this.o.setGates(0);
+    for (const c of this.cast) this.o.scene.remove(c.rig.group);
+    this.cast.length = 0;
+    for (const p of this.pools) p.dispose();
+    this.pools.length = 0;
+  }
+
+  private aim(p: CameraPlacement): void {
+    this.camera.aspect = this.o.aspect();
+    this.camera.fov = p.fov;
+    this.camera.position.set(p.pos.x, p.pos.y, p.pos.z);
+    this.camera.lookAt(p.lookAt.x, p.lookAt.y, p.lookAt.z);
+    this.camera.updateProjectionMatrix();
+  }
+
+  private play(dtSec: number): void {
+    const { plan, sec } = this;
+    const bow = bowAmount(plan, sec);
+    /** 体の向きは、急に変えずに回す */
+    const turn = (cur: number | null, x: number, z: number): number => {
+      const want = Math.atan2(x, z);
+      if (cur === null) return want;
+      return cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * (1 - Math.exp(-dtSec * 11));
+    };
+    this.cast.forEach((c, i) => {
+      const m = c.actor.sample(sec);
+      c.yaw = turn(c.yaw, m.dirX, m.dirZ);
+      c.rig.group.position.set(m.x, groundY(m.x, m.z), m.z);
+      c.rig.group.rotation.y = c.yaw;
+      if (m.speedMps > 0.25) c.rig.setMotion({ mode: 'SPRINT', speedMps: m.speedMps, dtSec });
+      else if (sec < c.actor.startSec) c.rig.setMotion({ mode: 'READY', cycleRad: sec * 3 + i, dtSec });
+      else if (sec < plan.leaveSec) c.rig.setMotion({ mode: 'BOW', actionP: bow, dtSec });
+      else c.rig.setMotion({ mode: 'RELAX', cycleRad: sec * 1.9 + i, dtSec });
+    });
+    this.o.umpires.forEach((u, i) => {
+      const m = plan.actors.find((a) => a.role === UMPIRE_ROLES[i])!.sample(sec);
+      const yaw = turn(this.umpireYaw[i], m.dirX, m.dirZ);
+      this.umpireYaw[i] = yaw;
+      u.position.set(m.x, groundY(m.x, m.z), m.z);
+      u.rotation.set(0, yaw, 0);
+      const pose: UmpirePose = m.speedMps > 0.6 ? 'RUN' : bow > 0.35 ? 'BOW' : 'STAND';
+      u.userData.setPose?.(pose);
+      u.userData.update?.(dtSec);
+    });
+    this.aim(ceremonyPlacement(plan, this.o.spec, this.o.backstopM, sec));
+  }
+}

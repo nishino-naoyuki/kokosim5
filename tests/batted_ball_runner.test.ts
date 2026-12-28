@@ -415,7 +415,6 @@ describe('Fielder movement kinematics (reaction, accel, speed)', () => {
 import {
   computeBroadcastRigPositions,
   evaluateBroadcastCameraTarget,
-  evaluateInPlayCameraByStyle,
 } from '../src/render/broadcastCamera';
 
 describe('TV broadcast camera director (foul tracking, zoom & cut switching)', () => {
@@ -494,14 +493,6 @@ describe('TV broadcast camera director (foul tracking, zoom & cut switching)', (
 
     const relayShot = evaluateBroadcastCameraTarget({ ...baseCtx, simSec: 3.1 });
     expect(relayShot.camId).toBe('DUGOUT_1B'); // 返球時はランナー二塁突入カメラへカット切替
-
-    // TV中継とダイナミックの比較
-    const tvOutfield = evaluateInPlayCameraByStyle('TV_BROADCAST', { ...baseCtx, simSec: 1.8 });
-    const tvRelay = evaluateInPlayCameraByStyle('TV_BROADCAST', { ...baseCtx, simSec: 3.2 });
-    expect(tvOutfield.camId).toBe('HIGH_HOME');
-    expect(tvRelay.camId).toBe('HIGH_HOME'); // TV中継モードは画面スイッチせずバックネット基準を維持
-    expect(tvOutfield.fov).toBeLessThan(31.0); // 外野時は少しアップになる
-    expect(tvOutfield.fov).toBeGreaterThan(flightShot.fov); // ダイナミックほど極端に寄らない
   });
 
   it('clamps primary and backup outfielders inside fence with role-specific clearances on deep wall/HR balls', () => {

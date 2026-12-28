@@ -7,25 +7,43 @@
  * - 未設定や読み込み失敗時は自動的にデフォルト合成音へフォールバック
  */
 
+import { mittKeyOf, type BatContactQuality, type MittKey } from './soundRules';
+
+/** 長い音。鳴り終わりを待たずに試合が進み、試合を離れるときは消していく */
+export type LongSoundKey = 'siren' | 'crowd';
 export type SoundKey =
-  | 'catcher_mitt'
+  | MittKey
+  | LongSoundKey
   | 'fielder_catch'
   | 'bat_just_meet'
   | 'bat_normal'
   | 'bat_weak'
+  | 'crowd_oh'
   | 'fence_hit';
-
-export type BatContactQuality = 'JUST' | 'NORMAL' | 'WEAK';
 
 export type SoundConfigEntry = string | { file: string; volume?: number };
 export type SoundConfigMap = Partial<Record<SoundKey, SoundConfigEntry>>;
+
+interface Playing { src: AudioBufferSourceNode; gain: GainNode }
 
 interface LoadedCustomSound {
   buffer: AudioBuffer;
   volume: number;
 }
 
+const SOUND_KEYS: readonly SoundKey[] = [
+  'siren', 'crowd', 'mitt_lt100', 'mitt_100_139', 'mitt_140_149', 'mitt_150_179', 'fielder_catch', 'bat_just_meet', 'bat_normal', 'bat_weak', 'crowd_oh', 'fence_hit',
+];
+/** 長い音の読み込みを待つ限度 (ms)。これより遅れたら、場面とずれるので鳴らさない */
+const LONG_WAIT_MS = 2500;
+const FADE_SEC = 0.5;
+/** 会心の打球の接触から、スタンドがどよめくまで (s) */
+export const OH_DELAY_SEC = 0.18;
+/** 大歓声に切り替わるとき、どよめきを消す長さ (s) */
+const OH_FADE_SEC = 0.12;
+
 const SOUND_CONFIG_URL = '/sound/sound_config.json';
+const SOUND_SETTINGS_KEY = 'kokosim5.sound.v1';
 
 function normalizeSoundUrl(file: string): string {
   const trimmed = file.trim();
@@ -42,13 +60,25 @@ function normalizeSoundUrl(file: string): string {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
+  /** 全体の音量 0〜1 */
+  private volume = 1;
+  private master: GainNode | null = null;
   private configLoaded = false;
   private configLoadingPromise: Promise<void> | null = null;
   private customConfig: SoundConfigMap = {};
   private customBuffers: Partial<Record<SoundKey, LoadedCustomSound>> = {};
   private loadingKeys = new Set<SoundKey>();
+  /** いま鳴っている長い音 */
+  private playing = new Map<LongSoundKey, Playing>();
+  /** 会心の打球の音とどよめき（始まる前の予約も含む） */
+  private just: { bat?: Playing; oh?: Playing } = {};
+  /** 打球の音を止めた回数。音声の再開を待っている間に次のプレーへ移ったら、鳴らさない */
+  private justStops = 0;
+  /** 長い音を止めた回数。読み込みを待っている間に止められたら、鳴らさない */
+  private stops = 0;
 
   constructor() {
+    this.loadSettings();
     if (typeof window !== 'undefined') {
       if (typeof fetch === 'function') {
         void this.loadSoundConfig();
@@ -60,6 +90,8 @@ class SoundEngine {
       window.addEventListener('pointerdown', onGesture, { passive: true });
       window.addEventListener('keydown', onGesture, { passive: true });
       window.addEventListener('touchstart', onGesture, { passive: true });
+      // ほかのアプリやタブへ移ったら、サイレンや歓声だけが残らないようにする
+      document.addEventListener?.('visibilitychange', () => { if (document.hidden) this.stopLong(); });
     }
   }
 
@@ -165,15 +197,7 @@ class SoundEngine {
   }
 
   private preloadConfiguredBuffers(): void {
-    const keys: SoundKey[] = [
-      'catcher_mitt',
-      'fielder_catch',
-      'bat_just_meet',
-      'bat_normal',
-      'bat_weak',
-      'fence_hit',
-    ];
-    for (const key of keys) {
+    for (const key of SOUND_KEYS) {
       if (this.customBuffers[key] || this.loadingKeys.has(key)) continue;
       const entry = this.customConfig[key];
       const file = typeof entry === 'string' ? entry : entry?.file ?? '';
@@ -189,7 +213,8 @@ class SoundEngine {
     if (!ctx) return;
     this.loadingKeys.add(key);
     try {
-      const res = await fetch(url);
+      // 音声ファイルを差し替えたとき、前の音が残らないよう、変わっていないかを確かめてから使う
+      const res = await fetch(url, { cache: 'no-cache' });
       if (!res.ok) return;
       const arrBuf = await res.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
@@ -203,30 +228,76 @@ class SoundEngine {
 
   /** カスタム音声がロード済みなら再生して true を返す */
   private playCustomIfReady(ctx: AudioContext, key: SoundKey): boolean {
+    return this.startCustom(ctx, key, ctx.currentTime) !== null;
+  }
+
+  /** カスタム音声を、音声の時計の at 秒に鳴らす。まだ読めていなければ null */
+  private startCustom(ctx: AudioContext, key: SoundKey, at: number): Playing | null {
     const loaded = this.customBuffers[key];
     if (!loaded) {
       // 未ロードだが設定がある場合は次回以降のためロードを開始
       if (this.configLoaded) {
         this.preloadConfiguredBuffers();
       }
-      return false;
+      return null;
     }
     const src = ctx.createBufferSource();
     src.buffer = loaded.buffer;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(loaded.volume, ctx.currentTime);
     src.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(ctx.currentTime);
-    return true;
+    gain.connect(this.output(ctx));
+    src.start(at);
+    return { src, gain };
+  }
+
+  /** すべての音が通る、全体の音量のつまみ */
+  private output(ctx: AudioContext): AudioNode {
+    if (!this.master) {
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(ctx.destination);
+    }
+    return this.master;
+  }
+
+  private loadSettings(): void {
+    try {
+      const v = JSON.parse(localStorage.getItem(SOUND_SETTINGS_KEY) ?? '{}') as { volume?: unknown; muted?: unknown };
+      if (typeof v.volume === 'number') this.volume = Math.max(0, Math.min(1, v.volume));
+      this.isMuted = v.muted === true;
+    } catch {
+      // 読めない環境では、既定の音量で始める
+    }
+  }
+
+  private saveSettings(): void {
+    try {
+      localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify({ volume: this.volume, muted: this.isMuted }));
+    } catch {
+      // 保存できない環境では、その場の設定だけ使う
+    }
+  }
+
+  public getVolume(): number {
+    return this.volume;
+  }
+
+  /** 全体の音量を 0〜1 で変える。次回も同じ音量で始まる */
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    if (this.master) this.master.gain.value = this.volume;
+    this.saveSettings();
   }
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
+    if (muted) this.stopLong(0.03);
+    this.saveSettings();
   }
 
   public toggleMute(): boolean {
-    this.isMuted = !this.isMuted;
+    this.setMuted(!this.isMuted);
     return this.isMuted;
   }
 
@@ -235,12 +306,104 @@ class SoundEngine {
   }
 
   /**
-   * 1. キャッチャーミットに収まる音（パシィン！：鋭い革の破裂音＋低音の芯）
-   *    カスタムキー: `catcher_mitt`
+   * 長い音（試合開始のサイレン・大歓声）。1回だけ鳴らし、鳴っている間に呼ばれても重ねない
    */
-  playMittCatch(): void {
+  playLong(key: LongSoundKey): void {
+    const [asked, stops] = [performance.now(), this.stops];
+    const start = (ctx: AudioContext) => {
+      if (this.isMuted || stops !== this.stops || this.playing.has(key)) return;
+      const loaded = this.customBuffers[key];
+      if (!loaded) {
+        if (this.configLoaded && !this.loadingKeys.has(key) && !this.customConfig[key]) return;
+        if (performance.now() - asked < LONG_WAIT_MS) setTimeout(() => start(ctx), 100);
+        return;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = loaded.buffer;
+      const gain = ctx.createGain();
+      gain.gain.value = loaded.volume;
+      src.connect(gain);
+      gain.connect(this.output(ctx));
+      const now = { src, gain };
+      this.playing.set(key, now);
+      // 同じ打球で大歓声になったら、どよめきは引っこめる
+      if (key === 'crowd') this.stopPart('oh', OH_FADE_SEC);
+      src.onended = () => { if (this.playing.get(key) === now) this.playing.delete(key); };
+      src.start();
+    };
+    this.runWithContext(start);
+  }
+
+  isLongPlaying(key: LongSoundKey): boolean {
+    return this.playing.has(key);
+  }
+
+  /**
+   * 会心の打球。「カツッ」と、その 180 ミリ秒後のスタンドのどよめきを、同じ時計で予約する。
+   * withOh=false なら打球の音だけ（練習試合・高速）。どよめきが読めていなければ、打球の音だけにする
+   */
+  playJustMeet(withOh: boolean): void {
+    this.stopJust();
+    const stops = this.justStops;
     this.runWithContext((ctx) => {
-      if (this.playCustomIfReady(ctx, 'catcher_mitt')) return;
+      if (stops !== this.justStops) return;
+      const at = ctx.currentTime;
+      const bat = this.startCustom(ctx, 'bat_just_meet', at);
+      if (!bat) this.playBatHit('JUST');
+      const oh = withOh ? this.startCustom(ctx, 'crowd_oh', at + OH_DELAY_SEC) : null;
+      const now: { bat?: Playing; oh?: Playing } = { bat: bat ?? undefined, oh: oh ?? undefined };
+      this.just = now;
+      for (const part of ['bat', 'oh'] as const) {
+        const p = now[part];
+        if (p) p.src.onended = () => { if (now[part] === p) now[part] = undefined; };
+      }
+    });
+  }
+
+  /** 会心の打球の音とどよめきを、予約も含めて止める。次のプレーが始まるとき・飛ばしたとき・消音・試合を離れるとき */
+  stopJust(fadeSec = 0.02): void {
+    this.justStops++;
+    this.stopPart('bat', fadeSec);
+    this.stopPart('oh', fadeSec);
+  }
+
+  private stopPart(part: 'bat' | 'oh', fadeSec: number): void {
+    const p = this.just[part];
+    this.just[part] = undefined;
+    if (!p || !this.ctx) return;
+    try {
+      const at = this.ctx.currentTime;
+      p.gain.gain.setValueAtTime(p.gain.gain.value, at);
+      p.gain.gain.linearRampToValueAtTime(0, at + fadeSec);
+      // 始まる前に止めると、予約ごと取り消される
+      p.src.stop(at + fadeSec);
+    } catch {
+      // 止められなくても、試合は続ける
+    }
+  }
+
+  /** 長い音を、短く小さくしながら止める */
+  stopLong(fadeSec = FADE_SEC): void {
+    this.stops++;
+    this.stopJust(Math.min(fadeSec, OH_FADE_SEC));
+    if (!this.ctx) return;
+    const at = this.ctx.currentTime;
+    for (const { src, gain } of this.playing.values()) {
+      gain.gain.setValueAtTime(gain.gain.value, at);
+      gain.gain.linearRampToValueAtTime(0, at + fadeSec);
+      src.stop(at + fadeSec);
+    }
+    this.playing.clear();
+  }
+
+  /**
+   * 1. キャッチャーミットに収まる音。球速（km/h）で4種類を使い分ける。音が読めないときは合成音
+   */
+  playMittCatch(speedKmh: number): void {
+    const key = mittKeyOf(speedKmh);
+    if (!key) return;
+    this.runWithContext((ctx) => {
+      if (this.playCustomIfReady(ctx, key)) return;
       const now = ctx.currentTime;
 
     // ミットの革破裂音（帯域制限ホワイトノイズ）
@@ -274,10 +437,10 @@ class SoundEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.output(ctx));
 
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(this.output(ctx));
 
     noise.start(now);
     osc.start(now);
@@ -289,11 +452,8 @@ class SoundEngine {
    * 2. ミート音（3種: ジャストミート / 普通 / 当たり損ね）
    *    カスタムキー: `bat_just_meet` / `bat_normal` / `bat_weak`
    */
-  playBatHit(quality: BatContactQuality | boolean = 'NORMAL'): void {
+  playBatHit(resolved: BatContactQuality): void {
     this.runWithContext((ctx) => {
-      const resolved: BatContactQuality =
-        typeof quality === 'boolean' ? (quality ? 'JUST' : 'NORMAL') : quality;
-
       const key: SoundKey =
         resolved === 'JUST' ? 'bat_just_meet' : resolved === 'WEAK' ? 'bat_weak' : 'bat_normal';
       if (this.playCustomIfReady(ctx, key)) return;
@@ -334,12 +494,12 @@ class SoundEngine {
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
 
       osc1.connect(g1);
-      g1.connect(ctx.destination);
+      g1.connect(this.output(ctx));
       osc2.connect(g2);
-      g2.connect(ctx.destination);
+      g2.connect(this.output(ctx));
       noise.connect(lp);
       lp.connect(nGain);
-      nGain.connect(ctx.destination);
+      nGain.connect(this.output(ctx));
 
       osc1.start(now);
       osc2.start(now);
@@ -383,11 +543,11 @@ class SoundEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
 
     osc1.connect(g1);
-    g1.connect(ctx.destination);
+    g1.connect(this.output(ctx));
     osc2.connect(g2);
-    g2.connect(ctx.destination);
+    g2.connect(this.output(ctx));
     noise.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.output(ctx));
 
     osc1.start(now);
     osc2.start(now);
@@ -436,13 +596,45 @@ class SoundEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.output(ctx));
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(this.output(ctx));
 
     noise.start(now);
     osc.start(now);
     osc.stop(now + dur);
+    });
+  }
+
+  /** 点が入ったときのスタンドの歓声。level が大きいほど、長く大きい */
+  playCheer(level: number, speed = 1): void {
+    this.runWithContext((ctx) => {
+      const now = ctx.currentTime;
+      const dur = (1.4 + level * 1.2) / Math.max(1, speed);
+      const size = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, size, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < size; i++) {
+        const t = i / ctx.sampleRate;
+        // 大勢の声と拍手が重なって、大きさが細かくゆれる
+        data[i] = (Math.random() * 2 - 1) * (0.75 + 0.15 * Math.sin(t * 23) + 0.1 * Math.sin(t * 37.7));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const voice = ctx.createBiquadFilter();
+      voice.type = 'bandpass';
+      voice.frequency.setValueAtTime(620, now);
+      voice.frequency.linearRampToValueAtTime(980, now + dur * 0.25);
+      voice.frequency.linearRampToValueAtTime(700, now + dur);
+      voice.Q.setValueAtTime(0.7, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.09 + level * 0.05, now + dur * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(voice);
+      voice.connect(gain);
+      gain.connect(this.output(ctx));
+      noise.start(now);
     });
   }
 
@@ -476,7 +668,7 @@ class SoundEngine {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output(ctx));
     noise.start(now);
     });
   }
@@ -523,10 +715,10 @@ class SoundEngine {
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.output(ctx));
       noise.connect(bp);
       bp.connect(nGain);
-      nGain.connect(ctx.destination);
+      nGain.connect(this.output(ctx));
 
       osc.start(now);
       noise.start(now);
@@ -549,9 +741,29 @@ class SoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output(ctx));
     osc.start(now);
     osc.stop(now + 0.08);
+    });
+  }
+
+  /** 場内アナウンスの前の、4つの音 */
+  playAnnounceChime(): void {
+    this.runWithContext((ctx) => {
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const at = ctx.currentTime + i * 0.17;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, at);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.13, at + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
+        osc.connect(g);
+        g.connect(this.output(ctx));
+        osc.start(at);
+        osc.stop(at + 0.62);
+      });
     });
   }
 
@@ -572,7 +784,7 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
 
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.output(ctx));
     osc.start(now);
     osc.stop(now + 0.28);
     });

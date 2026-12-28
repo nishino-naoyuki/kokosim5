@@ -1,12 +1,20 @@
-import { dateKey, milestonesFor, type GameDate } from '../core/calendar';
-import { reputationRank } from '../core/types';
+import { gameName, isNameFlipped, swapHead } from '../core/schoolNames';
+import { masterNames, onSchoolEdit } from '../core/schoolEdits';
+import { dateKey, type GameDate } from '../core/calendar';
+import { ABILITY_LABELS, reputationRank } from '../core/types';
 import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
-import { advanceGame, game, applyTicket, type AdvanceReport } from '../game/state';
-import type { AdvanceUnit } from '../core/calendar';
+import { advanceGame, game, applyTicket, monsterNews, type AdvanceReport } from '../game/state';
+import { awaitsChampion } from '../game/history';
+import { benchDue } from '../game/bench';
+import { isGrandStage } from '../game/ceremony';
+import { awaitsKoshien, currentCup, matchToday } from '../game/qualifier';
+import { seasonHeavy } from '../game/season';
 import { esc, rankLabel, repLabel, yen } from './format';
 import { shade } from './uniformSvg';
+import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
+import { currentManager, managerImg, managerTitle, uniformOf } from './managerImg';
 
-export type ScreenId = 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match';
+export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools';
 
 export type ActionFn = (el: HTMLElement, ev: Event) => void;
 export const actions: Record<string, ActionFn> = {};
@@ -22,12 +30,35 @@ export function requestRender(): void {
   renderHook();
 }
 
+/** オーダー画面と試合前の画面で、本体から開く別画面（守備位置・作戦など）を出しているか */
+let subScreen = false;
+export const isSubScreen = (): boolean => subScreen;
+export function setSubScreen(open: boolean): void {
+  subScreen = open;
+}
+
 export function go(id: ScreenId): void {
+  subScreen = false;
   if (location.hash === `#/${id}`) requestRender();
   else location.hash = `#/${id}`;
 }
 
-export const schoolFull = (name: string): string => (/高校$|高等学校$/.test(name) ? name : `${name}高校`);
+let flippable: Set<string> | null = null;
+onSchoolEdit(() => { flippable = null; });
+/** 画面に出す校名。「反転」中は、全国の学校の1文字目と2文字目を入れ替えて出す（自分で付けた校名はそのまま） */
+export function schoolName(name: string): string {
+  if (!isNameFlipped()) return name;
+  flippable ??= masterNames();
+  return flippable.has(name) ? swapHead(name) : name;
+}
+export const schoolFull = (raw: string): string => {
+  const name = schoolName(raw);
+  return /高校$|高等学校$/.test(name) ? name : `${name}高校`;
+};
+
+const SAMPLE_REAL = /九州国際大付|九国大付|西日本短大付|西短大付|福岡大大濠|福大大濠|大阪桐蔭|仙台育英|智弁和歌山|健大高崎|京都国際|報徳学園|慶應義塾|関東一|福岡第一|筑陽学園|自由ケ丘|真颯館|東福岡|修猷館|祐誠|飯塚(?!球場|市)|小倉(?!球場|北|南)|広陵|星稜|横浜(?!スタジアム|市)/g;
+/** 見本として入れてある記録の文章に出てくる実在の校名を、ゲームの校名に置きかえる */
+export const sampleText = (html: string): string => html.replace(SAMPLE_REAL, (m) => (isNameFlipped() ? m : gameName(m)));
 
 const NAV: { id: ScreenId; label: string }[] = [
   { id: 'main', label: '🏟️ メイン' },
@@ -39,29 +70,53 @@ const NAV: { id: ScreenId; label: string }[] = [
   { id: 'records', label: '記録室' },
 ];
 
-/** マネジメント画面の共通フレーム（ヘッダー＋フッターナビ） */
-export function shell(active: ScreenId, title: string, body: string): string {
+/** マネジメント画面の共通フレーム（ヘッダー＋フッターナビ）。title を null にすると、上の帯を出さずに本体を広げる */
+export function shell(active: ScreenId, title: string | null, body: string): string {
   const s = game();
   const cap = s.school.uniform.capColor;
   const rep = Math.round(s.school.reputation);
   const members = s.roster.length;
-  return `
+  const head = title === null ? '' : `
   <header class="m-head">
     <div class="crest clickable" data-act="go" data-to="main" style="cursor:pointer;background:${cap};color:#fff;border-color:${shade('#f5b73c', 0)}" title="トップ画面（グラウンド）へ戻る">${esc(s.school.name[0])}</div>
-    <div class="sn clickable" data-act="go" data-to="main" style="cursor:pointer" title="トップ画面（グラウンド）へ戻る">[${esc(schoolFull(s.school.name))} (${esc(s.school.prefecture)})]</div>
-    ${title ? `<div class="ttl">${esc(title)} <span style="opacity:.7;font-size:12px">/ 部員${members}名</span></div>` : ''}
+    <div class="names"><div class="sn clickable" data-act="go" data-to="main" style="cursor:pointer" title="トップ画面（グラウンド）へ戻る">[${esc(schoolFull(s.school.name))} (${esc(s.school.prefecture)})]</div>
+    ${title ? `<div class="ttl">${esc(title)} <span style="opacity:.8">/ 部員${members}名</span></div>` : ''}</div>
     <div class="right">
-      <div class="rank-bar">チームランク <span style="font-size:22px;color:#f5b73c">${reputationRank(rep)}</span>
-        <span style="opacity:.8">${esc(repLabel(rep))} ${rep}/100</span>
+      <div class="rank-bar"><span>チームランク</span> <span class="rk-now">${reputationRank(rep)}</span>
+        <span style="opacity:.85">${esc(repLabel(rep))} ${rep}/100</span>
         <span class="meter"><i style="width:${rep}%"></i></span></div>
       <div class="funds">部費 ${yen(s.funds)}</div>
     </div>
-  </header>
+  </header>`;
+  return `${head}
   <main class="m-body">${body}</main>
   <footer class="m-foot">
     ${NAV.map((n) => `<button class="navbtn ${n.id === active ? 'active' : ''}" data-act="go" data-to="${n.id}">${n.label}</button>`).join('')}
-    <button class="advbtn" data-act="open-advance">日程を進める ▶</button>
+    <button class="advbtn" data-act="advance">${matchToday(s) ? '⚾ 試合へ ▶' : '日程を進める ▶'}</button>
   </footer>`;
+}
+
+// ---------------------------------------------------------------------------
+// タブ（全部の中身を描いておき、見せる1枚だけを切り替える）
+// ---------------------------------------------------------------------------
+export interface TabPane {
+  key: string;
+  label: string;
+  html: string;
+}
+const tabState: Record<string, string> = {};
+export function setTab(id: string, key: string): void {
+  tabState[id] = key;
+}
+/** id ごとに開いているタブを覚えるので、描き直しても同じタブが開く。extra はタブの右に置くボタン */
+export function tabbed(id: string, panes: TabPane[], extra = ''): string {
+  const cur = panes.some((p) => p.key === tabState[id]) ? tabState[id] : panes[0].key;
+  return `<div class="tabbed" data-tabs="${id}">
+    <div class="tabbar"><div class="tabset" role="tablist">${panes
+      .map((p) => `<button role="tab" class="${p.key === cur ? 'on' : ''}" aria-selected="${p.key === cur}" data-act="ui-tab" data-v="${p.key}">${p.label}</button>`)
+      .join('')}</div>${extra}</div>
+    ${panes.map((p) => `<div class="tabpane" role="tabpanel" data-pane="${p.key}" ${p.key === cur ? '' : 'hidden'}>${p.html}</div>`).join('')}
+  </div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,7 +133,7 @@ export function closeModal(): void {
 }
 
 // ---------------------------------------------------------------------------
-// 日程進行パネル
+// 進行可能日数とチケット
 // ---------------------------------------------------------------------------
 function fmtMs(ms: number): string {
   const s = Math.ceil(ms / 1000);
@@ -94,22 +149,20 @@ export function openAdvancePanel(message?: string): void {
   openModal(`
   <div class="modal-back" data-act="close-modal-bg">
     <div class="adv-panel">
-      <div class="modal-head"><h2>⏩ 日程を進める — ${dateKey(s.date)}</h2><button class="x" data-act="close-modal">✕</button></div>
+      <div class="modal-head"><h2>⏳ 進行可能日数 — ${dateKey(s.date)}</h2><button class="x" data-act="close-modal">✕</button></div>
       <div class="adv-body">
         <div class="quota-line">
           <span>⏳ 進行可能日数: <span style="color:${over ? '#b45309' : '#166534'}">${q.days}日</span> / 自然回復上限 ${QUOTA_MAX_DAYS}日 ${over ? '<span class="badge gold">上限突破中</span>' : ''}</span>
-          <span style="font-size:11px;color:#64748b">${q.days >= QUOTA_MAX_DAYS ? '満タン' : `次の1日回復まで ${fmtMs(next)}`}</span>
+          <span style="font-size:16px;color:#64748b">${q.days >= QUOTA_MAX_DAYS ? '満タン' : `次の1日回復まで ${fmtMs(next)}`}</span>
         </div>
-        <button class="btn primary" data-act="advance" data-unit="DAY">▶ 1日進める <small>練習成長・疲労を1日分</small></button>
-        <button class="btn primary" data-act="advance" data-unit="WEEK">⏩ 1週間進める <small>7日（試合・行事で自動停止）</small></button>
-        <button class="btn primary" data-act="advance" data-unit="MONTH">⏭ 1か月進める <small>30日（Safety Stop付）</small></button>
+        <button class="btn primary" data-act="cal-open">📅 日付を選んで進める <small>「日程を進める」は1日ずつ</small></button>
         <div class="ticket-row">
           <button class="btn" data-act="ticket" data-kind="FREE" ${s.tickets.free <= 0 ? 'disabled' : ''} title="無料チケットは上限90日までしか溜まりません">🎫 無料チケット (${s.tickets.free}枚)<br><small>+90日・上限90まで</small></button>
           <button class="btn gold" data-act="ticket" data-kind="PAID" ${s.tickets.paid <= 0 ? 'disabled' : ''} title="課金チケットのみ上限90日を突破できます">💎 青雲チケット (${s.tickets.paid}枚)<br><small>+90日・上限突破OK</small></button>
         </div>
         ${message ? `<div class="note-box">${message}</div>` : ''}
         <div class="log-box">${s.log.slice(0, 8).map((l) => esc(l)).join('<br>') || '—'}</div>
-        <div style="font-size:11px;color:#64748b">※ 決済連携（青雲チケット購入）はフェーズ4で実装します。現在はテスト用にチケットを付与できます。</div>
+        <div style="font-size:16px;color:#64748b">※ 決済連携（青雲チケット購入）はフェーズ4で実装します。現在はテスト用にチケットを付与できます。</div>
         <button class="btn" data-act="grant-test-ticket">🧪 テスト用：青雲チケットを1枚付与</button>
       </div>
     </div>
@@ -119,35 +172,25 @@ export function openAdvancePanel(message?: string): void {
 // ---------------------------------------------------------------------------
 // イベント（マネージャー大写し＋ADVメッセージ）
 // ---------------------------------------------------------------------------
-export function managerSvg(): string {
-  return `<svg viewBox="0 0 200 260" width="200" aria-label="マネージャー">
-    <path d="M30 260 Q40 170 100 165 Q160 170 170 260 Z" fill="#fff" stroke="#1b1f2a" stroke-width="3"/>
-    <path d="M78 170 L100 205 L122 170 Z" fill="#1e3a8a" stroke="#1b1f2a" stroke-width="2.5"/>
-    <path d="M100 205 L92 236 L108 236 Z" fill="#b91c1c" stroke="#1b1f2a" stroke-width="2"/>
-    <rect x="86" y="140" width="28" height="34" rx="8" fill="#fbdcc4" stroke="#1b1f2a" stroke-width="2.5"/>
-    <path d="M44 100 Q40 30 100 28 Q160 30 156 100 Q160 150 148 180 L136 150 L64 150 L52 180 Q40 150 44 100 Z" fill="#4b2e1f" stroke="#1b1f2a" stroke-width="3"/>
-    <path d="M58 92 Q58 150 100 156 Q142 150 142 92 Q142 52 100 50 Q58 52 58 92 Z" fill="#fde4cf" stroke="#1b1f2a" stroke-width="3"/>
-    <path d="M56 86 Q70 50 100 56 Q132 50 144 86 Q128 66 100 72 Q72 66 56 86 Z" fill="#4b2e1f" stroke="#1b1f2a" stroke-width="2"/>
-    <ellipse cx="80" cy="104" rx="10" ry="12" fill="#fff" stroke="#1b1f2a" stroke-width="2.5"/>
-    <ellipse cx="120" cy="104" rx="10" ry="12" fill="#fff" stroke="#1b1f2a" stroke-width="2.5"/>
-    <circle cx="81" cy="106" r="6.5" fill="#5b3a29"/><circle cx="119" cy="106" r="6.5" fill="#5b3a29"/>
-    <circle cx="78" cy="102" r="2.4" fill="#fff"/><circle cx="116" cy="102" r="2.4" fill="#fff"/>
-    <path d="M70 90 Q80 84 90 90 M110 90 Q120 84 130 90" stroke="#3b2418" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <path d="M100 112 L98 124 L103 124" stroke="#c98a63" stroke-width="2" fill="none" stroke-linecap="round"/>
-    <path d="M86 134 Q100 146 114 134" fill="#fff" stroke="#8a3a2a" stroke-width="2.5" stroke-linejoin="round"/>
-    <circle cx="68" cy="124" r="7" fill="#f9a8b8" opacity=".5"/><circle cx="132" cy="124" r="7" fill="#f9a8b8" opacity=".5"/>
-    <path d="M150 62 L168 48 L166 74 Z M150 62 L134 48 L136 74 Z" fill="#ec4899" stroke="#1b1f2a" stroke-width="2"/>
-  </svg>`;
-}
-
 let eventStep: (() => boolean) | null = null;
 
-export function showEvent(who: string, lines: string[], afterKey?: string): void {
+/** 話が終わったあとの映像など。next で、続きの話や画面へ進む（ceremonyFlow.ts が中身を入れる） */
+export const afterEvent: Record<string, (next: () => void) => void> = {};
+/** 映像のあとに話すことと、行き先 */
+let later: { lines: EventLine[]; to: string } | null = null;
+
+/** マネージャーの話。表情を付けない行は、ふだんの顔 */
+export type EventLine = string | readonly [text: string, mood: ManagerMood];
+
+export function showEvent(lines: readonly EventLine[], afterKey?: string, outfit: ManagerOutfit = uniformOf(game().date.month)): void {
   let i = 0;
+  const who = managerTitle();
   const draw = () => {
+    const line = lines[i];
+    const [text, mood] = typeof line === 'string' ? [line, 'NORMAL' as const] : line;
     openModal(`<div class="ev-wrap" data-act="event-next" data-after="${afterKey ?? ''}">
-      <div class="ev-chara">${managerSvg()}</div>
-      <div class="ev-msg"><span class="who">${esc(who)}</span><p>${lines[i]}</p><div class="go">${i < lines.length - 1 ? '▽' : '▶ 閉じる'}</div></div>
+      <div class="ev-chara">${managerImg(outfit, mood)}</div>
+      <div class="ev-msg"><span class="who">${esc(who)}</span><p>${text}</p><div class="go">${i < lines.length - 1 ? '▽' : afterEvent[afterKey ?? ''] ? '▶ 映像を見る' : '▶ 閉じる'}</div></div>
     </div>`);
   };
   eventStep = () => {
@@ -163,66 +206,163 @@ export function stepEvent(): boolean {
   return eventStep ? eventStep() : false;
 }
 
-const EVENT_TEXT: Record<string, (d: GameDate) => string[]> = {
-  ENTRANCE: () => ['監督、入学式が終わりました！新入部員のみなさんが集まっています。', '今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！'],
-  MIDTERM_TEST: () => ['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', '部員たちには勉強もがんばるよう伝えておきますね。'],
-  DRAW_CEREMONY: () => ['監督、地方大会の組み合わせ抽選会の日です。', 'どんな山に入るか、ドキドキしますね！'],
-  FINAL_TEST: () => ['監督、期末テストの時期です。学業と野球の両立、応援しています！'],
-  RETIREMENT: () => ['監督、3年生が引退して新チームが始動する日です。', '新しいチームでも、みんなで甲子園を目指しましょう！'],
-  SUMMER_CAMP: () => ['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。'],
-  SPORTS_FESTIVAL: () => ['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。'],
-  DRAFT: () => ['監督、今日はプロ野球ドラフト会議の日です。', 'プロ志望届を出した3年生の運命の日…ドキドキしますね。'],
+/** 抽選で決まった、自校の初戦 */
+function firstMatchText(): string {
+  const cup = currentCup(game());
+  const m = cup?.next;
+  if (!cup || !m) return cup?.stageId ? (cup.news ? esc(cup.news) : cup.status === 'OUT' ? '残念ながら、うちは次の段階に進めませんでした。' : 'うちは、次の段階から登場します。') : 'どんな山に入るか、ドキドキしますね！';
+  const from = m.round && !cup.sim.bracket.league ? `${m.round}回戦までは不戦勝で、` : '';
+  return `${esc(cup.title)}の組み合わせが決まりました！ うちは${from}${m.date.month}月${m.date.day}日の<b>${m.name}</b>からです。${m.opponent ? `相手は<b>${esc(schoolFull(m.opponent.name))}</b>ですよ。` : '相手は、前の回の勝者です。'}`;
+}
+
+/** 入学式の日に、新しい代のマネージャーがあいさつする */
+export function managerGreeting(): EventLine[] {
+  const m = currentManager();
+  return [
+    [`監督、はじめまして！ 1年生の${esc(m.name.family)}${esc(m.name.given)}です。今日からマネージャーを務めます。`, 'SMILE'],
+    ['卒業までの3年間、みなさんを精いっぱい支えます。よろしくお願いします！', 'JOY'],
+  ];
+}
+
+const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
+  ENTRANCE: () => [['監督、入学式が終わりました！新入部員のみなさんが集まっています。', 'SMILE'], ['今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！', 'GLAD']],
+  MIDTERM_TEST: () => [['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', 'WORRY'], '部員たちには勉強もがんばるよう伝えておきますね。'],
+  DRAW_CEREMONY: () => [['監督、地方大会の組み合わせ抽選会の日です。', 'SERIOUS'], firstMatchText()],
+  KOSHIEN_DRAW: () => [['監督、いよいよ夏の甲子園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], firstMatchText()],
+  KOSHIEN_OPENING: () => [[`監督、今日は${currentCup(game())?.kind === 'SENBATSU' ? '春のセンバツ' : '夏の甲子園'}の開会式です！ みんなの行進、しっかり見届けましょう。`, 'JOY'], ['みんな、堂々とした行進でしたね。…泣いてませんよ、汗です！', 'TEARS']],
+  BENCH_SELECTION: () => [['監督、ベンチ入りメンバーを決めてください。公式戦に出られるのは<b>20人</b>だけです。', 'SERIOUS'],
+    benchDue(game())?.kind === 'SUMMER' ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
+  CUP_DRAW: () => [['監督、大会の組み合わせが決まる日です。', 'SERIOUS'], [firstMatchText(), currentCup(game())?.status === 'OUT' ? 'SAD' : 'NORMAL']],
+  FINAL_TEST: () => [['監督、期末テストの時期です。学業と野球の両立、応援しています！', 'SMILE']],
+  RETIREMENT: () => [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲子園を目指しましょう！', 'SMILE']],
+  SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
+  SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
+  DRAFT: () => [['監督、今日はプロ野球ドラフト会議の日です。', 'SERIOUS'], ['プロ志望届を出した3年生の運命の日…ドキドキしますね。', 'SURPRISE']],
   WINTER_BAN_START: () => ['監督、今日から対外試合禁止期間に入ります。じっくり基礎を固めましょう。'],
-  WINTER_CAMP: () => ['監督、冬季強化合宿が始まります！筋力と守備の基礎を鍛えましょう。'],
-  SENBATSU_SELECTION: () => ['監督、センバツ選考委員会の日です。吉報を待ちましょう…！'],
-  GRADUATION: () => ['監督、卒業式の日です。3年生たち、3年間本当にお疲れさまでした。', '卒業生はこれから「名誉OB」として、グラウンドを訪ねてくれますよ。'],
+  WINTER_CAMP: () => [['監督、冬季強化合宿が始まります！筋力と守備の基礎を鍛えましょう。', 'SMILE']],
+  SENBATSU_SELECTION: () => {
+    const picked = game().season?.senbatsu;
+    return [['監督、センバツ選考委員会の日です。吉報を待ちましょう…！', 'CALM'],
+      ...(!picked ? [] : picked.own ? [['監督！！ 選ばれました！ <b>春のセンバツ出場決定です！！</b>', 'TEARS'], ['組み合わせの抽選は3月12日、開幕は3月19日です。', 'JOY']] as const
+        : [['出場する32校が発表されました。うちの名前は、残念ながらありませんでした。出場校は、記録室のトーナメントで見られます。', 'SAD']] as const)];
+  },
+  GRADUATION: () => [['監督、卒業式の日です。3年生たち、3年間本当にお疲れさまでした。', 'TEARS'], ['卒業生はこれから「名誉OB」として、グラウンドを訪ねてくれますよ。', 'GLAD'],
+    ...(currentManager().grade === 3 ? [
+      ['監督…。実は、わたしも今日で卒業です。3年間、マネージャーをさせていただいて、本当に幸せでした。', 'TEARS'],
+      ['次の子が来る入学式の日までは、引き継ぎで顔を出しますね。みんなのこと、これからもよろしくお願いします！', 'GLAD'],
+    ] as const : [])],
 };
 
 /** 進行結果をプレイヤーに知らせる（行事ならマネージャー会話、それ以外はトースト） */
 export function reportAdvance(rep: AdvanceReport): void {
   const s = game();
   const r = rep.result;
-  const lines: string[] = [];
+  const lines: EventLine[] = [];
+  // 3年ごとに、新しいマネージャーのあいさつから始まる
+  if (rep.event?.kind === 'ENTRANCE' && currentManager().grade === 1) lines.push(...managerGreeting());
   if (rep.event) lines.push(...(EVENT_TEXT[rep.event.kind]?.(s.date) ?? [esc(rep.event.label)]));
-  if (r.stopReason === 'OFFICIAL_MATCH') {
-    const tomorrow = new Date(Date.UTC(s.date.year, s.date.month - 1, s.date.day + 1));
-    const m = milestonesFor(s.school.prefecture).find(
-      (x) => (x.month === s.date.month && x.day === s.date.day) || (x.month === tomorrow.getUTCMonth() + 1 && x.day === tomorrow.getUTCDate()),
-    );
-    lines.push(`監督、公式大会「${esc(m?.label ?? '公式戦')}」が近づいています！（※試合進行・大会画面はフェーズ3で実装予定です）`);
+  const news = rep.event?.kind === 'ENTRANCE' ? monsterNews(s, s.date.year, schoolFull) : null;
+  if (news) lines.push([`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE']);
+  const next = r.stopReason === 'OFFICIAL_MATCH' ? currentCup(s)?.next : null;
+  if (next) {
+    const foe = next.opponent ? `相手は<b>${esc(schoolFull(next.opponent.name))}</b>です。` : '';
+    lines.push([matchToday(s) ? `監督、今日は<b>${next.name}</b>の日です！ ${foe}` : `監督、明日はいよいよ<b>${next.name}</b>です。${foe}オーダーを確かめておきましょう。`, 'SERIOUS']);
   }
+  // 式の映像を先に見せ、決まった相手などは、そのあとで話す
+  const cup = currentCup(s);
+  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : (rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW') && cup?.next && isGrandStage(cup) ? 'draw' : '';
+  const ask = !!benchDue(s) && (!!next || rep.event?.kind === 'BENCH_SELECTION');
+  if (ask && rep.event?.kind !== 'BENCH_SELECTION') lines.push(['監督、<b>ベンチ入りメンバーがまだ決まっていません</b>。試合の前に決めましょう。', 'WORRY']);
   if (r.stopReason === 'MAJOR_INJURY') {
-    for (const inj of rep.injuries.filter((i) => i.label !== '軽傷')) lines.push(`監督、${esc(inj.name)}くんが${esc(inj.label)}です…全治${inj.days}日とのことです。`);
+    for (const inj of rep.injuries.filter((i) => i.label !== '軽傷')) lines.push([`監督、${esc(inj.name)}くんが${esc(inj.label)}です…全治${inj.days}日とのことです。`, 'WORRY']);
   }
   if (r.stopReason === 'QUOTA_EMPTY') lines.push('監督、進行可能日数がなくなりました。しばらく待つか、チケットを使えば再開できます。');
+  lines.push(...rep.notices.map((n) => [esc(n), 'SAD'] as const));
+  const ups = rep.rankUps.slice(0, 3).map((u) => `${esc(u.name)}くんの${ABILITY_LABELS[u.ability]}が<b>${u.rank}</b>`);
+  const upText = ups.length ? `${ups.join('、')}に上がりました！${rep.rankUps.length > 3 ? `（ほか${rep.rankUps.length - 3}件）` : ''}` : '';
   if (lines.length) {
-    showEvent('マネージャー 橘 葵', lines, rep.event?.kind === 'ENTRANCE' && !s.entranceShown ? 'entrance' : rep.event?.kind === 'GRADUATION' ? 'graduation' : '');
+    if (upText) lines.push([`練習の成果です。${upText}`, 'JOY']);
+    // 合宿は、動きやすいジャージで
+    const camp = rep.event?.kind === 'SUMMER_CAMP' || rep.event?.kind === 'WINTER_CAMP';
+    const to = ask ? 'bench' : next || film ? 'cup' : '';
+    if (film) {
+      later = { lines: lines.slice(1), to };
+      return showEvent(lines.slice(0, 1), film);
+    }
+    showEvent(lines, to === 'bench' ? to : rep.event?.kind === 'ENTRANCE' && !s.entranceShown ? 'entrance' : rep.event?.kind === 'GRADUATION' ? 'graduation' : next || rep.event?.kind === 'DRAW_CEREMONY' || rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW' ? 'cup' : '', camp ? 'JERSEY' : undefined);
   } else {
+    if (upText) growthCard(upText);
     toast(`${r.daysAdvanced}日進めました（${dateKey(s.date)}）${rep.injuries.length ? ` ／ ケガ人${rep.injuries.length}名` : ''}`);
   }
+}
+
+/** 能力のランクが上がった知らせ。押さなくても消える */
+function growthCard(html: string): void {
+  const stage = document.getElementById('viewport-stage') ?? document.body;
+  stage.querySelectorAll('.growth-card').forEach((e) => e.remove());
+  const el = document.createElement('div');
+  el.className = 'growth-card';
+  el.innerHTML = `<b>📈 成長</b><span>${html}</span>`;
+  stage.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+/** 日程を進めて、結果を知らせる。試合・行事・大きなけががあれば、そこで止まる */
+export function advanceBy(days: number): void {
+  const s = game();
+  if (matchToday(s)) return go('cup');
+  rechargeQuota(s.quota, Date.now());
+  if (!s.quota.unlimited && s.quota.days <= 0) return openAdvancePanel('進行可能日数がなくなりました。少し待つか、チケットを使うと進められます。');
+  const run = () => {
+    const rep = advanceGame(days);
+    closeModal();
+    requestRender();
+    reportAdvance(rep);
+  };
+  if (!awaitsKoshien(s) && !awaitsChampion(s, days) && !seasonHeavy(s, days)) return run();
+  // 甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
+  // 先に知らせを出し、その間は画面を押せないようにする
+  openModal('<div class="modal-back"><div class="adv-wait">日程を進めています…</div></div>');
+  setTimeout(run, 60);
 }
 
 export function toast(msg: string): void {
   const el = document.createElement('div');
   el.textContent = msg;
-  el.style.cssText = 'position:absolute;left:50%;bottom:84px;transform:translateX(-50%);background:#0f172aee;color:#fff;padding:9px 18px;border-radius:999px;font-size:13px;font-weight:700;z-index:9999;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap';
+  el.style.cssText = 'position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:#0f172aee;color:#fff;padding:9px 18px;border-radius:999px;font-size:16px;font-weight:700;z-index:9999;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;max-width:92%';
   (document.getElementById('viewport-stage') ?? document.body).appendChild(el);
   setTimeout(() => el.remove(), 2600);
 }
 
 registerActions({
+  'ui-tab': (el) => {
+    const box = el.closest<HTMLElement>('.tabbed');
+    if (!box) return;
+    const key = el.dataset.v!;
+    setTab(box.dataset.tabs!, key);
+    box.querySelectorAll<HTMLElement>(':scope > .tabbar [role=tab]').forEach((b) => {
+      b.classList.toggle('on', b === el);
+      b.setAttribute('aria-selected', String(b === el));
+    });
+    box.querySelectorAll<HTMLElement>(':scope > .tabpane').forEach((p) => {
+      p.hidden = p.dataset.pane !== key;
+    });
+  },
+  'sub-screen': (el) => {
+    setSubScreen(el.dataset.open === '1');
+    requestRender();
+  },
   go: (el) => go(el.dataset.to as ScreenId),
   'open-advance': () => openAdvancePanel(),
+  'go-cup': () => {
+    closeModal();
+    go('cup');
+  },
   'close-modal': () => closeModal(),
   'close-modal-bg': (el, ev) => {
     if (ev.target === el) closeModal();
   },
-  advance: (el) => {
-    const rep = advanceGame(el.dataset.unit as AdvanceUnit);
-    closeModal();
-    requestRender();
-    reportAdvance(rep);
-  },
+  advance: () => advanceBy(1),
   ticket: (el) => {
     try {
       applyTicket(el.dataset.kind as 'FREE' | 'PAID');
@@ -241,8 +381,15 @@ registerActions({
     if (stepEvent()) return;
     const after = el.dataset.after;
     closeModal();
+    if (after && afterEvent[after]) {
+      const rest = later;
+      later = null;
+      return afterEvent[after](() => (rest?.lines.length ? showEvent(rest.lines, rest.to) : go('cup')));
+    }
+    if (after === 'bench') return actions['bench-open']?.(el, new Event('open'));
     if (after === 'entrance') go('entrance');
     else if (after === 'graduation') go('graduation');
+    else if (after === 'cup' && currentCup(game())) go('cup');
     else requestRender();
   },
 });

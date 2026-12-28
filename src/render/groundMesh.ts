@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GroundProfile, Mow } from './groundProfile';
 import { paintedDirtDistance } from './groundShape';
 import { canvasTexture, seeded } from './meshKit';
-import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { computeStadiumBoundaryMetrics, fenceDistance, fencePhis, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 
 /**
  * 公式戦球場の地面。芝 → 壁ぎわの帯 → 内野の土 の順に、同じ平面へ重ねて描く。
@@ -57,6 +57,10 @@ const MOW_GLSL: Record<Mow, string> = {
   COLUMNS: 'band(vGround.x)',
   DIAGONAL: 'band((vGround.x + vGround.y) * 0.7071)',
   CHEVRON: 'band((abs(vGround.x) * 0.5 - vGround.y * 0.86))',
+  // 本塁から外野へ、縦横のしま
+  PLAID: '0.5 * (band(vGround.x) + band(vGround.y))',
+  // 本塁を中心にした弧
+  ARCS: 'band(length(vGround))',
   CHECKER: '0.5 * (band((vGround.x + vGround.y) * 0.7071) + band((vGround.x - vGround.y) * 0.7071))',
 };
 
@@ -64,9 +68,7 @@ const MOW_GLSL: Record<Mow, string> = {
 export function buildTurf(spec: StadiumSpec, profile: GroundProfile, artificial: boolean): THREE.Mesh {
   const bm = computeStadiumBoundaryMetrics(spec);
   const shape = new THREE.Shape();
-  const N = 72;
-  for (let i = 0; i <= N; i++) {
-    const phi = bm.outfieldMinPhi + ((bm.outfieldMaxPhi - bm.outfieldMinPhi) * i) / N;
+  for (const [i, phi] of fencePhis(spec, bm.outfieldMinPhi, bm.outfieldMaxPhi, 72).entries()) {
     const r = fenceDistance(spec, clampPhi(phi)) + 0.35;
     if (i === 0) shape.moveTo(r * Math.sin(phi), r * Math.cos(phi));
     else shape.lineTo(r * Math.sin(phi), r * Math.cos(phi));
@@ -90,19 +92,19 @@ export function buildTurf(spec: StadiumSpec, profile: GroundProfile, artificial:
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1 / 24, 1 / 24);
   tex.anisotropy = 16;
-  const mow = profile.mow;
+  const { mow, mowIn } = profile;
   const foul = new THREE.Color(profile.foulTurf ?? 0xffffff);
   const tintBy = profile.foulTurf ? new THREE.Vector3(foul.r / base.r, foul.g / base.g, foul.b / base.b) : new THREE.Vector3(1, 1, 1);
   // 動画から拾った色は、階調の変換をかけずにそのまま出す（ほかの面も同じ）
   const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uMow: { value: new THREE.Vector2(mow.w, mow.amp) }, uFoulTint: { value: tintBy }, uPatch: { value: artificial ? 0.025 : 0.085 } });
+    Object.assign(shader.uniforms, { uMow: { value: new THREE.Vector2(mow.w, mow.amp) }, uMowIn: { value: mowIn?.w ?? 1 }, uFoulTint: { value: tintBy }, uPatch: { value: artificial ? 0.025 : 0.085 } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = vec2(position.x, -position.y);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec2 vGround; uniform vec2 uMow; uniform vec3 uFoulTint; uniform float uPatch;
+        varying vec2 vGround; uniform vec2 uMow; uniform float uMowIn; uniform vec3 uFoulTint; uniform float uPatch;
         float band(float v) {
           float t = v / uMow.x;
           float w = max(fwidth(t), 0.02);
@@ -116,13 +118,14 @@ export function buildTurf(spec: StadiumSpec, profile: GroundProfile, artificial:
         }`)
       .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
         float wear = soft(vGround * 0.09) * 0.6 + soft(vGround * 0.31 + 7.0) * 0.4 - 0.5;
-        diffuseColor.rgb *= 1.0 + uMow.y * (${MOW_GLSL[mow.k]});
+        ${mowIn ? `bool inSquare = abs(-(vGround.x + vGround.y) * 0.7071 - 13.7) < 13.7 && abs(-(-vGround.x + vGround.y) * 0.7071 - 13.7) < 13.7;
+        diffuseColor.rgb *= 1.0 + (inSquare ? ${mowIn.amp.toFixed(3)} * (${MOW_GLSL[mowIn.k].replaceAll('band(', 'band((1.0 / uMowIn) * uMow.x * ')}) : uMow.y * (${MOW_GLSL[mow.k]}));` : `diffuseColor.rgb *= 1.0 + uMow.y * (${MOW_GLSL[mow.k]});`}
         diffuseColor.rgb *= vec3(1.0 + uPatch * 1.6 * wear, 1.0 + uPatch * wear, 1.0 + uPatch * 0.5 * wear);
         float foulP = (abs(vGround.x) + vGround.y) * 0.7071;
         diffuseColor.rgb *= mix(vec3(1.0), uFoulTint, smoothstep(6.0, 13.0, foulP));`);
   };
   // 刈り跡の式は球場ごとに違うので、別のプログラムとして扱わせる
-  mat.customProgramCacheKey = () => `turf-${mow.k}`;
+  mat.customProgramCacheKey = () => `turf-${mow.k}${mowIn ? `-${mowIn.k}-${mowIn.amp}` : ''}`;
   return lay(new THREE.ShapeGeometry(shape), mat, -4);
 }
 
@@ -166,13 +169,12 @@ export function buildTracks(spec: StadiumSpec, t: GroundProfile['track']): THREE
   const g = new THREE.Group();
   const bm = computeStadiumBoundaryMetrics(spec);
   const mat = new THREE.MeshBasicMaterial({ map: dirtTexture(t.color, Boolean(t.turf)), toneMapped: false });
-  const arc = (inset: number): XZ[] => Array.from({ length: 97 }, (_, i) => {
-    const phi = bm.outfieldMinPhi + ((bm.outfieldMaxPhi - bm.outfieldMinPhi) * i) / 96;
+  const arc = (inset: number): XZ[] => fencePhis(spec, bm.outfieldMinPhi, bm.outfieldMaxPhi, 96).map((phi) => {
     const r = fenceDistance(spec, clampPhi(phi)) - inset;
     return [r * Math.sin(phi), -r * Math.cos(phi)];
   });
   if (t.out > 0) g.add(lay(strip(arc(t.out), arc(-0.1)), mat, -3));
-  if (t.turf) g.add(lay(strip(arc(t.out + 0.1), arc(t.out)), new THREE.MeshBasicMaterial({ color: 0xe9ece6 }), -2));
+  if (t.turf && !t.noLine) g.add(lay(strip(arc(t.out + 0.1), arc(t.out)), new THREE.MeshBasicMaterial({ color: 0xe9ece6 }), -2));
   if (t.side > 0) {
     // ファウル側は本塁の後ろとで幅が違うので、壁の線から内側へ取る
     const edge = foulEdge(bm, -0.1);

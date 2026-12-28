@@ -1,180 +1,210 @@
 import { fatigueZone } from '../../core/fatigue';
-import type { Player, TrainingMenu } from '../../core/types';
-import { autoAssignAll, game, setAllMenu, setMenu } from '../../game/state';
+import { abilityRank } from '../../core/abilities';
+import { ABILITY_KEYS, ABILITY_LABELS, type AbilityKey, type Player, type TrainingMenu } from '../../core/types';
+import { AUTO_REST_AT, WEEKDAYS, WEEK_PRESETS, PITCHER_PRESETS, forecastWeek, plannedWeek, weekdayOf, type TeamTheme } from '../../core/weekPlan';
+import { copyTeamWeek, ensureTraining, game, setAutoRest, setPlanMode, setPitcherDay, setPitcherWeek, setPlayerDays, setTeamDay, setTeamWeek } from '../../game/state';
 import { registerActions, requestRender, shell, toast } from '../core';
-import { MENU_META, MENU_ORDER, POS_JA, esc, personalityLabel, rank } from '../format';
+import { MENU_ICON, MENU_META, MENU_ORDER, POS_JA, esc, growthLabel, posGroup, rank } from '../format';
+import { VERDICTS } from '../../core/growthCurve';
+import { judgeNow } from '../growthChart';
+import { fullName } from '../lineupBoard';
 
-type ViewMode = 'BOARD' | 'LIST';
-let viewMode: ViewMode = 'BOARD';
-let selectedPlayerId: string | null = null;
+type View = 'PLAN' | 'GROWTH';
+let view: View = 'PLAN';
+/** かんたん：練習を決める曜日（月曜が0）。null は今日の曜日 */
+let pickedDay: number | null = null;
+/** かんたん：決めるのは、野手か投手か */
+let pickedWho: 'F' | 'P' = 'F';
+/** 細かく：マスに入れる練習 */
+let brush: TrainingMenu = 'BATTING';
+type Group = 'ALL' | 'P' | 'IF' | 'OF';
+let group: Group = 'ALL';
+
+const THEMES: Record<TeamTheme, { icon: string; title: string; sub: string }> = {
+  BATTING: { icon: '💥', title: '打撃', sub: '全員で打撃。ミート・長打力・選球眼が伸びる' },
+  BUNT: { icon: '🏏', title: 'バント', sub: 'バント練習。早くうまくなり、疲れは少ない。度胸も少し伸びる' },
+  DEFENSE: { icon: '🧤', title: '守備', sub: '内野手と捕手は内野、外野手は外野の守備' },
+  PHYSICAL: { icon: '💪', title: '体力', sub: '度胸とスタミナ、少し長打・肩・走力も。とても疲れる' },
+  AUTO: { icon: '⚾', title: '分かれて', sub: '打撃と守備の、半分ずつに分かれる' },
+  REST: { icon: '🍵', title: '休養', sub: '休む。疲労が約40%抜ける' },
+};
+/** 投手の練習 */
+const PITCHER_DAYS: [menu: TrainingMenu, icon: string, title: string, sub: string][] = [
+  ['PITCHING', '⚾', '投球', '制球・フォーム・変化球とスタミナが伸びる'],
+  ['BATTING', '💥', '打撃', '投手も打撃練習をする。ミート・長打力・選球眼が伸びる'],
+  ['BUNT', '🏏', 'バント', THEMES.BUNT.sub],
+  ['INFIELD', '🧤', '守備', '投手も内野の守備練習をする'],
+  ['PHYSICAL', '💪', '体力', THEMES.PHYSICAL.sub],
+  ['REST', '🍵', '休養', THEMES.REST.sub],
+];
+const pitcherDay = (m: TrainingMenu) => PITCHER_DAYS.find((x) => x[0] === m) ?? PITCHER_DAYS[0];
+const THEME_ORDER: TeamTheme[] = ['BATTING', 'BUNT', 'DEFENSE', 'PHYSICAL', 'AUTO', 'REST'];
+const MENU_SHORT: Record<TrainingMenu, string> = { BATTING: '打撃', BUNT: 'バント', INFIELD: '内野', OUTFIELD: '外野', PITCHING: '投球', PHYSICAL: '体力', REST: '休み' };
+
+/** 見こみの棒グラフ。1行に、近い能力をまとめる */
+const FORECAST: { label: string; keys: AbilityKey[]; who: 'P' | 'F' | 'ALL' }[] = [
+  { label: '打撃', keys: ['contact', 'power', 'eye'], who: 'F' },
+  { label: 'バント', keys: ['bunt'], who: 'ALL' },
+  { label: '守備', keys: ['fielding', 'reaction', 'judgment'], who: 'F' },
+  { label: '走力・肩', keys: ['speed', 'arm'], who: 'F' },
+  { label: '投球', keys: ['control', 'form', 'breaking'], who: 'P' },
+  { label: 'スタミナ', keys: ['stamina'], who: 'P' },
+  { label: '度胸', keys: ['guts'], who: 'ALL' },
+];
+const average = (v: number[]): number => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
 
 function fatigueColor(f: number): string {
   const z = fatigueZone(f);
   return z === 'SAFE' ? '#16a34a' : z === 'CAUTION' ? '#d97706' : '#dc2626';
 }
 
-function playerChip(p: Player, jersey: number): string {
-  const f = Math.round(p.fatigue);
-  const warn = f >= 80;
-  const inj = !!p.injury;
-  const sel = selectedPlayerId === p.id;
-  return `<div class="chip ${warn ? 'warn' : ''} ${inj ? 'inj' : ''} ${sel ? 'sel-chip' : ''}" draggable="true" data-act="tr-tap-chip" data-player-id="${p.id}">
-    <div class="l1">
-      <span>:: #${jersey} ${esc(p.name.family)} ${esc(p.name.given)}</span>
-      <span style="color:${fatigueColor(f)}">${inj ? '🚑療養' : `疲労:${f}%`}</span>
-    </div>
-    <div class="l2">
-      <span>${p.grade}年・${POS_JA[p.position]} (${esc(personalityLabel(p))})</span>
-      <span class="bar"><i style="width:${Math.min(100, f)}%;background:${fatigueColor(f)}"></i></span>
-    </div>
-  </div>`;
-}
-
-function boardView(): string {
+/** この先7日間の、伸びと疲れの見こみ */
+function forecastHtml(): string {
   const s = game();
-  const cards = MENU_ORDER.map((menu) => {
-    const meta = MENU_META[menu];
-    const members = s.roster.filter((p) => (s.assignments[p.id] ?? 'REST') === menu);
-    const canTapDrop = Boolean(selectedPlayerId && (s.assignments[selectedPlayerId] ?? 'REST') !== menu);
-    return `<div class="tr-card ${meta.rest ? 'rest' : ''} ${canTapDrop ? 'over' : ''}" data-drop-menu="${menu}" data-act="tr-tap-card">
-      <h4>
-        <span>【${meta.title}】 ${meta.sub}</span>
-        <button class="all" data-act="tr-set-all" data-menu="${menu}">全員に設定</button>
-      </h4>
-      <div class="tr-meta">
-        <span>負荷: <b>${meta.load}</b></span>
-        <span class="${meta.danger ? 'dg' : ''}">けが率: <b>${meta.injury}${meta.danger ? '[危険]' : ''}</b></span>
-        <span style="margin-left:auto">参加人数: <b>${members.length}名</b></span>
-        <div class="g">${meta.rest ? '効果: ' : '成長: '}<b>${meta.growth}</b></div>
-      </div>
-      <div class="tr-chips">
-        ${members.map((p) => playerChip(p, s.jersey[p.id] ?? 99)).join('')}
-        ${meta.rest ? `<div style="grid-column:1/-1;border:2px dashed #22a05a;border-radius:6px;padding:8px;text-align:center;color:#15803d;font-weight:800;font-size:12px">+ ここにドロップして休養！</div>` : ''}
-      </div>
-    </div>`;
+  const f = forecastWeek(s.roster, ensureTraining(s), s.assignments, s.date, s.facilities);
+  const of = (who: 'P' | 'F' | 'ALL') => s.roster.filter((p) => who === 'ALL' || (p.position === 'P') === (who === 'P'));
+  const rows = FORECAST.map((r) => {
+    const v = average(of(r.who).flatMap((p) => r.keys.map((k) => f.gains.get(p.id)?.[k] ?? 0)));
+    return `<div><span>${r.label}</span><i><i style="width:${Math.min(100, (v / 0.45) * 100)}%"></i></i><b>+${v.toFixed(2)}</b></div>`;
   }).join('');
-  return `<div class="tr-grid">${cards}</div>`;
+  const tired = (['F', 'P'] as const).map((w) => {
+    const [now, then] = [average(of(w).map((p) => p.fatigue)), average(of(w).map((p) => f.fatigue.get(p.id)!))].map(Math.round);
+    return `<span>${w === 'F' ? '野手' : '投手'} ${now}% → <b style="color:${fatigueColor(then)}">${then}%</b></span>`;
+  }).join('');
+  return `<div class="tw-fore pane-scroll"><div class="tw-bars">${rows}</div>
+    <p>疲労の平均　${tired}</p>
+    ${f.risky.size ? `<p class="dg">⚠ ${f.risky.size}人の疲労が80%をこえ、けがの心配があります。</p>` : f.autoRests ? `<p>疲れた部員は、のべ${f.autoRests}回 自動で休みます。</p>` : '<p class="ok">この予定なら、無理なく続けられます。</p>'}</div>`;
 }
 
-function listView(): string {
-  const s = game();
-  const rows = s.roster
-    .map((p) => {
-      const f = Math.round(p.fatigue);
-      const cur = s.assignments[p.id] ?? 'REST';
-      const a = p.abilities;
-      return `<tr>
-        <td><b>#${s.jersey[p.id] ?? 99}</b></td>
-        <td><b>${esc(p.name.family)} ${esc(p.name.given)}</b></td>
-        <td>${p.grade}年</td>
-        <td><span class="badge navy">${POS_JA[p.position]}</span></td>
-        <td>${esc(personalityLabel(p))}</td>
-        <td><span style="color:${fatigueColor(f)};font-weight:800">${f}%</span> <span class="bar"><i style="width:${Math.min(100, f)}%;background:${fatigueColor(f)}"></i></span></td>
-        <td>長打 ${rank(a.power)} / ミート ${rank(a.contact)} / 走 ${rank(a.speed)} / 捕 ${rank(a.fielding)} / 肩 ${rank(a.arm)}</td>
-        <td>
-          <select data-act-change="tr-select-one" data-id="${p.id}">
-            ${MENU_ORDER.map((m) => `<option value="${m}" ${cur === m ? 'selected' : ''}>【${MENU_META[m].title}】${MENU_META[m].sub}</option>`).join('')}
-          </select>
-        </td>
-      </tr>`;
-    })
-    .join('');
-  return `<div class="list-view">
-    <table class="tbl">
-      <thead><tr><th>背番号</th><th>氏名</th><th>学年</th><th>守備</th><th>性格</th><th>疲労度</th><th>主要能力</th><th>個別練習メニュー</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
+function simpleHtml(): string {
+  const plan = ensureTraining(game());
+  const today = weekdayOf(game().date);
+  const day = pickedDay ?? today;
+  const own = pickedWho === 'P';
+  const [, , title, sub] = own ? pitcherDay(plan.pitchers[day]) : ['', '', THEMES[plan.week[day]].title, THEMES[plan.week[day]].sub];
+  const presets: readonly { id: string; label: string; week: readonly string[] }[] = own ? PITCHER_PRESETS : WEEK_PRESETS;
+  const now: readonly string[] = own ? plan.pitchers : plan.week;
+  const preset = presets.find((p) => p.week.every((t, i) => t === now[i]))?.id;
+  const cell = (who: 'F' | 'P', i: number, cls: string, icon: string, name: string) => {
+    const on = i === day && who === pickedWho;
+    return `<button class="tw-day ${cls} ${on ? 'on' : ''}" data-act="tw-day" data-who="${who}" data-day="${i}" aria-pressed="${on}" aria-label="${who === 'P' ? '投手' : '野手'} ${WEEKDAYS[i]}曜 ${name}"><i>${icon}</i><b>${name}</b></button>`;
+  };
+  const choices: [value: string, cls: string, icon: string, name: string][] = own
+    ? PITCHER_DAYS.map(([m, icon, name]) => [m, `mn-${m}`, icon, name])
+    : THEME_ORDER.map((t) => [t, `th-${t}`, THEMES[t].icon, THEMES[t].title]);
+  return `<div class="board tw-simple">
+    <div class="bd-panel"><div class="bd-head">チームの1週間（マスを選んで、練習を押す）</div>
+      <div class="tw-days"><span></span>${WEEKDAYS.map((w, i) => `<span class="${i === today ? 'today' : ''}">${w}</span>`).join('')}
+        <b class="${own ? '' : 'on'}">野手</b>${plan.week.map((t, i) => cell('F', i, `th-${t}`, THEMES[t].icon, THEMES[t].title)).join('')}
+        <b class="${own ? 'on' : ''}">投手</b>${plan.pitchers.map((m, i) => cell('P', i, `mn-${m}`, pitcherDay(m)[1], pitcherDay(m)[2])).join('')}</div>
+      <div class="tw-themes">${choices.map(([v, cls, icon, name]) => `<button class="${cls} ${v === now[day] ? 'on' : ''}" data-act="tw-theme" data-theme="${v}"><i>${icon}</i>${name}</button>`).join('')}</div>
+      <p class="tw-say"><b>${own ? '投手' : '野手'}の${WEEKDAYS[day]}曜 ${title}</b>　${sub}</p>
+      <div class="tw-presets"><span>${own ? '投手' : '野手'}を<br>まとめて</span>${presets.map((p) => `<button class="${p.id === preset ? 'on' : ''}" data-act="tw-preset" data-id="${p.id}">${p.label}</button>`).join('')}</div>
+    </div>
+    <div class="bd-panel"><div class="bd-head">1週間の伸びの見こみ（平均）</div>${forecastHtml()}</div>
   </div>`;
+}
+
+/** 「細かく」の表に出す部員 */
+function listed(): Player[] {
+  const order = ['P', 'C', 'IF', 'OF'];
+  return game().roster
+    .filter((p) => {
+      const g = posGroup(p.position);
+      return group === 'ALL' || (group === 'IF' ? g === 'IF' || g === 'C' : g === group);
+    })
+    .sort((a, b) => order.indexOf(posGroup(a.position)) - order.indexOf(posGroup(b.position)) || b.grade - a.grade);
+}
+
+function detailHtml(): string {
+  const s = game();
+  const plan = ensureTraining(s);
+  const today = weekdayOf(s.date);
+  const groups: [Group, string][] = [['ALL', '全員'], ['P', '投手'], ['IF', '捕・内野'], ['OF', '外野']];
+  return `<div class="board tw-detail">
+    <div class="bd-panel"><div class="bd-head">入れる練習</div>
+      <div class="tw-brushes">${MENU_ORDER.map((m) => `<button class="mn-${m} ${m === brush ? 'on' : ''}" data-act="tw-brush" data-menu="${m}" title="${MENU_META[m].title}　${MENU_META[m].growth}"><i>${MENU_ICON[m]}</i>${MENU_SHORT[m]}</button>`).join('')}</div>
+      <button class="tw-copy" data-act="tw-copy">予定を元に戻す</button>
+    </div>
+    <div class="bd-panel"><div class="bd-head">マスを押すと1日、名前で1週間、曜日で全員に入ります</div>
+      <div class="tw-grid pane-scroll"><div class="tw-row tw-top"><select aria-label="出す部員" class="tw-group">${groups.map(([k, l]) => `<option value="${k}" ${k === group ? 'selected' : ''}>${l}</option>`).join('')}</select>${WEEKDAYS.map((w, i) => `<button class="${i === today ? 'today' : ''}" data-act="tw-paint" data-day="${i}" aria-label="${w}曜を全員">${w}</button>`).join('')}</div>
+        ${listed().map((p) => {
+    const f = Math.round(p.fatigue);
+    return `<div class="tw-row"><button class="tw-name" data-act="tw-paint" data-id="${p.id}"><b>${esc(p.name.family)}</b><span>${POS_JA[p.position]}${p.grade}年 ${p.injury ? `<em class="dg">🚑${p.injury.daysRemaining}日</em>` : `<em style="color:${fatigueColor(f)}">${f}%</em>`}</span></button>
+          ${plannedWeek(plan, p, s.assignments[p.id] ?? 'REST').map((m, i) => `<button class="mn-${m}" data-act="tw-paint" data-id="${p.id}" data-day="${i}" aria-label="${esc(p.name.family)} ${WEEKDAYS[i]}曜 ${MENU_SHORT[m]}">${MENU_SHORT[m]}</button>`).join('')}</div>`;
+  }).join('')}</div>
+    </div>
+  </div>`;
+}
+
+/** 今年度に伸びた能力。大きく伸びた部員から並べる */
+function growthHtml(): string {
+  const s = game();
+  const base = s.growthBase ?? {};
+  const men = s.roster.map((p) => {
+    const ups = ABILITY_KEYS.map((k, i) => ({ k, from: base[p.id]?.[i] ?? p.abilities[k], to: p.abilities[k] })).filter((u) => u.k !== 'accel' && u.to - u.from >= 0.1).sort((a, b) => b.to - b.from - (a.to - a.from));
+    return { p, ups, verdict: VERDICTS[judgeNow(p).verdict], total: ups.reduce((n, u) => n + u.to - u.from, 0) };
+  }).sort((a, b) => b.total - a.total);
+  return `<div class="board tw-growth"><div class="bd-panel"><div class="bd-head">今年度の伸び（よく伸びた順。押すと成長曲線）</div>
+    <div class="tw-men pane-scroll">${men.map(({ p, ups, verdict }) => `<button data-act="pl-detail" data-tab="growth" data-id="${p.id}"><span class="tw-who"><b>${fullName(p)}</b><span>${POS_JA[p.position]}・${p.grade}年・${growthLabel(p)}</span></span><span class="badge ${verdict.cls}">${verdict.label}</span>
+      ${ups.slice(0, 3).map((u) => {
+    const up = abilityRank(u.from) !== abilityRank(u.to);
+    return `<span class="tw-up ${up ? 'rankup' : ''}"><span>${ABILITY_LABELS[u.k]}</span><span>${up ? `<span class="rk rk-${abilityRank(u.from)}">${abilityRank(u.from)}</span>▸` : ''}${rank(u.to)}</span><b>+${(u.to - u.from).toFixed(1)}</b></span>`;
+  }).join('') || '<span class="tw-none">練習すると、ここに伸びが出ます</span>'}</button>`).join('')}</div></div></div>`;
 }
 
 export function renderTraining(): string {
-  const body = `<div class="tr-wrap">
-    <div class="tr-bar">
-      <div class="seg" style="width:360px">
-        <button class="${viewMode === 'BOARD' ? 'on' : ''}" data-act="tr-view" data-v="BOARD">練習メニュー別ボード (ドラッグ割当)</button>
-        <button class="${viewMode === 'LIST' ? 'on' : ''}" data-act="tr-view" data-v="LIST">部員一覧リスト表示</button>
-      </div>
-      <div class="hint">🔹 操作方法: 部員チップをタップ選択➜移動先カードをタップ（またはドラッグ＆ドロップ）で変更 ｜ [全員に設定] で一括適用</div>
-      <button class="btn green" data-act="tr-rest-all">全員を全体休養に</button>
-      <button class="btn" data-act="tr-auto-all">ポジションおまかせ ▼</button>
-    </div>
-    ${viewMode === 'BOARD' ? boardView() : listView()}
+  const plan = ensureTraining(game());
+  const tabs: [string, string, boolean][] = [['SIMPLE', 'かんたん', view === 'PLAN' && plan.mode === 'SIMPLE'], ['DETAIL', '細かく', view === 'PLAN' && plan.mode === 'DETAIL'], ['GROWTH', '📈 伸び', view === 'GROWTH']];
+  const body = `<div class="fit tw">
+    <div class="tw-bar"><div class="tabset">${tabs.map(([k, l, on]) => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" data-act="tw-tab" data-v="${k}">${l}</button>`).join('')}</div>
+      <button class="tw-auto ${plan.autoRest ? 'on' : ''}" role="switch" aria-checked="${plan.autoRest}" data-act="tw-auto"><i></i>疲労${AUTO_REST_AT}%で自動の休み</button></div>
+    ${view === 'GROWTH' ? growthHtml() : plan.mode === 'DETAIL' ? detailHtml() : simpleHtml()}
   </div>`;
-  return shell('training', '練習指示（メニュー別ボード ＆ ドラッグ編成）', body);
+  return shell('training', null, body);
 }
 
 export function bindTraining(root: HTMLElement): void {
-  let draggedPlayerId: string | null = null;
-  root.querySelectorAll<HTMLElement>('[data-player-id]').forEach((chip) => {
-    chip.addEventListener('dragstart', (ev) => {
-      draggedPlayerId = chip.dataset.playerId!;
-      ev.dataTransfer?.setData('text/plain', draggedPlayerId);
-    });
-  });
-
-  root.querySelectorAll<HTMLElement>('[data-drop-menu]').forEach((card) => {
-    card.addEventListener('dragover', (ev) => {
-      ev.preventDefault();
-      card.classList.add('over');
-    });
-    card.addEventListener('dragleave', () => card.classList.remove('over'));
-    card.addEventListener('drop', (ev) => {
-      ev.preventDefault();
-      card.classList.remove('over');
-      const pid = draggedPlayerId || ev.dataTransfer?.getData('text/plain');
-      const menu = card.dataset.dropMenu as TrainingMenu;
-      if (pid && menu) {
-        setMenu(pid, menu);
-        requestRender();
-      }
-    });
-  });
-
-  root.querySelectorAll<HTMLSelectElement>('[data-act-change="tr-select-one"]').forEach((sel) => {
-    sel.addEventListener('change', () => {
-      setMenu(sel.dataset.id!, sel.value as TrainingMenu);
-      requestRender();
-    });
+  root.querySelector<HTMLSelectElement>('.tw-group')?.addEventListener('change', (ev) => {
+    group = (ev.target as HTMLSelectElement).value as Group;
+    requestRender();
   });
 }
 
+const act = (fn: (el: HTMLElement) => void) => (el: HTMLElement) => {
+  fn(el);
+  requestRender();
+};
+
 registerActions({
-  'tr-tap-chip': (el) => {
-    const pid = el.dataset.playerId;
-    if (!pid) return;
-    selectedPlayerId = selectedPlayerId === pid ? null : pid;
-    requestRender();
-  },
-  'tr-tap-card': (el) => {
-    if (!selectedPlayerId) return;
-    const menu = el.dataset.dropMenu as TrainingMenu | undefined;
-    if (!menu) return;
-    setMenu(selectedPlayerId, menu);
-    selectedPlayerId = null;
-    requestRender();
-  },
-  'tr-view': (el) => {
-    viewMode = el.dataset.v as ViewMode;
-    selectedPlayerId = null;
-    requestRender();
-  },
-  'tr-set-all': (el) => {
-    const m = el.dataset.menu as TrainingMenu;
-    setAllMenu(m);
-    selectedPlayerId = null;
-    toast(`全部員を「【${MENU_META[m].title}】」へ一括設定しました`);
-    requestRender();
-  },
-  'tr-rest-all': () => {
-    setAllMenu('REST');
-    selectedPlayerId = null;
-    toast('全部員を「休養・ケア」に設定しました');
-    requestRender();
-  },
-  'tr-auto-all': () => {
-    autoAssignAll();
-    selectedPlayerId = null;
-    toast('ポジション別のおまかせ練習メニューに振り分けました');
-    requestRender();
-  },
+  'tw-tab': act((el) => {
+    const v = el.dataset.v!;
+    view = v === 'GROWTH' ? 'GROWTH' : 'PLAN';
+    if (v === 'SIMPLE' || v === 'DETAIL') setPlanMode(v);
+  }),
+  'tw-auto': act(() => setAutoRest(!ensureTraining(game()).autoRest)),
+  'tw-day': act((el) => {
+    pickedDay = Number(el.dataset.day);
+    pickedWho = el.dataset.who === 'P' ? 'P' : 'F';
+  }),
+  'tw-theme': act((el) => {
+    const day = pickedDay ?? weekdayOf(game().date);
+    if (pickedWho === 'P') setPitcherDay(day, el.dataset.theme as TrainingMenu);
+    else setTeamDay(day, el.dataset.theme as TeamTheme, 'F');
+  }),
+  'tw-preset': act((el) => {
+    if (pickedWho === 'P') setPitcherWeek(PITCHER_PRESETS.find((p) => p.id === el.dataset.id)!.week);
+    else setTeamWeek(WEEK_PRESETS.find((p) => p.id === el.dataset.id)!.week, 'F');
+  }),
+  'tw-brush': act((el) => {
+    brush = el.dataset.menu as TrainingMenu;
+  }),
+  'tw-copy': act(() => {
+    copyTeamWeek();
+    toast('全員の予定を、かんたんの予定に戻しました');
+  }),
+  'tw-paint': act((el) => {
+    const { id, day } = el.dataset;
+    setPlayerDays(id ? [id] : listed().map((p) => p.id), day ? [Number(day)] : [0, 1, 2, 3, 4, 5, 6], brush);
+  }),
 });

@@ -1,11 +1,15 @@
-import { applyDailyGrowth, type GrowthContext } from './growth';
+import { facilityCare, facilityGrowth } from './facilities';
+import { applyDailyGrowth } from './growth';
 import { injuryTriggersSafetyStop, processFatigueDay } from './fatigue';
 import type { Rng } from './rng';
 import type { AbilityKey, Injury, Player, TrainingMenu } from './types';
 
 export interface TrainingDayOptions {
   isSunday: boolean;
-  facility?: GrowthContext['facility'];
+  /** 持っている道具・設備のID */
+  facilities?: readonly string[];
+  /** 月（季節で効く設備用） */
+  month?: number;
   groundBonus?: number;
   /** 負けず嫌いのモチベーション状態にある選手ID */
   motivatedPlayerIds?: ReadonlySet<string>;
@@ -42,10 +46,12 @@ export function processTrainingDay(
     leadersByMenu.get(menu)!.add(p.id);
   }
 
+  const owned = opts.facilities ?? [];
+  const care = facilityCare(owned);
   for (const player of roster) {
     const menu = assignments.get(player.id) ?? 'REST';
     const wasInjured = player.injury !== null;
-    const result = processFatigueDay(player, menu, opts.isSunday, rng.fork(`fatigue/${player.id}`));
+    const result = processFatigueDay(player, menu, opts.isSunday, rng.fork(`fatigue/${player.id}`), care);
 
     if (result.injury) {
       report.injuries.push({ playerId: player.id, injury: result.injury });
@@ -58,7 +64,7 @@ export function processTrainingDay(
     const leaderAura = !!leaders && (leaders.size > 1 || !leaders.has(player.id));
     const gains = applyDailyGrowth(player, {
       menu,
-      facility: opts.facility,
+      facility: facilityGrowth(owned, menu, opts.month ?? 0),
       groundBonus: opts.groundBonus,
       motivated: opts.motivatedPlayerIds?.has(player.id) ?? false,
       leaderAura,

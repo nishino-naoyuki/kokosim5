@@ -1,0 +1,75 @@
+/* 選手のフォームの表示画面と変更の画面（formScreen.ts・dev/formEditor.ts）。横720×縦360 に収める */
+.form-screen { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); background: #e8eef7; color: #16233f; user-select: none; -webkit-user-select: none; }
+.form-screen [hidden] { display: none !important; }
+.form-screen button, .form-screen select, .form-screen input[type=number] { min-width: 44px; min-height: 44px; padding: 0 10px; border: 1px solid #b4c1d8; border-radius: 8px; background: #fff; color: #16233f; font: 700 var(--fs-ui)/1.2 var(--font); white-space: nowrap; }
+.form-screen button.main { background: linear-gradient(180deg, #f6b73c, #d98a06); border-color: #b9770a; color: #2b1a00; }
+.form-screen button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.form-screen button:disabled { background: #e8ecf3; border-color: #cbd5e1; color: #64748b; cursor: default; }
+.form-screen :is(button, select, input):focus-visible { outline: 3px solid #f2b705; outline-offset: 1px; }
+.form-screen input[type=range] { min-width: 0; height: 44px; margin: 0; accent-color: var(--navy); }
+.form-screen header { flex: 0 0 50px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--navy-dark); color: #fff; }
+.form-screen h1 { flex: 1; min-width: 0; margin: 0 4px; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-screen label { display: flex; align-items: center; gap: 6px; font-size: var(--fs-ui); font-weight: 700; white-space: nowrap; }
+.form-screen select { min-width: 0; padding: 0 6px; }
+.form-screen main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 6px; padding: 6px; }
+.form-screen #view { position: relative; min-height: 0; border-radius: 9px; overflow: hidden; background: #9fc58a; touch-action: none; }
+.form-screen #view > canvas { display: block; width: 100%; height: 100%; }
+.form-screen .bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.form-screen .bar > button { flex: 1 1 auto; }
+
+/* 選手の詳細に置く「フォーム」ボタン。4つのタブと1行に並べる */
+.pd > .tabbed > .tabbar { gap: 5px; } .pd > .tabbed > .tabbar .tabset { gap: 3px; } .pd > .tabbed > .tabbar .tabset button { padding: 2px 3px; }
+.btn.pd-form { flex-shrink: 0; padding: 0 8px; }
+
+/* 表示画面 */
+.form-screen .fs-main { grid-template-columns: minmax(0, 1fr) 304px; }
+.fs-info { min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 5px 10px 0; border-radius: 9px; background: #fff; overflow-y: auto; }
+.fs-info .tabset { flex: 0 0 44px; }
+.fs-who { display: flex; align-items: center; gap: 10px; }
+.fs-who b, .fs-who span { display: block; } .fs-who b { font-size: 18px; color: var(--navy); } .fs-who span { font-size: var(--fs-body); font-weight: 700; color: #334155; }
+.fs-form { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; }
+.fs-form small { color: #475569; } .fs-form b { grid-row: 2; grid-column: 1 / 3; font-size: 18px; line-height: 1.25; } .fs-form b.special { color: #b45309; }
+.fs-form p { grid-column: 1 / 3; margin: 3px 0 0; font-size: var(--fs-body); line-height: 1.4; }
+.fs-mark { padding: 1px 9px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: var(--fs-dense); font-weight: 800; } .fs-mark.on { background: #ffe3b0; color: #7c3f00; }
+.fs-row { display: flex; gap: 8px; } .fs-row label { flex: 1 1 0; min-width: 0; } .fs-row label:first-child { flex-grow: 1.35; } .fs-row select { flex: 1; width: 0; }
+.fs-both select { flex: 1; }
+.fs-btns { position: sticky; bottom: 0; display: flex; gap: 8px; padding-bottom: 6px; background: #fff; } .fs-btns button { flex: 1; } .fs-btns .main { flex: 1.6; font-size: 18px; }
+
+/* 変更の画面 */
+.form-screen header label { flex: 0 1 auto; min-width: 0; } .form-screen header #form { max-width: 178px; }
+.form-screen header #save { min-width: 66px; }
+.fe-left { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 5px; }
+.fe-left #view { flex: 1; }
+.form-screen .joint { position: absolute; left: 0; top: 0; min-width: 0; margin: -22px 0 0 -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; touch-action: none; }
+.form-screen .joint::before { content: ''; position: absolute; inset: 16px; border: 2px solid #fff; border-radius: 50%; background: #1e4fb0d9; box-shadow: 0 1px 4px #0008; }
+.form-screen .joint.edited::before { background: #d9480fe6; }
+.form-screen .joint.on { z-index: 2; background: none; } .form-screen .joint.on::before { inset: 14px; background: #f2b705; border-color: #16233f; }
+.fe-tips { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.form-screen #tip { padding: 3px 9px; border-radius: 6px; background: #14264dd9; color: #fff; font-size: var(--fs-dense); line-height: 1.35; }
+.form-screen #warn { padding: 0 8px; border-radius: 6px; background: #fff; color: #b42318; font-size: var(--fs-dense); font-weight: 700; } .form-screen #warn:empty { display: none; }
+.form-screen #warn button { pointer-events: auto; }
+.fe-play { flex: 0 0 48px; display: flex; align-items: flex-end; gap: 8px; padding: 0 4px; border-top: 1px solid #dbe3ef; } .fe-play > * { align-self: center; }
+.fe-play #scrub { flex: 1; } .fe-play #time { font-size: var(--fs-dense); font-weight: 800; font-variant-numeric: tabular-nums; }
+.form-screen #play { min-width: 92px; }
+.form-screen #strip { flex: 0 0 74px; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.form-screen #strip button { flex: 0 0 80px; display: flex; flex-direction: column; align-items: center; min-height: 0; padding: 2px 0; overflow: hidden; font-size: var(--fs-note); }
+.form-screen #strip canvas { height: 50px; aspect-ratio: 104 / 110; border-radius: 5px; background: #9fc58a; }
+.form-screen #strip .edited span::after { content: ' ●'; color: #d9480f; } .form-screen #strip .on.edited span::after { color: #ffd2a8; }
+.fe-side { min-height: 0; display: flex; flex-direction: column; padding: 5px; border-radius: 9px; background: #fff; }
+.fe-side .tabset { flex: 0 0 44px; } .fe-side .tabset button { flex: 1 1 0; }
+.fe-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 6px 4px 2px; overflow-y: auto; }
+.fe-pane > * { flex-shrink: 0; }
+.fe-pane h2 { margin: 0; font-size: var(--fs-body); color: var(--navy); }
+.fe-pane #pick select { width: 100%; }
+.fe-pane .val { display: grid; grid-template-columns: 116px minmax(0, 1fr) 58px 20px; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 700; }
+.fe-pane .val input[type=number] { width: 58px; padding: 0 2px; text-align: right; user-select: text; -webkit-user-select: text; }
+.fe-pane .note { margin: 0; font-size: var(--fs-dense); color: #475569; }
+.fe-pane #views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .fe-pane #views .note { grid-column: 1 / 3; }
+.fe-pane .bar > button { flex: 1 1 140px; padding: 0 5px; }
+.fe-pane label select { flex: 1; }
+.fe-pane .dots { min-height: 44px; } .fe-pane .dots input { width: 24px; height: 24px; }
+
+/* 確認 */
+.fs-ask { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: rgba(8, 15, 35, .55); }
+.fs-ask > div { max-width: 560px; padding: 18px; border-radius: 14px; background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
+.fs-ask p { margin: 0 0 14px; font-size: var(--fs-lead); font-weight: 800; }
