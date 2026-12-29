@@ -7,6 +7,9 @@ export function createAbilities(value = 0): Abilities {
   return a;
 }
 
+/** 球の速さのもとになる能力（0〜100）。肩の強さとフォームから決まる */
+export const velocityAbility = (arm: number, form: number): number => 0.55 * arm + 0.45 * form;
+
 /**
  * 最高球速（km/h）。
  * 肩の強さ（55%）× 投球フォーム（45%）の二次曲線モデル:
@@ -16,21 +19,29 @@ export function createAbilities(value = 0): Abilities {
  * 特性『怪童』は +5km/h。
  */
 export function pitchVelocity(arm: number, form: number, traits: readonly string[] = []): number {
-  const x = clamp((0.55 * arm + 0.45 * form) / 100, 0, 1.2);
+  const x = clamp(velocityAbility(arm, form) / 100, 0, 1.2);
   const base = 100 + 35 * x + 30 * (x * x);
   const bonus = traits.includes('怪童') ? 5 : 0;
   return clamp(base + bonus, 90, 175);
 }
 
-/** 能力値のランクアルファベット（E〜S） */
-export function abilityRank(value: number): 'S' | 'A' | 'B' | 'C' | 'D' | 'E' {
-  if (value >= 85) return 'S';
-  if (value >= 70) return 'A';
-  if (value >= 55) return 'B';
-  if (value >= 40) return 'C';
-  if (value >= 25) return 'D';
-  return 'E';
-}
+type RankFloor<R extends string> = readonly (readonly [R, number])[];
+/** 画面には四捨五入した数字を出すので、評価もその数字で決める */
+const rankIn = <R extends string>(floors: RankFloor<R>, value: number): R => (floors.find(([, min]) => Math.round(value) >= min) ?? floors[floors.length - 1])[0];
+
+/** 能力1つごとの評価。S は世界レベル */
+export type AbilityRank = 'S' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+const ABILITY_FLOOR: RankFloor<AbilityRank> = [['S', 90], ['A', 80], ['B', 65], ['C', 50], ['D', 40], ['E', 30], ['F', 20], ['G', 0]];
+export const abilityRank = (value: number): AbilityRank => rankIn(ABILITY_FLOOR, value);
+
+/**
+ * 選手の総合力の評価。SSS＝世界トップ、SS＝世界レベル、S＝日本トップレベル、A＝全国レベル、B＝強豪レベル、
+ * C・D＝通常レベル、E＝ちょっと劣る、F＝劣る、G＝素人レベル。
+ * 総合力は全国の部員の平均が約44なので、C と D がその両側に来るように、C から下は5ずつ低く区切る
+ */
+export type OverallRank = 'SSS' | 'SS' | AbilityRank;
+const OVERALL_FLOOR: RankFloor<OverallRank> = [['SSS', 95], ['SS', 90], ['S', 80], ['A', 70], ['B', 60], ['C', 45], ['D', 35], ['E', 25], ['F', 15], ['G', 0]];
+export const overallRank = (value: number): OverallRank => rankIn(OVERALL_FLOOR, value);
 
 export interface RunnerSprintProfile {
   /** 最高巡航速度 (m/s) */

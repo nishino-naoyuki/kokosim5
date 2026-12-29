@@ -1,4 +1,4 @@
-import { mlbPark } from './mlb';
+import { isParkKind, parkOf } from './mlb';
 import { RARE_LOOKS } from './stadiumRare';
 import type { StadiumSpec } from './stadium';
 import {
@@ -457,7 +457,7 @@ const PRACTICE_B = withBoard('練習B', withBackstop('練習B', look({ seats: [C
 export function getStadiumLook(spec: StadiumSpec): StadiumLook | null {
   if (spec.isSchoolGround) return null;
   if (spec.kind === 'RARE') return RARE_LOOKS[spec.name] ?? BASE;
-  if (spec.kind === 'MLB') return mlbPark(spec.name)?.look ?? BASE;
+  if (isParkKind(spec)) return parkOf(spec)?.look ?? BASE;
   const own = STADIUM_LOOKS[spec.name];
   if (own) return own;
   if (spec.kind === 'PRACTICE') return spec.foulLine < 88 ? PRACTICE_B : PRACTICE_A;

@@ -95,7 +95,7 @@ registerActions({
     draft = suggestBench(game());
     picked = null;
     requestRender();
-    toast('おすすめの20人と背番号にしました');
+    toast(`おすすめの${Math.min(BENCH_SIZE, game().roster.length)}人と背番号にしました`);
   },
   'bench-ask': () => {
     const s = game();
@@ -123,7 +123,7 @@ registerActions({
     picked = null;
     const done = () => {
       go('order');
-      toast('20人が決まりました。オーダーを組みましょう');
+      toast('ベンチ入りが決まりました。オーダーを組みましょう');
     };
     if (summer) playNumbers(done);
     else done();

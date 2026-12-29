@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { paintBoardFace } from './stadiumBoardFace';
 import { addJinguParts, buildJinguBoard } from './stadiumJingu';
 import { CAMERA_BAY_END, addKoshienParts, buildKoshienBoard, buildKoshienFacade, type GateMark } from './stadiumKoshien';
-import { mlbPark } from './mlb';
+import { isParkKind, parkOf } from './mlb';
 import { buildPark } from './mlb/parts';
 import { addRareParts } from './stadiumRareParts';
 import { computeStadiumBoundaryMetrics, fenceDistance, fenceHeightAt, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
@@ -810,6 +810,7 @@ function addPlan(zones: { m: Mesher; fans: Fan[] }[], extra: Mesher, spec: Stadi
   const reach = (st: { from: number; to: number }) => [lenAtDeg(loop, st.from), lenAtDeg(loop, st.to)];
   const inside = (st: { from: number; to: number }, deg: number) => [-360, 0, 360].some((k) => deg + k >= st.from && deg + k <= st.to);
   for (const st of plan.stands) {
+    if (st.bare) continue;
     const [l0, l1] = reach(st);
     const { m, fans } = zoneOf((st.from + st.to) / 2);
     const at = (t: number, d: number) => behind(spot(t), d);
@@ -834,7 +835,7 @@ function addPlan(zones: { m: Mesher; fans: Fan[] }[], extra: Mesher, spec: Stadi
       continue;
     }
     addStand(m, bowl, {
-      ...base, outside: hidden && !st.skirt ? [] : base.outside, open: st.open, skirt: st.skirt, pillar: st.pillar, aisle: 0xa19e97, packed: spec.kind === 'MLB', tread: spec.kind === 'MLB' ? shadeOf(st.colors[0]) : undefined, facade: st.facade && { kind: st.facade, color: st.wall }, u0: 0, u1: 1, depth, fine: true, bench: st.bench, endWall: st.endWall,
+      ...base, outside: hidden && !st.skirt ? [] : base.outside, open: st.open, skirt: st.skirt, pillar: st.pillar, aisle: 0xa19e97, packed: isParkKind(spec), tread: isParkKind(spec) ? shadeOf(st.colors[0]) : undefined, facade: st.facade && { kind: st.facade, color: st.wall }, u0: 0, u1: 1, depth, fine: true, bench: st.bench, endWall: st.endWall,
       wall: st.open ? st.fascia ?? base.wall : base.wall,
       front: (t) => {
         if (!low) return 0;
@@ -1435,8 +1436,8 @@ function buildBoard(parent: THREE.Group, spec: StadiumSpec, look: StadiumLook): 
 
 /** フェンスの距離表示（球場データの実寸） */
 export function addDistanceMarks(g: THREE.Group, spec: StadiumSpec) {
-  // 大リーグの球場は、塀に書いてあるとおりのフィート
-  const marks: [number, string][] = (spec.kind === 'MLB' && mlbPark(spec.name)?.marks) || ([
+  // 大リーグの球場は、塀に書いてあるとおりのフィート。福岡は m
+  const marks: [number, string][] = parkOf(spec)?.marks ?? ([
     [-42.5, spec.leftFoulLine ?? spec.foulLine],
     [0, spec.center],
     [42.5, spec.rightFoulLine ?? spec.foulLine],
@@ -1444,7 +1445,7 @@ export function addDistanceMarks(g: THREE.Group, spec: StadiumSpec) {
   for (const [deg, text] of marks) {
     const phi = (deg * Math.PI) / 180;
     const top = Math.min(spec.fenceSolid ?? Infinity, fenceHeightAt(spec, phi));
-    const mlb = spec.kind === 'MLB';
+    const mlb = isParkKind(spec);
     const h = mlb ? Math.min(1.9, top * 0.66) : Math.min(1.5, top * 0.55);
     const eps = mlb ? (h * 0.95) / fenceDistance(spec, phi) : 0.004;
     const at = (a: number) => {
@@ -1827,7 +1828,7 @@ export function buildStadiumSurroundings(spec: StadiumSpec, look: StadiumLook): 
   if (look.outRoof) addOutRoof(m, out, look, look.outRoof.color, dark);
   }
   if (!koshien) addLights(g, m, spec, bm, look);
-  const park = spec.kind === 'MLB' ? mlbPark(spec.name) : undefined;
+  const park = parkOf(spec);
   const paint = park ? buildPark(g, park, BOARD_SCALE, SCOREBOARD_FACE) : buildBoard(g, spec, look);
   g.add(koshien ? buildKoshienFacade(outside, rnd) : buildFacade(outside, look.facade ?? 'PANEL', wall, rnd));
   g.add(m.build());

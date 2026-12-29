@@ -2,6 +2,7 @@ import { GROWTH_TYPE_TABLE } from './constants';
 import { applyDailyGrowth } from './growth';
 import { overall } from './lineup';
 import { ABILITY_KEYS, type AbilityKey, type Grade, type Player } from './types';
+import type { Practice } from './drills';
 import { defaultPlan, themeMenu } from './weekPlan';
 
 /** 成長曲線。横は、入学した年の4月からの月数（0〜29。3年生の8月で引退） */
@@ -40,21 +41,20 @@ export function metricValue(p: Player, v: readonly number[], m: CurveMetric): nu
 
 /**
  * 同じ成長タイプの、ふつうの選手が標準の予定（バランス）で練習したときの線。
- * 性格・調子・道具の影響は入れず、from から引退までを学年ごとの傾きで結ぶ。
+ * 性格・調子・道具の影響は入れない。限界と成長の速さは、その選手のもの。from から引退までを、1か月ずつ進める。
  */
 export function standardCurve(p: Player, from: GrowthPoint, m: CurveMetric): { x: number; y: number }[] {
-  const week = defaultPlan().week.map((t) => themeMenu(t, p, 'REST'));
-  const start = metricValue(p, from.v, m);
-  const perMonth = (grade: Grade): number => {
-    const man: Player = { ...p, grade, personality: 'MYPACE', condition: 0, abilities: abilitiesOf(from.v) };
-    for (const menu of week) if (menu !== 'REST') applyDailyGrowth(man, { menu });
-    return ((metricValue(p, valuesOf(man), m) - start) / 7) * DAYS_PER_MONTH;
-  };
-  const out = [{ x: from.x, y: start }];
-  for (const grade of [1, 2, 3] as const) {
-    const end = Math.min(RETIRE_X, grade * 12);
-    const last = out[out.length - 1];
-    if (end > last.x) out.push({ x: end, y: Math.min(100, last.y + perMonth(grade) * (end - last.x)) });
+  const week = defaultPlan().week.map((t) => themeMenu(t, p, 'REST') as Practice);
+  const man: Player = { ...p, personality: 'MYPACE', condition: 0, abilities: abilitiesOf(from.v) };
+  const out = [{ x: from.x, y: metricValue(p, from.v, m) }];
+  for (let x = from.x; x < RETIRE_X; ) {
+    const next = Math.min(RETIRE_X, Math.floor(x + 1 + 1e-6));
+    man.grade = Math.min(3, Math.floor(x / 12 + 1e-6) + 1) as Grade;
+    // 1週間の予定を、その月の日数の分だけまとめて行う
+    const weeks = ((next - x) * DAYS_PER_MONTH) / 7;
+    for (const menu of week) if (menu !== 'REST') applyDailyGrowth(man, { menu, extraBoost: weeks });
+    out.push({ x: next, y: metricValue(p, ABILITY_KEYS.map((k) => man.abilities[k]), m) });
+    x = next;
   }
   return out;
 }

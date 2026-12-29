@@ -1,6 +1,7 @@
+import { SCHOOL_AREAS } from '../data/schoolAreas';
 import { SCHOOL_DATA } from '../data/schoolData';
 import { gameName } from './schoolNames';
-import { powerRank, powerTotal, ratingFromTotal, stabilityFromSteadiness, type SchoolPowers } from './schoolPower';
+import { powerRank, powerTotal, ratingFromTotal, stabilityFromSteadiness, type PowerRank, type SchoolPowers } from './schoolPower';
 import type { SchoolMaster, UniformDesign } from './types';
 import { kinStyle } from './uniformLines';
 
@@ -159,6 +160,8 @@ export const DEFAULT_NEW_UNIFORM: UniformDesign = uniformFromCode('Ainnnnn2nw');
 // ---------------------------------------------------------------------------
 
 export interface SchoolEntry extends SchoolMaster {
+  /** 県の中の地区（見せるだけで、大会の組み合わせには使わない）。分からない学校は '' */
+  area?: string;
   /** 備考（この10年の主な戦績など） */
   note: string;
   /** 4つの戦力（1〜20）と合計（4〜80） */
@@ -168,6 +171,8 @@ export interface SchoolEntry extends SchoolMaster {
   steadiness: number;
   /** RECORD = 2017〜2026年の戦績から計算 / ESTIMATE = 上位の戦績が見つからず推定 / CUSTOM = 自分で作った高校 */
   basis: 'RECORD' | 'ESTIMATE' | 'CUSTOM';
+  /** 自分で作った高校の難易度。前の版のセーブにはない */
+  difficulty?: Difficulty;
   /** ユニフォームの配色を資料で確かめた学校 */
   uniformKnown: boolean;
 }
@@ -188,6 +193,25 @@ let cache: SchoolEntry[] | null = null;
 const byId = new Map<string, SchoolEntry>();
 const byPref = new Map<string, SchoolEntry[]>();
 
+/** 県ごとの、実名（* 付きは先頭の字）→ 地区 */
+const areaTables = new Map<string, Map<string, string>>();
+function areaOf(prefecture: string, real: string): string {
+  let table = areaTables.get(prefecture);
+  if (!table) {
+    table = new Map(Object.entries(SCHOOL_AREAS[prefecture] ?? {}).flatMap(([area, names]) => names.split(' ').map((n) => [n, area] as const)));
+    areaTables.set(prefecture, table);
+  }
+  const exact = table.get(real);
+  if (exact) return exact;
+  for (let n = real.length; n > 0; n--) {
+    const area = table.get(`${real.slice(0, n)}*`);
+    if (area) return area;
+  }
+  return '';
+}
+/** 県の地区の一覧（絞り込み用） */
+export const areasOf = (prefecture: string): string[] => [...new Set([...Object.keys(SCHOOL_AREAS[prefecture] ?? {}), ...schoolsOf(prefecture).map((s) => s.area ?? '')])].filter((a) => a && schoolsOf(prefecture).some((s) => s.area === a));
+
 /** データの1行：実名|公私|地区番号|打,守,投,走|安定度|R or E|ユニフォーム|K or -|備考 */
 function parseLine(line: string, pref: PrefectureInfo, prefNo: number): SchoolEntry {
   const [name, pub, dist, pw, steady, basis, uni, known, note = ''] = line.split('|');
@@ -196,9 +220,10 @@ function parseLine(line: string, pref: PrefectureInfo, prefNo: number): SchoolEn
   const total = powerTotal(powers);
   const steadiness = Number(steady);
   const uniform = uniformFromCode(uni);
+  const district = pref.districts[Number(dist)] ?? pref.districts[0];
   return {
     id: `s${String(prefNo + 1).padStart(2, '0')}_${name}`, // 戦力を見直して並びが変わっても、同じ学校は同じid
-    name: gameName(name), prefecture: pref.name, district: pref.districts[Number(dist)] ?? pref.districts[0], isPublic: pub === '1',
+    name: gameName(name), prefecture: pref.name, district, area: areaOf(pref.name, name) || (pref.districts.length > 1 ? district : ''), isPublic: pub === '1',
     baseRating: ratingFromTotal(total), stability: stabilityFromSteadiness(steadiness),
     reputation: Math.max(8, Math.min(98, Math.round(ratingFromTotal(total) + (steadiness - 3) * 3))),
     uniform: known === 'K' ? uniform : { ...uniform, style: kinStyle(uniform.style, name) }, note, powers, total, steadiness, basis: basis === 'R' ? 'RECORD' : 'ESTIMATE', uniformKnown: known === 'K',
@@ -249,15 +274,33 @@ export function findByRealName(real: string, prefecture?: string): SchoolEntry |
   return (prefecture ? schoolsOf(prefecture) : allSchools()).find((s) => (originals.get(s.id) ?? s).name === n);
 }
 
-/** 新規高校（オリジナル校）を参入させる：普通よりやや弱い D ランクから */
+/** 新規高校の難易度 */
+export type Difficulty = 'HARD' | 'NORMAL' | 'EASY';
+
+export interface DifficultyStart {
+  label: string;
+  funds: number;
+  /** 1年生だけの10人で始める */
+  freshmenOnly: boolean;
+  rank: PowerRank;
+  /** 始めるときの戦力の、初めの割り振り。合計が、自分で割り振れるポイントになる（合計で rank が決まる） */
+  powers: SchoolPowers;
+}
+
+export const DIFFICULTIES: Record<Difficulty, DifficultyStart> = {
+  HARD: { label: '難しい', funds: 500_000, freshmenOnly: true, rank: 'E', powers: { batting: 5, defense: 5, pitching: 5, running: 5 } },
+  NORMAL: { label: '普通', funds: 1_000_000, freshmenOnly: false, rank: 'D', powers: { batting: 8, defense: 8, pitching: 7, running: 7 } },
+  EASY: { label: '簡単', funds: 1_000_000, freshmenOnly: false, rank: 'C', powers: { batting: 10, defense: 10, pitching: 10, running: 10 } },
+};
+
+/** 新規高校（オリジナル校）を参入させる。powers は、始めるときの部員の戦力（割り振ったもの） */
 export function createCustomSchool(
-  name: string, prefecture: string, isPublic: boolean, uniform: UniformDesign, motto: string,
+  name: string, prefecture: string, isPublic: boolean, uniform: UniformDesign, motto: string, difficulty: Difficulty = 'NORMAL', powers: SchoolPowers = DIFFICULTIES[difficulty].powers,
 ): SchoolEntry {
-  const powers = { batting: 7, defense: 7, pitching: 6, running: 7 };
   const total = powerTotal(powers);
   return {
     id: 'custom', name, prefecture, district: prefectureInfo(prefecture).districts[0], isPublic,
     baseRating: ratingFromTotal(total), stability: 38, reputation: 25, uniform: { ...uniform },
-    note: motto || '新規参入・挑戦校', powers, total, steadiness: 1, basis: 'CUSTOM', uniformKnown: false,
+    note: motto || '新規参入・挑戦校', powers: { ...powers }, total, steadiness: 1, basis: 'CUSTOM', difficulty, uniformKnown: false,
   };
 }

@@ -5,8 +5,9 @@ import { findSchool, originalOf, PREFECTURES, REGION_BLOCKS, schoolsOf, type Sch
 import type { UniformDesign } from '../../core/types';
 import { renameInHistory } from '../../game/history';
 import { game, hasGame, touch } from '../../game/state';
-import { go, registerActions, requestRender, schoolFull, schoolName, toast, type ScreenId } from '../core';
+import { closeModal, go, registerActions, requestRender, schoolFull, schoolName, toast, type ScreenId } from '../core';
 import { esc } from '../format';
+import { openSchoolPopup } from '../schoolPopup';
 import { uniformEditor } from '../uniformEditor';
 import { uniformFlat, uniformMini } from '../uniformSvg';
 
@@ -19,6 +20,8 @@ let nameDraft: string | null = null;
 /** 直している途中のユニフォーム。null なら一覧 */
 let draft: UniformDesign | null = null;
 let from: ScreenId = 'title';
+/** 高校の詳細から来たとき、戻って開き直す学校 */
+let backTo: string | null = null;
 
 /** 自分で作った高校は、学校データにはなく、セーブデータの中にだけある */
 const own = (): SchoolEntry | null => (hasGame() ? game().school : null);
@@ -129,13 +132,29 @@ function saveName(): void {
 }
 
 registerActions({
-  'open-schools': () => {
+  'open-schools': (el) => {
     from = (location.hash.slice(2) as ScreenId) || 'title';
-    picked = from === 'main' ? own()?.id ?? null : null;
+    const id = el.dataset.id;
+    // 就任の前は、高校の詳細を開けない
+    backTo = id && from !== 'setup' ? id : null;
+    picked = id ?? (from === 'main' ? own()?.id ?? null : null);
+    const s = id ? entryOf(id) : null;
+    if (s) {
+      pref = s.prefecture;
+      query = '';
+      onlyEdited = false;
+    }
+    closeModal();
     nameDraft = draft = null;
     go('schools');
   },
-  'se-close': () => go(from === 'schools' ? 'title' : from),
+  'se-close': () => {
+    go(from === 'schools' ? 'title' : from);
+    const id = backTo;
+    backTo = null;
+    // 元の画面を描いたあとで開く
+    if (id) setTimeout(() => openSchoolPopup(id), 60);
+  },
   'se-pick': (el) => pick(el.dataset.id!),
   'se-only': () => { onlyEdited = !onlyEdited; pick(null); },
   'se-save-name': saveName,

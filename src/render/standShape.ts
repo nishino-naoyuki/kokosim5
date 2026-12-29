@@ -46,8 +46,8 @@ const rings = new WeakMap<StadiumLook, Ring>();
 /** 壁の上の点。u＝その区画の左の端から右の端（側壁は、本塁側からポール側） */
 export function wallPoint(spec: StadiumSpec, bm: StadiumBoundaryMetrics, zone: SeatZone, u: number): { x: number; z: number } {
   if (zone === 'BACK') {
-    const p = bm.foulWallOffset;
-    const s = Math.sqrt(Math.max(0, bm.backstopRadius ** 2 - p * p));
+    const s = bm.sideWallStartS;
+    const p = foulWallAt(bm, 1, s);
     const a = (u * 2 - 1) * Math.atan2(s + p, -s + p);
     return { x: bm.backstopRadius * Math.sin(a), z: bm.backstopRadius * Math.cos(a) };
   }
@@ -232,7 +232,7 @@ export function reachesPole(bm: StadiumBoundaryMetrics, look: StadiumLook, sign:
 export function sideSpan(bm: StadiumBoundaryMetrics, sign: -1 | 1, d: number): [number, number] {
   const p = bm.foulWallOffset + d;
   const q = bm.foulPoleGap + d;
-  const start = Math.sqrt(Math.max(0, (bm.backstopRadius + d) ** 2 - p * p));
+  const start = bm.foulLine ? bm.sideWallStartS : Math.sqrt(Math.max(0, (bm.backstopRadius + d) ** 2 - p * p));
   const line = sign < 0 ? bm.leftLineLen : bm.rightLineLen;
   return [start, Math.sqrt(Math.max((start + 4) ** 2, (line + d) ** 2 - q * q))];
 }

@@ -1,4 +1,5 @@
 import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, BASE_DISTANCE, MOUND_DISTANCE, type StadiumSpec } from './stadium';
+import { isParkKind } from './mlb';
 import { getStadiumLook } from './stadiumLook';
 import { backStandY, outStandY, sideStandY, standFloorAt } from './standShape';
 import { dugoutOf, GATE_HALF_M, lineToField, type Side } from './openingPlan';
@@ -119,7 +120,7 @@ export function spectatorEyePosition(spec: StadiumSpec, seat: SpectatorSeat): Ve
   const measured = getStadiumLook(spec);
   if (measured?.outline || measured?.plan) {
     // 塀の上に数列しかない席（フェンウェイの左翼、オラクルの右翼）では、壁の裏へ出ないよう、席のある所まで前へ詰める
-    if (spec.kind === 'MLB' && (seat === 'RIGHT' || seat === 'LEFT')) {
+    if (isParkKind(spec) && (seat === 'RIGHT' || seat === 'LEFT')) {
       const r = Math.hypot(eye.x, eye.z);
       const on = (d: number) => standFloorAt(spec, 'OUT', eye.x * (1 + d / r), eye.z * (1 + d / r))! > 0;
       const step = [0, 1, 2, 3, 4, 5].find((k) => on(-k) && (k === 0 || on(-k - 0.6)));

@@ -26,7 +26,7 @@ npx vite --port 5173
 | ゲーム本体 | <http://localhost:5173/> | ふだんの遊び方と同じ |
 | 選手の顔ジェネレータ | <http://localhost:5173/face-generator.html> | 部品を選んで選手の顔を作る。全種類の一覧、位置と大きさの調整、画像の保存 |
 | マネージャーの顔ジェネレータ | <http://localhost:5173/manager-generator.html> | 部品・服装・表情を選んでマネージャーを作る。全表情の一覧、位置と大きさの調整、画像の保存 |
-| 球場を見る | <http://localhost:5173/stadium-view.html> | 試合を始めずに、全球場を見て回る。大リーグ30球団の本拠地もここだけで見られる（絞り込みの「MLB ア・リーグ」「MLB ナ・リーグ」） |
+| 球場を見る | <http://localhost:5173/stadium-view.html> | 試合を始めずに、全球場を見て回る。大リーグ30球団の本拠地もここだけで見られる（絞り込みの「MLB ア・リーグ」「MLB ナ・リーグ」）。将来用のみずほPayPayドーム福岡は、絞り込みの「国内プロ（将来用）」 |
 | TV中継を見る | <http://localhost:5173/tv-view.html> | バックホーム・長打・本塁打などの打球画面と、緊迫の場面の寄り、試合終了の場面（ハイタッチ・マウンドに集まる）を再生する |
 | フォームの確認 | <http://localhost:5173/form-check.html> | 投球・打撃・走塁の動きを見比べる |
 | 投球フォームの編集 | <http://localhost:5173/pitch-form-editor.html> | 投げ方ごとに、コマの姿勢を直す |
@@ -44,7 +44,7 @@ npx vite --port 5173
 |---|---|---|
 | 選手の顔 | `#seed=顔の番号&headwear=かぶり物` | <http://localhost:5173/face-generator.html#seed=a1&headwear=NONE> |
 | マネージャーの顔 | `#seed=顔の番号&outfit=服装&mood=表情` | <http://localhost:5173/manager-generator.html#seed=a1&outfit=WINTER&mood=JOY> |
-| 球場を見る | `?name=球場名の一部&view=見る場所&crowd=観客の入り`（0〜1。省くと球場のふだんの入り） | <http://localhost:5173/stadium-view.html?name=甲子園&view=BACKNET>、<http://localhost:5173/stadium-view.html?name=リグレー&view=AIR> |
+| 球場を見る | `?name=球場名の一部&view=見る場所&crowd=観客の入り`（0〜1。省くと球場のふだんの入り） | <http://localhost:5173/stadium-view.html?name=甲子園&view=BACKNET>、<http://localhost:5173/stadium-view.html?name=リグレー&view=AIR>、<http://localhost:5173/stadium-view.html?name=福岡PayPayドーム&view=AIR> |
 | フォームの確認 | `#pitching`・`#batting`・`#running` | <http://localhost:5173/form-check.html#batting> |
 | フォームの編集 | `#型の名前` | <http://localhost:5173/runner-form-editor.html#SLIDE> |
 
@@ -58,6 +58,8 @@ npx vite --port 5173
 | `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り |
 | `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
 | `?debug=trigger-demo&pitch=FOUR_SEAM&hit=false&umpire=STRIKE_BOW` | 球審の動き（`STRIKE`・`STRIKE_MANJI` 卍・`STRIKE_PUNCH` 正拳突き・`STRIKE_BOW` 弓引き）。`umpire` を外すと、球種（`pitch`）と打球（`hit`）だけ |
+| `?debug=trigger-demo-check-swing&swung=1&ask=1` | ハーフスイング（`swung`: 1で空振り・0で止めた、`ask=1` で塁審に聞く、`out=1` で三振） |
+| `?debug=trigger-demo-foul-back` | 後ろへのファウル |
 | `?debug=test-callout&kind=STRIKEOUT` | 判定の文字。`&kind=HOMERUN&runs=3&lead=-1` でホームランの文字（`runs` 打点、`lead` 打つ前の点差、`walkoff=1` サヨナラ） |
 | `?debug=test-tactic&strikes=2&want=kSwing` | 判定の文字を、実際の投球・打球から見る。`want` は `strike` 見逃し・`miss` 空振り・`ball`・`foul`・`kSwing`／`kLook` 三振（`&strikes=2`）・`walk`（`&balls=3`）・`hbp` 死球・`out` 内野ゴロ・`fly`・`liner`・`infieldHit` 内野安打。打球の音は `justOut` 会心で好捕・`justHit` 会心でヒット・`normalHit` 普通。盗塁は `&tactic=STEAL&bases=1&want=stolen`／`caught` |
 | `?debug=test-tactic&want=homer&bases=12&lead=-2` | ホームランを打球から再生（`bases` 走者、`lead` 打つ前の点差。負けていればマイナス、`walkoff=1` で9回裏のサヨナラ） |

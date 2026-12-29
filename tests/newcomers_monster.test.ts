@@ -3,8 +3,9 @@ import { FACE_PART_COUNTS, decodeFace, faceCombinationCount, generateFaceSeed } 
 import { Rng } from '../src/core/rng';
 import { GIVEN_NAMES, NATIONAL_SURNAMES, PREFECTURE_SURNAMES, generateUniqueName, readingOf, scoreboardNames } from '../src/core/names';
 import { FRESHMEN_PER_SCHOOL, MONSTER_ANNUAL_PROBABILITY, monsterVelocity, rollAnnualMonster } from '../src/core/monster';
-import { freshmanMean, freshmanSigma, generateFreshmen } from '../src/core/newcomers';
+import { freshmanMean, freshmanSigma, generateFreshmen, splitTotal } from '../src/core/newcomers';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../src/core/constants';
+import { pitchTypesOf } from '../src/match/engine';
 import type { SchoolMaster } from '../src/core/types';
 
 const school = (id: string, baseRating = 60, stability = 60, prefecture = '福岡県') => ({
@@ -248,6 +249,47 @@ describe('新入生生成', () => {
         expect(v).toBeLessThan(150);
       }
     }
+  });
+});
+
+describe('自校の新入生（チームの総合を割り振る）', () => {
+  it('1人ずつの合計は、いつもチームの総合と同じ。割り振り方は人によって違う', () => {
+    const rng = new Rng('split');
+    for (const total of [4, 8, 14, 40, 77, 80]) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 100; i++) {
+        const p = splitTotal(total, rng);
+        const v = Object.values(p);
+        expect(v.reduce((a, b) => a + b, 0)).toBe(total);
+        expect(Math.min(...v)).toBeGreaterThanOrEqual(1);
+        expect(Math.max(...v)).toBeLessThanOrEqual(20);
+        seen.add(v.join());
+      }
+      if (total === 14 || total === 40) expect(seen.size).toBeGreaterThan(20);
+    }
+  });
+  it('総合が高いチームほど良い新入生が入る。学校のもとの値には左右されない', () => {
+    const mean = (rating: number, teamTotal: number) => {
+      let sum = 0;
+      for (let y = 0; y < 40; y++) for (const p of generateFreshmen(school('own', rating, 60), 2000 + y, 'w', { teamTotal })) sum += p.abilities.contact + p.abilities.speed + p.abilities.fielding;
+      return sum / 1200;
+    };
+    expect(mean(40, 60)).toBeGreaterThan(mean(40, 30) + 12);
+    expect(Math.abs(mean(90, 40) - mean(20, 40))).toBeLessThan(1);
+  });
+  it('入ったばかりでも、投手は全員、変化球を1つは投げられる', () => {
+    const kinds = new Set<string>();
+    for (let y = 0; y < 40; y++) {
+      for (const p of generateFreshmen(school('low', 20, 60), 2000 + y, 'w', y % 2 ? { teamTotal: 10 } : {})) {
+        if (p.position !== 'P') continue;
+        expect(pitchTypesOf(p).length).toBeGreaterThanOrEqual(2);
+        kinds.add(pitchTypesOf(p)[1]);
+        // 育っても、覚えていた球種はなくならない
+        const grown = { ...p, abilities: { ...p.abilities, breaking: 70 } };
+        for (const t of pitchTypesOf(p)) expect(pitchTypesOf(grown)).toContain(t);
+      }
+    }
+    expect([...kinds].sort()).toEqual(['カーブ', 'スライダー']);
   });
 });
 

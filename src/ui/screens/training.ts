@@ -1,45 +1,29 @@
 import { fatigueZone } from '../../core/fatigue';
 import { abilityRank } from '../../core/abilities';
-import { ABILITY_KEYS, ABILITY_LABELS, type AbilityKey, type Player, type TrainingMenu } from '../../core/types';
-import { AUTO_REST_AT, WEEKDAYS, WEEK_PRESETS, PITCHER_PRESETS, forecastWeek, plannedWeek, weekdayOf, type TeamTheme } from '../../core/weekPlan';
-import { copyTeamWeek, ensureTraining, game, setAutoRest, setPlanMode, setPitcherDay, setPitcherWeek, setPlayerDays, setTeamDay, setTeamWeek } from '../../game/state';
+import { ABILITY_KEYS, ABILITY_LABELS, type AbilityKey, type Player } from '../../core/types';
+import { AUTO_IDS, type AutoId, type MenuId } from '../../core/drills';
+import { BREAKING_PITCHES, LEARN_GOAL, learningPitch, PITCH_NOTES, pitchTypesOf, type BreakingPitch } from '../../core/pitchTypes';
+import { AUTO_REST_AT, autoWeek, WEEKDAYS, WEEK_PRESETS, PITCHER_PRESETS, forecastWeek, plannedWeek, weekdayOf, type TeamTheme } from '../../core/weekPlan';
+import { copyTeamWeek, ensureTraining, game, setAutoRest, setPlanMode, setPitcherDay, setPitcherWeek, setPlayerDays, setTeamDay, setTeamWeek, setLearning } from '../../game/state';
 import { registerActions, requestRender, shell, toast } from '../core';
-import { MENU_ICON, MENU_META, MENU_ORDER, POS_JA, esc, growthLabel, posGroup, rank } from '../format';
+import { POS_JA, esc, growthLabel, posGroup, rank } from '../format';
+import { ALL_GROUPS, AUTO_NAMES, FIELDER_GROUPS, GROUP_LABELS, MENU_LOOK, menusIn, menuTone, PITCHER_GROUPS, pitcherMenusIn, THEME_LOOK, themesIn, themeTone, type MenuGroup } from '../practiceMenu';
 import { VERDICTS } from '../../core/growthCurve';
 import { judgeNow } from '../growthChart';
 import { fullName } from '../lineupBoard';
 
-type View = 'PLAN' | 'GROWTH';
+type View = 'PLAN' | 'PITCH' | 'GROWTH';
 let view: View = 'PLAN';
 /** かんたん：練習を決める曜日（月曜が0）。null は今日の曜日 */
 let pickedDay: number | null = null;
 /** かんたん：決めるのは、野手か投手か */
 let pickedWho: 'F' | 'P' = 'F';
 /** 細かく：マスに入れる練習 */
-let brush: TrainingMenu = 'BATTING';
+let brush: MenuId = 'BATTING';
+/** 出している練習の分類 */
+let kind: MenuGroup = 'WIDE';
 type Group = 'ALL' | 'P' | 'IF' | 'OF';
 let group: Group = 'ALL';
-
-const THEMES: Record<TeamTheme, { icon: string; title: string; sub: string }> = {
-  BATTING: { icon: '💥', title: '打撃', sub: '全員で打撃。ミート・長打力・選球眼が伸びる' },
-  BUNT: { icon: '🏏', title: 'バント', sub: 'バント練習。早くうまくなり、疲れは少ない。度胸も少し伸びる' },
-  DEFENSE: { icon: '🧤', title: '守備', sub: '内野手と捕手は内野、外野手は外野の守備' },
-  PHYSICAL: { icon: '💪', title: '体力', sub: '度胸とスタミナ、少し長打・肩・走力も。とても疲れる' },
-  AUTO: { icon: '⚾', title: '分かれて', sub: '打撃と守備の、半分ずつに分かれる' },
-  REST: { icon: '🍵', title: '休養', sub: '休む。疲労が約40%抜ける' },
-};
-/** 投手の練習 */
-const PITCHER_DAYS: [menu: TrainingMenu, icon: string, title: string, sub: string][] = [
-  ['PITCHING', '⚾', '投球', '制球・フォーム・変化球とスタミナが伸びる'],
-  ['BATTING', '💥', '打撃', '投手も打撃練習をする。ミート・長打力・選球眼が伸びる'],
-  ['BUNT', '🏏', 'バント', THEMES.BUNT.sub],
-  ['INFIELD', '🧤', '守備', '投手も内野の守備練習をする'],
-  ['PHYSICAL', '💪', '体力', THEMES.PHYSICAL.sub],
-  ['REST', '🍵', '休養', THEMES.REST.sub],
-];
-const pitcherDay = (m: TrainingMenu) => PITCHER_DAYS.find((x) => x[0] === m) ?? PITCHER_DAYS[0];
-const THEME_ORDER: TeamTheme[] = ['BATTING', 'BUNT', 'DEFENSE', 'PHYSICAL', 'AUTO', 'REST'];
-const MENU_SHORT: Record<TrainingMenu, string> = { BATTING: '打撃', BUNT: 'バント', INFIELD: '内野', OUTFIELD: '外野', PITCHING: '投球', PHYSICAL: '体力', REST: '休み' };
 
 /** 見こみの棒グラフ。1行に、近い能力をまとめる */
 const FORECAST: { label: string; keys: AbilityKey[]; who: 'P' | 'F' | 'ALL' }[] = [
@@ -81,28 +65,54 @@ function simpleHtml(): string {
   const today = weekdayOf(game().date);
   const day = pickedDay ?? today;
   const own = pickedWho === 'P';
-  const [, , title, sub] = own ? pitcherDay(plan.pitchers[day]) : ['', '', THEMES[plan.week[day]].title, THEMES[plan.week[day]].sub];
-  const presets: readonly { id: string; label: string; week: readonly string[] }[] = own ? PITCHER_PRESETS : WEEK_PRESETS;
+  const look = own ? MENU_LOOK[plan.pitchers[day]] : THEME_LOOK[plan.week[day]];
+  const groups = own ? PITCHER_GROUPS : FIELDER_GROUPS;
+  const at = groups.includes(kind) ? kind : 'WIDE';
   const now: readonly string[] = own ? plan.pitchers : plan.week;
+  // おまかせを開いているときは、1週間まるごとのおまかせを選べる
+  const presets: readonly { id: string; label: string; week: readonly string[] }[] = at === 'AUTO'
+    ? AUTO_IDS.map((id) => ({ id, label: AUTO_NAMES[id], week: autoWeek(id) }))
+    : own ? PITCHER_PRESETS : WEEK_PRESETS;
   const preset = presets.find((p) => p.week.every((t, i) => t === now[i]))?.id;
-  const cell = (who: 'F' | 'P', i: number, cls: string, icon: string, name: string) => {
+  const cell = (who: 'F' | 'P', i: number, cls: string, { icon, title }: { icon: string; title: string }) => {
     const on = i === day && who === pickedWho;
-    return `<button class="tw-day ${cls} ${on ? 'on' : ''}" data-act="tw-day" data-who="${who}" data-day="${i}" aria-pressed="${on}" aria-label="${who === 'P' ? '投手' : '野手'} ${WEEKDAYS[i]}曜 ${name}"><i>${icon}</i><b>${name}</b></button>`;
+    return `<button class="tw-day ${cls} ${on ? 'on' : ''}" data-act="tw-day" data-who="${who}" data-day="${i}" aria-pressed="${on}" aria-label="${who === 'P' ? '投手' : '野手'} ${WEEKDAYS[i]}曜 ${title}"><i>${icon}</i><b>${title}</b></button>`;
   };
-  const choices: [value: string, cls: string, icon: string, name: string][] = own
-    ? PITCHER_DAYS.map(([m, icon, name]) => [m, `mn-${m}`, icon, name])
-    : THEME_ORDER.map((t) => [t, `th-${t}`, THEMES[t].icon, THEMES[t].title]);
+  const choices = own
+    ? pitcherMenusIn(at).map((m) => ({ v: m as string, cls: menuTone(m), ...MENU_LOOK[m] }))
+    : themesIn(at).map((t) => ({ v: t as string, cls: themeTone(t), ...THEME_LOOK[t] }));
   return `<div class="board tw-simple">
     <div class="bd-panel"><div class="bd-head">チームの1週間（マスを選んで、練習を押す）</div>
       <div class="tw-days"><span></span>${WEEKDAYS.map((w, i) => `<span class="${i === today ? 'today' : ''}">${w}</span>`).join('')}
-        <b class="${own ? '' : 'on'}">野手</b>${plan.week.map((t, i) => cell('F', i, `th-${t}`, THEMES[t].icon, THEMES[t].title)).join('')}
-        <b class="${own ? 'on' : ''}">投手</b>${plan.pitchers.map((m, i) => cell('P', i, `mn-${m}`, pitcherDay(m)[1], pitcherDay(m)[2])).join('')}</div>
-      <div class="tw-themes">${choices.map(([v, cls, icon, name]) => `<button class="${cls} ${v === now[day] ? 'on' : ''}" data-act="tw-theme" data-theme="${v}"><i>${icon}</i>${name}</button>`).join('')}</div>
-      <p class="tw-say"><b>${own ? '投手' : '野手'}の${WEEKDAYS[day]}曜 ${title}</b>　${sub}</p>
+        <b class="${own ? '' : 'on'}">野手</b>${plan.week.map((t, i) => cell('F', i, themeTone(t), THEME_LOOK[t])).join('')}
+        <b class="${own ? 'on' : ''}">投手</b>${plan.pitchers.map((m, i) => cell('P', i, menuTone(m), MENU_LOOK[m])).join('')}</div>
+      <div class="tw-kinds">${groups.map((g) => `<button class="${g === at ? 'on' : ''}" aria-pressed="${g === at}" data-act="tw-kind" data-v="${g}">${GROUP_LABELS[g]}</button>`).join('')}</div>
+      <div class="tw-themes">${choices.map((c) => `<button class="${c.cls} ${c.v === now[day] ? 'on' : ''}" data-act="tw-theme" data-theme="${c.v}" title="${c.sub}"><i>${c.icon}</i>${c.title}</button>`).join('')}</div>
+      <p class="tw-say"><b>${own ? '投手' : '野手'}の${WEEKDAYS[day]}曜 ${look.title}</b>　${look.sub}</p>
       <div class="tw-presets"><span>${own ? '投手' : '野手'}を<br>まとめて</span>${presets.map((p) => `<button class="${p.id === preset ? 'on' : ''}" data-act="tw-preset" data-id="${p.id}">${p.label}</button>`).join('')}</div>
     </div>
     <div class="bd-panel"><div class="bd-head">1週間の伸びの見こみ（平均）</div>${forecastHtml()}</div>
   </div>`;
+}
+
+/** 投手ごとの持ち球と、次に覚える球種 */
+function pitchHtml(): string {
+  const s = game();
+  const plan = ensureTraining(s);
+  const men = s.roster.filter((p) => p.position === 'P').sort((a, b) => b.grade - a.grade);
+  return `<div class="board tw-growth"><div class="bd-panel"><div class="bd-head">持ち球と、次に覚える球種（練習「✨新球種」の日に進みます）</div>
+    <div class="tw-men pane-scroll">${men.map((p) => {
+    const known = pitchTypesOf(p);
+    const aim = learningPitch(p);
+    const days = plannedWeek(plan, p, s.assignments[p.id] ?? 'REST').filter((m) => m === 'NEWPITCH').length;
+    const done = Math.floor(((p.learning?.progress ?? 0) / LEARN_GOAL) * 100);
+    return `<div class="tw-pitcher"><button class="tw-who" data-act="pl-detail" data-tab="pitch" data-id="${p.id}"><b>${fullName(p)}</b><span>${p.grade}年・変化球 ${rank(p.abilities.breaking)}</span></button>
+      <div class="tw-pitches">${BREAKING_PITCHES.map((t) => known.includes(t)
+    ? `<span class="have" title="${PITCH_NOTES[t]}">${t}</span>`
+    : `<button class="${t === aim ? 'on' : ''}" aria-pressed="${t === aim}" data-act="tw-learn" data-id="${p.id}" data-v="${t}" title="${PITCH_NOTES[t]}">${t}</button>`).join('')}</div>
+      <div class="tw-learn">${aim ? `<i><i style="width:${done}%"></i></i><span>${done}%・${days ? `週${days}日` : '練習なし'}</span>` : '<span>全部覚えました</span>'}</div></div>`;
+  }).join('') || '<p>投手がいません。</p>'}</div>
+    <p class="tw-say">緑は投げられる球種。押すと、次に覚える球種を選べます（途中で変えると、進み具合は半分になります）。</p></div></div>`;
 }
 
 /** 「細かく」の表に出す部員 */
@@ -122,16 +132,16 @@ function detailHtml(): string {
   const today = weekdayOf(s.date);
   const groups: [Group, string][] = [['ALL', '全員'], ['P', '投手'], ['IF', '捕・内野'], ['OF', '外野']];
   return `<div class="board tw-detail">
-    <div class="bd-panel"><div class="bd-head">入れる練習</div>
-      <div class="tw-brushes">${MENU_ORDER.map((m) => `<button class="mn-${m} ${m === brush ? 'on' : ''}" data-act="tw-brush" data-menu="${m}" title="${MENU_META[m].title}　${MENU_META[m].growth}"><i>${MENU_ICON[m]}</i>${MENU_SHORT[m]}</button>`).join('')}</div>
+    <div class="bd-panel"><select class="tw-kindsel" aria-label="練習の分類">${ALL_GROUPS.map((g) => `<option value="${g}" ${g === kind ? 'selected' : ''}>${GROUP_LABELS[g]}</option>`).join('')}</select>
+      <div class="tw-brushes">${menusIn(kind).map((m) => `<button class="${menuTone(m)} ${m === brush ? 'on' : ''}" data-act="tw-brush" data-menu="${m}" title="${MENU_LOOK[m].sub}"><i>${MENU_LOOK[m].icon}</i>${MENU_LOOK[m].title}</button>`).join('')}</div>
       <button class="tw-copy" data-act="tw-copy">予定を元に戻す</button>
     </div>
-    <div class="bd-panel"><div class="bd-head">マスを押すと1日、名前で1週間、曜日で全員に入ります</div>
+    <div class="bd-panel"><div class="bd-head">「${MENU_LOOK[brush].title}」を入れる：マスで1日、名前で1週間、曜日で全員</div>
       <div class="tw-grid pane-scroll"><div class="tw-row tw-top"><select aria-label="出す部員" class="tw-group">${groups.map(([k, l]) => `<option value="${k}" ${k === group ? 'selected' : ''}>${l}</option>`).join('')}</select>${WEEKDAYS.map((w, i) => `<button class="${i === today ? 'today' : ''}" data-act="tw-paint" data-day="${i}" aria-label="${w}曜を全員">${w}</button>`).join('')}</div>
         ${listed().map((p) => {
     const f = Math.round(p.fatigue);
     return `<div class="tw-row"><button class="tw-name" data-act="tw-paint" data-id="${p.id}"><b>${esc(p.name.family)}</b><span>${POS_JA[p.position]}${p.grade}年 ${p.injury ? `<em class="dg">🚑${p.injury.daysRemaining}日</em>` : `<em style="color:${fatigueColor(f)}">${f}%</em>`}</span></button>
-          ${plannedWeek(plan, p, s.assignments[p.id] ?? 'REST').map((m, i) => `<button class="mn-${m}" data-act="tw-paint" data-id="${p.id}" data-day="${i}" aria-label="${esc(p.name.family)} ${WEEKDAYS[i]}曜 ${MENU_SHORT[m]}">${MENU_SHORT[m]}</button>`).join('')}</div>`;
+          ${plannedWeek(plan, p, s.assignments[p.id] ?? 'REST').map((m, i) => `<button class="${menuTone(m)}" data-act="tw-paint" data-id="${p.id}" data-day="${i}" aria-label="${esc(p.name.family)} ${WEEKDAYS[i]}曜 ${MENU_LOOK[m].title}">${MENU_LOOK[m].title}</button>`).join('')}</div>`;
   }).join('')}</div>
     </div>
   </div>`;
@@ -155,11 +165,11 @@ function growthHtml(): string {
 
 export function renderTraining(): string {
   const plan = ensureTraining(game());
-  const tabs: [string, string, boolean][] = [['SIMPLE', 'かんたん', view === 'PLAN' && plan.mode === 'SIMPLE'], ['DETAIL', '細かく', view === 'PLAN' && plan.mode === 'DETAIL'], ['GROWTH', '📈 伸び', view === 'GROWTH']];
+  const tabs: [string, string, boolean][] = [['SIMPLE', 'かんたん', view === 'PLAN' && plan.mode === 'SIMPLE'], ['DETAIL', '細かく', view === 'PLAN' && plan.mode === 'DETAIL'], ['PITCH', '⚾ 球種', view === 'PITCH'], ['GROWTH', '📈 伸び', view === 'GROWTH']];
   const body = `<div class="fit tw">
     <div class="tw-bar"><div class="tabset">${tabs.map(([k, l, on]) => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" data-act="tw-tab" data-v="${k}">${l}</button>`).join('')}</div>
       <button class="tw-auto ${plan.autoRest ? 'on' : ''}" role="switch" aria-checked="${plan.autoRest}" data-act="tw-auto"><i></i>疲労${AUTO_REST_AT}%で自動の休み</button></div>
-    ${view === 'GROWTH' ? growthHtml() : plan.mode === 'DETAIL' ? detailHtml() : simpleHtml()}
+    ${view === 'GROWTH' ? growthHtml() : view === 'PITCH' ? pitchHtml() : plan.mode === 'DETAIL' ? detailHtml() : simpleHtml()}
   </div>`;
   return shell('training', null, body);
 }
@@ -167,6 +177,11 @@ export function renderTraining(): string {
 export function bindTraining(root: HTMLElement): void {
   root.querySelector<HTMLSelectElement>('.tw-group')?.addEventListener('change', (ev) => {
     group = (ev.target as HTMLSelectElement).value as Group;
+    requestRender();
+  });
+  root.querySelector<HTMLSelectElement>('.tw-kindsel')?.addEventListener('change', (ev) => {
+    kind = (ev.target as HTMLSelectElement).value as MenuGroup;
+    brush = menusIn(kind)[0];
     requestRender();
   });
 }
@@ -179,7 +194,7 @@ const act = (fn: (el: HTMLElement) => void) => (el: HTMLElement) => {
 registerActions({
   'tw-tab': act((el) => {
     const v = el.dataset.v!;
-    view = v === 'GROWTH' ? 'GROWTH' : 'PLAN';
+    view = v === 'GROWTH' || v === 'PITCH' ? v : 'PLAN';
     if (v === 'SIMPLE' || v === 'DETAIL') setPlanMode(v);
   }),
   'tw-auto': act(() => setAutoRest(!ensureTraining(game()).autoRest)),
@@ -189,15 +204,23 @@ registerActions({
   }),
   'tw-theme': act((el) => {
     const day = pickedDay ?? weekdayOf(game().date);
-    if (pickedWho === 'P') setPitcherDay(day, el.dataset.theme as TrainingMenu);
+    if (pickedWho === 'P') setPitcherDay(day, el.dataset.theme as MenuId);
     else setTeamDay(day, el.dataset.theme as TeamTheme, 'F');
   }),
+  'tw-kind': act((el) => {
+    kind = el.dataset.v as MenuGroup;
+  }),
+  'tw-learn': act((el) => setLearning(el.dataset.id!, el.dataset.v as BreakingPitch)),
   'tw-preset': act((el) => {
-    if (pickedWho === 'P') setPitcherWeek(PITCHER_PRESETS.find((p) => p.id === el.dataset.id)!.week);
+    const auto = AUTO_IDS.find((id) => id === el.dataset.id) as AutoId | undefined;
+    if (auto) {
+      if (pickedWho === 'P') setPitcherWeek(autoWeek(auto));
+      else setTeamWeek(autoWeek(auto), 'F');
+    } else if (pickedWho === 'P') setPitcherWeek(PITCHER_PRESETS.find((p) => p.id === el.dataset.id)!.week);
     else setTeamWeek(WEEK_PRESETS.find((p) => p.id === el.dataset.id)!.week, 'F');
   }),
   'tw-brush': act((el) => {
-    brush = el.dataset.menu as TrainingMenu;
+    brush = el.dataset.menu as MenuId;
   }),
   'tw-copy': act(() => {
     copyTeamWeek();

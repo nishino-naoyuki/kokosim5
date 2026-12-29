@@ -20,8 +20,10 @@ export interface TeamPopup {
   left?: Player[];
   jersey: (id: string) => number | undefined;
   stats: (p: Player) => StatRow[];
-  /** 投手の残り体力（%） */
-  stamina: (p: Player) => number;
+  /** 投手の残り体力（%）。試合に関係のない所から開いたときは、出さない */
+  stamina?: (p: Player) => number;
+  /** 高校の詳細から開いたとき、戻る学校のID */
+  back?: string;
   /** 今日の成績。試合中だけ */
   today?: (p: Player) => string;
 }
@@ -47,14 +49,14 @@ function draw(): void {
   const role = at > 8 ? '投手' : at >= 0 ? `${at + 1}番` : t.left?.includes(p) ? '退いた選手' : '控え';
   const list = document.querySelector('.tp-list')?.scrollTop ?? 0;
   openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="team-pop">
-    <div class="tp-head">${uniformMini(t.uniform, 34)}<b>${esc(schoolFull(t.name))}</b><span>${esc(t.prefecture)}</span><button data-act="close-modal" aria-label="閉じる">✕ 閉じる</button></div>
+    <div class="tp-head">${uniformMini(t.uniform, 34)}<b>${esc(schoolFull(t.name))}</b><span>${esc(t.prefecture)}</span>${t.back ? `<button data-act="open-school" data-id="${esc(t.back)}">◀ 高校の詳細</button>` : ''}<button data-act="close-modal" aria-label="閉じる">✕ 閉じる</button></div>
     <div class="tp-body">
       <div class="tp-list pane-scroll"><h4>${t.today ? 'いま出ている選手' : 'スタメン'}</h4>${t.lineup.map((l, i) => row(l.player, i > 8 ? '－' : String(i + 1), POS_JA[l.pos])).join('')}
         <h4>控え</h4>${t.bench.map((x) => row(x, '', POS_JA[x.position])).join('') || '<p>なし</p>'}
         ${t.left?.length ? `<h4>退いた選手</h4>${t.left.map((x) => row(x, '', POS_JA[x.position])).join('')}` : ''}</div>
       <div class="tp-info pane-scroll bd-info">${playerPanel({
         player: p, tag: role, jersey: no(p), pos, uniform: t.uniform, stats: t.stats(p),
-        stamina: p.position === 'P' || pos === 'P' ? t.stamina(p) : undefined, today: t.today?.(p),
+        stamina: t.stamina && (p.position === 'P' || pos === 'P') ? t.stamina(p) : undefined, today: t.today?.(p),
       })}</div>
     </div></div></div>`);
   const el = document.querySelector('.tp-list');

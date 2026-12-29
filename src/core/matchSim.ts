@@ -1,4 +1,5 @@
 import { pitchVelocity } from './abilities';
+import { overall } from './lineup';
 import { clamp, type Rng } from './rng';
 import { canRestStarter, freshness, pitchLimit, type TiredMap } from './pitcherRest';
 import type { Player } from './types';
@@ -95,7 +96,7 @@ export function buildTeamProfile(id: string, name: string, roster: readonly Play
   const healthy = roster.filter((p) => !p.injury);
   const pitchers = healthy
     .filter((p) => p.position === 'P')
-    .sort((a, b) => pitcherScore(b) - pitcherScore(a));
+    .sort((a, b) => overall(b) - overall(a));
   const batterScore = (p: Player) =>
     p.abilities.power * 0.3 + p.abilities.contact * 0.35 + p.abilities.eye * 0.15 + p.abilities.speed * 0.1 + p.abilities.guts * 0.1;
   const fielders = healthy.filter((p) => p.position !== 'P').sort((a, b) => batterScore(b) - batterScore(a));
@@ -108,11 +109,6 @@ export function buildTeamProfile(id: string, name: string, roster: readonly Play
   const slots = [3, 0, 1, 2, 4, 5, 6, 7, 8]; // 打順1〜9 に入れる sorted の index
   for (const idx of slots) if (sorted[idx]) order.push(sorted[idx]);
   return { id, name, lineup: order.length ? order : lineup, pitchers };
-}
-
-function pitcherScore(p: Player): number {
-  const v = pitchVelocity(p.abilities.arm, p.abilities.form, p.traits);
-  return velocityScore(v) * 0.3 + p.abilities.control * 0.3 + p.abilities.breaking * 0.25 + p.abilities.stamina * 0.15;
 }
 
 /** 球速を 0〜100 の指標へ（110km/h→0, 160km/h→100） */
@@ -130,6 +126,10 @@ interface PitcherState {
 
 const onMound = (player: Player, team: TeamProfile): PitcherState => ({ player, pitches: (team.tired?.[player.id] ?? 0) * pitchLimit(player), line: { ...emptyPit(), games: 1 }, faced: 0 });
 
+/** 投手の能力は、同じくらいの学校の打者よりこれだけ低い（newcomers.ts の POSITION_BIAS）。互角のときの割合が変わらないように足す */
+const PITCHER_STUFF_LIFT = 4.5;
+const PITCHER_CONTROL_LIFT = 4;
+
 function effectiveStuff(ps: PitcherState): number {
   const p = ps.player;
   const stuff = velocityScore(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits)) * 0.35 + p.abilities.breaking * 0.3 + p.abilities.control * 0.35;
@@ -138,7 +138,7 @@ function effectiveStuff(ps: PitcherState): number {
   const fatiguePenalty = (over / (limit * 0.25)) * 20;
   const conditionBonus = p.condition * 1.2;
   const intimidation = 0;
-  return stuff - fatiguePenalty + conditionBonus + intimidation;
+  return stuff + PITCHER_STUFF_LIFT - fatiguePenalty + conditionBonus + intimidation;
 }
 
 type PaOutcome = 'K' | 'BB' | 'OUT' | 'ERR' | '1B' | '2B' | 'HR' | 'SAC' | 'SAC_FAIL';
@@ -167,7 +167,7 @@ function plateAppearance(
   const hit = a.contact + a.power * 0.2 + intimidation.batter + batter.condition * 1.2;
 
   const edge = widen(hit - stuff - EVEN_HIT) + EVEN_HIT;
-  const pBB = clamp(0.085 + widen(a.eye - pitcher.player.abilities.control) * 0.002, 0.025, 0.2);
+  const pBB = clamp(0.085 + widen(a.eye - pitcher.player.abilities.control - PITCHER_CONTROL_LIFT) * 0.002, 0.025, 0.2);
   const pK = clamp(0.18 + (widen(stuff - a.contact - EVEN_K) + EVEN_K) * 0.0045, 0.05, 0.43);
   const r = rng.next();
   const pitches = Math.round(rng.float(2.4, 4.4));

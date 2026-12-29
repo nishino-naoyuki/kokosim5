@@ -3,7 +3,7 @@ import type { Rng } from '../core/rng';
 import { DEFAULT_FOUL_BEND, DEFAULT_POLE_GAP, groundProfileOf } from './groundProfile';
 import { applyFence, sideNetOf } from './stadiumFence';
 import { getStadiumLook } from './stadiumLook';
-import { MLB_PARKS } from './mlb';
+import { FUTURE_PARKS, MLB_PARKS } from './mlb';
 import { VENUES } from './stadiumVenues';
 
 export type InfieldSurfaceType = 'DIRT' | 'NATURAL_GRASS' | 'ARTIFICIAL_TURF';
@@ -36,7 +36,8 @@ export interface StadiumSpec {
   isPrison?: boolean;
   /** 球場種別 */
   /** 球場種別。MLB＝アメリカ大リーグの本拠地（球場ビューだけで使い、試合の会場には選ばない） */
-  kind?: 'OFFICIAL' | 'PRACTICE' | 'RARE' | 'MLB';
+  /** FUTURE＝将来用に作ってある国内のプロ球場（扱いは MLB と同じ） */
+  kind?: 'OFFICIAL' | 'PRACTICE' | 'RARE' | 'MLB' | 'FUTURE';
   /** 球場ビューの「上空」の初めの向き [横（度）, 見下ろす角度（度）]。大きな屋根がグラウンドを隠す球場だけに書く */
   airView?: [number, number];
   /** 内野土・ウォーニングトラックの色 HEX */
@@ -1158,9 +1159,9 @@ for (const s of [...Object.values(STADIUMS), ...Object.values(PREFECTURE_STADIUM
 
 export interface StadiumCatalogEntry {
   key: string;
-  category: '海外・MLB（ア・リーグ）' | '海外・MLB（ナ・リーグ）' | '練習・レア' | '全国聖地' | '北海道・東北' | '関東・東京' | '北信越・東海' | '近畿' | '中国・四国' | '九州・沖縄';
+  category: '国内プロ（将来用）' | '海外・MLB（ア・リーグ）' | '海外・MLB（ナ・リーグ）' | '練習・レア' | '全国聖地' | '北海道・東北' | '関東・東京' | '北信越・東海' | '近畿' | '中国・四国' | '九州・沖縄';
   prefecture: string;
-  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ' | '予選' | 'MLB';
+  roleLabel: '練習' | 'レア' | '全国' | 'メイン' | 'サブ' | '予選' | 'MLB' | '将来用';
   spec: StadiumSpec;
 }
 
@@ -1215,6 +1216,9 @@ export function getAllStadiumCatalog(): StadiumCatalogEntry[] {
   // 神宮は東京都のメイン球場（東・西東京大会の準決勝・決勝）でもある。名前でまとめる画面で東京都の側が残るよう、後に置く
   entries.push({ key: 'jingu', category: '全国聖地', prefecture: '全国大会', roleLabel: '全国', spec: STADIUMS.jingu });
 
+  for (const park of FUTURE_PARKS) {
+    entries.push({ key: `future_${park.id}`, category: '国内プロ（将来用）', prefecture: '国内プロ（将来用）', roleLabel: '将来用', spec: park.spec });
+  }
   for (const park of MLB_PARKS) {
     const name = park.league === 'AL' ? 'ア・リーグ' : 'ナ・リーグ';
     entries.push({ key: `mlb_${park.id}`, category: `海外・MLB（${name}）`, prefecture: `MLB ${name}`, roleLabel: 'MLB', spec: park.spec });
@@ -1506,6 +1510,8 @@ export interface StadiumBoundaryMetrics {
   foulPoleGap: number;
   /** 側壁がポールへ向けて狭まり始める位置（ライン沿い m） */
   foulBendS: number;
+  /** 側壁を折れ線で測ってある球場の、折れ目 [ライン沿いの位置, ラインからの距離] m */
+  foulLine?: [number, number][];
   leftLineLen: number;
   rightLineLen: number;
   /** バックネット円筒と一・三塁側壁がピタリ接合するライン進行距離 s */
@@ -1546,11 +1552,14 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   const rawBs = getBackstopRadius(spec);
   const foulW = getFoulWallOffset(spec);
   // バックネット円筒と側壁が必ず滑らかに交差するよう R_bs >= foulW + 1.2 を保証
-  const backstopRadius = Math.max(rawBs, foulW + 1.2);
+  const backstopRadius = Math.max(rawBs, (groundProfileOf(spec)?.foul?.line?.[0][1] ?? foulW) + 1.2);
   const leftLineLen = spec.leftFoulLine ?? spec.foulLine;
   const rightLineLen = spec.rightFoulLine ?? spec.foulLine;
 
-  const sideWallStartS = Math.sqrt(Math.max(0, backstopRadius * backstopRadius - foulW * foulW));
+  const line = groundProfileOf(spec)?.foul?.line;
+  // 本塁の後ろの円い壁とのつなぎ目。折れ線で測った球場では、最初の点
+  const joinP = line ? line[0][1] : foulW;
+  const sideWallStartS = Math.sqrt(Math.max(0, backstopRadius * backstopRadius - joinP * joinP));
   // 公式戦球場の側壁は、内野の先からポールへ向けて狭まる。学校とレア球場（牢獄・縦長・ヘンテコ・長細）はラインと平行
   const profile = groundProfileOf(spec)?.foul;
   const foulPoleGap = spec.isSchoolGround || spec.kind === 'RARE' ? foulW : Math.min(foulW, profile?.pole ?? DEFAULT_POLE_GAP[spec.foulTerritorySize ?? 'NORMAL']);
@@ -1567,8 +1576,8 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
   const outfieldMinPhi = Math.atan2(leftJoinX, -leftJoinZ);
   const outfieldMaxPhi = Math.atan2(rightJoinX, -rightJoinZ);
 
-  const bsJoinX = (sideWallStartS + foulW) * Math.SQRT1_2;
-  const bsJoinZ = (-sideWallStartS + foulW) * Math.SQRT1_2;
+  const bsJoinX = (sideWallStartS + joinP) * Math.SQRT1_2;
+  const bsJoinZ = (-sideWallStartS + joinP) * Math.SQRT1_2;
   // CylinderGeometry は +Z 正面が θ=0、±X 方向が ±π/2
   const backstopHalfArc = Math.atan2(bsJoinX, bsJoinZ);
 
@@ -1584,6 +1593,7 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
     foulWallOffset: foulW,
     foulPoleGap,
     foulBendS,
+    ...(line ? { foulLine: [[sideWallStartS, joinP], ...line.slice(1)] as [number, number][] } : {}),
     leftLineLen,
     rightLineLen,
     sideWallStartS,
@@ -1603,6 +1613,14 @@ export function computeStadiumBoundaryMetrics(spec: StadiumSpec): StadiumBoundar
 /** ライン沿いの位置 s での、ファウルラインから側壁までの距離 m */
 export function foulWallAt(m: StadiumBoundaryMetrics, sign: -1 | 1, s: number): number {
   const end = sign < 0 ? m.leftSideWallEndS : m.rightSideWallEndS;
+  if (m.foulLine) {
+    if (s <= m.foulLine[0][0]) return m.foulLine[0][1];
+    if (s >= end) return m.foulPoleGap;
+    const i = m.foulLine.findIndex(([at]) => at > s);
+    const [a, pa] = m.foulLine[i < 0 ? m.foulLine.length - 1 : i - 1];
+    const [b, pb] = i < 0 ? [end, m.foulPoleGap] : m.foulLine[i];
+    return pa + ((pb - pa) * (s - a)) / (b - a);
+  }
   if (s <= m.foulBendS || m.foulPoleGap === m.foulWallOffset) return m.foulWallOffset;
   if (s >= end) return m.foulPoleGap;
   // 折れ目の 12m はゆるやかに曲げ、その先はまっすぐ

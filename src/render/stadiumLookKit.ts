@@ -173,6 +173,8 @@ export interface PlanStand {
   colors: number[];
   /** 前面の手すり壁の色と高さ */
   fascia?: number;
+  /** 床だけの区画。球の落ちる高さに使い、席は球場ごとの部品が描く */
+  bare?: boolean;
   /** 柱で支えられて、下が開いている */
   open?: boolean;
   /** open のときの、足もとの外壁の高さ。その上は柱と、客席の裏側が見える */

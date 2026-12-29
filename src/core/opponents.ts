@@ -93,8 +93,8 @@ export function createOpponentRoster(worldSeed: string, school: RosterSchool, sc
   const pitching = (p: Player) => meanOf(p, 'pitching');
   const ace = roster.filter((p) => p.position === 'P').sort((a, b) => pitching(b) - pitching(a))[0];
   if (!ace.monster) {
-    if (pitching(ace) >= levelOfPower(18) + 8) ace.traits.push('マウンドの威圧感');
-    if (ace.abilities.breaking >= 72) ace.traits.push('キレ味鋭いスライダー');
+    if (pitching(ace) >= levelOfPower(18) + 4) ace.traits.push('マウンドの威圧感');
+    if (ace.abilities.breaking >= 68) ace.traits.push('キレ味鋭いスライダー');
   }
   for (const p of roster) if (p.position !== 'P' && !p.monster && p.abilities.power >= 78) p.traits.push('パワーヒッター');
   return roster;
@@ -113,8 +113,8 @@ const meanOf = (p: Rated, unit: keyof SchoolPowers): number => {
 
 /** 戦力どおりの選手がそろった学校の、部員の平均とレギュラーの目安（levelOfPower）の差。学年の数で変わる */
 const MEMBER_GAP: Record<Term, Record<keyof SchoolPowers, number>> = {
-  SUMMER: { batting: -7.8, defense: -8.1, pitching: -5.3, running: -8 },
-  AUTUMN: { batting: -8.2, defense: -8.5, pitching: -5.5, running: -8.3 },
+  SUMMER: { batting: -7.8, defense: -8.4, pitching: -9.3, running: -8 },
+  AUTUMN: { batting: -8.2, defense: -8.8, pitching: -9.5, running: -8.3 },
 };
 
 /** 部員の能力の平均を、1〜20の戦力に直す。投手力は投手だけの平均 */

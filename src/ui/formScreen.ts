@@ -175,7 +175,7 @@ export function openFormScreen(playerId: string): void {
       toast('フォームを保存しました。練習と試合に反映されます');
     };
     editor = kind === 'pitching'
-      ? startFormEditor(pitchSpec(), { ...common, form: pitchingFormOf(p!), onSave: (f, e) => { setPlayerForm(p!, 'pitching', pitchingChoice(f, e)); saved(); } })
+      ? startFormEditor(pitchSpec(), { ...common, form: pitchingFormOf(p!), onSave: (f, e) => { setPlayerForm(p!, 'pitching', pitchingChoice(p!, f, e)); saved(); } })
       : startFormEditor(batSpec(), { ...common, form: currentBattingForm(p!), onSave: (f, e) => { setPlayerForm(p!, 'batting', battingChoice(p!, f, e)); saved(); } });
   }
   function leaveEditor(): void {

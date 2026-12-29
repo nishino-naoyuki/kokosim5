@@ -156,8 +156,9 @@ describe('日数を決めて進める', () => {
 
   it('ランクが上がった能力を知らせる', () => {
     setTeamDay(2, 'BATTING');
-    fielder().abilities.contact = 54.99;
-    expect(advanceGame(1).rankUps).toContainEqual({ name: fielder().name.family, ability: 'contact', rank: 'B' });
+    // 画面の数字（四捨五入）が50になると C
+    fielder().abilities.contact = 49.49;
+    expect(advanceGame(1).rankUps).toContainEqual({ name: fielder().name.family, ability: 'contact', rank: 'C' });
   });
 });
 

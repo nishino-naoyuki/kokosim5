@@ -8,6 +8,7 @@ import {
   samplePhysicalBattedBallLaunch,
 } from '../core/fieldingPhysics';
 import { freshness, pitchLimit, type TiredMap } from '../core/pitcherRest';
+import { pitchTypesOf } from '../core/pitchTypes';
 import { samplePitchLocation, type PitchZoneLabel } from '../core/pitch';
 import { clamp, Rng } from '../core/rng';
 import type { Handedness, Player, Position } from '../core/types';
@@ -29,7 +30,7 @@ import type {
   TrackingStats,
 } from './types';
 import { mercyLead, TIEBREAK_INNING } from '../core/matchSim';
-import { battersOf, validStarters } from '../core/lineup';
+import { battersOf, fitPlayers, validStarters } from '../core/lineup';
 import { keepBook, newBook } from './book';
 import { planInfieldHome, planOutfieldHome, runnerArrivesAt, sendsHome, takesThird, throwsHome } from './homePlay';
 import { BATTER_READ, buntQuality, bunts, buntSkill, looksStrike, pitchGap, tryBunt, USUAL_GAP } from './batting';
@@ -68,7 +69,7 @@ export const MESSENGER_PITCHER_UP = { control: 15, breaking: 15 } as const;
 
 /** 初期チーム実戦オブジェクトの構築 */
 function setupLiveTeam(cfg: CreateMatchConfig['teamA']): LiveTeam {
-  const healthy = cfg.roster.filter((p) => !p.injury);
+  const healthy = fitPlayers(cfg.roster);
   const pitchers = healthy
     .filter((p) => p.position === 'P')
     .sort((a, b) => b.abilities.control + b.abilities.arm - (a.abilities.control + a.abilities.arm));
@@ -124,7 +125,7 @@ function setupLiveTeam(cfg: CreateMatchConfig['teamA']): LiveTeam {
 
   const used = new Set([primaryPitcher.id, ...lineup.map((p) => p.id)]);
   const bench = cfg.roster.filter((p) => !used.has(p.id) && !p.injury);
-  const bullpen = pitchers.filter((p) => p.id !== primaryPitcher.id && !(useStarters && lineup.includes(p)));
+  const bullpen = pitchers.filter((p) => p.id !== primaryPitcher.id && !lineup.includes(p));
 
   const batterHistory: Record<string, PaResultTile[]> = {};
   for (const p of lineup) batterHistory[p.id] = [];
@@ -145,6 +146,8 @@ function setupLiveTeam(cfg: CreateMatchConfig['teamA']): LiveTeam {
     pitcher: livePitcher,
     pitcherIndex: 0,
     bullpen,
+    retired: [],
+    mound: {},
     tired,
     restAhead: cfg.restAhead ?? false,
     currentBatterIndex: 0,
@@ -260,15 +263,7 @@ const PITCH_SPEED_OFFSET: Record<string, [number, number]> = {
   シンカー: [-11, -5],
 };
 
-/** 投げられる球種 */
-export function pitchTypesOf(pitcher: Player): string[] {
-  const types = ['ストレート'];
-  if (pitcher.abilities.breaking >= 40) types.push('スライダー');
-  if (pitcher.abilities.breaking >= 55) types.push('カーブ');
-  if (pitcher.abilities.breaking >= 65) types.push('フォーク');
-  if (pitcher.abilities.control >= 60) types.push('チェンジアップ');
-  return types;
-}
+export { pitchTypesOf };
 
 /** 球種決定 */
 function pickPitchType(pitcher: Player, count: { balls: number; strikes: number }, rng: Rng): string {
@@ -531,13 +526,13 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   const countBallSwingBonus = count.balls === 3 ? -0.14 : count.strikes === 2 ? 0.14 : 0;
   const baseBallSwingProb = clamp((0.38 * chaseProximity) + eyeFactor + countBallSwingBonus, 0.02, 0.48);
 
-  // 2ストライク時: 遅球(ALL 0)は打者が見逃さず振る。豪速球・キレ(ALL 100)は手が出ず見逃し三振が増加
   const velScore = clamp(0.55 * pitcher.abilities.arm + 0.45 * pitcher.abilities.form, 0, 100);
   const breakScore = pitcherNow.breaking;
   const ctrlScore = ctrl;
   const pitcherStuff = breakScore * 0.50 + velScore * 0.35 + ctrlScore * 0.15;
 
-  const calledKDefenseBonus = (50 - pitcherStuff) * 0.0035;
+  // 追い込まれた打者が、手が出ずに見逃すかは、投手の球の良さと打者の選球眼の差で決まる
+  const calledKDefenseBonus = (batterEye - pitcherStuff) * 0.0035;
   const twoStrikeSwingBonus = count.strikes === 2 ? 0.22 + calledKDefenseBonus : 0;
   // ど真ん中付近は積極的に振り、ギリギリのコーナーはやや見逃しやすい
   const centerBonus = zone === 'CENTER' ? 0.08 : 0;
@@ -595,6 +590,12 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
     return passed ? applyPassedPitch(state, before, batter, passed, out, outsBefore) : out;
   };
 
+  /** ゾーンを外れた球への、出かかったバット */
+  const checked = (taken: boolean): PitchMetaLite => {
+    const half = inStrikeZone || bunt || tactic === 'PATIENCE' || tactic === 'HIT_AND_RUN' ? undefined : checkSwingOf(taken, batter.id, pitchMeta, chaseProximity);
+    return half ? { ...pitchMeta, checkSwing: half } : pitchMeta;
+  };
+
   // 1. スイングなし（見逃し）
   if (!swings) {
     if (inStrikeZone) {
@@ -607,11 +608,13 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
       }));
     } else {
       state.balls++;
+      const meta = checked(true);
+      const held = meta.checkSwing ? 'ハーフスイングを止めて、' : '';
       if (state.balls >= 4) {
-        return handleWalk(state, batter, battingTeam, pBox[pitcher.id], '四球で歩く！', pitchMeta);
+        return handleWalk(state, batter, battingTeam, pBox[pitcher.id], `${held}四球で歩く！`, meta);
       }
-      return settle(false, () => makePitchResult(pitchType, speedKmh, 'BALL', 0, 0, `ボール！（${state.balls}B-${state.strikes}S）`, {
-        ...pitchMeta,
+      return settle(false, () => makePitchResult(pitchType, speedKmh, 'BALL', 0, 0, `${held}ボール！（${state.balls}B-${state.strikes}S）`, {
+        ...meta,
       }));
     }
   }
@@ -644,11 +647,10 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   // 2. スイングあり（コンタクト判定）
   const batterContact = batterNow.contact + (tactic === 'CONTACT' ? 25 : 0) - (tactic === 'POWER' ? 18 : 0);
 
-  // 2ストライク時の決め球補正（空振り誘導）
-  const twoStrikeBonus = count.strikes === 2 ? (pitcherStuff - 50) * 0.0042 : 0;
+  // 2ストライク時の決め球補正（空振り誘導）。投手の球の良さと、打者のミートの差で決まる
+  const twoStrikeBonus = count.strikes === 2 ? (pitcherStuff - batterContact) * 0.0042 : 0;
 
   // コンタクト確率（バットに当たる確率）
-  // ALL 50 => K率 約5.5、ALL 0 => K率 約1、ALL 100 => K率 約18
   const contactDiff = (batterContact - pitcherStuff) * 0.0078;
   const baseContact = zone === 'BALL' ? BATTER_READ.contactBall : BATTER_READ.contactZone;
   // 低めの変化球は、バットの下を抜けやすい。ミートの高い打者は、それでも当てる
@@ -660,11 +662,13 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   if (bunt !== 'FAIR' && !rng.chance(contactProb)) {
     // 空振り
     state.strikes++;
+    const meta = checked(false);
+    const half = meta.checkSwing ? 'ハーフスイングを取られて、' : '';
     if (state.strikes >= 3) {
-      return settle(true, (reached) => handleStrikeout(state, batter, battingTeam, pBox[pitcher.id], '空振り三振！', 'SWINGING_STRIKE', pitchMeta, reached));
+      return settle(true, (reached) => handleStrikeout(state, batter, battingTeam, pBox[pitcher.id], `${half}空振り三振！`, 'SWINGING_STRIKE', meta, reached));
     }
-    return settle(false, () => makePitchResult(pitchType, speedKmh, 'SWINGING_STRIKE', 0, 0, `空振りストライク！（${state.balls}B-${state.strikes}S）`, {
-      ...pitchMeta,
+    return settle(false, () => makePitchResult(pitchType, speedKmh, 'SWINGING_STRIKE', 0, 0, `${half}空振りストライク！（${state.balls}B-${state.strikes}S）`, {
+      ...meta,
     }));
   }
 
@@ -1228,7 +1232,7 @@ function resolvePassedPitch(
   const skill = clamp(0.6 * defense.C.fielding + 0.4 * defense.C.reaction, 0, 100) / 100;
   const hard = pitchDifficulty(plateX, plateZ);
   const wild = hard > 0.12;
-  const missProb = clamp(0.0035 * (1.5 - skill) + 2 * hard * (1.05 - 0.4 * skill), 0, 0.24);
+  const missProb = clamp(0.0035 * (1.5 - skill) + 1.4 * hard * (1.05 - 0.4 * skill), 0, 0.17);
   if (!rng.chance(missProb)) return null;
 
   const legs = (p: Player) => ({ speed: p.abilities.speed ?? 50, accel: p.abilities.accel ?? 50, reaction: p.abilities.reaction ?? 50 });
@@ -1646,7 +1650,22 @@ type PitchMetaLite = {
   inStrikeZone?: boolean;
   batterSide?: 'R' | 'L';
   pitchBreaking?: number;
+  checkSwing?: TrackingStats['checkSwing'];
 };
+
+/** ハーフスイングの起きやすさ（held は見逃したボール球、swung はボール球の空振りのうちの割合）と、塁審に聞く割合 */
+const CHECK_SWING = { held: 0.1, swung: 0.32, askHeld: 0.5, askSwung: 0.7 };
+
+/**
+ * ハーフスイング。ボール球に手を出しかけて止めた（taken）か、止めきれずに空振りを取られたか。
+ * 見逃しと空振りの一部を、見せ方だけ変える。ストライクとボールの割合は変わらない。
+ * 試合の乱数を使うと、ほかの結果まで変わってしまうので、投球の位置から決める。
+ */
+function checkSwingOf(taken: boolean, batterId: string, meta: PitchMetaLite, proximity: number): TrackingStats['checkSwing'] {
+  const rng = new Rng(`check:${batterId}:${meta.plateX}:${meta.plateZ}:${meta.pitchSpeedKmh}`);
+  if (!rng.chance(taken ? CHECK_SWING.held * proximity : CHECK_SWING.swung)) return undefined;
+  return { swung: !taken, appeal: rng.chance(taken ? CHECK_SWING.askHeld : CHECK_SWING.askSwung) };
+}
 
 function handleStrikeout(
   state: LiveMatchState,
@@ -1947,7 +1966,53 @@ function makePitchResult(
 // 選手交代 ＆ 伝令
 // ---------------------------------------------------------------------------
 
-/** 投手交代 */
+/** いま試合に出ているか。投手の打順に代打・代走が出ていれば、その投手はもう退いている */
+const isPlaying = (team: LiveTeam, p: Player): boolean =>
+  team.lineup.some((x) => x.id === p.id) || (team.pitcher.player.id === p.id && !pitcherIsOut(team));
+
+/** 交代を済ませたあとに呼ぶ。もう試合に出ていない選手を、退いた選手にする */
+function retire(team: LiveTeam, ...players: Player[]): void {
+  for (const p of players) if (!isPlaying(team, p) && !team.retired.some((x) => x.id === p.id)) team.retired.push(p);
+}
+
+/** これから試合に出られる控え。いちど退いた選手と、いま出ている選手は出られない */
+const benchPlayer = (team: LiveTeam, id: string): Player | undefined =>
+  [...team.bench, ...team.bullpen].find((p) => p.id === id && !isPlaying(team, p) && !team.retired.some((x) => x.id === id));
+
+/** 投手が打順に入れるか。指名打者を兼ねていて代打・代走を出された投手は、投げ続けられても、打順には戻れない */
+export const canPitcherBat = (state: LiveMatchState, team: LiveTeam): boolean => {
+  const { id } = team.pitcher.player;
+  return !(team.id === state.teamA.id ? state.boxScoreA : state.boxScoreB)[id] && !team.lineup.some((p) => p.id === id);
+};
+
+/** マウンドに上がる。守備に回っていた投手は、降りたときの体力と球数から続ける */
+function takeMound(state: LiveMatchState, team: LiveTeam, p: Player): void {
+  team.mound[team.pitcher.player.id] = team.pitcher;
+  const maxStamina = pitchLimit(p);
+  team.pitcher = team.mound[p.id] ?? {
+    player: p,
+    pitches: 0,
+    stamina: maxStamina * (1 - (team.tired[p.id] ?? 0)),
+    maxStamina,
+    earnedRuns: 0,
+    hitsAllowed: 0,
+    strikeouts: 0,
+    walks: 0,
+  };
+  (team.id === state.teamA.id ? state.pitcherBoxA : state.pitcherBoxB)[p.id] ??= {
+    playerId: p.id,
+    name: `${p.name.family} ${p.name.given}`,
+    inningsPitched: 0,
+    hits: 0,
+    runs: 0,
+    earnedRuns: 0,
+    walks: 0,
+    strikeouts: 0,
+    pitches: 0,
+  };
+}
+
+/** 投手交代。守備に就いている野手は fielderToMound で上げる */
 export function changePitcher(state: LiveMatchState, targetTeamId: string, newPitcherId: string): boolean {
   const team = state.teamA.id === targetTeamId ? state.teamA : state.teamB;
   const pBoxes = team.id === state.teamA.id ? state.pitcherBoxA : state.pitcherBoxB;
@@ -1955,15 +2020,14 @@ export function changePitcher(state: LiveMatchState, targetTeamId: string, newPi
   const dhSlot = team.lineupPositions.indexOf('DH');
   // 投手の打順に出た代打と、指名打者は、そのままマウンドに上がれる。指名打者が投げると、指名打者はなくなる
   const batting = [pitcherSlot, dhSlot].find((i) => i >= 0 && team.lineup[i].id === newPitcherId);
-  const newP = batting !== undefined ? team.lineup[batting] : team.bullpen.find((p) => p.id === newPitcherId) || team.bench.find((p) => p.id === newPitcherId);
+  const newP = batting !== undefined ? team.lineup[batting] : benchPlayer(team, newPitcherId);
   const oldP = team.pitcher.player;
   // 一度マウンドを降りた投手は、指名打者で残っていても、もう投げられない
   if (!newP || newP.id === oldP.id || (batting !== undefined && pBoxes[newP.id])) return false;
   if (batting !== undefined && batting === dhSlot && isDhLocked(state, team)) return false;
 
-  // 投手も打順に入っているときは、その打順を引き継ぐ。代打を出された投手はもう退いているので、控えに戻さない。
-  // 指名打者を兼ねる投手は、マウンドを降りても指名打者で残る
-  if (!team.lineup.some((p) => p.id === oldP.id) ? pitcherSlot < 0 : team.lineupPositions[team.lineup.findIndex((p) => p.id === oldP.id)] === 'P') team.bench.push(oldP);
+  // 投手も打順に入っているときは、その打順を引き継ぐ。指名打者を兼ねる投手は、マウンドを降りても指名打者で残る
+  const hitter = pitcherSlot >= 0 ? team.lineup[pitcherSlot] : oldP;
   team.needsPitcher = false;
   if (batting === dhSlot && batting !== undefined) team.lineupPositions = team.lineupPositions.map((p) => (p === 'DH' ? 'P' : p));
   else if (pitcherSlot >= 0) {
@@ -1972,37 +2036,53 @@ export function changePitcher(state: LiveMatchState, targetTeamId: string, newPi
     bBox[newP.id] ??= newBatterBox(newP, 'P', pitcherSlot);
   }
 
-  const maxStam = pitchLimit(newP);
-  team.pitcher = {
-    player: newP,
-    pitches: 0,
-    stamina: maxStam * (1 - (team.tired[newP.id] ?? 0)),
-    maxStamina: maxStam,
-    earnedRuns: 0,
-    hitsAllowed: 0,
-    strikeouts: 0,
-    walks: 0,
-  };
+  takeMound(state, team, newP);
   team.bullpen = team.bullpen.filter((p) => p.id !== newPitcherId);
   team.bench = team.bench.filter((p) => p.id !== newPitcherId);
-
-  // 投手ボックススコア登録
-  const pBox = pBoxes;
-  if (!pBox[newP.id]) {
-    pBox[newP.id] = {
-      playerId: newP.id,
-      name: `${newP.name.family} ${newP.name.given}`,
-      inningsPitched: 0,
-      hits: 0,
-      runs: 0,
-      earnedRuns: 0,
-      walks: 0,
-      strikeouts: 0,
-      pitches: 0,
-    };
-  }
+  retire(team, oldP, hitter);
 
   state.playLog.unshift(`投手交代：${team.name}のマウンドへ ${newP.name.family}${newP.name.given} が登板！`);
+  return true;
+}
+
+/** 守備に就いている野手がマウンドに上がるとき、空いた守備に入れる選手。今の投手、投手の打順の代打か指名打者、控えの順 */
+export function coverersOf(state: LiveMatchState, team: LiveTeam): Player[] {
+  const dh = team.lineupPositions.indexOf('DH');
+  const holder = team.lineup[dh >= 0 ? dh : team.lineupPositions.indexOf('P')];
+  if (!holder || isDhLocked(state, team)) return [];
+  const { player } = team.pitcher;
+  const pitched = team.id === state.teamA.id ? state.pitcherBoxA : state.pitcherBoxB;
+  return [
+    ...(isPlaying(team, player) && (holder.id === player.id || canPitcherBat(state, team)) ? [player] : []),
+    // マウンドを降りて指名打者だけになった選手は、守備には戻れない
+    ...(holder.id !== player.id && !(dh >= 0 && pitched[holder.id]) ? [holder] : []),
+    ...team.bench.filter((p) => benchPlayer(team, p.id)),
+  ];
+}
+
+/**
+ * 守備に就いている野手がマウンドに上がり、空いた守備に coverId の選手が入る。
+ * coverId の選手は投手の打順（指名打者を使っていれば指名打者の打順）に入り、指名打者はなくなる。
+ * 今の投手を守備に回せば試合に残り、あとでまた投げられる
+ */
+export function fielderToMound(state: LiveMatchState, targetTeamId: string, orderIndex: number, coverId: string): boolean {
+  const team = teamOf(state, targetTeamId);
+  const pos = team.lineupPositions[orderIndex];
+  const cover = coverersOf(state, team).find((p) => p.id === coverId);
+  if (!cover || !pos || pos === 'P' || pos === 'DH') return false;
+  const dh = team.lineupPositions.indexOf('DH');
+  const slot = dh >= 0 ? dh : team.lineupPositions.indexOf('P');
+  const [fielder, holder, oldP] = [team.lineup[orderIndex], team.lineup[slot], team.pitcher.player];
+
+  team.lineup[slot] = cover;
+  team.lineupPositions = team.lineupPositions.map((p, i) => (i === slot ? pos : i === orderIndex ? 'P' : p));
+  team.bench = team.bench.filter((p) => p.id !== coverId);
+  team.bullpen = team.bullpen.filter((p) => p.id !== coverId);
+  (team.id === state.teamA.id ? state.boxScoreA : state.boxScoreB)[coverId] ??= newBatterBox(cover, pos, slot);
+  takeMound(state, team, fielder);
+  team.needsPitcher = false;
+  retire(team, oldP, holder);
+  state.playLog.unshift(`投手交代：${team.name}、守備の${fielder.name.family}${fielder.name.given}が登板！ 空いた守備には${cover.name.family}が入る${dh >= 0 ? '。指名打者はなくなります' : ''}`);
   return true;
 }
 
@@ -2031,9 +2111,9 @@ function relievePinchHitPitcher(state: LiveMatchState, team: LiveTeam): void {
   else autoRelieve(state, team);
 }
 
-/** 監督まかせで、次の投手を決める。いちばん力の残っている控え投手 */
+/** 監督まかせで、次の投手を決める。いちばん力の残っている控え投手。控えが1人もいなければ、投手に出した代打の選手が投げる */
 export function autoRelieve(state: LiveMatchState, team: LiveTeam): void {
-  const next = team.bullpen.reduce<Player | undefined>((a, b) => (a && freshness(a, team.tired) >= freshness(b, team.tired) ? a : b), undefined) ?? team.bench[0];
+  const next = team.bullpen.reduce<Player | undefined>((a, b) => (a && freshness(a, team.tired) >= freshness(b, team.tired) ? a : b), undefined) ?? team.bench[0] ?? (pitcherIsOut(team) ? team.lineup[team.lineupPositions.indexOf('P')] : undefined);
   if (next) changePitcher(state, team.id, next.id);
   team.needsPitcher = false;
 }
@@ -2042,7 +2122,7 @@ const teamOf = (state: LiveMatchState, id: string): LiveTeam => (state.teamA.id 
 
 /** 控えの選手が、その打順に入る。退いた選手は、もう試合に戻れない。pos は記録に残す出方（代打 PH・代走 PR・守備位置） */
 function enterSlot(state: LiveMatchState, team: LiveTeam, slot: number, newPlayerId: string, pos: string): { sub: Player; old: Player } | null {
-  const sub = team.bench.find((p) => p.id === newPlayerId);
+  const sub = benchPlayer(team, newPlayerId);
   const old = team.lineup[slot];
   if (!sub || !old) return null;
 
@@ -2052,6 +2132,7 @@ function enterSlot(state: LiveMatchState, team: LiveTeam, slot: number, newPlaye
 
   const bBox = team.id === state.teamA.id ? state.boxScoreA : state.boxScoreB;
   bBox[sub.id] ??= newBatterBox(sub, pos, slot);
+  retire(team, old);
   return { sub, old };
 }
 
@@ -2106,10 +2187,11 @@ function pitcherForDh(state: LiveMatchState, team: LiveTeam, pos: 'PH' | 'PR'): 
   const slot = team.lineupPositions.indexOf('DH');
   const old = team.lineup[slot];
   const { player } = team.pitcher;
-  if (slot < 0 || old.id === player.id) return false;
+  if (slot < 0 || !canPitcherBat(state, team)) return false;
   team.lineup[slot] = player;
   team.lineupPositions = team.lineupPositions.map((p) => (p === 'DH' ? 'P' : p));
   (team.id === state.teamA.id ? state.boxScoreA : state.boxScoreB)[player.id] ??= newBatterBox(player, pos, slot);
+  retire(team, old);
   state.playLog.unshift(`${pos === 'PH' ? '代打' : '代走'}：${team.name}、指名打者の${old.name.family}に代わり、投手の${player.name.family}。指名打者はなくなります`);
   return true;
 }
@@ -2123,11 +2205,12 @@ export function dhToField(state: LiveMatchState, targetTeamId: string, orderInde
   // 投手が兼ねているときは、投手のまま守備には就けない。マウンドを降りて指名打者だけになった選手も、守備には戻れない
   const box = team.id === state.teamA.id ? state.boxScoreA : state.boxScoreB;
   const pit = team.id === state.teamA.id ? state.pitcherBoxA : state.pitcherBoxB;
-  if (slot < 0 || !pos || pos === 'P' || pos === 'DH' || pit[team.lineup[slot].id] || isDhLocked(state, team)) return false;
+  if (slot < 0 || !pos || pos === 'P' || pos === 'DH' || pit[team.lineup[slot].id] || !canPitcherBat(state, team) || isDhLocked(state, team)) return false;
   const [dh, old] = [team.lineup[slot], team.lineup[orderIndex]];
   team.lineup[orderIndex] = player;
   team.lineupPositions = team.lineupPositions.map((p, i) => (i === slot ? pos : i === orderIndex ? 'P' : p));
   box[player.id] ??= newBatterBox(player, 'P', orderIndex);
+  retire(team, old);
   state.playLog.unshift(`守備交代：${team.name}、指名打者の${dh.name.family}が守りに就き、${old.name.family}の打順に投手の${player.name.family}が入る。指名打者はなくなります`);
   return true;
 }

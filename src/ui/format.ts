@@ -1,4 +1,4 @@
-import { abilityRank } from '../core/abilities';
+import { abilityRank, overallRank } from '../core/abilities';
 import { hash32 } from '../core/hash';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../core/constants';
 import { MENU_LABELS } from '../core/constants';
@@ -25,10 +25,14 @@ export const HAND = (p: Player): string => `${p.throws === 'R' ? '右' : '左'}�
 export const personalityLabel = (p: Player): string => PERSONALITY_TABLE[p.personality].label;
 export const growthLabel = (p: Player): string => GROWTH_TYPE_TABLE[p.growthType].label;
 
-export function rank(val: number): string {
-  const r = abilityRank(val);
-  return `<span class="rk rk-${r}">${r}</span><span class="rv">${Math.round(val)}</span>`;
-}
+/** 将来性。能力が全部、限界まで伸びたときの総合力 */
+export const promise = (p: Player): string => (p.potential ? rankOverall(overall({ ...p, abilities: p.potential })) : '');
+
+const rankHtml = (r: string, val: number): string => `<span class="rk rk-${r}">${r}</span><span class="rv">${Math.round(val)}</span>`;
+/** 能力1つごとの評価 */
+export const rank = (val: number): string => rankHtml(abilityRank(val), val);
+/** 総合力の評価。能力とは区切りが違う */
+export const rankOverall = (val: number): string => rankHtml(overallRank(val), val);
 
 export { hash32 };
 

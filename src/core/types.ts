@@ -121,6 +121,14 @@ export interface Player {
   /** 特性（特殊能力・金特） */
   traits: string[];
   monster?: MonsterKind;
+  /** 能力ごとの限界。自校の部員だけが持つ（core/potential.ts） */
+  potential?: Abilities;
+  /** 成長の速さ（PACES の番号）。自校の部員だけが持つ */
+  pace?: number;
+  /** 練習中の新しい球種と、進み具合（0〜100）。core/pitchTypes.ts */
+  learning?: { type: string; progress: number };
+  /** 練習で覚えた球種 */
+  learned?: string[];
   /** 監督が変えたフォーム（見た目だけ。能力や判定には使わない） */
   forms?: PlayerForms;
 }

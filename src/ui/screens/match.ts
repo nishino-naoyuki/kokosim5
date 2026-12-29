@@ -56,6 +56,9 @@ import {
   issueIntentionalWalk,
   dhToField,
   MESSENGER_MAX,
+  canPitcherBat,
+  coverersOf,
+  fielderToMound,
   isDhLocked,
   isTiebreak,
   messengerTarget,
@@ -359,7 +362,7 @@ function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
   match3d.setPitcherThrows(winner.pitcher.player.throws === 'L' ? 'L' : 'R');
   match3d.setPitcherUniform({ ...playerStyle(winner.uniform), jerseyNumber: jerseyOf(winner, winner.pitcher.player) ?? 1 });
   match3d.setDefenseFaces(defenders(winner));
-  const mates = [...new Set([...winner.bench, ...winner.bullpen])].map((p) => ({ face: p, jerseyNumber: jerseyOf(winner, p) }));
+  const mates = [...new Set([...winner.bench, ...winner.bullpen, ...winner.retired])].map((p) => ({ face: p, jerseyNumber: jerseyOf(winner, p) }));
   match3d.playGameSet(final ? 'GATHER' : 'TOUCH', mates, winner === m.teamB, finish);
 }
 
@@ -454,6 +457,7 @@ function openTime(view: TimeView): void {
   timeCalled = false;
   isTacticsDrawerOpen = false;
   selectedSubCandidateId = null;
+  selectedCoverId = null;
   fieldPick.clear();
   timeView = view;
 }
@@ -488,7 +492,7 @@ function queueChanges(m: LiveMatchState): boolean {
   moves.push(...manageCpuTeams(m));
   for (const [key, team] of [['A', m.teamA], ['B', m.teamB]] as const) {
     const now = team.pitcher.player;
-    if (now.id !== before[key].id && !moves.some((v) => v.kind === 'PITCHER' && v.team.id === team.id)) moves.unshift({ kind: 'PITCHER', team, out: before[key], in: now });
+    if (now.id !== before[key].id && !moves.some((v) => (v.kind === 'PITCHER' || v.pos === 'P') && v.team.id === team.id)) moves.unshift({ kind: 'PITCHER', team, out: before[key], in: now });
   }
   pitchersSeen = { match: m, A: m.teamA.pitcher.player, B: m.teamB.pitcher.player };
   return moves.length > 0;
@@ -536,7 +540,7 @@ function announceChanges(m: LiveMatchState): boolean {
       const footer = card && screen?.height ? Math.min(0.5, (screen.bottom - card.top) / screen.height) : 0;
       const mate = (p: Player) => ({ face: p, jerseyNumber: jerseyOf(v.team, p) });
       await new Promise<void>((done) => match3d!.playSubstitution({
-        kind: v.kind, in: mate(v.in), out: mate(v.out), base: v.base && (Number(v.base[1]) as 1 | 2 | 3), pos: v.pos, otherPos: v.otherPos, brief: i > 0, footer,
+        kind: v.kind, in: mate(v.in), out: mate(v.out), base: v.base && (Number(v.base[1]) as 1 | 2 | 3), pos: v.pos, otherPos: v.otherPos, brief: i > 0 || Boolean(v.from), alone: v.toMound, footer,
       }, m.isBottom, done));
     }
     changeScene = null;
@@ -665,6 +669,8 @@ function runTensionIfNeeded(m: LiveMatchState): boolean {
   return match3d.isTensionActive();
 }
 let selectedSubCandidateId: string | null = null;
+/** 守備の野手を投げさせるとき、空いた守備に入れる選手 */
+let selectedCoverId: string | null = null;
 let inningChangeBoard: {
   endedInning: number;
   endedIsBottom: boolean;
@@ -1568,7 +1574,7 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
     cheerFor(demoScene ?? activeMatch, 2);
     homerunCheered = true;
   }
-  if (call) await calloutOverlay.showCallout(call.kind, { mainText: call.main });
+  if (call) await calloutOverlay.showCallout(call.kind, { mainText: call.main, subText: outcome.tracking.checkSwing ? 'ハーフスイング' : undefined });
   else {
     sfx.playCallChime('HIT');
     await calloutOverlay.pause(900);
@@ -1690,8 +1696,10 @@ function settleMatch(m: LiveMatchState): void {
 }
 
 /** いま投げている投手は今の体力、ほかの投手は登板するときの体力（%） */
-const liveStamina = (t: LiveTeam, p: Player): number =>
-  t.pitcher.player.id === p.id ? Math.round((t.pitcher.stamina / t.pitcher.maxStamina) * 100) : staminaLeft(t.tired, p);
+const liveStamina = (t: LiveTeam, p: Player): number => {
+  const st = t.pitcher.player.id === p.id ? t.pitcher : t.mound[p.id];
+  return st ? Math.round((st.stamina / st.maxStamina) * 100) : staminaLeft(t.tired, p);
+};
 
 /** 今日の打撃と投球。まだ出ていなければその旨を出す */
 function todayHtml(m: LiveMatchState, t: LiveTeam, p: Player): string {
@@ -1719,11 +1727,8 @@ function openTeam(mine: boolean): void {
   const m = activeMatch;
   if (m) {
     const t = m.teamA.isPlayerTeam === mine ? m.teamA : m.teamB;
-    const left = [...new Set([...Object.keys(t === m.teamA ? m.boxScoreA : m.boxScoreB)])]
-      .filter((id) => !t.lineup.some((p) => p.id === id) && !t.bench.some((p) => p.id === id) && t.pitcher.player.id !== id)
-      .flatMap((id) => (mine ? s.roster : f.roster).find((p) => p.id === id) ?? []);
-    const bench = [...new Map([...t.bullpen, ...t.bench].map((p) => [p.id, p])).values()].filter((p) => !left.includes(p) && p.id !== t.pitcher.player.id);
-    openTeamPopup({ ...base, lineup: onField(t), bench, left, stamina: (p) => liveStamina(t, p), today: (p) => todayHtml(m, t, p) });
+    const bench = [...new Map([...t.bullpen, ...t.bench].map((p) => [p.id, p])).values()];
+    openTeamPopup({ ...base, lineup: onField(t), bench, left: t.retired, stamina: (p) => liveStamina(t, p), today: (p) => todayHtml(m, t, p) });
     return;
   }
   const roster = mine ? (isOfficial(f) ? squadFor(s) : s.roster) : f.roster;
@@ -3051,6 +3056,10 @@ export function renderMatchScreen(): string {
               <button class="dev-pitch-btn hit" data-act="trigger-demo" data-pitch="FOUR_SEAM" data-hit="true">🏏 打撃一閃 (単打)</button>
               <button class="dev-pitch-btn foul" style="border-color:#a855f7;background:#3b0764;color:#e9d5ff" data-act="trigger-demo-foul">⚡ 打撃 (ファール)</button>
               <button class="dev-pitch-btn foul" style="border-color:#c084fc;background:#4c1d95;color:#f3e8ff" data-act="trigger-demo-foul-back">🥅 後方ファール (網)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="0">✋ ハーフスイング (止めた)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="0" data-ask="1">✋ ハーフスイング (塁審・振っていない)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1">✋ ハーフスイング (塁審・振った)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1" data-out="1">✋ ハーフスイング (塁審・三振)</button>
               <button class="dev-pitch-btn groundout" style="border-color:#0ea5e9;background:#0c4a6e;color:#bae6fd" data-act="trigger-demo-groundout">🏃 ゴロ一塁送球</button>
               <button class="dev-pitch-btn double" style="border-color:#10b981;background:#064e3b;color:#a7f3d0" data-act="trigger-demo-double">💨 左中間二塁打 (SSカット)</button>
               <button class="dev-pitch-btn" style="border-color:#059669;background:#064e3b;color:#6ee7b7" data-act="trigger-demo-double-right">🚀 右中間二塁打 (2Bカット)</button>
@@ -3228,7 +3237,7 @@ function timeMenuHtml(m: LiveMatchState): string {
           card('RUN', '🏃', '代走', noBench ? '控えの選手がいません' : onBase ? `走者 ${runnersText(m.bases)}` : '走者がいません', noBench || !onBase),
         ]
       : [
-          card('PITCHER', '⚾', '投手交代', `${esc(mine.pitcher.player.name.family)}　${stamina(mine)}`, noBench && mine.bullpen.length === 0),
+          card('PITCHER', '⚾', '投手交代', `${esc(mine.pitcher.player.name.family)}　${stamina(mine)}`),
           card('FIELD', '🛡️', '守備交代', '守備固め・守備位置の入れ替え'),
         ]),
     card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・速さ'),
@@ -3262,9 +3271,37 @@ function dhNote(m: LiveMatchState, mine: LiveTeam, sub: Player, cur: Player): st
 function insiders(m: LiveMatchState, mine: LiveTeam, kind: 'HIT' | 'RUN' | 'PITCHER', slot: number): Player[] {
   const pos = mine.lineupPositions;
   const { player } = mine.pitcher;
-  if (kind !== 'PITCHER') return pos[slot] === 'DH' && mine.lineup[slot].id !== player.id ? [player] : [];
+  if (kind !== 'PITCHER') return pos[slot] === 'DH' && canPitcherBat(m, mine) ? [player] : [];
   const pitched = m.teamA === mine ? m.pitcherBoxA : m.pitcherBoxB;
   return mine.lineup.filter((p, i) => p.id !== player.id && !pitched[p.id] && (pos[i] === 'P' || (pos[i] === 'DH' && !isDhLocked(m, mine))));
+}
+
+/** 守備に就いている野手（投手と指名打者のほか）。マウンドに上げられる */
+const inField = (t: LiveTeam): Player[] => t.lineup.filter((_, i) => t.lineupPositions[i] !== 'P' && t.lineupPositions[i] !== 'DH');
+const fieldPosOf = (t: LiveTeam, p: Player): Position => t.lineupPositions[t.lineup.findIndex((x) => x.id === p.id)] as Position;
+
+/** 空いた守備に入る選手の、いまの役 */
+function coverRole(t: LiveTeam, p: Player): string {
+  if (p.id === t.pitcher.player.id) return '今の投手';
+  if (!t.lineup.some((x) => x.id === p.id)) return '控え';
+  return t.lineupPositions.includes('DH') ? '指名打者' : '代打の選手';
+}
+
+/** 空いた守備に入れる選手。今の投手・指名打者（代打）のあとに、控えをその位置を守れる順に並べる */
+function coversFor(m: LiveMatchState, mine: LiveTeam, pos: Position): Player[] {
+  const covers = coverersOf(m, mine);
+  const fit = (p: Player) => '◎○△×'.indexOf(posFit(p, pos).sym);
+  const spare = covers.filter((p) => mine.bench.includes(p)).sort((a, b) => fit(a) - fit(b) || b.abilities.fielding - a.abilities.fielding);
+  return [...covers.filter((p) => !mine.bench.includes(p)), ...spare];
+}
+
+/** 守備の野手を投げさせるときの、空いた守備に入る選手の一覧 */
+function coverListHtml(mine: LiveTeam, covers: Player[], cover: Player, pos: Position): string {
+  return `<div class="bd-bench pane-scroll">${covers.map((p) => {
+    const f = posFit(p, pos);
+    return `<button class="bd-row pl-row sub-row ${tone(p)} ${p === cover ? 'sel-b' : ''}" data-act="select-cover" data-id="${p.id}">${faceImg(p, { size: 44, uniform: mine })}${backNo(jerseyOf(mine, p))}
+      <span class="tr-who"><b>${fullName(p)}</b><span>${coverRole(mine, p)}・${POS_LONG[pos]} ${f.sym}　捕${Math.round(p.abilities.fielding)}</span></span></button>`;
+  }).join('')}</div>`;
 }
 
 function timeSubHtml(m: LiveMatchState): string {
@@ -3279,8 +3316,11 @@ function timeSubHtml(m: LiveMatchState): string {
   // 代打は打力、代走は足の速い順に並べる
   const merit = (p: Player) => (kind === 'RUN' ? p.abilities.speed * 2 + p.abilities.accel : p.abilities.contact + p.abilities.power);
   const pool = kind === 'PITCHER'
-    ? [...mine.bullpen, ...insiders(m, mine, kind, slot), ...mine.bench.filter((p) => !mine.bullpen.includes(p))]
+    ? [...mine.bullpen, ...insiders(m, mine, kind, slot), ...mine.bench.filter((p) => !mine.bullpen.includes(p)), ...inField(mine)]
     : [...mine.bench, ...insiders(m, mine, kind, slot)].sort((a, b) => merit(b) - merit(a));
+  /** 投手交代の一覧の見出し。守備中の野手は、控えの野手のあとに並べる */
+  const groupOf = (p: Player) => (inField(mine).includes(p) ? '守備中の野手' : mine.bench.includes(p) && !mine.bullpen.includes(p) ? '控えの野手' : '投手・打順にいる選手');
+  const headOf = (p: Player, i: number) => (kind === 'PITCHER' && (i === 0 || groupOf(p) !== groupOf(pool[i - 1])) ? `<div class="sub-group">${groupOf(p)}</div>` : '');
   const sub = pool.find((p) => p.id === selectedSubCandidateId) ?? pool[0];
   if (!sub) return '<div class="bd-none">交代できる控え選手がいません</div>';
 
@@ -3298,17 +3338,26 @@ function timeSubHtml(m: LiveMatchState): string {
   const rows: Row[] =
     kind === 'HIT' ? [ab('ミート', 'contact'), ab('長打力', 'power'), ab('選球眼', 'eye'), ab('走力', 'speed'), ab('肩の強さ', 'arm'), ab('捕球力', 'fielding'), cond, fit]
       : kind === 'RUN' ? [['50m走', (p) => `${run50(p)}秒`], ab('走力', 'speed'), ab('加速', 'accel'), ab('判断力', 'judgment'), ab('ミート', 'contact'), ab('捕球力', 'fielding'), cond, fit]
-        : [['残り体力', (p) => (p === cur ? stamBar(stamPct) : stamBar(liveStamina(mine, p)))], ['球数', (p) => `${p === cur ? mine.pitcher.pitches : 0}球`], ['球速', (p) => `${speedKmh(p)}km/h`], ab('制球', 'control'), ab('変化球', 'breaking'), ab('スタミナ', 'stamina'), cond];
+        : [['残り体力', (p) => (p === cur ? stamBar(stamPct) : stamBar(liveStamina(mine, p)))], ['球数', (p) => `${p === cur ? mine.pitcher.pitches : mine.mound[p.id]?.pitches ?? 0}球`], ['球速', (p) => `${speedKmh(p)}km/h`], ab('制球', 'control'), ab('変化球', 'breaking'), ab('スタミナ', 'stamina'), cond];
 
   const label = { HIT: `今の${slot + 1}番`, RUN: `${BASE_JA[runBase]}走者`, PITCHER: mine.needsPitcher ? '退いた投手' : '今の投手' }[kind];
-  const note = dhNote(m, mine, sub, cur);
-  const locked = kind !== 'PITCHER' && pos === 'DH' && isDhLocked(m, mine);
+  // 守備の野手を投げさせるときは、空いた守備に入る選手も決める
+  const fromField = kind === 'PITCHER' && inField(mine).includes(sub);
+  const gap = fieldPosOf(mine, sub);
+  const covers = fromField ? coversFor(m, mine, gap) : [];
+  const cover = covers.find((p) => p.id === selectedCoverId) ?? covers[0];
+  const dh = mine.lineup[mine.lineupPositions.indexOf('DH')];
+  const note = !fromField ? dhNote(m, mine, sub, cur)
+    : !cover ? '指名打者は、相手の先発投手に1打席立つまで代えられません'
+      : `空いた${POS_LONG[gap]}に${coverRole(mine, cover)}の${esc(cover.name.family)}が入ります${dh ? `。指名打者はなくなります${cover !== dh ? `（${esc(dh.name.family)}は退きます）` : ''}` : ''}`;
+  const locked = fromField ? !cover : kind !== 'PITCHER' && pos === 'DH' && isDhLocked(m, mine);
   const no = (p: Player) => backNo(jerseyOf(mine, p));
   const compare = `
           <div class="sub-vs">${[cur, sub].map((p, k) => `<div class="sub-who ${k ? 'new' : 'cur'}">${faceImg(p, { size: 44, uniform: mine })}${no(p)}<div><i>${k ? '入る選手' : label}</i><b>${esc(p.name.family)}</b></div></div>`).join('')}</div>
           <div class="bd-vs">${rows.map(([k, f]) => `<div>${f(cur)}</div><span>${k}</span><div>${f(sub)}</div>`).join('')}</div>`;
   const right = kind !== 'PITCHER' ? compare : tabbed('sub-right', [
     { key: 'vs', label: '⚔️ 見比べ', html: compare },
+    ...(cover ? [{ key: 'cover', label: '🧤 空いた守備', html: coverListHtml(mine, covers, cover, gap) }] : []),
     { key: 'field', label: '🛡️ 陣形', html: `
           <div class="sub-diamond-card">
             <div class="sd-head">${DEFENSE_SHIFT_LABELS[m.defenseShift]} ／ ${m.outs}死 ${runnersText(m.bases)}</div>
@@ -3320,10 +3369,10 @@ function timeSubHtml(m: LiveMatchState): string {
     <div class="sub-main-grid ${kind === 'RUN' ? 'run' : ''}">
       ${kind === 'RUN' ? `<div class="sub-left-list"><div class="bd-head">走者を選ぶ</div>${runnerDiamondHtml(m, mine)}</div>` : ''}
       <div class="sub-left-list">
-        <div class="bd-head">${{ HIT: '代打の候補', RUN: '代走の候補', PITCHER: '救援の候補' }[kind]}</div>
-        <div class="bd-bench pane-scroll">${pool.map((p) => `
+        <div class="bd-head">${{ HIT: '代打の候補', RUN: '代走の候補', PITCHER: '登板する選手' }[kind]}</div>
+        <div class="bd-bench pane-scroll">${pool.map((p, i) => `${headOf(p, i)}
           <button class="bd-row pl-row sub-row ${tone(p)} ${p === sub ? 'sel-b' : ''}" data-act="select-sub-candidate" data-id="${p.id}">${faceImg(p, { size: 44, uniform: mine })}${no(p)}
-            <span class="tr-who"><b>${fullName(p)}</b><span>${POS_JA[p.position]}・${p.grade}年　${keyStats(p)}</span></span></button>`).join('')}</div>
+            <span class="tr-who"><b>${fullName(p)}</b><span>${kind === 'PITCHER' && inField(mine).includes(p) ? `守備中（${POS_JA[fieldPosOf(mine, p)]}）` : `${POS_JA[p.position]}・${p.grade}年`}　${keyStats(p)}</span></span></button>`).join('')}</div>
       </div>
       <div class="sub-right-pane">${right}</div>
     </div>
@@ -4309,6 +4358,16 @@ registerActions({
     });
   },
 
+  'trigger-demo-check-swing': (btn: HTMLElement) => {
+    const swung = btn.dataset.swung === '1';
+    const out = btn.dataset.out === '1';
+    playSyntheticDemoOutcome({
+      pitchType: 'スライダー', speedKmh: 128, ballResult: swung ? 'SWINGING_STRIKE' : 'BALL', runsScored: 0, outsAdded: out ? 1 : 0,
+      description: out ? 'ハーフスイングを取られて、空振り三振！' : swung ? 'ハーフスイングを取られて、空振りストライク！' : 'ハーフスイングを止めて、ボール！',
+      tracking: { pitchType: 'スライダー', pitchSpeedKmh: 128, pitchZone: 'BALL', plateX: 0.42, plateZ: 0.42, checkSwing: { swung, appeal: btn.dataset.ask === '1' } } as any,
+    }, out ? { strikeout: { batter: 'SLUMP', pitcher: 'SMALL' } as StrikeoutScene } : undefined);
+  },
+
   'set-dev-tab': (el: HTMLElement) => {
     const tab = el.getAttribute('data-tab') as DevModalTab;
     if (tab) {
@@ -5073,6 +5132,10 @@ registerActions({
     selectedSubCandidateId = el.dataset.id ?? null;
     requestRender();
   },
+  'select-cover': (el) => {
+    selectedCoverId = el.dataset.id ?? null;
+    requestRender();
+  },
 
   'open-highlights': () => {
     openHighlightsModal();
@@ -5090,6 +5153,21 @@ registerActions({
     const kind = ({ HIT: 'PINCH_HIT', RUN: 'PINCH_RUN', PITCHER: 'PITCHER' } as const)[timeView as 'HIT' | 'RUN' | 'PITCHER'];
     const out = kind === 'PITCHER' ? mine.pitcher.player : kind === 'PINCH_RUN' ? m.bases[runBase] : mine.lineup[slot];
     const name = sub.name.family;
+    const at = mine.lineup.indexOf(sub);
+    if (kind === 'PITCHER' && inField(mine).includes(sub)) {
+      const pos = mine.lineupPositions[at] as Position;
+      const covers = coversFor(m, mine, pos);
+      const cover = covers.find((p) => p.id === selectedCoverId) ?? covers[0];
+      if (!out || !cover || !fielderToMound(m, mine.id, at, cover.id)) return;
+      // 投手と野手が入れ替わるだけなら1つの場面、ほかの選手が守備に入るなら2つの場面で見せる
+      if (cover.id === out.id) movesOf(m).push({ kind: 'SWAP', team: mine, in: sub, out, pos: 'P', otherPos: pos });
+      else movesOf(m).push({ kind: 'PITCHER', team: mine, out, in: sub, from: pos }, { kind: 'FIELD', team: mine, out: sub, in: cover, pos, toMound: true });
+      pauseNote = '';
+      openTime('MENU');
+      requestRender();
+      toast(`⚾ ${name} が投げ、${POS_LONG[pos]}に ${cover.name.family} が入ります。試合に戻ると交代します`);
+      return;
+    }
     const [done, text] =
       kind === 'PINCH_HIT' ? [pinchHit(m, mine.id, slot, pid), `⚔️ ${slot + 1}番に、代打 ${name} を送ります`]
         : kind === 'PINCH_RUN' ? [pinchRun(m, mine.id, runBase, pid), `🏃 ${BASE_JA[runBase]}に、代走 ${name} を送ります`]

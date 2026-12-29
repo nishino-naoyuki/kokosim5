@@ -57,7 +57,7 @@ describe('成長曲線', () => {
     const p = of(1);
     const from = growthHistory(game(), p).points[0];
     const rise = (growthType: GrowthType) => {
-      const l = standardCurve({ ...p, growthType }, from, 'OVERALL');
+      const l = standardCurve({ ...p, growthType, potential: undefined }, from, 'OVERALL');
       return [heightAt(l, 11) - heightAt(l, 6), heightAt(l, 29) - heightAt(l, 24)];
     };
     const [e1, e3] = rise('SUPER_EARLY');

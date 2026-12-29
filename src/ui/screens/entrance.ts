@@ -1,10 +1,12 @@
 import { pitchVelocity } from '../../core/abilities';
+import { paceOf } from '../../core/potential';
 import { SCOUT_TABLE } from '../../core/newcomers';
+import { pitchTypesOf } from '../../match/engine';
 import { game, overall, touch } from '../../game/state';
 import { go, registerActions, requestRender, schoolFull } from '../core';
-import { HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, rank, stars } from '../format';
+import { HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, promise, rankOverall, stars } from '../format';
 import { faceImg } from '../faceImg';
-import type { Player, UniformDesign } from '../../core/types';
+import type { AbilityKey, Player, UniformDesign } from '../../core/types';
 import { fullName, kanaHtml, tone } from '../lineupBoard';
 import { abilityBar } from './players';
 
@@ -34,16 +36,17 @@ function detail(p: Player): string {
   const s = game();
   const a = p.abilities;
   const st = stars(p);
-  const bars: [string, number][] = p.position === 'P'
-    ? [['コントロール', a.control], ['変化球', a.breaking], ['スタミナ', a.stamina]]
-    : [['長打力', a.power], ['ミート力', a.contact], ['走力', a.speed], ['捕球力', a.fielding]];
+  const bars: [string, AbilityKey][] = p.position === 'P'
+    ? [['コントロール', 'control'], ['変化球', 'breaking'], ['スタミナ', 'stamina']]
+    : [['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
   return `<div class="pd-top ${tone(p)}">${faceImg(p, { size: 62, uniform: s.school.uniform })}
       <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b><span>#${s.jersey[p.id]}・${POS_LONG[p.position]}・${HAND(p)}</span><br><span>${esc(juniorTeam(p, s.school.prefecture))} 出身</span></div>
       <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>
     <div class="cer-info pane-scroll">
-      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div>` : ''}
-      ${bars.map(([l, v]) => abilityBar(l, v)).join('')}
-      <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> ${p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ')}</div>
+      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div><div class="pd-line"><b>持ち球</b> ${pitchTypesOf(p).map((t) => `<span class="badge navy">${t}</span>`).join(' ')}</div>` : ''}
+      ${bars.map(([l, k]) => abilityBar(l, a[k], '', p.potential?.[k])).join('')}
+      <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> <span class="badge pink">成長 ${paceOf(p).label}</span> <span class="cer-pr">将来性 ${promise(p)}</span> ${p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ')}</div>
+      <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
     </div>`;
 }
 
@@ -55,7 +58,7 @@ export function renderEntrance(): string {
   <div class="cer-body">
     <div class="cer-say"><i>🕴️</i><div><b>${esc(SCOUT_TABLE[s.scout].label)}</b><span>${scoutComment(fresh)}</span></div></div>
     <div class="board cer-board">
-      <div class="bd-panel"><div class="cer-list pane-scroll">${fresh.map((p) => ceremonyTile(p, 'entrance-pick', p === cur, s.school.uniform, POS_LONG[p.position], `<span class="cer-rk">${rank(overall(p))}</span>`)).join('')}</div></div>
+      <div class="bd-panel"><div class="cer-list pane-scroll">${fresh.map((p) => ceremonyTile(p, 'entrance-pick', p === cur, s.school.uniform, POS_LONG[p.position], `<span class="cer-rk">${rankOverall(overall(p))}</span>`)).join('')}</div></div>
       <div class="bd-panel pl-detail">${cur ? detail(cur) : ''}</div>
     </div>
   </div>

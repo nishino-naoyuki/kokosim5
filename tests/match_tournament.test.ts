@@ -81,7 +81,8 @@ describe('simulateGame（他校試合のイニング単位シミュレーショ�
     const strong = teamOfLevel('S', 70);
     const weak = teamOfLevel('W', 45);
     let strongWins = 0;
-    const N = 500;
+    // 強い側の勝率は約.993。500試合では、弱い側の勝ちが3つほどしかなく、偶然で外れる
+    const N = 4000;
     for (let i = 0; i < N; i++) {
       const r = simulateGame(strong, weak, new Rng(`gk${i}`));
       if (r.winnerId === 'S') strongWins++;

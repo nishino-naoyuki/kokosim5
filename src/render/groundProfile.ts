@@ -1,5 +1,5 @@
 import { regionalGround } from './groundRegional';
-import { mlbPark } from './mlb';
+import { isParkKind, parkOf } from './mlb';
 import { RARE_GROUNDS } from './stadiumRare';
 import type { StadiumSpec } from './stadium';
 
@@ -29,6 +29,8 @@ export interface GroundProfile {
   infield: InfieldShape;
   /** 内野の土の色 */
   dirt: number;
+  /** マウンドの土の色（省略時は dirt と同じ） */
+  mound?: number;
   /** 芝の色、刈り跡の向き・幅 m・濃淡 */
   turf: number;
   mow: { k: Mow; w: number; amp: number };
@@ -40,8 +42,12 @@ export interface GroundProfile {
   track: { out: number; side: number; back: number; color: number; turf?: boolean; /** 人工芝の帯の内側に白線がない */ noLine?: boolean };
   /** ファウルゾーンにある投球練習場 [s0, s1, p0, p1]（ライン沿いの位置と、ラインからの距離 m） */
   pens?: [number, number, number, number];
-  /** ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m）。省略時は球場データの広さの区分から */
-  foul?: { wide: number; pole: number; bend: number };
+  /**
+   * ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m）。省略時は球場データの広さの区分から。
+   * line＝壁を折れ線で測ってあるとき [ラインに沿った位置, ラインからの距離] m。本塁側の端から順に書き、最後の点からポール（pole）まではまっすぐ。
+   * 最初の点は、本塁の後ろの円い壁とのつなぎ目。wide はダグアウトの前の距離、bend は、そこから先を細かく分けて描く位置
+   */
+  foul?: { wide: number; pole: number; bend: number; line?: [number, number][] };
   /** フェンスの上端の色と、ポールの色 */
   rail: number;
   pole: number;
@@ -140,7 +146,7 @@ const regional = new WeakMap<StadiumSpec, GroundProfile>();
 export function groundProfileOf(spec: StadiumSpec): GroundProfile | undefined {
   if (spec.isSchoolGround) return undefined;
   if (spec.kind === 'RARE') return RARE_GROUNDS[spec.name];
-  if (spec.kind === 'MLB') return mlbPark(spec.name)?.ground;
+  if (isParkKind(spec)) return parkOf(spec)?.ground;
   const own = GROUND_PROFILES[spec.name];
   if (own) return own;
   let g = regional.get(spec);

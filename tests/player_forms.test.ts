@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { battingFormOf, NORMAL_BATTING_FORMS, SPECIAL_BATTING_FORMS } from '../src/core/battingForm';
+import { naturalPitchingForm, PITCHING_FORM_SHARE } from '../src/core/pitchingForm';
 import { findSchool, allSchools } from '../src/core/schools';
 import { createNewGame, loadSave, setGame, type GameState } from '../src/game/state';
 import { sampleBattingEdit, setBattingEdits } from '../src/render/battingFormEdit';
@@ -7,7 +8,7 @@ import { battingFrames } from '../src/render/battingMotion';
 import { setFormEdits, type FormEdits } from '../src/render/pitchFormEdit';
 import { samplePitchEdit, samplePitcherPose } from '../src/render/pitcherMotion';
 import {
-  battingChoice, battingChoices, battingEditsOf, currentBattingForm, DEFAULT_PITCHING_FORM, ownBatting, ownPitching, pitchingChoice, pitchingEditsOf,
+  battingChoice, battingChoices, battingEditsOf, currentBattingForm, ownBatting, ownPitching, pitchingChoice, pitchingEditsOf,
   pitchingFormOf, setPlayerForm,
 } from '../src/render/playerForms';
 
@@ -38,7 +39,7 @@ describe('選手ごとのフォームの保存', () => {
     const s = newGame();
     const pitcher = s.roster.find((p) => p.position === 'P')!;
     const fielder = s.roster.find((p) => p.position !== 'P')!;
-    setPlayerForm(pitcher, 'pitching', pitchingChoice('SIDEARM', PITCH));
+    setPlayerForm(pitcher, 'pitching', pitchingChoice(pitcher, 'SIDEARM', PITCH));
     const form = battingChoices().find((f) => f !== battingFormOf(fielder.faceSeed))!;
     setPlayerForm(fielder, 'batting', battingChoice(fielder, form, { [form]: [{ t: 28, joints: { waist: [0, -5, 0, 0] } }] }));
     setGame(s);
@@ -60,28 +61,40 @@ describe('選手ごとのフォームの保存', () => {
     expect(p.forms).toBeUndefined();
     expect(ownPitching(p)).toBeUndefined();
     expect(ownBatting(p)).toBeUndefined();
-    expect(pitchingFormOf(p)).toBe(DEFAULT_PITCHING_FORM);
+    expect(pitchingFormOf(p)).toBe(naturalPitchingForm(p.faceSeed));
     expect(currentBattingForm(p)).toBe(battingFormOf(p.faceSeed));
   });
 
   it('壊れた値が入っていても、使える所だけ使う', () => {
     const p = { faceSeed: 's1', forms: { pitching: { form: 'NOPE', edits: { OVERHAND_HIGH: [{ t: 9, joints: {} }] } }, batting: { form: 'NOPE', edits: null as never } } };
-    expect(ownPitching(p)).toEqual({ form: DEFAULT_PITCHING_FORM, frames: undefined });
+    expect(ownPitching(p)).toEqual({ form: naturalPitchingForm('s1'), frames: undefined });
     expect(currentBattingForm(p)).toBe(battingFormOf('s1'));
   });
 
   it('元の形へ戻すと、保存する物も無くなる', () => {
     const p: Parameters<typeof setPlayerForm>[0] = { faceSeed: 's1' };
-    setPlayerForm(p, 'pitching', pitchingChoice('SUBMARINE', {}));
+    setPlayerForm(p, 'pitching', pitchingChoice(p, 'SUBMARINE', {}));
     expect(pitchingFormOf(p)).toBe('SUBMARINE');
-    setPlayerForm(p, 'pitching', pitchingChoice(DEFAULT_PITCHING_FORM, {}));
+    setPlayerForm(p, 'pitching', pitchingChoice(p, naturalPitchingForm('s1'), {}));
     expect(p).toEqual({ faceSeed: 's1' });
+  });
+});
+
+describe('生まれつきの投球フォーム', () => {
+  it('決めた割合で、いろいろな型に分かれる', () => {
+    const n = 20000;
+    const count = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const f = naturalPitchingForm(`${i.toString(16)}-seed`);
+      count.set(f, (count.get(f) ?? 0) + 1);
+    }
+    for (const [form, percent] of PITCHING_FORM_SHARE) expect(Math.abs(((count.get(form) ?? 0) / n) * 100 - percent)).toBeLessThan(1);
   });
 });
 
 describe('選手ごとのフォームの反映', () => {
   it('変えた選手だけが変わり、同じ型のほかの選手は変わらない', () => {
-    const p = { faceSeed: 's1', forms: { pitching: pitchingChoice('SIDEARM', PITCH) } };
+    const p = { faceSeed: 's1', forms: { pitching: pitchingChoice({ faceSeed: 's1' }, 'SIDEARM', PITCH) } };
     const own = ownPitching(p)!;
     const pose = samplePitcherPose('SIDEARM', 0.24, {}, samplePitchEdit('SIDEARM', 0.24, own.frames));
     const plain = samplePitcherPose('SIDEARM', 0.24);

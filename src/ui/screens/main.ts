@@ -2,6 +2,7 @@ import { FACILITY_ITEMS, effectText } from '../../core/facilities';
 import { WEEKDAYS, weekdayOf } from '../../core/weekPlan';
 import { pitchVelocity } from '../../core/abilities';
 import { QUOTA_MAX_DAYS, rechargeQuota } from '../../core/quota';
+import { baseMenu } from '../../core/drills';
 import { reputationRank, type Player, type TrainingMenu } from '../../core/types';
 import { benchDue, cupKey } from '../../game/bench';
 import { currentLineup } from '../../game/lineup';
@@ -9,7 +10,7 @@ import { currentCup, matchToday, nextOfficial } from '../../game/qualifier';
 import { ensureTraining, game, menuFor, overall } from '../../game/state';
 import { PracticeScene, type PracticeFocus, type Season } from '../../render/practiceScene';
 import { registerActions, shell, schoolFull, schoolName } from '../core';
-import { MENU_ICON, MENU_META, MENU_ORDER, POS_LONG, esc, facilityImg, repLabel, yen } from '../format';
+import { posGroup, MENU_ICON, MENU_META, MENU_ORDER, POS_LONG, esc, facilityImg, repLabel, yen } from '../format';
 import { posFit } from '../lineupBoard';
 import type { ManagerMood } from '../../render/managerPortrait';
 import { managerImg, managerTitle } from '../managerImg';
@@ -28,7 +29,11 @@ function calendarHtml(): string {
 function practiceGroups(): Map<TrainingMenu, Player[]> {
   const s = game();
   const groups = new Map<TrainingMenu, Player[]>(MENU_ORDER.map((m) => [m, []]));
-  for (const p of s.roster) groups.get(menuFor(s, p))!.push(p);
+  for (const p of s.roster) {
+    const menu = baseMenu(menuFor(s, p));
+    // 外野手の守備の練習は、外野で行う
+    groups.get(menu === 'INFIELD' && posGroup(p.position) === 'OF' ? 'OUTFIELD' : menu)!.push(p);
+  }
   return groups;
 }
 
@@ -46,7 +51,7 @@ function managerTips(): Tip[] {
 
   const nm = nextOfficial(s);
   const cup = currentCup(s);
-  if (benchDue(s) && (s.benchAsked === cupKey(benchDue(s)!) || (nm.daysLeft ?? 99) <= 7)) tips.push({ text: '<b>ベンチ入りの20人</b>と背番号が、まだ決まっていません。', mood: 'WORRY', label: '決める', act: 'bench-open' });
+  if (benchDue(s) && (s.benchAsked === cupKey(benchDue(s)!) || (nm.daysLeft ?? 99) <= 7)) tips.push({ text: '<b>ベンチ入りの選手</b>と背番号が、まだ決まっていません。', mood: 'WORRY', label: '決める', act: 'bench-open' });
   if (cup?.next) tips.push({
     text: nm.daysLeft === 0
       ? `今日は<b>${esc(nm.label)}</b>の日です！${cup.next.opponent ? `相手は<b>${esc(schoolFull(cup.next.opponent.name))}</b>です。` : ''}`

@@ -1,5 +1,6 @@
 import type { AbilityKey, Player, TrainingMenu } from './types';
 import { toUtc, addDays, isSunday, type GameDate } from './calendar';
+import { autoDrill, isAuto, isDrill, type AutoId, type DrillId, type MenuId, type Practice } from './drills';
 import { processTrainingDay } from './training';
 import { Rng } from './rng';
 
@@ -8,7 +9,7 @@ import { Rng } from './rng';
  * かんたん＝曜日ごとに、野手の練習と投手の練習を別々に決める。細かく＝部員ごと・曜日ごとに決める。
  * どちらも、疲れた部員を自動で休ませられる。
  */
-export type TeamTheme = 'BATTING' | 'BUNT' | 'DEFENSE' | 'PHYSICAL' | 'AUTO' | 'REST';
+export type TeamTheme = 'BATTING' | 'BUNT' | 'DEFENSE' | 'PHYSICAL' | 'AUTO' | 'REST' | DrillId | AutoId;
 export type PlanMode = 'SIMPLE' | 'DETAIL';
 
 export interface TrainingPlan {
@@ -16,9 +17,9 @@ export interface TrainingPlan {
   /** 月曜から日曜までの、野手の練習 */
   week: TeamTheme[];
   /** 月曜から日曜までの、投手の練習 */
-  pitchers: TrainingMenu[];
+  pitchers: MenuId[];
   /** 部員ごとの1週間（月曜から）。「細かく」で使う。無い部員は week に従う */
-  each: Record<string, TrainingMenu[]>;
+  each: Record<string, MenuId[]>;
   /** 疲れた部員を自動で休ませる */
   autoRest: boolean;
 }
@@ -36,9 +37,9 @@ export const WEEK_PRESETS: readonly { id: string; label: string; week: readonly 
 ];
 
 /** 野手の予定に合わせた、投手の予定。前からのセーブを読むときと、全員をまとめて決めるときに使う */
-export const pitcherWeekOf = (week: readonly TeamTheme[]): TrainingMenu[] => week.map((t) => themeMenu(t, { position: 'P' }, 'PITCHING'));
+export const pitcherWeekOf = (week: readonly TeamTheme[]): MenuId[] => week.map((t) => themeMenu(t, { position: 'P' }, 'PITCHING'));
 
-export const PITCHER_PRESETS: readonly { id: string; label: string; week: readonly TrainingMenu[] }[] = [
+export const PITCHER_PRESETS: readonly { id: string; label: string; week: readonly MenuId[] }[] = [
   { id: 'BALANCE', label: 'バランス', week: ['PITCHING', 'PITCHING', 'PHYSICAL', 'REST', 'PITCHING', 'PITCHING', 'REST'] },
   { id: 'THROW', label: '投げ込み', week: ['PITCHING', 'PITCHING', 'PITCHING', 'REST', 'PITCHING', 'PITCHING', 'REST'] },
   { id: 'STAMINA', label: '走り込み', week: ['PHYSICAL', 'REST', 'PHYSICAL', 'PITCHING', 'PHYSICAL', 'REST', 'REST'] },
@@ -46,13 +47,17 @@ export const PITCHER_PRESETS: readonly { id: string; label: string; week: readon
   { id: 'LIGHT', label: '軽め', week: ['PITCHING', 'REST', 'PITCHING', 'REST', 'PITCHING', 'REST', 'REST'] },
 ];
 
+/** おまかせで1週間を決めるときの予定。木曜と日曜は休む */
+export const autoWeek = (policy: AutoId): ('REST' | AutoId)[] => WEEKDAYS.map((w) => (w === '木' || w === '日' ? 'REST' : policy));
+
 export const defaultPlan = (): TrainingPlan => ({ mode: 'SIMPLE', week: [...WEEK_PRESETS[0].week], pitchers: [...PITCHER_PRESETS[0].week], each: {}, autoRest: true });
 
 /** 月曜を0とする曜日 */
 export const weekdayOf = (d: GameDate): number => (new Date(toUtc(d)).getUTCDay() + 6) % 7;
 
 /** チームの練習を、その部員の練習に直す。投手は打撃の日も守備の日も投球練習をする。usual は「ポジション別」の日の練習 */
-export function themeMenu(theme: TeamTheme, p: Pick<Player, 'position'>, usual: TrainingMenu): TrainingMenu {
+export function themeMenu(theme: TeamTheme, p: Pick<Player, 'position'>, usual: TrainingMenu): MenuId {
+  if (isDrill(theme) || isAuto(theme)) return theme;
   if (theme === 'REST' || theme === 'PHYSICAL' || theme === 'BUNT') return theme;
   if (theme === 'AUTO') return usual;
   if (p.position === 'P') return 'PITCHING';
@@ -61,14 +66,15 @@ export function themeMenu(theme: TeamTheme, p: Pick<Player, 'position'>, usual: 
 }
 
 /** 予定の1週間（自動の休みは入れない） */
-export function plannedWeek(plan: TrainingPlan, p: Pick<Player, 'id' | 'position'>, usual: TrainingMenu): TrainingMenu[] {
+export function plannedWeek(plan: TrainingPlan, p: Pick<Player, 'id' | 'position'>, usual: TrainingMenu): MenuId[] {
   return (plan.mode === 'DETAIL' && plan.each[p.id]) || (p.position === 'P' ? [...plan.pitchers] : plan.week.map((t) => themeMenu(t, p, usual)));
 }
 
-/** その日に実際に行う練習。けが人と、疲れて自動で休む部員は休養になる */
-export function menuOn(plan: TrainingPlan, p: Player, usual: TrainingMenu, d: GameDate): TrainingMenu {
+/** その日に実際に行う練習。けが人と、疲れて自動で休む部員は休養になる。おまかせの日は、その部員に合う練習を選ぶ */
+export function menuOn(plan: TrainingPlan, p: Player, usual: TrainingMenu, d: GameDate): Practice {
   if (p.injury || (plan.autoRest && p.fatigue >= AUTO_REST_AT)) return 'REST';
-  return plannedWeek(plan, p, usual)[weekdayOf(d)];
+  const menu = plannedWeek(plan, p, usual)[weekdayOf(d)];
+  return isAuto(menu) ? autoDrill(menu, p, Math.round(toUtc(d) / 86_400_000)) : menu;
 }
 
 export interface WeekForecast {

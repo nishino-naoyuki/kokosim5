@@ -4,12 +4,14 @@ import {
   MENU_TARGETS,
   SUB_TARGET_RATIO,
 } from './constants';
+import { baseMenu, DRILLS, isDrill, type Practice } from './drills';
+import { limitMultiplier, paceOf } from './potential';
 import { clamp } from './rng';
-import { ABILITY_KEYS, type AbilityKey, type Player, type TrainingMenu } from './types';
+import { ABILITY_KEYS, type AbilityKey, type Player } from './types';
 
 /** 成長計算に必要な外部コンテキスト */
 export interface GrowthContext {
-  menu: TrainingMenu;
+  menu: Practice;
   /** 設備倍率（能力ごと、未所持=1.0、所持=1.15〜1.35） */
   facility?: Partial<Record<AbilityKey, number>>;
   /** 黒土・グラウンド整備による加算（+0.10） */
@@ -32,8 +34,9 @@ export function conditionMultiplier(condition: number): number {
   return 0.95 - ((-c - 1) / 3) * 0.1; // -1:0.95 … -4:0.85
 }
 
-/** メニュー適合度（M_menu）: メイン=1.0 / サブ=0.4 / 無関係=0 */
-export function menuMultiplier(menu: TrainingMenu, ability: AbilityKey): number {
+/** メニュー適合度（M_menu）: メイン=1.0 / サブ=0.4 / 無関係=0。細かい練習は、練習ごとに決めた値 */
+export function menuMultiplier(menu: Practice, ability: AbilityKey): number {
+  if (isDrill(menu)) return DRILLS[menu].gain[ability] ?? 0;
   const t = MENU_TARGETS[menu];
   // バント練習は、1つの技だけを繰り返すので早く身につく
   if (menu === 'BUNT' && ability === 'bunt') return 2.5;
@@ -55,7 +58,7 @@ export function personalityMultiplier(
     case 'DILIGENT':
       return 1.15;
     case 'HOTBLOODED':
-      return ctx.menu === 'PHYSICAL' ? 1.35 : 1.0;
+      return baseMenu(ctx.menu) === 'PHYSICAL' ? 1.35 : 1.0;
     case 'COOL':
       return COOL_ABILITIES.includes(ability) ? 1.3 : 1.0;
     case 'CRAFTSMAN':
@@ -84,7 +87,8 @@ export function facilityMultiplier(ctx: GrowthContext, ability: AbilityKey): num
 
 /**
  * 1日あたりの能力上昇量 ΔP を計算する。
- * ΔP = BaseGrowth × M_menu × M_type × M_personality × M_condition × M_facility
+ * ΔP = BaseGrowth × M_menu × M_type × M_personality × M_condition × M_facility × M_pace × M_limit
+ * 限界（potential）に近づくほど M_limit が下がる。限界を持たない選手は、どちらも 1。
  */
 export function dailyGain(player: Player, ability: AbilityKey, ctx: GrowthContext): number {
   const mMenu = menuMultiplier(ctx.menu, ability);
@@ -95,7 +99,7 @@ export function dailyGain(player: Player, ability: AbilityKey, ctx: GrowthContex
   const mFacility = facilityMultiplier(ctx, ability);
   const aura = ctx.leaderAura ? 1.1 : 1.0;
   const boost = ctx.extraBoost ?? 1.0;
-  return BASE_GROWTH * mMenu * mType * mPersonality * mCondition * mFacility * aura * boost;
+  return BASE_GROWTH * mMenu * mType * mPersonality * mCondition * mFacility * aura * boost * paceOf(player).rate * (player.potential ? limitMultiplier(player.abilities[ability], player.potential[ability]) : 1);
 }
 
 /** 1日分の練習成長を選手へ反映し、各能力の上昇量を返す */
@@ -108,7 +112,8 @@ export function applyDailyGrowth(
     const gain = dailyGain(player, key, ctx);
     if (gain <= 0) continue;
     const before = player.abilities[key];
-    const after = Math.min(100, before + gain);
+    // 度胸のように試合でも上がる能力は、限界を超えていることがある。そのときも下げない
+    const after = Math.max(before, Math.min(player.potential?.[key] ?? 100, before + gain));
     player.abilities[key] = after;
     gains[key] = after - before;
   }

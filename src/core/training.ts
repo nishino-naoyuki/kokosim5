@@ -1,6 +1,9 @@
 import { facilityCare, facilityGrowth } from './facilities';
-import { applyDailyGrowth } from './growth';
+import { baseMenu, type Practice } from './drills';
+import { applyDailyGrowth, personalityMultiplier } from './growth';
 import { injuryTriggersSafetyStop, processFatigueDay } from './fatigue';
+import { practicePitch } from './pitchTypes';
+import { paceOf } from './potential';
 import type { Rng } from './rng';
 import type { AbilityKey, Injury, Player, TrainingMenu } from './types';
 
@@ -22,6 +25,8 @@ export interface TrainingDayReport {
   gains: Map<string, Partial<Record<AbilityKey, number>>>;
   /** 中等度以上のケガ発生 → 日程自動停止 */
   safetyStop: boolean;
+  /** 新しい球種を覚えた部員 */
+  learned: { playerId: string; pitch: string }[];
 }
 
 /**
@@ -31,17 +36,17 @@ export interface TrainingDayReport {
  */
 export function processTrainingDay(
   roster: Player[],
-  assignments: ReadonlyMap<string, TrainingMenu>,
+  assignments: ReadonlyMap<string, Practice>,
   opts: TrainingDayOptions,
   rng: Rng,
 ): TrainingDayReport {
-  const report: TrainingDayReport = { injuries: [], gains: new Map(), safetyStop: false };
+  const report: TrainingDayReport = { injuries: [], gains: new Map(), safetyStop: false, learned: [] };
 
   // 同じ練習枠にキャプテン肌がいるメニュー（本人以外へオーラ）
   const leadersByMenu = new Map<TrainingMenu, Set<string>>();
   for (const p of roster) {
     if (p.personality !== 'LEADER' || p.injury) continue;
-    const menu = assignments.get(p.id) ?? 'REST';
+    const menu = baseMenu(assignments.get(p.id) ?? 'REST');
     if (!leadersByMenu.has(menu)) leadersByMenu.set(menu, new Set());
     leadersByMenu.get(menu)!.add(p.id);
   }
@@ -60,17 +65,22 @@ export function processTrainingDay(
     }
     if (wasInjured || menu === 'REST') continue;
 
-    const leaders = leadersByMenu.get(menu);
+    const base = baseMenu(menu);
+    const leaders = leadersByMenu.get(base);
     const leaderAura = !!leaders && (leaders.size > 1 || !leaders.has(player.id));
     const gains = applyDailyGrowth(player, {
       menu,
-      facility: facilityGrowth(owned, menu, opts.month ?? 0),
+      facility: facilityGrowth(owned, base, opts.month ?? 0),
       groundBonus: opts.groundBonus,
       motivated: opts.motivatedPlayerIds?.has(player.id) ?? false,
       leaderAura,
-      extraBoost: opts.obCoachMenu === menu ? 2.0 : 1.0,
+      extraBoost: opts.obCoachMenu === base ? 2.0 : 1.0,
     });
     report.gains.set(player.id, gains);
+    if (menu === 'NEWPITCH') {
+      const pitch = practicePitch(player, paceOf(player).rate * personalityMultiplier(player, 'breaking', { menu }));
+      if (pitch) report.learned.push({ playerId: player.id, pitch });
+    }
   }
   return report;
 }

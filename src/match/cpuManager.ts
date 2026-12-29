@@ -20,13 +20,17 @@ export interface TeamMove {
   /** 入る守備位置 */
   pos?: Position;
   otherPos?: Position;
+  /** 守備からマウンドに上がった投手が、いた守備位置（PITCHER） */
+  from?: Position;
+  /** 退くのではなく、マウンドに上がって空いた守備に入る（FIELD） */
+  toMound?: boolean;
 }
 
 /** 同じ人が続けて代わったときは、最初に退いた選手と最後に入った選手の1回にまとめる */
 export function mergeMoves(moves: TeamMove[]): TeamMove[] {
   const out: TeamMove[] = [];
   for (const v of moves) {
-    const prev = v.kind === 'SWAP' ? undefined : out.find((x) => x.kind === v.kind && x.team.id === v.team.id && x.in.id === v.out.id);
+    const prev = v.kind === 'SWAP' || v.from || v.toMound ? undefined : out.find((x) => !x.from && !x.toMound && x.kind === v.kind && x.team.id === v.team.id && x.in.id === v.out.id);
     if (prev) Object.assign(prev, { ...v, out: prev.out });
     else out.push({ ...v });
   }

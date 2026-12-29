@@ -5,7 +5,9 @@ import { ABILITY_LABELS, reputationRank } from '../core/types';
 import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
 import { advanceGame, game, applyTicket, monsterNews, type AdvanceReport } from '../game/state';
 import { awaitsChampion } from '../game/history';
+import { awaitsField } from '../game/koshien';
 import { benchDue } from '../game/bench';
+import { BENCH_SIZE } from '../core/bench';
 import { isGrandStage } from '../game/ceremony';
 import { awaitsKoshien, currentCup, matchToday } from '../game/qualifier';
 import { seasonHeavy } from '../game/season';
@@ -224,20 +226,22 @@ export function managerGreeting(): EventLine[] {
   ];
 }
 
+const hasSeniors = (): boolean => game().roster.some((p) => p.grade === 3);
+
 const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   ENTRANCE: () => [['監督、入学式が終わりました！新入部員のみなさんが集まっています。', 'SMILE'], ['今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！', 'GLAD']],
   MIDTERM_TEST: () => [['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', 'WORRY'], '部員たちには勉強もがんばるよう伝えておきますね。'],
   DRAW_CEREMONY: () => [['監督、地方大会の組み合わせ抽選会の日です。', 'SERIOUS'], firstMatchText()],
   KOSHIEN_DRAW: () => [['監督、いよいよ夏の甲子園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], firstMatchText()],
   KOSHIEN_OPENING: () => [[`監督、今日は${currentCup(game())?.kind === 'SENBATSU' ? '春のセンバツ' : '夏の甲子園'}の開会式です！ みんなの行進、しっかり見届けましょう。`, 'JOY'], ['みんな、堂々とした行進でしたね。…泣いてませんよ、汗です！', 'TEARS']],
-  BENCH_SELECTION: () => [['監督、ベンチ入りメンバーを決めてください。公式戦に出られるのは<b>20人</b>だけです。', 'SERIOUS'],
-    benchDue(game())?.kind === 'SUMMER' ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
+  BENCH_SELECTION: () => [[`監督、ベンチ入りメンバーを決めてください。${game().roster.length > BENCH_SIZE ? `公式戦に出られるのは<b>${BENCH_SIZE}人</b>だけです。` : `部員は${game().roster.length}人なので、全員がベンチに入れます。`}`, 'SERIOUS'],
+    benchDue(game())?.kind === 'SUMMER' && hasSeniors() ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
   CUP_DRAW: () => [['監督、大会の組み合わせが決まる日です。', 'SERIOUS'], [firstMatchText(), currentCup(game())?.status === 'OUT' ? 'SAD' : 'NORMAL']],
   FINAL_TEST: () => [['監督、期末テストの時期です。学業と野球の両立、応援しています！', 'SMILE']],
-  RETIREMENT: () => [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲子園を目指しましょう！', 'SMILE']],
+  RETIREMENT: () => !game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲子園を目指しましょう！', 'SMILE']],
   SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
   SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
-  DRAFT: () => [['監督、今日はプロ野球ドラフト会議の日です。', 'SERIOUS'], ['プロ志望届を出した3年生の運命の日…ドキドキしますね。', 'SURPRISE']],
+  DRAFT: () => [['監督、今日はプロ野球ドラフト会議の日です。', 'SERIOUS'], [`${game().lastGraduates.length ? 'プロ志望届を出した3年生の運命の日…ドキドキしますね。' : 'うちにはまだ3年生がいませんが、いつか指名される選手を育てたいですね。'}`, 'SURPRISE']],
   WINTER_BAN_START: () => ['監督、今日から対外試合禁止期間に入ります。じっくり基礎を固めましょう。'],
   WINTER_CAMP: () => [['監督、冬季強化合宿が始まります！筋力と守備の基礎を鍛えましょう。', 'SMILE']],
   SENBATSU_SELECTION: () => {
@@ -246,7 +250,8 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
       ...(!picked ? [] : picked.own ? [['監督！！ 選ばれました！ <b>春のセンバツ出場決定です！！</b>', 'TEARS'], ['組み合わせの抽選は3月12日、開幕は3月19日です。', 'JOY']] as const
         : [['出場する32校が発表されました。うちの名前は、残念ながらありませんでした。出場校は、記録室のトーナメントで見られます。', 'SAD']] as const)];
   },
-  GRADUATION: () => [['監督、卒業式の日です。3年生たち、3年間本当にお疲れさまでした。', 'TEARS'], ['卒業生はこれから「名誉OB」として、グラウンドを訪ねてくれますよ。', 'GLAD'],
+  GRADUATION: () => [...(game().lastGraduates.length ? [['監督、卒業式の日です。3年生たち、3年間本当にお疲れさまでした。', 'TEARS'], ['卒業生はこれから「名誉OB」として、グラウンドを訪ねてくれますよ。', 'GLAD']] as const
+    : [['監督、学校の卒業式の日です。野球部には3年生がいないので、今年は見送る側ですね。', 'CALM']] as const),
     ...(currentManager().grade === 3 ? [
       ['監督…。実は、わたしも今日で卒業です。3年間、マネージャーをさせていただいて、本当に幸せでした。', 'TEARS'],
       ['次の子が来る入学式の日までは、引き継ぎで顔を出しますね。みんなのこと、これからもよろしくお願いします！', 'GLAD'],
@@ -277,7 +282,7 @@ export function reportAdvance(rep: AdvanceReport): void {
     for (const inj of rep.injuries.filter((i) => i.label !== '軽傷')) lines.push([`監督、${esc(inj.name)}くんが${esc(inj.label)}です…全治${inj.days}日とのことです。`, 'WORRY']);
   }
   if (r.stopReason === 'QUOTA_EMPTY') lines.push('監督、進行可能日数がなくなりました。しばらく待つか、チケットを使えば再開できます。');
-  lines.push(...rep.notices.map((n) => [esc(n), 'SAD'] as const));
+  lines.push(...rep.notices.map((n) => [esc(n), 'SAD'] as const), ...rep.learned.map((n) => [`監督！ ${esc(n)}`, 'JOY'] as const));
   const ups = rep.rankUps.slice(0, 3).map((u) => `${esc(u.name)}くんの${ABILITY_LABELS[u.ability]}が<b>${u.rank}</b>`);
   const upText = ups.length ? `${ups.join('、')}に上がりました！${rep.rankUps.length > 3 ? `（ほか${rep.rankUps.length - 3}件）` : ''}` : '';
   if (lines.length) {
@@ -289,7 +294,7 @@ export function reportAdvance(rep: AdvanceReport): void {
       later = { lines: lines.slice(1), to };
       return showEvent(lines.slice(0, 1), film);
     }
-    showEvent(lines, to === 'bench' ? to : rep.event?.kind === 'ENTRANCE' && !s.entranceShown ? 'entrance' : rep.event?.kind === 'GRADUATION' ? 'graduation' : next || rep.event?.kind === 'DRAW_CEREMONY' || rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW' ? 'cup' : '', camp ? 'JERSEY' : undefined);
+    showEvent(lines, to === 'bench' ? to : rep.event?.kind === 'ENTRANCE' && !s.entranceShown ? 'entrance' : rep.event?.kind === 'GRADUATION' && s.lastGraduates.length ? 'graduation' : next || rep.event?.kind === 'DRAW_CEREMONY' || rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW' ? 'cup' : '', camp ? 'JERSEY' : undefined);
   } else {
     if (upText) growthCard(upText);
     toast(`${r.daysAdvanced}日進めました（${dateKey(s.date)}）${rep.injuries.length ? ` ／ ケガ人${rep.injuries.length}名` : ''}`);
@@ -319,7 +324,7 @@ export function advanceBy(days: number): void {
     requestRender();
     reportAdvance(rep);
   };
-  if (!awaitsKoshien(s) && !awaitsChampion(s, days) && !seasonHeavy(s, days)) return run();
+  if (!awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days)) return run();
   // 甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
   // 先に知らせを出し、その間は画面を押せないようにする
   openModal('<div class="modal-back"><div class="adv-wait">日程を進めています…</div></div>');

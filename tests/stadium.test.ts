@@ -177,9 +177,11 @@ describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
 
     const catalog = getAllStadiumCatalog();
     // 練習・レア(7) + 全国(2) + 北北海道(1) + 47都道府県×2(94) = 104、ほかに予選で使われた球場
-    expect(catalog.filter((e) => e.spec.kind !== 'MLB').length).toBe(104 + VENUES.length);
+    expect(catalog.filter((e) => e.spec.kind !== 'MLB' && e.spec.kind !== 'FUTURE').length).toBe(104 + VENUES.length);
+    // 球場ビューだけで見る、将来用の国内のプロ球場（福岡のドーム）
+    expect(catalog.filter((e) => e.spec.kind === 'FUTURE').length).toBe(1);
     // 球場ビューだけで見る、大リーグの30球場
-    expect(catalog.length).toBe(104 + VENUES.length + 30);
+    expect(catalog.length).toBe(104 + VENUES.length + 30 + 1);
     expect(PREFECTURE_STADIUMS['神奈川県'].main.fenceHeight).toBe(5.0);
     expect(PREFECTURE_STADIUMS['北海道'].main.backstopDistanceMeters).toBe(15.18);
     expect(STADIUMS.koshien.fenceHeight).toBe(2.6);

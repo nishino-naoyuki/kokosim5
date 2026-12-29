@@ -1,12 +1,13 @@
 import { BATTING_FORM_NAMES, isSpecialBattingForm } from '../../core/battingForm';
 import { pitchVelocity } from '../../core/abilities';
-import type { Player } from '../../core/types';
+import { paceOf } from '../../core/potential';
+import type { AbilityKey, Player } from '../../core/types';
 import { game, overall } from '../../game/state';
 import { closeModal, openModal, registerActions, requestRender, schoolName, setTab, shell, tabbed } from '../core';
 import { officialOf, totalsOf, type Totals } from '../../game/history';
 import { pitchTypesOf } from '../../match/engine';
 import { subPositions } from '../../core/aptitude';
-import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, rank } from '../format';
+import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, promise, rank, rankOverall } from '../format';
 import { currentBattingForm } from '../../render/playerForms';
 import { faceImg } from '../faceImg';
 import { openFormScreen } from '../formScreen';
@@ -39,10 +40,10 @@ function sortValue(p: Player, jersey: Record<string, number>): number {
 
 const GRADE_CLS: Record<number, string> = { 3: 'gold', 2: 'navy', 1: 'green' };
 
-/** 能力の1行（名前・棒・ランク） */
-export function abilityBar(label: string, val: number, cls = ''): string {
+/** 能力の1行（名前・棒・ランク）。limit を渡すと、限界までの伸びしろを棒に薄く重ねる */
+export function abilityBar(label: string, val: number, cls = '', limit = 0): string {
   const v = Math.round(val);
-  return `<div class="pd-ab"><span>${label}</span><div class="ab-bar ${cls || (v >= 80 ? 'hot' : '')}"><i style="width:${v}%"></i></div><span>${rank(v)}</span></div>`;
+  return `<div class="pd-ab"><span>${label}</span><div class="ab-bar ${cls || (v >= 80 ? 'hot' : '')}"><i style="width:${v}%"></i>${limit > v ? `<em style="width:${Math.round(limit) - v}%"></em>` : ''}</div><span>${rank(v)}</span></div>`;
 }
 
 /** 選手1人ぶんの詳細。選手一覧の右側と、グラウンドで名札を押したときの窓で同じものを使う */
@@ -51,6 +52,7 @@ function playerDetail(p: Player): string {
   const a = p.abilities;
   const jNo = s.jersey[p.id] ?? 99;
   const kmh = pitchVelocity(a.arm, a.form, p.traits);
+  const bar = (label: string, k: AbilityKey, cls = '') => abilityBar(label, a[k], cls, p.potential?.[k]);
 
   // 実際に戦った試合の成績。通算には練習試合も入る
   const played = s.history ?? [];
@@ -77,16 +79,17 @@ function playerDetail(p: Player): string {
     </div>
     ${tabbed('player-detail', [
       { key: 'ability', label: '能力', html: `<div class="pd-abs pane-scroll">
-          ${abilityBar('ミート力', a.contact)}${abilityBar('走力', a.speed)}
-          ${abilityBar('長打力', a.power)}${abilityBar('肩の強さ', a.arm)}
-          ${abilityBar('選球眼', a.eye)}${abilityBar('捕球力', a.fielding)}
-          ${abilityBar('度胸', a.guts)}${abilityBar('反応速度', a.reaction)}
-          ${abilityBar('判断力', a.judgment)}${abilityBar('バント', a.bunt)}
-          ${abilityBar('コントロール', a.control)}          ${abilityBar('※加速(隠し)', a.accel, 'hidden')}
+          ${bar('ミート力', 'contact')}${bar('走力', 'speed')}
+          ${bar('長打力', 'power')}${bar('肩の強さ', 'arm')}
+          ${bar('選球眼', 'eye')}${bar('捕球力', 'fielding')}
+          ${bar('度胸', 'guts')}${bar('反応速度', 'reaction')}
+          ${bar('判断力', 'judgment')}${bar('バント', 'bunt')}
+          ${bar('コントロール', 'control')}          ${bar('※加速(隠し)', 'accel', 'hidden')}
+          <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
         </div>` },
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
           <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}</small></div>
-          <div class="pd-abs">${abilityBar('コントロール', a.control)}${abilityBar('スタミナ', a.stamina)}${abilityBar('変化球', a.breaking)}${abilityBar('投球フォーム', a.form)}</div>
+          <div class="pd-abs">${bar('コントロール', 'control')}${bar('スタミナ', 'stamina')}${bar('変化球', 'breaking')}${bar('投球フォーム', 'form')}</div>
           <div class="pd-line"><b>持ち球</b> ${pitchTypesOf(p).map((t) => `<span class="badge navy">${t}</span>`).join(' ')}</div>
         </div>` },
       { key: 'growth', label: '成長', html: growthHtml(p) },
@@ -96,6 +99,8 @@ function playerDetail(p: Player): string {
           <div class="pd-line"><b>打撃フォーム</b> <span class="badge ${isSpecialBattingForm(currentBattingForm(p)) ? 'gold' : 'navy'}">${BATTING_FORM_NAMES[currentBattingForm(p)]}</span></div>
           <div class="pd-line"><b>性格</b> <span class="badge navy">${esc(personalityLabel(p))}</span></div>
           <div class="pd-line"><b>成長型</b> <span class="badge pink">${esc(growthLabel(p))}</span></div>
+          <div class="pd-line"><b>成長の速さ</b> <span class="badge pink">${paceOf(p).label}</span></div>
+          <div class="pd-line"><b>将来性</b> ${promise(p)}</div>
           <div class="pd-line"><b>特性</b> ${p.traits.length ? p.traits.map((t) => `<span class="badge gold">★ ${esc(t)}</span>`).join(' ') : '特になし（実戦で開花）'}</div>
         </div>${uniformFigureSvg(s.school.uniform, { mark: schoolName(s.school.name).slice(0, 4), number: jNo, width: 120, stage: true, face: p })}</div>` },
     ], `<button class="btn gold pd-form" data-act="pl-form" data-id="${p.id}">フォーム</button>`)}
@@ -131,7 +136,7 @@ export function renderPlayers(): string {
   // 並べ替えに使った値を、そのまま行に出す
   const shown = (p: Player): string =>
     sortK === 'velocity' ? (p.position === 'P' ? `<b>${Math.round(sortValue(p, s.jersey))}</b>km/h` : '—')
-      : rank(sortK === 'batting' || sortK === 'defense' ? sortValue(p, s.jersey) : overall(p));
+      : sortK === 'batting' || sortK === 'defense' ? rank(sortValue(p, s.jersey)) : rankOverall(overall(p));
   const rows = list.map((p) => `<button class="bd-row pl-row ${tone(p)} ${p === cur ? 'sel-a' : ''}" data-act="pl-select" data-id="${p.id}">
       ${faceImg(p, { size: 44, uniform: s.school.uniform })}
       <span class="pl-no">${s.jersey[p.id] ?? 99}</span>

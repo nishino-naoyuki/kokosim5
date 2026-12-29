@@ -3,6 +3,7 @@
  * 見た目だけのもので、球の軌道・打球・判定・能力には使わない。
  */
 import { BATTING_FORMS, battingFormOf, type BattingFormId } from '../core/battingForm';
+import { naturalPitchingForm } from '../core/pitchingForm';
 import type { FormChoice, PlayerForms } from '../core/types';
 import { cleanBattingEdits, getBattingEdits, type BattingEdits, type BattingFormFrame } from './battingFormEdit';
 import type { PitchingFormType } from './matchPlayers';
@@ -14,7 +15,6 @@ export const PITCHING_FORM_NAMES: Record<PitchingFormType, string> = {
   OVERHAND_HIGH: 'オーバースロー（足を高く上げる）', OVERHAND_LOW: 'オーバースロー（すり足）', THREE_QUARTERS: 'スリークォーター',
   SIDEARM: 'サイドスロー', SUBMARINE: 'アンダースロー',
 };
-export const DEFAULT_PITCHING_FORM: PitchingFormType = 'OVERHAND_HIGH';
 
 /** 使うフォーム。frames が無いときは、型ごとの直し（全選手に共通）に従う */
 export interface OwnForm<F, K> { form: F; frames?: K[] }
@@ -29,7 +29,7 @@ export function ownPitching(p: FormOwner | undefined): OwnForm<PitchingFormType,
   if (!c) return undefined;
   let own = pitching.get(c);
   if (!own) {
-    const form = PITCHING_FORMS.find((f) => f === c.form) ?? DEFAULT_PITCHING_FORM;
+    const form = PITCHING_FORMS.find((f) => f === c.form) ?? naturalPitchingForm(p.faceSeed);
     pitching.set(c, (own = { form, frames: cleanFormEdits(c.edits)[form] }));
   }
   return own;
@@ -45,7 +45,13 @@ export function ownBatting(p: FormOwner | undefined): OwnForm<BattingFormId, Bat
   }
   return own;
 }
-export const pitchingFormOf = (p: FormOwner): PitchingFormType => ownPitching(p)?.form ?? DEFAULT_PITCHING_FORM;
+export const pitchingFormOf = (p: FormOwner): PitchingFormType => ownPitching(p)?.form ?? naturalPitchingForm(p.faceSeed);
+
+// 生まれつきの型。同じ型からは同じものを返す
+const natural = Object.fromEntries(PITCHING_FORMS.map((form) => [form, { form }])) as Record<PitchingFormType, OwnForm<PitchingFormType, FormFrame>>;
+/** 試合で使う投球フォーム。監督が変えていなければ、生まれつきの型 */
+export const shownPitching = (p: FormOwner | undefined): OwnForm<PitchingFormType, FormFrame> | undefined =>
+  ownPitching(p) ?? (p?.faceSeed ? natural[naturalPitchingForm(p.faceSeed)] : undefined);
 export const currentBattingForm = (p: FormOwner): BattingFormId => ownBatting(p)?.form ?? battingFormOf(p.faceSeed);
 
 /** 監督が選べる打撃の型。特殊な型も、どの選手でも選べる */
@@ -65,8 +71,8 @@ function choice<F extends string>(form: F, natural: F, edits: FormChoice['edits'
   }
   return form === natural && !Object.keys(own).length ? undefined : { form, edits: own };
 }
-export const pitchingChoice = (form: PitchingFormType, edits: FormEdits): FormChoice | undefined =>
-  choice(form, DEFAULT_PITCHING_FORM, cleanFormEdits(edits), getFormEdits());
+export const pitchingChoice = (p: FormOwner, form: PitchingFormType, edits: FormEdits): FormChoice | undefined =>
+  choice(form, naturalPitchingForm(p.faceSeed), cleanFormEdits(edits), getFormEdits());
 export const battingChoice = (p: FormOwner, form: BattingFormId, edits: BattingEdits): FormChoice | undefined =>
   choice(form, battingFormOf(p.faceSeed), cleanBattingEdits(edits), getBattingEdits());
 

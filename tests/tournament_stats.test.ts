@@ -20,7 +20,7 @@ describe('相手校の選手', () => {
       return [
         avg(men.map((a) => (a.power + a.contact + a.eye) / 3)) - levelOfPower(s.powers.batting) - 2,
         avg(men.map((a) => (a.fielding + a.arm + a.reaction + a.judgment) / 4)) - levelOfPower(s.powers.defense),
-        (ace.arm + ace.form + ace.control + ace.breaking) / 4 - levelOfPower(s.powers.pitching) - 8,
+        (ace.arm + ace.form + ace.control + ace.breaking) / 4 - levelOfPower(s.powers.pitching) - 4, // 投手の能力は、ほかの戦力より4低く作る（newcomers.ts の POSITION_BIAS）
       ];
     });
     for (const i of [0, 1, 2]) expect(Math.abs(avg(near.map((n) => n[i])))).toBeLessThan(1.5);

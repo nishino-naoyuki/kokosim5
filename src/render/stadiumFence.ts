@@ -1,4 +1,4 @@
-import { mlbPark } from './mlb';
+import { isParkKind, parkOf } from './mlb';
 import type { StadiumSpec } from './stadium';
 
 /**
@@ -249,7 +249,7 @@ const looks = new Map<string, FenceLook>();
 
 /** フェンスの色と内野の金網。学校とレア球場は従来の作りのままなので undefined */
 export function fenceLookOf(spec: StadiumSpec): FenceLook | undefined {
-  if (spec.kind === 'MLB') return mlbPark(spec.name)?.net;
+  if (isParkKind(spec)) return parkOf(spec)?.net;
   if (!official(spec)) return undefined;
   let k = looks.get(spec.name);
   if (!k) {

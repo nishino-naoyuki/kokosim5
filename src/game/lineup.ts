@@ -1,4 +1,4 @@
-import { bestFor, buildDhLineup, buildLineup, validStarters, withDhMode, type LineupMode, type LineupSlot } from '../core/lineup';
+import { bestFor, buildDhLineup, buildLineup, fitPlayers, validStarters, withDhMode, type LineupMode, type LineupSlot } from '../core/lineup';
 import { freshness, starterPool, withStarter } from '../core/pitcherRest';
 import { squadFor } from './bench';
 import { ownTired } from './mound';
@@ -24,7 +24,8 @@ export function currentLineup(): LineupSlot[] {
     if (s.lineup.length === 9) s.lineup = withDhMode(squad, s.lineup, 'DH');
     s.dh = true;
   }
-  const playable = new Set(squad.filter((p) => !p.injury).map((p) => p.id));
+  const fit = fitPlayers(squad);
+  const playable = new Set(fit.map((p) => p.id));
   const used = new Set(s.lineup.map((l) => l.playerId));
   for (const slot of s.lineup) {
     if (playable.has(slot.playerId)) continue;
@@ -34,6 +35,8 @@ export function currentLineup(): LineupSlot[] {
     slot.playerId = sub.id;
     used.add(sub.id);
   }
+  // 部員が少なくて控えで埋めきれないときは、出られる部員だけで組み直す（投手が指名打者を兼ねる）
+  if (fit.length >= 9 && s.lineup.some((l) => !playable.has(l.playerId))) s.lineup = s.dh ? buildDhLineup(fit) : buildLineup(fit);
   return s.lineup;
 }
 

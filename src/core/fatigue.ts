@@ -1,7 +1,8 @@
-import { FATIGUE_DELTA, INJURY_TABLE, SUNDAY_RECOVERY, injuryRateByFatigue } from './constants';
+import { INJURY_TABLE, SUNDAY_RECOVERY, injuryRateByFatigue } from './constants';
+import { fatigueRange, type Practice } from './drills';
 import type { CareEffect } from './facilities';
 import { clamp, type Rng } from './rng';
-import type { Injury, Player, TrainingMenu } from './types';
+import type { Injury, Player } from './types';
 
 export type FatigueZone = 'SAFE' | 'CAUTION' | 'DANGER' | 'LIMIT';
 
@@ -14,8 +15,8 @@ export function fatigueZone(fatigue: number): FatigueZone {
 }
 
 /** 1日分の疲労増減量（%ポイント）。熱血漢 +15% / マイペース -25%（増加分のみ）。 */
-export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, menu: TrainingMenu, rng: Rng, care?: CareEffect): number {
-  const [lo, hi] = FATIGUE_DELTA[menu];
+export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, menu: Practice, rng: Rng, care?: CareEffect): number {
+  const [lo, hi] = fatigueRange(menu);
   let delta = rng.float(lo, hi);
   if (delta > 0) {
     if (player.personality === 'HOTBLOODED') delta *= 1.15;
@@ -26,7 +27,7 @@ export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, m
 }
 
 /** ケガ判定。発生した場合は Injury を返す。休養メニューでは発生しない。 */
-export function rollInjury(fatigueAtStart: number, menu: TrainingMenu, rng: Rng, rateScale = 1): Injury | null {
+export function rollInjury(fatigueAtStart: number, menu: Practice, rng: Rng, rateScale = 1): Injury | null {
   if (menu === 'REST') return null;
   if (!rng.chance(injuryRateByFatigue(fatigueAtStart) * rateScale)) return null;
   const entry = rng.weighted(INJURY_TABLE.map((e) => [e, e.weight] as const));
@@ -49,7 +50,7 @@ export interface FatigueDayResult {
  */
 export function processFatigueDay(
   player: Player,
-  menu: TrainingMenu,
+  menu: Practice,
   isSunday: boolean,
   rng: Rng,
   care?: CareEffect,

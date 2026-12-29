@@ -19,8 +19,9 @@ function foulEdge(bm: StadiumBoundaryMetrics, inset: number): XZ[] {
   const side = (sign: -1 | 1) => {
     const end = sign < 0 ? bm.leftSideWallEndS : bm.rightSideWallEndS;
     const row: XZ[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const s = end + ((bm.sideWallStartS - end) * i) / 24;
+    const at = Array.from({ length: 25 }, (_, i) => end + ((bm.sideWallStartS - end) * i) / 24);
+    if (bm.foulLine) at.push(...bm.foulLine.map(([s]) => s).filter((s) => s > bm.sideWallStartS && s < end));
+    for (const s of at.sort((a, b) => b - a)) {
       const p = foulWallAt(bm, sign, s) - inset;
       row.push([sign * (s + p) * HALF, (-s + p) * HALF]);
     }

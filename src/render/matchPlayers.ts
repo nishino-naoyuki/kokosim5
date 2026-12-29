@@ -16,7 +16,7 @@ import {
   NECK_ROOT,
 } from './pitcherMotion';
 import type { FormFrame } from './pitchFormEdit';
-import { ownPitching } from './playerForms';
+import { shownPitching } from './playerForms';
 import {
   CEL_LEATHER,
   CEL_SHOE,
@@ -176,7 +176,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
 
   /** 球の出発点の計算に使う型。選手ごとのフォームは見た目だけなので、ここは変えない */
   let physicsForm: PitchingFormType = options.pitchingForm || 'OVERHAND_HIGH';
-  let own = ownPitching(options.face);
+  let own = shownPitching(options.face);
   let currentForm: PitchingFormType = own?.form ?? physicsForm;
   let ownFrames = own?.frames;
   const poseAt = (phase: number) =>
@@ -686,7 +686,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   function updateUniform(opts: Partial<PlayerStyleOptions>) {
     if ('face' in opts) {
       head.set(opts.face);
-      const next = ownPitching(opts.face);
+      const next = shownPitching(opts.face);
       if (next !== own) {
         own = next;
         setFormEdit(own?.form ?? physicsForm, own?.frames);

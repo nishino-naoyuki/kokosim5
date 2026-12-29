@@ -158,6 +158,8 @@ export interface TrackingStats {
   runnerMoves?: RunnerMove[];
   /** 外野からのバックホーム（外野手が捕ってから放すまでの秒と、その後の中継計画） */
   homeThrow?: { transferSec: number; plan: NonNullable<TrackingStats['outfieldRelay']> };
+  /** ハーフスイング。swung は振ったと判定されたか、appeal は塁審に聞いたか */
+  checkSwing?: { swung: boolean; appeal: boolean };
   /** バントの打球か */
   isBunt?: boolean;
   /** こぼれ球（起きた順） */
@@ -285,6 +287,10 @@ export interface LiveTeam {
   pitcher: LivePitcherState;
   pitcherIndex: number;
   bullpen: Player[];
+  /** 退いた選手。もう試合に出られない（守備位置を移っただけの選手や、指名打者で残っている投手は入らない） */
+  retired: Player[];
+  /** マウンドを降りた投手の、降りたときの体力と球数（選手ID）。守備に回った投手がまた投げるときは、ここから続ける */
+  mound: Record<string, LivePitcherState>;
   /** 前の試合の疲れが残っている投手（選手ID → 0〜0.9）。登板するときの体力が、その分だけ少ない */
   tired: TiredMap;
   /** このあとも試合が続くので、相手校の監督は大差のときに先発を休ませる */

@@ -14,7 +14,8 @@ import { surveyed } from './surveyed';
  */
 export interface MlbPark {
   id: string;
-  league: 'AL' | 'NL';
+  /** NPB＝将来用の国内のプロ球場 */
+  league: 'AL' | 'NL' | 'NPB';
   spec: StadiumSpec;
   look: StadiumLook;
   ground: GroundProfile;
@@ -26,7 +27,8 @@ export interface MlbPark {
   net: FenceLook;
   /** その球場だけの物（目印・屋根・街並み）を置く */
   build?: (b: ParkBuilder) => void;
-  apron?: Parameters<ParkBuilder['apron']>[0];
+  /** 本塁側の外まわりの歩道と通り。false は描かない */
+  apron?: Parameters<ParkBuilder['apron']>[0] | false;
 }
 
 export const FT = 0.3048;
@@ -46,7 +48,11 @@ interface ParkInput {
   /** 「上空」の初めの向き（StadiumSpec.airView） */
   airView?: [number, number];
   id: string;
-  league: 'AL' | 'NL';
+  league: 'AL' | 'NL' | 'NPB';
+  /** 距離と高さをメートルで書く */
+  metric?: boolean;
+  /** 上が網の塀の、下のラバーの高さ m */
+  solid?: number;
   name: string;
   note: string;
   capacity: number;
@@ -71,8 +77,9 @@ interface ParkInput {
 
 /** 公表値から球場データを組み立てる */
 export function park(o: ParkInput): MlbPark {
-  const fence = o.fence.map(([deg, ft]): [number, number] => [deg, m(ft)]);
-  const tops = o.tops.map(([deg, ft]): [number, number] => [deg, m(ft)]);
+  const len = (v: number) => (o.metric ? v : m(v));
+  const fence = o.fence.map(([deg, v]): [number, number] => [deg, len(v)]);
+  const tops = o.tops.map(([deg, v]): [number, number] => [deg, len(v)]);
   const at0 = (() => {
     // 真ん中（0度）が折れ線の点でなければ、前後の点から
     const i = fence.findIndex(([deg]) => deg >= 0);
@@ -82,14 +89,14 @@ export function park(o: ParkInput): MlbPark {
     return (ra * rb * Math.sin((b - a) * rad)) / (ra * Math.sin(-a * rad) + rb * Math.sin(b * rad));
   })();
   const [left, right] = [fence[0][1], fence[fence.length - 1][1]];
-  const back = m(o.backstop);
+  const back = len(o.backstop);
   const grass = (o.surface ?? 'NATURAL_GRASS') === 'NATURAL_GRASS';
   const spec: StadiumSpec = {
-    name: o.name, capacity: o.capacity, kind: 'MLB', note: o.note, airView: o.airView,
+    name: o.name, capacity: o.capacity, kind: o.league === 'NPB' ? 'FUTURE' : 'MLB', ...(o.solid ? { fenceSolid: o.solid } : {}), note: o.note, airView: o.airView,
     foulLine: Math.min(left, right), leftFoulLine: left, rightFoulLine: right, center: Math.round(at0 * 100) / 100,
     fenceHeight: Math.max(...tops.map(([, h]) => h)), fenceLine: fence, fenceTops: tops,
     dirtColor: o.ground.dirt ?? K.clay, fenceColor: o.wallColor,
-    infieldSurface: grass ? 'NATURAL_GRASS' : 'ARTIFICIAL_TURF', infieldSurfaceLabel: grass ? '天然芝（内野の走路は赤茶の土）' : '人工芝（内野の走路は赤茶の土）',
+    infieldSurface: grass ? 'NATURAL_GRASS' : 'ARTIFICIAL_TURF', infieldSurfaceLabel: grass ? '天然芝（内野の走路は赤茶の土）' : o.league === 'NPB' ? '人工芝（土は塁のまわりだけ）' : '人工芝（内野の走路は赤茶の土）',
     foulTerritorySize: 'NARROW', backstopDepthSize: back > 17.5 ? 'NORMAL' : 'NARROW', backstopDistanceMeters: back,
   };
   const ground: GroundProfile = {

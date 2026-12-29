@@ -273,6 +273,14 @@ export function sampleThrowScatter(opts: {
 export const homeThrowAim = (a: Pick<FielderFullAttributes, 'fielding' | 'control'>): number =>
   clamp(50 + (0.7 * a.fielding + 0.3 * a.control - 50) * 1.35, 5, 98);
 
+/** 肩がこの値以上の外野手は、本塁へ直接投げる */
+export const STRONG_ARM = 70;
+
+/** 外野手が、本塁へ中継なしで投げる距離の上限（m）。強肩でなければ 0（いつもの中継の決め方に従う） */
+export function directHomeRangeM(arm: number): number {
+  return arm < STRONG_ARM ? 0 : 82 + ((clamp(arm, 0, 100) - STRONG_ARM) / (100 - STRONG_ARM)) * 18;
+}
+
 /**
  * 外野からの返球に対して「中継（リレープレー）を使うか」「中継マン（SS/2B）がどこまで迎えに行くか」および
  * 2段階送球の所要時間とそれぞれの送球ブレを一貫計算する。
@@ -313,7 +321,9 @@ export function planOutfieldReturnThrow(opts: {
 
   // 高校野球の中継判定：
   // 1) 送球距離が外野手の肩力上限を超える場合、または 2) 定位置以深（外野オーバー・右中間/左中間深部 r>=74m）は必ず中継！
-  const useRelay = totalDist > effRelayThresholdM || isDeepChase || retRadius >= 74.0;
+  // 3) ただし強肩の外野手の本塁への返球は、中継をはさまず、ワンバウンドでも直接投げる
+  const useRelay = (totalDist > effRelayThresholdM || isDeepChase || retRadius >= 74.0) &&
+    !(opts.tagHome && totalDist <= directHomeRangeM(ofAttrs.arm) * (isDeepChase ? 0.9 : 1));
 
   if (!useRelay) {
     // 浅い単打等での直接返球（それでも外野手のノーバウンド限界を超えればワンバウンドで届く）
@@ -598,6 +608,9 @@ function resolveEffectiveBatHand(bats: BatSide | undefined, pitcherThrows: Hande
   return 'R';
 }
 
+/** 打球の速さ全体の倍率。得点と本塁打の数を、高校野球の実際に近づける */
+const EXIT_SPEED_SCALE = 0.96;
+
 /**
  * 打者のミート・パワー・利き腕・作戦と投手の球威・コースから、
  * バットに当たった瞬間の物理3要素（打球初速・打球角度・打球方向）をサンプリングする。
@@ -687,7 +700,7 @@ export function samplePhysicalBattedBallLaunch(
   const sprayAngleDeg = clamp(spread, -43.5, 43.5);
 
   return {
-    exitVelocityKmh: Math.round(clamp(exitVelocityKmh, 38, 182)),
+    exitVelocityKmh: Math.round(clamp(exitVelocityKmh * EXIT_SPEED_SCALE, 38, 182)),
     launchAngleDeg: Number(launchAngleDeg.toFixed(1)),
     sprayAngleDeg: Number(sprayAngleDeg.toFixed(1)),
   };

@@ -51,10 +51,14 @@ describe('見せる交代のまとめ', () => {
     expect([m.out.id, m.in.id]).toEqual(['a', 'c']);
     expect(mergeMoves([move('PITCHER', a, b), move('PITCHER', b, a)])).toEqual([]);
     expect(mergeMoves([move('PITCHER', a, b), move('FIELD', c, d)])).toHaveLength(2);
+    // 守備から上がった投手は、続けて代えてもまとめない
+    expect(mergeMoves([move('PITCHER', a, b, { from: 'SS' }), move('PITCHER', b, c)])).toHaveLength(2);
   });
   it('場内アナウンスに、退く選手・入る選手・背番号が入る', () => {
     expect(changeCall(move('PINCH_HIT', b, c), () => 14)).toBe('2番、姓bくんに代わりまして、代打、姓c名cくん。背番号14。');
     expect(changeCall(move('FIELD', b, a, { pos: 'CF' }), () => undefined)).toBe('センター、姓bくんに代わりまして、姓a名aくん。');
+    expect(changeCall(move('PITCHER', a, b, { from: 'SS' }), () => undefined)).toBe('ピッチャー、姓aくんに代わりまして、ショートの姓b名bくん。');
+    expect(changeCall(move('FIELD', b, a, { pos: 'SS', toMound: true }), () => undefined)).toBe('姓aくんが、ショートに入ります。');
   });
 });
 

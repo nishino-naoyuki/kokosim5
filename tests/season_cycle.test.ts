@@ -9,7 +9,7 @@ import { createOpponentRoster } from '../src/core/opponents';
 import { Rng } from '../src/core/rng';
 import type { Player } from '../src/core/types';
 import { advanceGame, finishOfficialMatch, assignJerseys, createNewGame, game, loadSave, setGame, type GameState } from '../src/game/state';
-import { strengthOf } from '../src/game/strength';
+import { startOf, strengthOf } from '../src/game/strength';
 
 const SAVE = 'kokosim5.save.v1';
 let store: Map<string, string>;
@@ -89,10 +89,24 @@ describe('画面に出す戦力', () => {
   it('監督就任の前に見せる戦力と、始めたときの自校の戦力が同じ', () => {
     for (const s of [school, createCustomSchool('青雲', '福岡県', false, DEFAULT_NEW_UNIFORM, '')]) {
       const g = createNewGame(s, '監督', 'seed-x');
-      expect(strengthOf(g, s).powers).toEqual(opponentPowers('seed-x', s, { schoolYear: 2026, term: 'SUMMER' }));
+      expect(strengthOf(g, s)).toEqual(startOf('seed-x', s, 2026).strength);
+      // 新規高校は、割り振りどおりになるように調整した戦力から作る
+      expect(strengthOf(g, s).powers).toEqual(opponentPowers('seed-x', g.school, { schoolYear: 2026, term: 'SUMMER' }));
     }
   });
 
+  it('部員を育てた年ほど、4月に入る1年生が良い', () => {
+    const fresh = (up: number) => {
+      const g = start({ year: 2027, month: 4, day: 7 });
+      g.roster = g.roster.filter((p) => p.grade !== 3);
+      for (const p of g.roster) for (const k of ['power', 'contact', 'eye', 'speed', 'fielding', 'arm', 'form', 'control', 'breaking'] as const) p.abilities[k] = Math.min(95, p.abilities[k] + up);
+      until(4, 8);
+      const list = game().roster.filter((p) => p.grade === 1);
+      expect(list).toHaveLength(10);
+      return list.reduce((a, p) => a + p.abilities.contact + p.abilities.speed + p.abilities.fielding, 0) / 30;
+    };
+    expect(fresh(25)).toBeGreaterThan(fresh(0) + 12);
+  });
   it('自校の部員が育つと、自校の戦力も上がる', () => {
     const s = start({ year: 2026, month: 5, day: 1 });
     const before = strengthOf(s, s.school).powers;

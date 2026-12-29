@@ -1,4 +1,4 @@
-import { pitchVelocity } from './abilities';
+import { velocityAbility } from './abilities';
 import { aptitude } from './aptitude';
 import type { Player, Position } from './types';
 
@@ -13,13 +13,21 @@ export interface LineupSlot {
   playerId: string;
 }
 
+/** 選手の総合力（0〜100）。能力に重みをかけた平均で、投手と野手の平均はほぼ同じになる */
 export function overall(p: Player): number {
   const a = p.abilities;
   if (p.position === 'P') {
-    const v = Math.max(0, Math.min(100, ((pitchVelocity(a.arm, a.form, p.traits) - 110) / 50) * 100));
-    return v * 0.3 + a.control * 0.3 + a.breaking * 0.25 + a.stamina * 0.15;
+    return velocityAbility(a.arm, a.form) * 0.3 + a.control * 0.3 + a.breaking * 0.25 + a.stamina * 0.15;
   }
   return a.power * 0.22 + a.contact * 0.25 + a.eye * 0.08 + a.speed * 0.12 + a.fielding * 0.15 + a.arm * 0.08 + a.reaction * 0.05 + a.judgment * 0.05;
+}
+
+/** 試合に出られる部員。けがをしていない部員が9人に満たないときだけ、けがの軽い順に9人まで足す */
+export function fitPlayers(roster: readonly Player[]): Player[] {
+  const healthy = roster.filter((p) => !p.injury);
+  if (healthy.length >= 9) return healthy;
+  const hurt = roster.filter((p) => p.injury).sort((a, b) => a.injury!.daysRemaining - b.injury!.daysRemaining);
+  return [...healthy, ...hurt.slice(0, 9 - healthy.length)];
 }
 
 export type LineupMode = 'BALANCE' | 'BATTING' | 'DEFENSE' | 'GRADE';

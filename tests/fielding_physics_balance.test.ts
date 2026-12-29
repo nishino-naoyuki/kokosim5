@@ -17,8 +17,10 @@ import { computeInfieldFielderActions } from '../src/render/match3d';
 import { STADIUMS } from '../src/render/stadium';
 
 describe('物理主導インプレー打球＆全9野手捕球判定エンジン', () => {
-  it('1000打球連続検証：捕っていないのにフライアウトになる矛盾・柵越えフライアウトが0件である', () => {
+  it('4000打球連続検証：捕っていないのにフライアウトになる矛盾・柵越えフライアウトが0件である', () => {
     const rng = new Rng('strict-physical-invariants-1000');
+    // 1000打球では、少ない種類の打球の数が偶然で大きく揺れる
+    const N = 4000;
     const stadium = STADIUMS.koshien;
     const batter = createAverageBatter(3);
     batter.abilities.power = 65;
@@ -31,7 +33,7 @@ describe('物理主導インプレー打球＆全9野手捕球判定エンジン
     let piercedWithDive = 0;
     let homeRuns = 0;
 
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < N; i++) {
       const launch = samplePhysicalBattedBallLaunch({
         batter,
         pitcherStuff: 55,
@@ -89,11 +91,11 @@ describe('物理主導インプレー打球＆全9野手捕球判定エンジン
       }
     }
 
-    expect(flyOuts).toBeGreaterThan(80);
-    expect(lineOuts).toBeGreaterThan(20);
-    expect(groundOuts).toBeGreaterThan(150);
-    expect(piercedWithDive).toBeGreaterThan(20);
-    expect(homeRuns).toBeGreaterThan(3);
+    expect(flyOuts / N).toBeGreaterThan(0.08);
+    expect(lineOuts / N).toBeGreaterThan(0.015); // 長く測ると約2%
+    expect(groundOuts / N).toBeGreaterThan(0.15);
+    expect(piercedWithDive / N).toBeGreaterThan(0.02);
+    expect(homeRuns / N).toBeGreaterThan(0.003);
   });
 
   it('一塁線ゴロで1B・マウンド前バントでP/Cが正しく捕球担当になり、捕球役がベースカバーに上書きされない', () => {

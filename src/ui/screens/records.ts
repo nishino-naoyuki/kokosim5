@@ -1,5 +1,5 @@
-import { isNameFlipped, toggleNameFlip } from '../../core/schoolNames';
-import { allSchools, findSchool, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
+import { gameName, isNameFlipped, swapHead, toggleNameFlip } from '../../core/schoolNames';
+import { allSchools, areasOf, findSchool, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
 import { POWER_LABELS, powerRank } from '../../core/schoolPower';
 import { activeMonsters, schoolYearOf, seasonOf, type Term } from '../../core/opponents';
 import { leagueTable } from '../../core/cupDraw';
@@ -10,19 +10,21 @@ import { cupNumber, currentCup, currentQualifier, homeArea, isDrawn, nationalKos
 import { champion, type TournamentTeam } from '../../core/tournament';
 import { simulateTournament, tournamentRecords, type SimTournament } from '../../core/tournamentSim';
 import { individualRecords, teamRecords, type PlayedMatch, type RecordEntry } from '../../game/history';
+import { awaitsField, entryText, keepKoshienFields, type KoshienCup } from '../../game/koshien';
 import { currentLineup } from '../../game/lineup';
 import { game } from '../../game/state';
 import { seasonStrength, strengthOf, type Strength } from '../../game/strength';
 import { bracketPageSvg, bracketPages, bracketTabs, pageOfTeam, roundName } from '../bracketView';
 import { calledText, type GameResult } from '../../core/matchSim';
 import { closeModal, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
+import { placeText, schoolById } from '../schoolPopup';
 import { esc } from '../format';
 import { playedBox, simBoxRows } from '../simBox';
 import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
 import { avgText, batTable, eraText, inningsText, pitTable, type BoxPos } from '../statTable';
 import { uniformMini } from '../uniformSvg';
 
-type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'RANKING';
+type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'RANKING' | 'SCHOOLS';
 let tab: RecTab = 'TOURNAMENT';
 /** 戦績で選んでいる試合（古い順の番号）。-1 なら最新 */
 let selectedMatchNo = -1;
@@ -436,7 +438,7 @@ function tabRanking(): string {
   const ranked = national ? everyone : everyone.filter((x) => x.prefecture === rankScope);
   const mine = ranked.findIndex((x) => x.id === s.school.id);
   const val = (n: number, key: string) => `<td class="${n >= 17 ? 'hi' : ''} ${rankKey === key ? 'key' : ''}">${n}</td>`;
-  const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<b>${esc(schoolName(x.name))}</b><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span></td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}<td>${stars(x.steadiness)}</td><td class="nt">${remark(x)}</td></tr>`;
+  const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<button data-act="open-school" data-id="${esc(x.id)}">${esc(schoolName(x.name))}</button><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span></td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}<td>${stars(x.steadiness)}</td><td class="nt">${remark(x)}</td></tr>`;
   const scope = (k: string, label: string) => `<button class="${rankScope === k ? 'on' : ''}" data-act="rec-rank-scope" data-v="${k}">${label}</button>`;
   const prefs = `<select aria-label="都道府県のランキング" data-rec="rank" class="${national ? '' : 'on'}"><option value="NATIONAL" ${national ? 'selected' : ''}>都道府県を選ぶ</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl)
     .map((p) => `<option value="${p.name}" ${p.name === rankScope ? 'selected' : ''}>${p.name}（${schoolsOf(p.name).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
@@ -448,13 +450,69 @@ function tabRanking(): string {
   </div>`;
 }
 
+/** 甲子園の出場校で見ている大会（「SUMMER/2026」）。'' なら、いちばん新しい大会 */
+let fieldKey = '';
+function tabKoshien(): string {
+  const s = game();
+  // 前のバージョンのセーブを開いたすぐあとは、今年の分がまだ残っていない
+  if (awaitsField(s)) {
+    // 全国の地方大会を計算するので、数秒かかる。先に知らせを出す
+    setTimeout(() => {
+      if (awaitsField(s)) keepKoshienFields(s);
+      requestRender();
+    }, 60);
+    return '<p class="rec-say">全国の出場校を集計しています…</p>';
+  }
+  const fields = [...(s.koshienFields ?? [])].sort((a, b) => b.year - a.year || (a.cup === 'SUMMER' ? -1 : 1));
+  if (!fields.length) return '<p class="rec-say">夏の甲子園の出場校は8月の抽選会、春のセンバツの出場校は1月の選考委員会のあとに、ここに出ます。出場回数は、このゲームを始めてから数えます。</p>';
+  const now = fields.find((f) => `${f.cup}/${f.year}` === fieldKey) ?? fields[0];
+  const label = (cup: KoshienCup, year: number) => (cup === 'SUMMER' ? `${year}年 夏（第${cupNumber(year)}回）` : `${year}年 春（第${year - 1928}回）`);
+  const cup = s.champions?.find((c) => c.year === now.year && (now.cup === 'SUMMER' ? !c.cup : c.cup === 'SENBATSU'));
+  const order = new Map(PREFECTURES.map((p, i) => [p.name, i]));
+  // 北海道と東京は、夏は2校出るので、北海道・北北海道のように分ける
+  const from = (x: SchoolEntry) => (now.cup === 'SUMMER' && ['北海道', '東京都'].includes(x.prefecture) ? x.district : x.prefecture.replace(/[都府県]$/, ''));
+  const cells = now.ids.flatMap((id) => schoolById(id) ?? []).sort((a, b) => order.get(a.prefecture)! - order.get(b.prefecture)! || a.district.localeCompare(b.district, 'ja')).map((x) => {
+    const mark = cup && cup.winner === x.name && cup.winnerFrom === x.prefecture ? '🏆' : cup && cup.runnerUp === x.name && cup.runnerUpFrom === x.prefecture ? '🥈' : '';
+    return `<button class="kf-row ${x.id === s.school.id ? 'mine' : ''}" data-act="open-school" data-id="${esc(x.id)}"><i>${esc(from(x))}</i>${uniformMini(x.uniform, 34)}<span><b>${mark}${esc(schoolName(x.name))}</b><small>${entryText(fields, now.cup, now.year, x.id)}${now.cup === 'SPRING' && isCentury(now.ids, x.id) ? '・21世紀枠' : ''}</small></span></button>`;
+  });
+  return `<div class="rec-rank"><div class="rec-rankbar"><select aria-label="大会" data-rec="field" class="on">${fields.map((f) => `<option value="${f.cup}/${f.year}" ${f === now ? 'selected' : ''}>${label(f.cup, f.year)}</option>`).join('')}</select><span>出場 <b>${cells.length}</b>校　回数は、このゲームを始めてからの分</span></div>
+    <div class="kf-grid pane-scroll">${cells.join('')}</div></div>`;
+}
+
+/** 全国の高校で見ている範囲 */
+const find = { pref: '', area: '', kind: 'ALL' as 'ALL' | 'PUBLIC' | 'PRIVATE', query: '' };
+const FIND_MAX = 150;
+function schoolCells(): string {
+  const s = game();
+  const q = find.query.trim();
+  const pool = find.pref === 'NATIONAL' ? allSchools() : schoolsOf(find.pref);
+  const own = s.school.id === 'custom' && (find.pref === 'NATIONAL' || find.pref === s.school.prefecture) ? [s.school] : [];
+  const hit = [...own, ...pool].filter((x) => (!find.area || x.area === find.area) && (find.kind === 'ALL' || x.isPublic === (find.kind === 'PUBLIC'))
+    && (!q || x.name.includes(q) || swapHead(x.name).includes(q) || x.name === gameName(q)));
+  const list = hit.map((x) => ({ x, now: strengthOf(s, x) })).sort((a, b) => b.now.total - a.now.total || a.x.name.localeCompare(b.x.name, 'ja'));
+  if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
+  return list.slice(0, FIND_MAX).map(({ x, now }) => `<button class="kf-row ${x.id === s.school.id ? 'mine' : ''}" data-act="open-school" data-id="${esc(x.id)}"><span class="rk rk-${now.rank}">${now.rank}</span>${uniformMini(x.uniform, 34)}<span><b>${esc(schoolName(x.name))}</b><small>${esc(find.pref === 'NATIONAL' ? placeText(x) : [x.area, x.isPublic ? '公立' : '私立'].filter(Boolean).join('・'))}・総合${now.total}</small></span></button>`).join('')
+    + (list.length > FIND_MAX ? `<p class="rec-say">強い順に${FIND_MAX}校を出しています（全部で${list.length}校）。県や校名でしぼれます。</p>` : '');
+}
+function tabSchools(): string {
+  find.pref ||= game().school.prefecture;
+  const areas = find.pref === 'NATIONAL' ? [] : areasOf(find.pref);
+  return `<div class="rec-rank"><div class="kf-bar"><select aria-label="都道府県" data-find="pref"><option value="NATIONAL" ${find.pref === 'NATIONAL' ? 'selected' : ''}>全国</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl).map((p) => `<option value="${p.name}" ${p.name === find.pref ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('')}</select>
+      <select aria-label="地区" data-find="area" ${areas.length ? '' : 'disabled'}><option value="">すべての地区</option>${areas.map((a) => `<option value="${a}" ${a === find.area ? 'selected' : ''}>${a}</option>`).join('')}</select>
+      <select aria-label="公立と私立" data-find="kind">${([['ALL', '公立・私立'], ['PUBLIC', '公立'], ['PRIVATE', '私立']] as const).map(([k, l]) => `<option value="${k}" ${k === find.kind ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="search" data-find="query" aria-label="校名で探す" placeholder="🔍 校名" value="${esc(find.query)}"></div>
+    <div class="kf-grid pane-scroll" id="find-list">${schoolCells()}</div></div>`;
+}
+
 const REC_TABS: [RecTab, string, () => string][] = [
   ['TOURNAMENT', 'トーナメント', tabBigTournament],
   ['HISTORY', '戦績', tabHistory],
   ['INDIVIDUAL', '個人記録', tabIndividual],
   ['TEAM', 'チーム記録', tabTeam],
   ['CHAMPIONS', '歴代優勝校', tabChampions],
+  ['KOSHIEN', '甲子園出場校', tabKoshien],
   ['RANKING', '戦力ランキング', tabRanking],
+  ['SCHOOLS', '全国の高校', tabSchools],
 ];
 
 export function renderRecords(): string {
@@ -494,6 +552,19 @@ export function bindRecords(root: HTMLElement): void {
     rankScope = (ev.target as HTMLSelectElement).value;
     requestRender();
   });
+  root.querySelector<HTMLSelectElement>('[data-rec=field]')?.addEventListener('change', (ev) => {
+    fieldKey = (ev.target as HTMLSelectElement).value;
+    requestRender();
+  });
+  for (const el of root.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-find]')) {
+    // 校名は、打つたびに一覧だけを書き換える（入力が切れないように）
+    const typing = el.dataset.find === 'query';
+    el.addEventListener(typing ? 'input' : 'change', () => {
+      Object.assign(find, { [el.dataset.find!]: el.value }, el.dataset.find === 'pref' ? { area: '' } : {});
+      if (typing) root.querySelector('#find-list')!.innerHTML = schoolCells();
+      else requestRender();
+    });
+  }
 }
 
 /** その学校のいるブロックを開き、最後に戦った試合を選ぶ */

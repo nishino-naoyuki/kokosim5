@@ -578,6 +578,9 @@ export class ParkBuilder {
     this.g.add(mesh);
   }
 
+  /** 本塁から塀までの距離 m（度で指定） */
+  fence(deg: number) { return fenceDistance(this.spec, deg * RAD); }
+
   /** 左翼の塀に組み込まれた手動の得点板 */
   wallBoard(deg: number, y: number, w: number, h: number) {
     const phi = deg * RAD;
@@ -749,7 +752,7 @@ export function buildPark(g: THREE.Group, park: MlbPark, scale: number, faceName
   }
   b.livePlane(local(0, y, 0.96), yaw, w, h, (ctx, H, d) => (park.face === 'WRIGLEY' ? paintHand(ctx, H, d) : paintLed(ctx, H, tint, d)), faceName);
   park.build?.(b);
-  b.apron(park.apron);
+  if (park.apron !== false) b.apron(park.apron);
   b.finish();
   return (d) => b.painters.forEach((run) => run(d));
 }
