@@ -62,15 +62,24 @@ const SAMPLE_REAL = /九州国際大付|九国大付|西日本短大付|西短�
 /** 見本として入れてある記録の文章に出てくる実在の校名を、ゲームの校名に置きかえる */
 export const sampleText = (html: string): string => html.replace(SAMPLE_REAL, (m) => (isNameFlipped() ? m : gameName(m)));
 
-const NAV: { id: ScreenId; label: string }[] = [
-  { id: 'main', label: '🏟️ メイン' },
-  { id: 'match', label: '⚾ 試合' },
-  { id: 'players', label: '選手一覧' },
-  { id: 'training', label: '練習指示' },
-  { id: 'order', label: 'オーダー' },
-  { id: 'facility', label: '部費・設備' },
-  { id: 'records', label: '記録室' },
+const NAV: { id: ScreenId; label: string; icon: string; note: string }[] = [
+  { id: 'main', label: '🏟️ メイン', icon: '🏟️', note: 'グラウンドを見る' },
+  { id: 'match', label: '⚾ 試合', icon: '⚾', note: '公式戦・練習試合' },
+  { id: 'players', label: '選手一覧', icon: '👕', note: '能力・成績' },
+  { id: 'training', label: '練習指示', icon: '🏋️', note: '1週間の練習' },
+  { id: 'order', label: 'オーダー', icon: '📋', note: '打順・守備' },
+  { id: 'facility', label: '部費・設備', icon: '🧰', note: '練習の道具' },
+  { id: 'records', label: '記録室', icon: '🏆', note: '大会・全国の高校' },
 ];
+const navName = (n: (typeof NAV)[number]): string => n.label.replace(`${n.icon} `, '');
+
+/** 縦の短い画面（横持ちのスマホ）で、右端の ☰ から開く画面の一覧 */
+function navMenuHtml(active: string): string {
+  return `<div class="modal-back nav-back" data-act="close-modal-bg"><nav class="nav-menu" aria-label="画面の一覧">
+    <div class="nav-top"><b>メニュー</b><button class="nav-x" data-act="close-modal">✕ 閉じる</button></div>
+    <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}</div>
+  </nav></div>`;
+}
 
 /** マネジメント画面の共通フレーム（ヘッダー＋フッターナビ）。title を null にすると、上の帯を出さずに本体を広げる */
 export function shell(active: ScreenId, title: string | null, body: string): string {
@@ -93,8 +102,10 @@ export function shell(active: ScreenId, title: string | null, body: string): str
   return `${head}
   <main class="m-body">${body}</main>
   <footer class="m-foot">
+    <button class="railbtn" data-act="nav-open" data-v="${active}" aria-haspopup="true"><i>☰</i>メニュー</button>
+    <button class="railbtn rail-home" data-act="go" data-to="main"><i>🏟️</i>メイン</button>
     ${NAV.map((n) => `<button class="navbtn ${n.id === active ? 'active' : ''}" data-act="go" data-to="${n.id}">${n.label}</button>`).join('')}
-    <button class="advbtn" data-act="advance">${matchToday(s) ? '⚾ 試合へ ▶' : '日程を進める ▶'}</button>
+    <button class="advbtn" data-act="advance"><span class="adv-wide">${matchToday(s) ? '⚾ 試合へ ▶' : '日程を進める ▶'}</span><span class="adv-rail"><i>${matchToday(s) ? '⚾' : '▶'}</i>${matchToday(s) ? '試合へ' : '進める'}</span></button>
   </footer>`;
 }
 
@@ -358,6 +369,11 @@ registerActions({
     requestRender();
   },
   go: (el) => go(el.dataset.to as ScreenId),
+  'nav-open': (el) => openModal(navMenuHtml(el.dataset.v ?? '')),
+  'nav-go': (el) => {
+    closeModal();
+    go(el.dataset.to as ScreenId);
+  },
   'open-advance': () => openAdvancePanel(),
   'go-cup': () => {
     closeModal();

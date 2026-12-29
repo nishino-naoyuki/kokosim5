@@ -4,6 +4,7 @@
  * - 文字は下の --fs-* の5段階を使う。本文15px、狭い枠13px、注釈12px（太めにして色を濃く）、ボタン・入力欄16px、ダイアログ・強調20px。
  * - 押すところは縦横44px以上（9人を1列に並べるスタメンの行を除く）。顔や道具の絵は40px以上。
  * - 入りきらないときは、文字を縮めずに、並べ方を変えるか、送って見せる。
+ * - 縦480px以下では、下のボタン列をやめて右端の帯（☰ メニュー・メイン・進める）にする。いちばん下の @container を参照。
  * - 確かめ方：開発サーバーで src/dev/sizeAudit.ts の audit() を呼ぶと、守れていない所が出る。
  * - 縦が短いので、管理画面は画面全体を縦に送る（中に小さな送り窓を作らない）。
  */
@@ -138,6 +139,17 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .navbtn.active { background: linear-gradient(180deg, #f6b73c, #c9810a); color: #2b1a00; border-color: #f5c96b; box-shadow: 0 0 10px rgba(245,183,60,.55); }
 .advbtn { flex: 1.4 1 auto; padding: 0 6px; border-radius: 8px; border: 1px solid #0b5a2e; background: linear-gradient(180deg, #1f8a4c, #0f6a38); color: #fff; font-size: var(--fs-ui); font-weight: 900; height: 44px; white-space: nowrap; }
 .advbtn:hover { filter: brightness(1.1); }
+.railbtn, .adv-rail { display: none; }
+/* ☰ で開く、画面の一覧 */
+.modal-back.nav-back { padding: 0; place-items: stretch end; }
+.nav-menu { width: min(430px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 8px max(10px, env(safe-area-inset-right)) 10px 10px; background: linear-gradient(180deg, #17305e, var(--navy-deep)); color: #fff; box-shadow: -8px 0 30px rgba(0,0,0,.45); animation: navIn .18s ease-out; }
+@keyframes navIn { from { transform: translateX(40px); opacity: 0; } }
+.nav-top { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-lead); }
+.nav-x { min-height: 44px; padding: 0 14px; border: 1px solid #5b6f9a; border-radius: 8px; background: transparent; color: #fff; font-size: var(--fs-body); font-weight: 800; }
+.nav-grid { flex: 1; min-height: 0; max-height: 420px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(56px, 1fr); gap: 8px; overflow: auto; }
+.nav-grid button { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 12px; border: 1px solid #3b4f7a; border-radius: 12px; background: linear-gradient(180deg, #24437f, #1a3060); color: #fff; text-align: left; }
+.nav-grid i { font-style: normal; font-size: 28px; line-height: 1; } .nav-grid span { min-width: 0; } .nav-grid b { display: block; font-size: 18px; line-height: 1.3; white-space: nowrap; } .nav-grid small { display: block; color: #cbd5e1; white-space: nowrap; }
+.nav-grid button.active { background: linear-gradient(180deg, #f6b73c, #c9810a); border-color: #f5c96b; color: #2b1a00; } .nav-grid button.active small { color: #4a2f00; }
 
 /* メイン画面 */
 .scene { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(#5aa5e0, #cfe8f7 55%, #b39c78 56%); }
@@ -2161,6 +2173,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .rec-rankbar > select { flex: 0 1 200px; min-width: 0; min-height: 44px; font-size: var(--fs-ui); font-weight: 700; } .rec-rankbar > select.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); } .rec-rankbar .tabset { flex: 0 0 236px; } .rec-rankbar > span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- 練習試合の相手選び・両校のオーダー・試合開始の場面 ---------- */
+.su-school { display: flex; align-items: center; gap: 10px; } .su-school > div { flex: 1; min-width: 0; } .su-school b { display: block; font-size: 18px; line-height: 1.3; color: var(--navy); } .su-school div > span { font-size: var(--fs-body); font-weight: 700; color: #475569; } .su-school > svg { flex-shrink: 0; }
 .opp-board .bd-btns .btn { flex: 0 0 auto; padding: 0 12px; }
 .opp-board .bd-btns .btn-playball { flex: 1 1 auto; }
 .btn-playball:disabled { background: #94a3b8; cursor: default; }
@@ -2318,3 +2331,33 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .kf-row > i { flex: 0 0 52px; font-style: normal; font-size: var(--fs-dense); font-weight: 800; color: #475569; } .kf-row > span:last-child { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .kf-row b, .kf-row small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .kf-row b { font-size: var(--fs-ui); } .kf-row small { font-size: var(--fs-dense); color: #475569; }
 .rec-ranklist .nm button { min-height: 40px; padding: 0 2px; border: 0; background: none; color: #1d4ed8; font: inherit; font-size: var(--fs-body); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- 縦の短い画面（横持ちのスマホ） ----------
+ * 下の帯をやめて、右端の細い帯に大きなボタンを3つだけ置き、画面の縦をすべて使う。ほかの画面へは ☰ から移る。
+ * メイン画面は帯を透明にして、グラウンドを画面いっぱいに出す。 */
+@container (max-height: 480px) {
+  #app:has(> .m-foot) { --rail: calc(62px + env(safe-area-inset-right)); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) var(--rail); }
+  #app > .m-head { grid-area: 1 / 1; }
+  #app:has(> .m-foot) > .m-body { grid-area: 2 / 1; }
+  #app > .m-foot { grid-area: 1 / 2 / 3 / 3; flex-direction: column; gap: 6px; padding: 5px calc(3px + env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) 3px; border-top: 0; border-left: 2px solid #0a1630; }
+  .m-foot .navbtn, .m-foot .adv-wide { display: none; }
+  .railbtn, .adv-rail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .railbtn i, .adv-rail i { font-style: normal; font-size: 22px; line-height: 1; }
+  .railbtn, .m-foot .advbtn { flex: 0 0 auto; width: 56px; height: 60px; padding: 0; border-radius: 12px; font-size: var(--fs-dense); font-weight: 800; }
+  .railbtn { border: 1px solid #3b4f7a; background: linear-gradient(180deg, #1c3566, #14264a); color: #e6edf9; }
+  .m-foot .advbtn { height: 84px; margin-top: auto; font-weight: 900; }
+  #app:has(.scene) > .m-body { grid-area: 1 / 1 / 3 / 3; }
+  #app:has(.scene) > .m-foot { z-index: 6; border: 0; background: none; pointer-events: none; }
+  #app:has(.scene) > .m-foot > * { pointer-events: auto; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  #app:has(.scene) .rail-home { display: none; }
+  #app:has(> .m-foot) > .m-body { padding-right: 0; }
+  .cal, .hud-now:not(.item), .hud-bar { right: calc(var(--rail) + 4px); }
+  /* 大会のボタンは「練習試合」の上に積み、練習のボタンが横に並ぶ場所を空ける */
+  .hud-bar > .cup-link { position: absolute; right: 0; bottom: 50px; }
+  .hud-bar > button { flex-shrink: 0; } .hud-groups { gap: 4px; overflow-x: auto; scrollbar-width: none; } .hud-groups button { flex-shrink: 0; min-width: 44px; padding: 0 6px; font-size: var(--fs-body); } .hud-groups button b { margin-left: 3px; }
+  /* 帯の分だけ横がせまくなるので、数の多いタブと選手名を少しつめる */
+  .rec > .tabset button { padding: 4px 2px; font-size: var(--fs-dense); }
+  .fc-filter .tabset { gap: 2px; } .fc-filter .tabset button { flex: 1 1 0; min-width: 0; font-size: 14px; letter-spacing: -.02em; }
+  .bd-row .bd-name, .bd-starters .bd-name { font-size: var(--fs-body); }
+  .pl-head { gap: 4px; } .pl-head select { min-width: 0; flex: 0 1 auto; padding: 0 1px; font-size: 14px; } .pl-head button { flex: 0 0 44px; }
+}
