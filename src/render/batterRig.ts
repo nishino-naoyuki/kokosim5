@@ -1771,37 +1771,58 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   let buntFrom: BodyPose | null = null;
   let buntBatFrom: THREE.Quaternion | null = null;
-  /** 投手に正対し、バットを寝かせて打点の高さに出す */
+  /** バントの構え。体は投手へ半分だけ開き、ひざを内に絞って、バットの先を高く出す。高さはひざと股関節で合わせる */
   function setBuntPose(w: number) {
     if (!buntFrom) {
       buntFrom = captureBodyPose();
       buntBatFrom = batGroup.getWorldQuaternion(new THREE.Quaternion())
         .premultiply(rootGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
     }
-    const boxX = isLefty ? 0.92 : -0.92;
-    // 体の正面（投手方向 -Z）を +Z とみなした座標で組み立て、最後に半回転させる
-    const sideOut = isLefty ? 1 : -1;
-    const h = Math.max(0.55, Math.min(1.15, targetPlateY));
-    const px = -(boxX * 0.18);
-    const barrel: Vec3Arr = [-(targetPlateX - boxX), h, 0.5];
-    const grip: Vec3Arr = [barrel[0] - sideOut * 0.62, h - 0.05, 0.36];
-    const mid: Vec3Arr = [barrel[0] - sideOut * 0.26, h - 0.03, 0.43];
-    const rightIsTop = !isLefty;
+    /** ホームベースの側（右打者は +X） */
+    const side = isLefty ? -1 : 1;
+    const h = Math.max(0.42, Math.min(1.2, targetPlateY));
+    const reach = 0.92 + Math.max(-0.3, Math.min(0.3, targetPlateX * side));
+    const low = 0.85 - h;
+    const open = 0.8; // 投手の方向から、体の正面までの角度
+    const yaw = Math.PI - side * open;
+    const [c, si] = [Math.cos(yaw), Math.sin(yaw)];
+    /** 打席での位置（ベース側, 高さ, 捕手側）を、体の正面を +Z とみなした座標へ直す */
+    const at = (toPlate: number, y: number, z: number): Vec3Arr => {
+      const x = toPlate * side;
+      return [x * c - z * si, y, x * si + z * c];
+    };
+    // バットは、球の当たる所から逆にたどって両手の位置を決める
+    const dir = new THREE.Vector3(0.93 * side, 0.3, -0.12).normalize();
+    const along = (d: number) => at(reach + dir.x * side * d, h + dir.y * d, -0.02 + dir.z * d);
+    const top = along(-0.24);
+    const bottom = along(-0.58);
+    // 外の球には、体ごとベースへ寄る
+    const shift = (reach - 0.92) * 0.6;
+    const px = 0.16 + shift;
+    const pelvis = at(px, Math.min(0.8, 0.73 - low * 0.5), 0.42);
+    const front = at(-0.12, 0.055, 0.12);
+    const back = at(0.24, 0.055, 0.68);
+    const kneeFront = at(0.5, 0.5, -0.05);
+    const kneeBack = at(0.75, 0.5, 0.2);
+    const elbowFront = at(-0.1, 0.75, -0.3);
+    const elbowBack = at(0.55, 0.45, 0.6);
+    const [r, l] = isLefty ? ['front', 'back'] as const : ['back', 'front'] as const;
+    const ankle = { front, back };
+    const knee = { front: kneeFront, back: kneeBack };
+    const wrist = { front: bottom, back: top };
+    const elbow = { front: elbowFront, back: elbowBack };
+    const foot = { front: [0, -side * 0.1] as [number, number], back: [0, -side * 0.25] as [number, number] };
     const target = rotateBodyPose(buildPosture({
-      pelvis: [px, 0.7, -0.06], lean: 0.42 + (0.85 - h) * 0.5, pelvisPitch: 0.2, headPitch: 0.12, headYaw: 0,
-      ankleR: [px - 0.27, 0.055, rightIsTop ? 0.02 : 0.12], ankleL: [px + 0.27, 0.055, rightIsTop ? 0.12 : 0.02],
-      kneeR: [px - 0.35, 0.5, 0.9], kneeL: [px + 0.35, 0.5, 0.9],
-      wristR: rightIsTop ? mid : grip, wristL: rightIsTop ? grip : mid,
-      elbowR: [px - 0.6, 0.7, 0.0], elbowL: [px + 0.6, 0.7, 0.0],
-      footR: [0, -0.15], footL: [0, 0.15],
-    }), Math.PI);
+      pelvis, lean: 0.46 + low * 1.0, pelvisPitch: 0.26, headPitch: 0.1 + low * 0.2, headYaw: side * open * 0.85,
+      ankleR: ankle[r], ankleL: ankle[l], kneeR: knee[r], kneeL: knee[l],
+      wristR: wrist[r], wristL: wrist[l], elbowR: elbow[r], elbowL: elbow[l], footR: foot[r], footL: foot[l],
+    }), yaw);
     const e = w * w * (3 - 2 * w);
     writeBodyPose(mixBodyPose(buntFrom, target, e));
     lastPosture = null;
-    const dir = new THREE.Vector3(-(barrel[0] - grip[0]), barrel[1] - grip[1], -(barrel[2] - grip[2])).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     batGroup.quaternion.copy(buntBatFrom!).slerp(q, e);
-    const lower = rightIsTop ? lHandGroup.position : rHandGroup.position;
+    const lower = isLefty ? rHandGroup.position : lHandGroup.position;
     batGroup.position.copy(lower).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(batGroup.quaternion), -0.1);
     batGroup.visible = batVisibleFlag;
     prevGroupYaw = rootGroup.rotation.y;

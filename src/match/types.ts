@@ -47,7 +47,7 @@ export type DefenseShift =
  */
 export type DefenseCommand =
   | 'NORMAL'
-  | 'CAUTION_RUNNER' // 🚨 ランナー警戒（クイックモーション、盗塁阻止率+35%）
+  | 'CAUTION_RUNNER' // 🚨 盗塁警戒
   | 'INTENTIONAL_WALK' // ✋ 申告敬遠
   | 'MESSAGE'; // 📣 伝令（この1打席だけ投手の制球・変化球アップ、スタミナ小回復、最大3回）
 
@@ -84,7 +84,7 @@ export interface RunnerMove {
   /** 投球と同時にスタートを切った（フルカウント・エンドラン・スクイズ） */
   early?: boolean;
   /** 三塁走者が、投球に合わせて踏み出していた */
-  jump?: 'GROUND_GO' | 'GAMBLE';
+  jump?: 'GROUND_GO' | 'GAMBLE' | 'BUNT';
   /** こぼれ球の間にさらに進んだときの、もともと着くはずだった塁（元の塁に残るはずなら from と同じ） */
   via?: 0 | 1 | 2 | 3;
   /** こぼれ球の間の進塁。走り出す時刻と、次の塁に着く時刻（インパクトからの秒） */
@@ -96,6 +96,24 @@ export interface RunnerStep {
   goSec: number;
   arriveSec: number;
   slide: boolean;
+}
+
+/** 盗塁の勝負。時刻はすべて、投球が本塁に届いた瞬間を 0 とした秒。判定も3D再生もこの値を使う */
+export interface StealRace {
+  /** 走者が走り出す時刻（負） */
+  startSec: number;
+  /** 走者が塁に触れる時刻 */
+  arriveSec: number;
+  /** 捕手が球を放す時刻と、塁まで飛ぶ時間 */
+  releaseSec: number;
+  flightSec: number;
+  /** 受けた野手が、走者にタッチできる時刻 */
+  tagSec: number;
+  scatter: { sideM: number; vertM: number; isOneHop: boolean; isWildError: boolean; receiveDelaySec: number };
+  /** 投球の前に広げておくリード (m) */
+  walkM: number;
+  /** 走者の足 */
+  legs: { speed: number; accel: number; reaction: number };
 }
 
 /** 捕れなかった・逸れた球が転がり、だれかが拾って次の動きに移るまで */
@@ -150,6 +168,8 @@ export interface TrackingStats {
   hasInfieldThrow?: boolean;
   /** 送球が塁に届いて捕球・触塁が済む時刻（インパクトからの秒） */
   throwEndSec?: number;
+  /** 打者走者が一塁に着く時刻（インパクトからの秒）。判定に使った値 */
+  firstBaseArrivalSec?: number;
   /** 捕球した野手がボールを手から放す時刻（インパクトからの秒） */
   throwReleaseSec?: number;
   /** プレー開始時のアウトカウント */
@@ -164,28 +184,34 @@ export interface TrackingStats {
   isBunt?: boolean;
   /** こぼれ球（起きた順） */
   loose?: LooseBall[];
-  /** 内野手の送球先が一塁でないとき（併殺を狙った二塁への悪送球＝2、バックホーム＝4） */
-  throwBase?: 2 | 4;
+  /** 内野手の送球先が一塁でないとき（併殺を狙った二塁への悪送球＝2、バックホーム＝4、バントで先の走者を狙った塁） */
+  throwBase?: 2 | 3 | 4;
   /** 飛び出した走者が、捕ったライナーを塁へ投げられて戻れなかった */
   doubledOff?: { base: 1 | 3; releaseSec: number; flightSec: number };
   /** 弾んでフェンスを越えた、エンタイトル二塁打 */
   groundRule?: boolean;
   /** 投手が強い打球をはじいた（強襲安打） */
   deflected?: boolean;
-  /** 野手選択。本塁へ投げたが間に合わず、打者も一塁に生きた */
+  /** 野手選択。先の塁へ投げたが間に合わず、打者も一塁に生きた */
   fieldersChoice?: boolean;
   /** フルカウントで、投球と同時に走り出した走者のいる塁 */
   earlyFrom?: (1 | 2 | 3)[];
   /** 三塁走者が、投球に合わせて踏み出した */
   thirdJump?: 'GROUND_GO' | 'GAMBLE';
+  /** バントに備えて、投球に合わせて踏み出した走者のいる塁 */
+  buntJump?: (1 | 2)[];
+  /** 送りバントの構えを見て、投球の間に一・三塁手が前へ詰めた */
+  buntRush?: boolean;
   /** 一塁手が捕って自分で一塁を踏むとき、塁へ走り出す時刻 */
   selfTouchLeaveSec?: number;
   /** 一塁手が捕ったとき、代わりに一塁へ入る野手 */
   firstCover?: 'P' | '2B';
   /** 三振の球を捕手が逸らし、打者が一塁へ生きた（振り逃げ） */
   droppedThird?: boolean;
+  /** 盗塁を警戒して、大きく外した球（ウエスト） */
+  pitchOut?: boolean;
   /** 盗塁の企図 */
-  steal?: { from: 1 | 2 | 3; success: boolean };
+  steal?: { from: 1 | 2 | 3; success: boolean; race?: StealRace };
   diveFielderRole?: string;
   divePos?: { x: number; z: number; y?: number };
   /** 捕れずに飛びついた時刻 (s) */
@@ -371,7 +397,10 @@ export interface LiveMatchState {
   offenseTactic: OffenseTactic;
   thirdRunner: ThirdRunnerOrder;
   defenseShift: DefenseShift;
-  defenseAlert: boolean; // 走者警戒
+  /** 盗塁警戒（自校が守るとき）。相手校が守るときは cpuAlert を見る */
+  defenseAlert: boolean;
+  /** 相手校のバッテリーが、盗塁を警戒している。画面には出さない（直球や外す球の多さから読み取ってもらう） */
+  cpuAlert?: boolean;
   lastPitch: PitchOutcome | null;
   /** この打席の、直前の球（緩急とコースの差を見る）。打席が変わると消える */
   prevPitch: PrevPitch | null;

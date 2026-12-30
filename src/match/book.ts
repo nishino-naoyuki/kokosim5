@@ -97,7 +97,7 @@ export function keepBook(m: LiveMatchState, play: () => PitchOutcome): PitchOutc
   line.pitches = box.pitches;
 
   // 盗塁の結果と申告敬遠は、投げた球速ではない
-  if (out.ballResult !== 'INTENTIONAL_WALK' && !out.tracking.steal) book.top[pitcher.id] = Math.max(book.top[pitcher.id] ?? 0, out.speedKmh);
+  if (out.ballResult !== 'INTENTIONAL_WALK') book.top[pitcher.id] = Math.max(book.top[pitcher.id] ?? 0, out.speedKmh);
 
   const runs = after.runs - before.runs;
   const tile = batting.batterHistory[batterId]?.[turns];

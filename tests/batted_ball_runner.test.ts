@@ -13,15 +13,15 @@ import {
 import { PRACTICE_STADIUMS, STADIUMS } from '../src/render/stadium';
 
 describe('Runner 1B arrival time model', () => {
-  it('all-50 average player reaches 1B in realistic high-school/pro average range (R ~4.2-4.4s, L ~4.0-4.2s)', () => {
+  it('all-50 average player reaches 1B in realistic high-school/pro average range (R ~4.3-4.5s, L ~4.1-4.3s)', () => {
     const rTime = calcFirstBaseArrivalSec(50, 50, 50, 'R');
     const lTime = calcFirstBaseArrivalSec(50, 50, 50, 'L');
     const run50 = estimate50mTimeSec(50, 50);
 
-    expect(rTime).toBeGreaterThanOrEqual(4.2);
-    expect(rTime).toBeLessThanOrEqual(4.42);
-    expect(lTime).toBeGreaterThanOrEqual(4.0);
-    expect(lTime).toBeLessThanOrEqual(4.22);
+    expect(rTime).toBeGreaterThanOrEqual(4.3);
+    expect(rTime).toBeLessThanOrEqual(4.52);
+    expect(lTime).toBeGreaterThanOrEqual(4.1);
+    expect(lTime).toBeLessThanOrEqual(4.32);
     expect(rTime - lTime).toBeGreaterThanOrEqual(0.15);
     expect(run50).toBeGreaterThanOrEqual(6.4);
     expect(run50).toBeLessThanOrEqual(7.1);

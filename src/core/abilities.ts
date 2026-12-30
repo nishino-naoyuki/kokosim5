@@ -58,9 +58,9 @@ export interface RunnerSprintProfile {
  * 走者の能力値（走力 speed・加速 accel・反応 reaction）と打席左右から
  * バイオメカニクス準拠のスプリント加速プロファイルを算出する。
  *
- * オール50（標準的な高校生選手）における一塁到達タイムの目安：
- * - 右打者：約 4.36 秒（平均 4.2〜4.4 秒帯）
- * - 左打者：約 4.14 秒（平均 4.0〜4.2 秒帯、右より約 0.22 秒速い）
+ * オール50（標準的な高校生選手）における一塁到達タイムの目安（打者は BATTER_START_SEC の分だけ遅れて出る）：
+ * - 右打者：約 4.46 秒
+ * - 左打者：約 4.24 秒（右より約 0.22 秒速い）
  */
 export function buildRunnerSprintProfile(
   speed: number,
@@ -79,6 +79,15 @@ export function buildRunnerSprintProfile(
   const effectiveFirstBaseDist = isLefty ? 26.35 : 27.55;
 
   return { vMax, tau, tReact, effectiveFirstBaseDist };
+}
+
+/** 打者走者が走り出すまでの、塁上の走者にはない遅れ (s)。振り終えて体を一塁へ向ける分 */
+export const BATTER_START_SEC = 0.1;
+
+/** 打った打者の走り。塁上の走者と違い、振り終えてから走り出す */
+export function buildBatterSprintProfile(speed: number, accel: number, reaction: number, bats: 'R' | 'L' = 'R'): RunnerSprintProfile {
+  const p = buildRunnerSprintProfile(speed, accel, reaction, bats);
+  return { ...p, tReact: p.tReact + BATTER_START_SEC };
 }
 
 /**
@@ -126,7 +135,7 @@ export function calcFirstBaseArrivalSec(
   reaction: number,
   bats: 'R' | 'L' = 'R',
 ): number {
-  const prof = buildRunnerSprintProfile(speed, accel, reaction, bats);
+  const prof = buildBatterSprintProfile(speed, accel, reaction, bats);
   return solveSprintTimeForDistance(prof.effectiveFirstBaseDist, prof);
 }
 

@@ -1,13 +1,13 @@
 /**
  * 相手校の監督の作戦。1球ごとに、投げる前に呼ぶ。
- * 送りバント・スクイズ・エンドラン・盗塁と、三塁走者への指示を決める。自校の攻撃には何もしない。
+ * 送りバント・スクイズ・エンドラン・盗塁と、三塁走者への指示を決める。自校の攻撃では、相手の守備が盗塁を警戒するかだけを決める。
  */
 import { hash32 } from '../core/hash';
 import { clamp, type Rng } from '../core/rng';
 import type { Player } from '../core/types';
 import { bunts, buntSkill, tightness } from './batting';
-import { stealChance } from './engine';
-import type { LiveMatchState, OffenseTactic, ThirdRunnerOrder } from './types';
+import { canSteal, stealChance } from './engine';
+import type { LiveMatchState, LiveTeam, OffenseTactic, ThirdRunnerOrder } from './types';
 
 const batting = (p: Player) => p.abilities.contact * 0.5 + p.abilities.power * 0.35 + p.abilities.eye * 0.15;
 /** その学校の監督の、手堅さ（0〜1）。バントや機動力を使う多さが、学校ごとに違う */
@@ -44,10 +44,23 @@ function thirdOrder(m: LiveMatchState, diff: number, rng: Rng): ThirdRunnerOrder
   return r < push * 0.5 ? 'GAMBLE' : r < push * 1.4 ? 'GROUND_GO' : 'NORMAL';
 }
 
+/**
+ * 相手校の守備で、盗塁を警戒するか。走られそうな走者がいるときほど、よく警戒する。
+ * 打者1人の間は変えない（試合の乱数は使わない）
+ */
+function wary(m: LiveMatchState, attack: LiveTeam, defense: LiveTeam): boolean {
+  if (defense.isPlayerTeam || !canSteal(m.bases)) return false;
+  const runner = m.bases.b2 && !m.bases.b3 ? m.bases.b2 : m.bases.b1!;
+  const odds = stealChance(m, defense, runner, false);
+  return (hash32(`wary/${m.matchId}/${m.inning}/${m.isBottom}/${attack.currentBatterIndex}/${m.outs}`) % 1000) / 1000 < clamp((odds - 0.35) * 0.9, 0, 0.55);
+}
+
 /** 次の1球の作戦を決める。画面が持っている試合の状態に、そのまま書き込む */
 export function manageCpuTactics(m: LiveMatchState, rng: Rng): void {
   const [attack, defense] = m.isBottom ? [m.teamB, m.teamA] : [m.teamA, m.teamB];
-  if (m.isGameOver || attack.isPlayerTeam) return;
+  if (m.isGameOver) return;
+  m.cpuAlert = wary(m, attack, defense);
+  if (attack.isPlayerTeam) return;
   const slot = attack.currentBatterIndex % attack.lineup.length;
   const batter = attack.lineup[slot];
   const diff = (m.scoreA - m.scoreB) * (m.isBottom ? -1 : 1);

@@ -10,16 +10,18 @@ import {
   calcThrowFlightTimeSec,
   homeThrowAim,
   planOutfieldReturnThrow,
-  sampleThrowScatter,
+  sampleThrowScatter, turnToThrowSec,
   type DefenseRole,
   type FielderFullAttributes,
   type PhysicalPlayResolution,
 } from '../core/fieldingPhysics';
+import { coverReadySec } from '../core/baseCover';
 import type { Rng } from '../core/rng';
 import type { Player } from '../core/types';
-import { planRunner, THROW_SPOTS, type PlayRunContext, type ThirdJump } from '../render/playDirector';
+import { flightTime } from '../core/pitch';
+import { planRunner, planStealRunner, STEAL_WALK_LEAD_M, THROW_SPOTS, type PlayRunContext, type RunnerJump, type ThirdJump } from '../render/playDirector';
 import { clampFieldPositionToWalls, FIELDER_CLEARANCE_CATCH_M, type StadiumSpec } from '../render/stadium';
-import type { TrackingStats } from './types';
+import type { StealRace, TrackingStats } from './types';
 
 type Defense = Record<DefenseRole, FielderFullAttributes>;
 
@@ -29,7 +31,7 @@ export const TAG_SEC = { outfield: 0.12, infield: 0.1 } as const;
 const HOME_THROW_WINDOW_SEC = 1.3;
 
 /** 走者が、指定の塁に着く時刻。ballSec は送球がその塁に届く時刻（近ければ滑り込む） */
-export function runnerArrivesAt(ctx: PlayRunContext, p: Player, from: 1 | 2 | 3, to: 2 | 3 | 4, early: boolean, ballSec?: number, jump?: ThirdJump): number {
+export function runnerArrivesAt(ctx: PlayRunContext, p: Player, from: 1 | 2 | 3, to: 2 | 3 | 4, early: boolean, ballSec?: number, jump?: RunnerJump): number {
   const { speed, accel, reaction } = p.abilities;
   return planRunner(
     { ...ctx, ballAtBase: ballSec === undefined ? {} : { [to]: ballSec } },
@@ -97,6 +99,122 @@ export interface InfieldHome {
   expectSec: number;
   tagSec: number;
   scatter: NonNullable<TrackingStats['throwScatter']>;
+}
+
+/**
+ * 投手が始動してから球が捕手に届くまでの、投げる動作の分 (s)。球の飛ぶ時間を足した「クイック」は、
+ * 守備力50の投手で約1.4秒。走者を警戒すると 0.3 秒縮む
+ */
+const deliverySec = (pitcherFielding: number, alert: boolean): number => Math.max(0.55, 1.01 - 0.0016 * pitcherFielding - (alert ? 0.3 : 0));
+/** 投手の手を離れてから本塁までの距離 (m) */
+const RELEASE_TO_HOME_M = 16.8;
+/**
+ * 走者が、投手の始動を見て走り出すまで (s)。能力がすべて50で約0.19秒。
+ * 判断力（投手のくせや間合いの読み）が高いほど始動が早く、当たり外れも小さい。度胸がないと、出足が一瞬ためらう
+ */
+const stealJumpSec = (reaction: number, judgment: number, guts: number, luck: number): number =>
+  Math.max(0.03, 0.32 - 0.0012 * reaction - 0.0015 * judgment + 0.0012 * (50 - guts) + luck * (0.15 - 0.001 * judgment));
+/** 度胸のある走者ほど、大きくリードを取る (m) */
+const stealLeadM = (from: 1 | 2, guts: number): number => Math.max(0, STEAL_WALK_LEAD_M[from] + (guts - 50) * (from === 1 ? 0.012 : 0.02));
+/** ウエストの球は、捕手が立って前へ出ながら捕るので、早く投げられる (s) */
+const PITCH_OUT_SEC = 0.12;
+/** エンドランや、フルカウントで走る走者は、投球を確かめてから出る分だけ遅い (s) */
+export const SURE_START_SEC = 0.12;
+/** 捕手が捕って投げるまでは、内野手がゴロを捕って投げるより少し短い。守備・反応75で約0.74秒 */
+const CATCHER_EXCHANGE = 0.9;
+
+export interface StealInput {
+  runner: Player;
+  from: 1 | 2;
+  pitcher: Player;
+  defense: Defense;
+  alert: boolean;
+  pitchKmh: number;
+  /** 捕りにくい球か（0〜1）。体勢が崩れた分、投げるのが遅れる */
+  hardPitch?: number;
+  pitchOut?: boolean;
+  lateSec?: number;
+  /** 省くと、ばらつきのない見込みになる */
+  rng?: Rng;
+}
+
+/** 盗塁の勝負。投手の始動から、走者の足と、捕手の送球のどちらが先か */
+export function planSteal(i: StealInput): StealRace & { out: boolean } {
+  const { speed = 50, accel = 50, reaction = 50, judgment = 50, guts = 50 } = i.runner.abilities;
+  const legs = { speed, accel, reaction };
+  const base = (i.from + 1) as 2 | 3;
+  const vary = (w: number) => (i.rng ? i.rng.float(-w, w) : 0);
+  const pitchSec = deliverySec(i.pitcher.abilities.fielding ?? 50, i.alert) + flightTime(RELEASE_TO_HOME_M, i.pitchKmh) + vary(0.07);
+  const startSec = -pitchSec + stealJumpSec(reaction, judgment, guts, vary(1)) + (i.lateSec ?? 0);
+  const walkM = stealLeadM(i.from, guts);
+  const arriveSec = planStealRunner({ from: i.from, to: base, out: false, ...legs }, { startSec, walkM }).arriveSec;
+
+  const c = i.defense.C;
+  const m = calcFielderThrowMetrics(c);
+  const spot = THROW_SPOTS[base];
+  const dist = Math.hypot(STEAL_THROW_FROM.x - spot.x, STEAL_THROW_FROM.y - STEAL_CATCH_Y, STEAL_THROW_FROM.z - spot.z);
+  const releaseSec = 0.03 + m.transferSec * CATCHER_EXCHANGE + (i.pitchOut ? -PITCH_OUT_SEC : 0.25 * (i.hardPitch ?? 0));
+  const flightSec = calcThrowFlightTimeSec(dist, m.throwSpeedMps);
+  const sc = sampleThrowScatter({
+    distMeters: dist, control: c.control, guts: c.guts, arm: c.arm, pressureLevel: 0.5,
+    receiverFielding: i.defense[base === 2 ? 'SS' : '3B'].fielding, rng: i.rng,
+  });
+  const tagSec = releaseSec + flightSec + sc.receiveDelaySec + TAG_SEC.outfield;
+  return {
+    startSec, arriveSec, releaseSec, flightSec, tagSec, walkM, legs,
+    scatter: { sideM: sc.sideM, vertM: sc.vertM, isOneHop: sc.isOneHop, isWildError: sc.isWildError, receiveDelaySec: sc.receiveDelaySec },
+    out: !sc.isWildError && tagSec < arriveSec,
+  };
+}
+/** 捕手が盗塁を刺す球を放す位置と、塁で受ける高さ */
+export const STEAL_THROW_FROM = { x: 0.1, y: 1.75, z: 0.7 } as const;
+export const STEAL_CATCH_Y = 0.55;
+
+/** 内野手が base へ投げるとき、塁で受ける野手（3D再生と同じ決め方） */
+export const infieldReceiver = (thrower: DefenseRole, base: 2 | 3 | 4): DefenseRole =>
+  base === 2 ? (thrower === 'SS' || thrower === '3B' ? '2B' : 'SS') : base === 3 ? (thrower === '3B' ? 'SS' : '3B') : thrower === 'C' ? 'P' : 'C';
+
+/** 内野手が、捕ったバントを先の塁へ投げるとどうなるか。受ける野手が塁に入るまでは、投げるのを待つ */
+export function planLeadThrow(
+  phys: PhysicalPlayResolution, defense: Defense, stadium: StadiumSpec, base: 2 | 3 | 4, isForce: boolean,
+  startOf: (role: DefenseRole) => readonly [number, number, number], rng: Rng,
+): InfieldHome {
+  const role = phys.primaryFielderRole;
+  const attrs = defense[role];
+  const receiver = infieldReceiver(role, base);
+  const m = calcFielderThrowMetrics(attrs);
+  const from = clampFieldPositionToWalls(phys.interceptPos.x, phys.interceptPos.z, stadium, FIELDER_CLEARANCE_CATCH_M);
+  const dist = Math.hypot(from.x - THROW_SPOTS[base].x, from.z - THROW_SPOTS[base].z);
+  const flight = Math.max(0.3, calcThrowFlightTimeSec(dist, m.throwSpeedMps));
+  const ready = coverReadySec(receiver, startOf(receiver), defense[receiver], base);
+  const [sx, , sz] = startOf(role);
+  const turn = turnToThrowSec({ x: sx, z: sz }, phys.interceptPos, THROW_SPOTS[base]);
+  const reach = Math.max(phys.interceptTimeSec + m.transferSec + turn + flight, ready);
+  const sc = sampleThrowScatter({
+    distMeters: dist, control: base === 4 ? homeThrowAim(attrs) : attrs.control, guts: attrs.guts, arm: attrs.arm, pressureLevel: 0.7,
+    receiverFielding: defense[receiver].fielding, tagHome: base === 4 && !isForce, rng,
+  });
+  const expectSec = reach + (isForce ? 0 : TAG_SEC.infield);
+  return {
+    releaseSec: reach - flight, expectSec, tagSec: expectSec + sc.receiveDelaySec,
+    scatter: { sideM: sc.sideM, vertM: sc.vertM, isOneHop: sc.isOneHop, isWildError: sc.isWildError, receiveDelaySec: sc.receiveDelaySec },
+  };
+}
+
+/** 飛び出した走者のいる塁へ、捕った野手が投げる。戻るより球が早ければアウト */
+export function planDoubleOff(
+  phys: PhysicalPlayResolution, defense: Defense, ctx: PlayRunContext, p: Player, base: 1 | 3, early: boolean, jump?: ThirdJump,
+): { base: 1 | 3; releaseSec: number; flightSec: number; out: boolean } {
+  const m = calcFielderThrowMetrics(defense[phys.primaryFielderRole]);
+  const spot = THROW_SPOTS[base];
+  const releaseSec = phys.interceptTimeSec + m.transferSec;
+  const flightSec = Math.max(0.3, Math.hypot(phys.interceptPos.x - spot.x, phys.interceptPos.z - spot.z) / m.throwSpeedMps);
+  const { speed, accel, reaction } = p.abilities;
+  const backSec = planRunner(
+    { ...ctx, outcome: 'LINEOUT', ballAtBase: { [base]: -1 } },
+    { from: base, to: base, out: true, speed: speed ?? 50, accel: accel ?? 50, reaction: reaction ?? 50, early, jump },
+  ).arriveSec;
+  return { base, releaseSec, flightSec, out: releaseSec + flightSec < backSec };
 }
 
 /** 内野手が、捕ったゴロを本塁へ投げるとどうなるか */

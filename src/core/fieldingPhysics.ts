@@ -1,5 +1,6 @@
 import {
   buildFielderMoveProfile,
+  buildBatterSprintProfile,
   buildRunnerSprintProfile,
   solveSprintTimeForDistance,
 } from './abilities';
@@ -85,6 +86,19 @@ export interface FielderThrowMetrics {
   /** 外野から直接塁へ投げず中継マンを挟む基準距離 (m) */
   relayThresholdDistM: number;
 }
+
+/** 走ってきた向きから、投げる塁へ体の向きを変える時間 (s)。真後ろへ投げるときが最も長い */
+export function turnToThrowSec(from: { x: number; z: number }, at: { x: number; z: number }, target: { x: number; z: number }): number {
+  let [ax, az] = [at.x - from.x, at.z - from.z];
+  // ほとんど動かずに捕ったら、本塁のほうを向いている
+  if (Math.hypot(ax, az) < 1) [ax, az] = [-at.x, -at.z];
+  const [bx, bz] = [target.x - at.x, target.z - at.z];
+  const len = Math.hypot(ax, az) * Math.hypot(bx, bz);
+  if (len < 1e-6) return 0;
+  return TURN_BACK_SEC * (1 - (ax * bx + az * bz) / len) / 2;
+}
+/** 真後ろへ振り向いて投げるときに、余分にかかる時間 (s) */
+const TURN_BACK_SEC = 0.5;
 
 /**
  * 野手の「守備のうまさ（fielding）」「反応速度（reaction）」「肩の強さ（arm）」から、
@@ -458,6 +472,20 @@ const ROLE_SCORE_NUM: Record<DefenseRole, number> = {
   RF: 9,
 };
 
+/** 打者が早くからバントの構えを見せたとき、一・三塁手が球を打つまでに前へ詰める距離 (m) と、詰め始める時刻（インパクトを 0 とする） */
+export const BUNT_RUSH_M = 4;
+export const BUNT_RUSH_START_SEC = -1.0;
+/** 詰めたあとの守備位置 */
+export function rushForBunt(align: Record<DefenseRole, [number, number, number]>): Record<DefenseRole, [number, number, number]> {
+  const out = { ...align };
+  for (const role of ['1B', '3B'] as const) {
+    const [x, y, z] = align[role];
+    const k = 1 - BUNT_RUSH_M / Math.hypot(x, z);
+    out[role] = [x * k, y, z * k];
+  }
+  return out;
+}
+
 /**
  * 球場スペックと守備シフト（通常・前進・併殺・長打警戒・バント警戒）に応じた
  * 全9ポジションの実寸初期配置座標 (x, y, z) を算出する。
@@ -724,6 +752,10 @@ export interface ResolvePhysicalBattedBallInput {
   /** 投球と同時にスタートを切った一塁走者が、打った時までに稼いだ時間 (s) */
   b1HeadStartSec?: number;
   isBuntPlay?: boolean;
+  /** 早くから構えを見せた送りバントで、一・三塁手が前へ詰めている */
+  buntRush?: boolean;
+  /** 打者走者の走り出しが、ふつうの打撃より遅れる分 (s)。送りバントは、転がしてから走る */
+  batterDelaySec?: number;
   rng?: Rng;
 }
 
@@ -766,7 +798,7 @@ export interface PhysicalPlayResolution {
   /** 一塁手が捕ったとき、代わりに一塁へ入る野手 */
   firstCover?: 'P' | '2B';
   /** 送球先が一塁でないとき */
-  throwBase?: 2 | 4;
+  throwBase?: 2 | 3 | 4;
   throwScatter?: {
     sideM: number;
     vertM: number;
@@ -819,7 +851,8 @@ export function resolvePhysicalBattedBall(
   input: ResolvePhysicalBattedBallInput,
 ): PhysicalPlayResolution {
   const shift = input.defenseShift ?? 'NORMAL';
-  const alignPos = computeDefenseAlignmentPositions(input.stadium, shift);
+  const setPos = computeDefenseAlignmentPositions(input.stadium, shift);
+  const alignPos = input.buntRush ? rushForBunt(setPos) : setPos;
 
   const getAttrs = (role: DefenseRole): FielderFullAttributes => ({
     ...DEFAULT_FIELDER_FULL_ATTRS,
@@ -835,7 +868,7 @@ export function resolvePhysicalBattedBall(
   });
 
   const effectiveBats = resolveEffectiveBatHand(input.batterBats, input.pitcherThrows);
-  const batterProfile = buildRunnerSprintProfile(
+  const batterProfile = buildBatterSprintProfile(
     input.batterSpeed,
     input.batterAccel,
     input.batterReaction,
@@ -844,7 +877,7 @@ export function resolvePhysicalBattedBall(
   const firstBaseArrivalSec = solveSprintTimeForDistance(
     batterProfile.effectiveFirstBaseDist,
     batterProfile,
-  );
+  ) + (input.batterDelaySec ?? 0);
   // ベースランニングの膨らみ（バナナターン）による実走距離増加＋コーナー減速を反映
   // - 1B通過→2B: 直線54.86mに対して外側ラウンド込み約57.8m + 一塁コーナー減速 0.38s
   // - 1B・2B通過→3B: 直線82.29mに対して2回の外側ラウンド込み約89.2m + 2回のコーナー減速＆終盤減衰 0.95s
@@ -1173,11 +1206,11 @@ export function resolvePhysicalBattedBall(
         const fPos = alignPos[role];
         const dist = Math.hypot(clamped.x - fPos[0], clamped.z - fPos[2]);
 
-        if (role === 'P' && !input.isBuntPlay) {
+        if (role === 'P') {
           const arriveSec = pitcherArriveSec(dist);
           if (arriveSec > s.t) continue;
           // 速い打球は、足元を抜けたり、グラブをはじいたりする
-          const hands = s.t < PITCHER_COMEBACK_SEC ? pitcherHands() : 'CATCH';
+          const hands = s.t < PITCHER_COMEBACK_SEC && !input.isBuntPlay ? pitcherHands() : 'CATCH';
           const pos = { x: clamped.x, y: Math.max(0.05, s.y), z: clamped.z };
           if (hands === 'THROUGH' && !closestMissedInfielder) {
             closestMissedInfielder = { role: 'P', pos: { x: clamped.x, z: clamped.z }, gapMeters: 1.5 };
@@ -1192,7 +1225,7 @@ export function resolvePhysicalBattedBall(
 
         if (beaten[role]) continue;
         const attrs = getAttrs(role);
-        const gloveReach = 1.00 + 0.50 * (attrs.fielding / 100) + (input.isBuntPlay || role === 'P' || role === 'C' ? 0 : DIVE_REACH_M);
+        const gloveReach = 1.00 + 0.50 * (attrs.fielding / 100) + (input.isBuntPlay || role === 'C' ? 0 : DIVE_REACH_M);
         const runDist = Math.max(0, dist - gloveReach);
         const profile = buildEffectiveFielderProfile(attrs, role, false);
         const arriveSec = solveSprintTimeForDistance(runDist, profile);
@@ -1251,6 +1284,33 @@ export function resolvePhysicalBattedBall(
     beat(got.role, got.t, got.pos);
   }
 
+  // 転がっている間に追いつけず、内野で止まった球（弱いバントなど）は、いちばん早く着く野手が拾う
+  if (isGroundish && !bestInfieldIntercept) {
+    const rest = sim.samples[sim.samples.length - 1];
+    const r = Math.hypot(rest.x, rest.z);
+    if (r <= 43.5) {
+      const at = clampFieldPositionToWalls(rest.x, rest.z, input.stadium, FIELDER_CLEARANCE_CATCH_M);
+      const arrive = (role: DefenseRole): number => {
+        const attrs = getAttrs(role);
+        const profile = buildEffectiveFielderProfile(attrs, role, false);
+        const fell = beaten[role];
+        const from = fell ?? { x: alignPos[role][0], z: alignPos[role][2] };
+        const runM = Math.max(0, Math.hypot(at.x - from.x, at.z - from.z) - (1.0 + 0.5 * (attrs.fielding / 100)));
+        if (fell) return fell.t + 0.75 + solveSprintTimeForDistance(runM, profile);
+        if (role === 'P') return pitcherArriveSec(runM);
+        return OUTFIELD_ROLES.includes(role) ? chaseSec(role, runM, profile) : solveSprintTimeForDistance(runM, profile);
+      };
+      const [first] = ALL_DEFENSE_ROLES
+        .filter((role) => role !== 'C' || r <= 16.5)
+        .map((role) => ({ role, t: Math.max(sim.totalSimTimeSec, arrive(role)) }))
+        .sort((x, y) => x.t - y.t);
+      if (!OUTFIELD_ROLES.includes(first.role)) {
+        // 止まった球なので、捕る体勢は崩れない
+        bestInfieldIntercept = { role: first.role, t: first.t, pos: { x: at.x, y: 0.05, z: at.z }, marginSec: 0.2 };
+      }
+    }
+  }
+
   // 内野手がゴロ・バントを物理捕捉した場合 → 送球 vs 走者の実測タイム勝負！
   if (bestInfieldIntercept) {
     const role = bestInfieldIntercept.role;
@@ -1286,8 +1346,13 @@ export function resolvePhysicalBattedBall(
 
     const primaryMetrics = calcFielderThrowMetrics(attrs);
     const throwSpeedMps = primaryMetrics.throwSpeedMps;
-    const transferPenalty = groundDive ? diveRecoverSec(attrs) : bestInfieldIntercept.marginSec < 0.10 ? 0.18 : 0;
-    const transferSec = primaryMetrics.transferSec + transferPenalty;
+    // 転がりの死んだバントは、走る勢いのまま拾い上げるので、体勢は崩れない（向きを変える分は別に数える）
+    const transferPenalty = input.isBuntPlay ? 0 : groundDive ? diveRecoverSec(attrs) : bestInfieldIntercept.marginSec < 0.10 ? 0.18 : 0;
+    const spot1B = { x: BASE_DIAG - 0.25, z: -(BASE_DIAG - 0.25) };
+    const from = { x: alignPos[role][0], z: alignPos[role][2] };
+    // バントは前へ走って捕るので、投げる塁へ体の向きを変える分がかかる
+    const turn1BSec = input.isBuntPlay ? turnToThrowSec(from, pos, spot1B) : 0;
+    const transferSec = primaryMetrics.transferSec + transferPenalty + turn1BSec;
 
     const b1X = BASE_DIAG - 0.25;
     const b1Z = -(BASE_DIAG - 0.25);
@@ -1481,9 +1546,11 @@ export function resolvePhysicalBattedBall(
         };
 
     if (input.isBuntPlay) {
+      // 送球と打者走者の、どちらが先に一塁へ着くか
+      const out = throwEndSec < firstBaseArrivalSec;
       return {
         sim,
-        inPlayOutcome: 'SAC_BUNT',
+        inPlayOutcome: out ? 'SAC_BUNT' : '1B',
         trajectoryType: 'GROUNDER',
         primaryFielderRole: role,
         interceptTimeSec: tCatch,
@@ -1498,7 +1565,7 @@ export function resolvePhysicalBattedBall(
         selfTouchLeaveSec,
         firstCover: firstCover?.role,
         throwScatter: scatterMeta,
-        description: `${ROLE_JP_LABEL[role]}が前進して処理し${is1BUnassisted ? 'そのまま一塁を踏む' : '一塁へ送球'}！きっちり送りバント成功。`,
+        description: `${ROLE_JP_LABEL[role]}が前進して処理し${is1BUnassisted ? '自ら一塁を踏みに走る' : '一塁へ送球'}${out ? '！打者は一塁アウト。' : 'するも、打者の足が勝ってセーフ！'}`,
       };
     }
 

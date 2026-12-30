@@ -47,7 +47,7 @@ export function runClip(id: RunClipId, ability: number, bats: 'R' | 'L'): RunCli
   };
   switch (id) {
     case 'STEAL': {
-      const tl = planStealRunner({ from: 1, to: 2, out: false, ...can }, 2.1);
+      const tl = planStealRunner({ from: 1, to: 2, out: false, ...can }, { startSec: -1.1 });
       // 構えて待つ時間は、走り出す前の 0.8 秒だけ見せる
       let go = -3;
       while (go < tl.arriveSec && tl.sample(go).posture === 'LEAD') go += 1 / 60;

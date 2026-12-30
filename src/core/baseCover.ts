@@ -20,7 +20,7 @@ interface Spot { x: number; z: number }
 export const coverReactSec = (role: string, tReact: number): number => (role === 'P' ? Math.max(0.55, tReact) : tReact);
 
 /** 定位置から塁へ入り、送球を受けられるようになる最も早い時刻（インパクトからの秒） */
-export function coverReadySec(role: string, start: readonly [number, number, number], attrs: FielderRunAttributes, base: 1 | 2): number {
+export function coverReadySec(role: string, start: readonly [number, number, number], attrs: FielderRunAttributes, base: 1 | 2 | 3 | 4): number {
   const profile = buildFielderMoveProfile(attrs, 1, false);
   const spot = THROW_SPOTS[base];
   const dist = Math.hypot(start[0] - spot.x, start[2] - spot.z);

@@ -16,7 +16,7 @@ describe('走塁の確認画面の動き', () => {
     }
   });
   it('姿勢が、試合と同じ順に出る', () => {
-    expect(flow('STEAL')).toEqual(['LEAD', 'RUN', 'SLIDE', 'STAND']);
+    expect(flow('STEAL')).toEqual(['LEAD', 'SHUFFLE', 'RUN', 'SLIDE', 'STAND']);
     expect(flow('FIRST').slice(0, 2)).toEqual(['BATTING', 'RUN']);
     expect(flow('DOUBLE')).toEqual(['BATTING', 'RUN', 'SLIDE', 'STAND']);
     expect(flow('TAG')).toEqual(expect.arrayContaining(['TAG_UP', 'RUN', 'SLIDE']));

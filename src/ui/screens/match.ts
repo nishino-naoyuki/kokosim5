@@ -2537,7 +2537,7 @@ export function renderMatchScreen(): string {
   }
   if (isMyAttack(live) && m.offenseTactic !== 'NORMAL') pills.push(['', `指示中: ${OFFENSE_TACTIC_LABELS[m.offenseTactic]}`]);
   if (isMyAttack(live) && m.bases.b3 && m.thirdRunner !== 'NORMAL') pills.push(['', `三塁走者: ${THIRD_ORDERS.find(([v]) => v === m.thirdRunner)![1]}`]);
-  if (!isMyAttack(live) && m.defenseAlert) pills.push(['alert', '🚨 走者警戒中']);
+  if (!isMyAttack(live) && m.defenseAlert) pills.push(['alert', '🚨 盗塁警戒中']);
 
   // 6. 打球データ
   const trackingOverlayHtml = `<div class="trk-stats-card ${isTrackingVisible ? 'visible' : ''} ${isHomerunCard ? 'hr' : ''}">${trackingRows(trackingData)}</div>`;
@@ -3172,7 +3172,7 @@ ${smallBallHtml(live, batting)}
               </div>` },
 { key: 'sub', label: '⚾ バッテリー', html: `<h4 class="t-head">バッテリー戦術</h4>
               <div class="t-grid">
-                <button class="btn-tac ${live.defenseAlert ? 'on alert' : ''}" data-act="toggle-caution">🚨 走者警戒<small>${live.defenseAlert ? '現在ON (クリック解除)' : 'クイック・盗塁阻止'}</small></button>
+                <button class="btn-tac ${live.defenseAlert ? 'on alert' : ''}" data-act="toggle-caution">🚨 盗塁警戒<small>${live.defenseAlert ? '現在ON (クリック解除)' : '外す球と直球が増える'}</small></button>
                 <button class="btn-tac" data-act="intentional-walk">✋ 申告敬遠<small>満塁策・勝負回避</small></button>
                 ${messengerButtonHtml(live, pitching, pitching.messagesLeft, '投手の制球・変化球アップ')}
               </div>` },
@@ -3247,7 +3247,7 @@ function timeMenuHtml(m: LiveMatchState): string {
   const info: [string, string][] = [
     ['打者', attacking ? `${slot + 1}番 ${fullName(mine.lineup[slot])}` : `${foeSlot + 1}番 ${fullName(foe.lineup[foeSlot])}`],
     ['投手', attacking ? `${fullName(foe.pitcher.player)}　${stamina(foe)}` : `${fullName(mine.pitcher.player)}　${stamina(mine)}`],
-    ['いまの指示', attacking ? OFFENSE_TACTIC_LABELS[m.offenseTactic] : `${DEFENSE_SHIFT_LABELS[m.defenseShift]}${m.defenseAlert ? '・走者警戒' : ''}`],
+    ['いまの指示', attacking ? OFFENSE_TACTIC_LABELS[m.offenseTactic] : `${DEFENSE_SHIFT_LABELS[m.defenseShift]}${m.defenseAlert ? '・盗塁警戒' : ''}`],
     [isTiebreak(m) ? 'この回の伝令' : '伝令の残り', `攻撃 ${mine.offenseMessagesLeft}回・守備 ${mine.messagesLeft}回${now ? `（${esc(now.name.family)}に効果中）` : ''}`],
   ];
   return `
@@ -4691,7 +4691,7 @@ registerActions({
     m.isBottom = m.teamB.isPlayerTeam;
     if (m.isBottom && !m.lineScoreB.length) m.lineScoreB.push(0);
     const { lineup } = m.isBottom ? m.teamB : m.teamA;
-    Object.assign(m, { balls: Number(btn.dataset.balls ?? 0), strikes: Number(btn.dataset.strikes ?? 0), outs: Number(btn.dataset.outs ?? (bases.includes('3') ? 1 : 0)), offenseTactic: tactic, thirdRunner: third, bases: { b1: on('1', lineup[6]), b2: on('2', lineup[7]), b3: on('3', lineup[8]) } });
+    Object.assign(m, { balls: Number(btn.dataset.balls ?? 0), strikes: Number(btn.dataset.strikes ?? 0), outs: Number(btn.dataset.outs ?? (bases.includes('3') ? 1 : 0)), offenseTactic: tactic, thirdRunner: third, cpuAlert: Boolean(btn.dataset.alert), bases: { b1: on('1', lineup[6]), b2: on('2', lineup[7]), b3: on('3', lineup[8]) } });
     m.teamA.currentBatterIndex = m.teamB.currentBatterIndex = 0;
     // エンタイトル二塁打は、非力な打者ではまず出ない
     if (want === 'ground') lineup[0] = { ...lineup[0], abilities: { ...lineup[0].abilities, power: 75, contact: 80 } };
@@ -4757,6 +4757,7 @@ registerActions({
         case 'stolen': return steal?.success === true;
         case 'ground': return Boolean(o.tracking.groundRule);
         case 'caught': return steal?.success === false;
+        case 'pitchOut': return Boolean(o.tracking.pitchOut && steal);
         default: return true;
       }
     };
@@ -5015,8 +5016,8 @@ registerActions({
     requestRender();
     toast(
       activeMatch.defenseAlert
-        ? '🚨 走者警戒（クイック・盗塁阻止）をONにしました'
-        : '走者警戒を解除しました',
+        ? '🚨 盗塁警戒をONにしました（盗塁を刺しやすい代わりに、直球が増えて打たれやすくなります）'
+        : '盗塁警戒を解除しました',
     );
   },
 

@@ -27,21 +27,23 @@ function buntRate(bunt: number, seed: string): number {
     const m = setup();
     const batter = m.teamA.lineup[0];
     batter.abilities = { ...batter.abilities, bunt, guts: 55 };
-    m.bases.b1 = m.teamA.lineup[7];
+    const runner = m.bases.b1 = m.teamA.lineup[7];
     for (let n = 0; n < 15 && !m.teamA.batterHistory[batter.id]?.length; n++) {
       m.offenseTactic = 'BUNT';
       stepPitch(m, rng);
     }
-    if (m.teamA.batterHistory[batter.id]?.[0] === 'SAC_BUNT') ok++;
+    // 打者も生きた（バント安打・守備の乱れ）ときも、走者は進んでいる
+    if (m.bases.b2?.id === runner.id || m.bases.b3?.id === runner.id || m.scoreA > 0) ok++;
   }
   return ok / N;
 }
 
 describe('バント', () => {
-  it('上手な選手はたいてい送れ、下手な選手は半分も送れない', () => {
+  it('上手な選手はたいてい送れ、下手な選手はよく失敗する', () => {
     const [poor, fine] = [buntRate(20, 'bunt/poor'), buntRate(90, 'bunt/fine')];
-    expect(poor).toBeLessThan(0.55);
-    expect(fine).toBeGreaterThan(0.78);
+    expect(poor).toBeLessThan(0.7);
+    expect(fine).toBeGreaterThan(0.85);
+    expect(fine - poor).toBeGreaterThan(0.25);
   });
 
   it('終盤の競った場面だけ、度胸がバントのうまさに効く', () => {

@@ -5,6 +5,7 @@
  * ここではその時刻と塁に必ず一致する動きだけを組み立てる。Three.js には依存しない。
  */
 import {
+  buildBatterSprintProfile,
   buildRunnerSprintProfile,
   evaluateSprintKinematics,
   solveSprintTimeForDistance,
@@ -54,9 +55,15 @@ export function leadPoint(base: 1 | 2 | 3, speed = 50): P2 {
 /** 投球と同時にスタートを切る走者が走り出す時刻（インパクトを 0 とする） */
 export const EARLY_START_SEC = -0.95;
 
-/** 三塁走者が、ゴロゴー・ギャンブルスタートの指示で、投球に合わせて本塁側へ踏み出しておく距離 (m) */
+/**
+ * 投球に合わせて、次の塁へ踏み出しておく距離 (m)。三塁走者はゴロゴー・ギャンブルスタートの指示、
+ * 一・二塁走者は送りバントのとき（第二リード）
+ */
 export type ThirdJump = 'GROUND_GO' | 'GAMBLE';
-const JUMP_LEAD_M: Record<ThirdJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8 };
+export type RunnerJump = ThirdJump | 'BUNT';
+const JUMP_LEAD_M: Record<RunnerJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8, BUNT: 2.6 };
+/** 二塁走者のバントの第二リード (m)。塁に付いて押さえる野手がいないので、一塁より大きく出られる */
+const BUNT_LEAD_2B_M = 4;
 /** 踏み出しを終える時刻と、そのときの速さ */
 const JUMP_END_SEC = -0.06;
 
@@ -439,8 +446,8 @@ export interface RunnerMoveInput {
   via?: 0 | 1 | 2 | 3;
   /** 投球と同時にスタートを切っている（フルカウント） */
   early?: boolean;
-  /** 三塁走者が、投球に合わせて踏み出している（ゴロゴー・ギャンブルスタート） */
-  jump?: ThirdJump;
+  /** 投球に合わせて踏み出している（三塁走者のゴロゴー・ギャンブルスタート、バントの第二リード） */
+  jump?: RunnerJump;
   steps?: Array<{ to: 1 | 2 | 3 | 4; goSec: number; arriveSec?: number; slide?: boolean }>;
 }
 
@@ -493,7 +500,7 @@ function arrivalStyle(base: number, arriveSec: number, ctx: PlayRunContext): Sto
 export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
   const tl = new RunnerTimeline();
   const box: P2 = { x: ctx.bats === 'L' ? 0.92 : -0.92, z: 0.18 };
-  const profile = buildRunnerSprintProfile(move.speed, move.accel, move.reaction, ctx.bats);
+  const profile = buildBatterSprintProfile(move.speed, move.accel, move.reaction, ctx.bats);
   const go: RunnerSprintProfile = { ...profile, tReact: 0 };
   const first = BASE_POINTS[1];
 
@@ -580,14 +587,16 @@ export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): Ru
 /** 塁上の走者 */
 export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTimeline {
   const early = Boolean(move.early);
-  const jump = !early && move.from === 3 ? move.jump : undefined;
+  const jump = early ? undefined : move.jump;
   const tl = new RunnerTimeline(early || jump ? -3 : 0);
   const from = move.from as 1 | 2 | 3;
   const stance = leadPoint(from, move.speed);
-  const toHome = Math.hypot(stance.x, stance.z);
-  const lead = jump ? { x: stance.x * (1 - JUMP_LEAD_M[jump] / toHome), z: stance.z * (1 - JUMP_LEAD_M[jump] / toHome) } : stance;
   const bag = BASE_POINTS[from];
   const nextBag = BASE_POINTS[from + 1];
+  const goal = from === 3 ? { x: 0, z: 0 } : nextBag;
+  const jumpM = jump === 'BUNT' && from === 2 ? BUNT_LEAD_2B_M : jump ? JUMP_LEAD_M[jump] : 0;
+  const stepOut = jump ? jumpM / Math.hypot(goal.x - stance.x, goal.z - stance.z) : 0;
+  const lead = { x: stance.x + (goal.x - stance.x) * stepOut, z: stance.z + (goal.z - stance.z) * stepOut };
   const profile = buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R');
   const go: RunnerSprintProfile = { ...profile, tReact: 0 };
   const faceHome = { x: -lead.x, z: -lead.z };
@@ -633,7 +642,7 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
   if (early) tl.hold(EARLY_START_SEC + 3, lead, faceHome.x, faceHome.z, 'LEAD');
   if (jump) {
     const pace = 3.4;
-    tl.hold(JUMP_END_SEC - JUMP_LEAD_M[jump] / pace + 3, stance, faceHome.x, faceHome.z, 'LEAD');
+    tl.hold(JUMP_END_SEC - jumpM / pace + 3, stance, faceHome.x, faceHome.z, 'LEAD');
     tl.jog(buildPath([stance, lead]), pace, 'SHUFFLE');
   }
   const goOn = buildBasePath(lead, from, Math.min(4, from + 2));
@@ -703,7 +712,7 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
       tl.hold(30, p, 0, 1, 'STAND');
       return tl;
     }
-    const half = along(from === 3 ? 1.5 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
+    const half = along(from === 3 ? 1.5 : jump === 'BUNT' ? 0.6 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
     tl.hold(0.22, lead, faceHome.x, faceHome.z, 'LEAD');
     tl.jog(buildPath([lead, half]), 3.6, 'SHUFFLE');
     if (tl.endSec < ctx.interceptSec) {
@@ -833,25 +842,31 @@ export function planRunner(ctx: PlayRunContext, move: RunnerMoveInput): RunnerTi
   return tl;
 }
 
-/** 盗塁の走者がスタートを切る時刻の範囲（捕手が捕る瞬間を 0 とする） */
-const STEAL_START_RANGE = { earliest: -1.75, latest: -0.95 };
+/** 盗塁する走者が、投球の前にじわじわ広げておくリード (m)。二塁は押さえる野手が付いていないので大きく取れる */
+export const STEAL_WALK_LEAD_M = { 1: 0.7, 2: 2.5, 3: 0 } as const;
 
 /**
- * 盗塁。投球動作中にスタートし、タッチの前後どちらに着くかは試合エンジンの結果に従う。
- * 走る速さは走者の能力どおりにし、スタートの早さで結果に合わせる。
+ * 盗塁。startSec に走り出し、走者の能力どおりの速さで塁に着く（着いた時刻を試合エンジンの判定に使う）。
+ * 当てられなかったスクイズの三塁走者だけは、捕手が球を持って待つので、tagSec にタッチされる。
  */
-export function planStealRunner(move: RunnerMoveInput, tagSec: number): RunnerTimeline {
+export function planStealRunner(move: RunnerMoveInput, when: { startSec: number; walkM?: number } | { tagSec: number }): RunnerTimeline {
   const from = move.from as 1 | 2 | 3;
-  const lead = leadPoint(from, move.speed);
+  const stance = leadPoint(from, move.speed);
   const goal = BASE_POINTS[move.to];
   const profile: RunnerSprintProfile = { ...buildRunnerSprintProfile(move.speed, move.accel, move.reaction, 'R'), tReact: 0 };
-  const path = linePath(lead, goal);
-  const runSec = planSprint(path.length, profile, 'SLIDE').arriveSec;
-  const arrive = move.out ? tagSec + 0.12 : tagSec - 0.14;
-  const start = Math.min(STEAL_START_RANGE.latest, Math.max(STEAL_START_RANGE.earliest, arrive - runSec));
   const tl = new RunnerTimeline(-3);
-  tl.hold(start + 3, lead, -lead.x, -lead.z, 'LEAD');
-  tl.run(path, profile, 'SLIDE', arrive);
+  let lead: P2 = stance;
+  const pace = from === 2 ? 3 : 1.6;
+  const walk = 'startSec' in when ? (when.walkM ?? STEAL_WALK_LEAD_M[from]) / Math.hypot(goal.x - stance.x, goal.z - stance.z) : 0;
+  if (walk > 0) lead = { x: stance.x + (goal.x - stance.x) * walk, z: stance.z + (goal.z - stance.z) * walk };
+  const path = linePath(lead, goal);
+  const start = 'startSec' in when
+    ? when.startSec
+    : Math.min(-0.95, Math.max(-1.75, when.tagSec + 0.12 - planSprint(path.length, profile, 'SLIDE').arriveSec));
+  const walkSec = walk > 0 ? new RunnerTimeline(0).jog(buildPath([stance, lead]), pace, 'SHUFFLE').endSec : 0;
+  tl.hold(start + 3 - walkSec, stance, -stance.x, -stance.z, 'LEAD');
+  if (walk > 0) tl.jog(buildPath([stance, lead]), pace, 'SHUFFLE');
+  tl.run(path, profile, 'SLIDE', 'startSec' in when ? undefined : when.tagSec + 0.12, walk > 0 ? pace : 0);
   const at = tl.arriveSec;
   const end = tl.sample(at - 0.01);
   tl.hold(0.6, goal, end.dirX, end.dirZ, 'SLIDE');

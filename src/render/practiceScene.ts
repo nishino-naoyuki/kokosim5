@@ -841,7 +841,7 @@ export class PracticeScene {
           if (c < HIT - 0.95) m.rig.setPhase(0);
           else m.rig.setBuntPose(clamp01((c - HIT + 0.95) / 0.45));
           m.feed.visible = c > HIT - 0.62 && c < HIT + 1.5;
-          const plate = V(m.x, 0.85, Z - 0.5);
+          const plate = V(m.x, 0.85, Z + 0.1);
           if (c < HIT) arc(m.feed.position, V(m.x, 1.5, Z - 10.6), plate, clamp01((c - HIT + 0.62) / 0.62), 0.25);
           else {
             const u = clamp01((c - HIT) / 1.4);

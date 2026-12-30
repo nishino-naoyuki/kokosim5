@@ -126,7 +126,7 @@ describe('緊迫の場面', () => {
     const pool = allSchools().slice().sort((a, b) => b.total - a.total).slice(0, 49);
     const uniform = { capColor: '#000', shirtColor: '#fff', pantsColor: '#fff', underShirtColor: '#000' };
     let cuts = 0;
-    const games = 30;
+    const games = 90; // 1試合ごとの差が大きい（標準偏差は約24カット）ので、多めに平均する
     for (let g = 0; g < games; g++) {
       const rng = new Rng(`tense-${g}`);
       const team = (id: string) => {
