@@ -20,6 +20,7 @@ import { mountUniformStage } from './ui/uniformEditor';
 import { loadSchoolEdits } from './core/schoolEdits';
 import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';
+import { mountFullscreenButton } from './ui/fullscreen';
 import { bindTraining, renderTraining } from './ui/screens/training';
 
 const stageEl = document.getElementById('viewport-stage') as HTMLElement | null;
@@ -47,6 +48,7 @@ function syncViewportStage(): void {
 
 preloadFaces();
 syncViewportStage();
+if (stageEl) mountFullscreenButton(stageEl);
 window.addEventListener('resize', syncViewportStage);
 window.addEventListener('orientationchange', () => setTimeout(syncViewportStage, 60));
 window.visualViewport?.addEventListener('resize', syncViewportStage);

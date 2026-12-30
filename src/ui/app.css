@@ -2361,3 +2361,22 @@ table.tbl tr.sel { background: #dbeafe !important; }
   .bd-row .bd-name, .bd-starters .bd-name { font-size: var(--fs-body); }
   .pl-head { gap: 4px; } .pl-head select { min-width: 0; flex: 0 1 auto; padding: 0 1px; font-size: 14px; } .pl-head button { flex: 0 0 44px; }
 }
+
+/* ---------- 全画面の切り替えボタン（src/ui/fullscreen.ts） ----------
+ * ボタンを出す端末では html に .can-fs が付く。右上にあるものは、ボタンの分だけよける。 */
+#fullscreen-btn { position: absolute; top: 5px; right: max(6px, env(safe-area-inset-right)); z-index: 45; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,.45); border-radius: 12px; background: rgba(15,23,42,.78); }
+#fullscreen-btn svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.can-fs .cer-head, .can-fs .time-head { padding-right: calc(56px + env(safe-area-inset-right)); }
+.can-fs .form-screen header { padding-right: calc(56px + env(safe-area-inset-right)); }
+.can-fs #app:not(:has(> .m-foot)) .result-screen > .tabbed > .tabbar { padding-right: calc(48px + env(safe-area-inset-right)); }
+.can-fs .sv-top { right: calc(56px + env(safe-area-inset-right)); }
+.can-fs #app:has(> .m-foot) > .m-body:not(:has(.scene)) { padding-right: calc(52px + env(safe-area-inset-right)); }
+.can-fs .cal { right: calc(58px + env(safe-area-inset-right)); }
+/* 試合中は、右上の打者の札の下に置く */
+#viewport-stage:has(.koshien-match-screen):not(:has(.time-screen)) > #fullscreen-btn { top: 128px; right: max(10px, env(safe-area-inset-right)); }
+@container (max-height: 480px) {
+  #viewport-stage:has(.m-foot) > #fullscreen-btn { right: calc(3px + env(safe-area-inset-right)); width: 56px; }
+  .can-fs #app > .m-foot { padding-top: 55px; }
+  .can-fs #app:has(> .m-foot) > .m-body:not(:has(.scene)) { padding-right: 0; }
+  .can-fs .cal { right: calc(var(--rail) + 4px); }
+}
