@@ -94,6 +94,32 @@ export const hardHitCatchProb = (a: HandsAttrs, exitVelocityKmh: number): number
 /** 飛びついて捕ったあと、起き上がって投げるまでに余分にかかる時間 (s) */
 export const diveRecoverSec = (a: HandsAttrs): number => 0.64 - 0.26 * handSkill(a);
 
+/** 捕りにくい体勢・球で、エラー（落球・ファンブル）が起きやすくなる倍率 */
+export const CATCH_ERROR_RATE = { running: 2, dive: 3, shortHop: 1.5 };
+/** 落ち着いて構える余裕がこれより小さく、グラブの届く先まで動いていれば、走りながらの捕球とみる */
+export const RUNNING_SLACK_SEC = 0.3;
+export const RUNNING_MIN_M = 1;
+/** 弾んでからこの時間のうちに、この高さより下で捕ると、ショートバウンドになる */
+export const SHORT_HOP_SEC = 0.08;
+export const SHORT_HOP_MAX_Y = 0.6;
+/** 弾んだ直後の、上向きの速さがこれより遅ければ、転がっている球とみる (m/s) */
+const SHORT_HOP_MIN_VY = 1;
+
+export interface CatchState { running: boolean; dive: boolean; shortHop: boolean }
+
+/** 飛びついたときは「走りながら」を重ねない。ショートバウンドは、どちらとも重なる */
+export const catchErrorRate = (c: CatchState): number =>
+  (c.dive ? CATCH_ERROR_RATE.dive : c.running ? CATCH_ERROR_RATE.running : 1) * (c.shortHop ? CATCH_ERROR_RATE.shortHop : 1);
+
+/** runM は、グラブの届く先まで走った距離。slackSec は、捕る所へ早く着いていた余裕 */
+export const isRunningCatch = (runM: number, slackSec: number): boolean => runM > RUNNING_MIN_M && slackSec < RUNNING_SLACK_SEC;
+
+/** その時刻の打球が、弾んだばかりの低い球（ショートバウンド）か。bounces は弾んだ時刻、vy は捕る時の上下の速さ */
+export function isShortHop(bounces: readonly { t: number }[], t: number, y: number, vy: number): boolean {
+  if (y > SHORT_HOP_MAX_Y || vy < SHORT_HOP_MIN_VY) return false;
+  return bounces.some((b) => b.t <= t && t - b.t <= SHORT_HOP_SEC);
+}
+
 export type Hands = 'CATCH' | 'DEFLECT' | 'THROUGH';
 
 /** 手を出した結果。捕れなければ、はじくか、抜ける */

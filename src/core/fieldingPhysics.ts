@@ -10,7 +10,7 @@ import {
   type BattedBallSimResult,
 } from './battedBallPhysics';
 import {
-  DIVE_REACH_M, DIVE_SLACK_SEC, diveCatchProb, diveRecoverSec, hardHitCatchProb, readBattedBall, readRunDist, tryHands,
+  catchErrorRate, DIVE_REACH_M, DIVE_SLACK_SEC, diveCatchProb, diveRecoverSec, hardHitCatchProb, isRunningCatch, isShortHop, readBattedBall, readRunDist, tryHands,
   type ChaseRead, type Hands,
 } from './fielderRead';
 import type { Rng } from './rng';
@@ -1074,11 +1074,15 @@ export function resolvePhysicalBattedBall(
 
     if (bestAerial) {
       const fAttrs = getAttrs(bestAerial.role);
-      // ギリギリのダイビング・ランニングキャッチ時のみごく稀に落球エラー
-      const dropProb =
+      // 落球エラー。飛びついたときと、走りながら捕るときは増える
+      const [sx, , sz] = alignPos[bestAerial.role];
+      const running = !aerialDive && isRunningCatch(
+        Math.hypot(bestAerial.pos.x - sx, bestAerial.pos.z - sz) - 0.60 - 0.36 * (fAttrs.fielding / 100), slackOf[bestAerial.role] ?? 0,
+      );
+      const dropProb = catchErrorRate({ running, dive: aerialDive, shortHop: false }) * (
         aerialDive
           ? clamp(0.045 - (fAttrs.fielding - 50) * 0.0006, 0.005, 0.09)
-          : clamp(0.008 - (fAttrs.fielding - 50) * 0.00012, 0.001, 0.02);
+          : clamp(0.008 - (fAttrs.fielding - 50) * 0.00012, 0.001, 0.02));
 
       if (input.rng && input.rng.chance(dropProb)) {
         return {
@@ -1094,7 +1098,7 @@ export function resolvePhysicalBattedBall(
           firstBaseArrivalSec,
           dived: aerialDive,
           chase: reads[bestAerial.role],
-          description: `${ROLE_JP_LABEL[bestAerial.role]}が追いつくも痛恨の落球エラー！`,
+          description: `${ROLE_JP_LABEL[bestAerial.role]}が${aerialDive ? '飛びついて捕るも、こぼした' : running ? '走りながら捕ろうとして落とした' : '追いつくも痛恨の落球'}！記録はエラー！`,
         };
       }
 
@@ -1181,6 +1185,7 @@ export function resolvePhysicalBattedBall(
           if (hands === 'DEFLECT' && !bestInfieldIntercept) return deflectedOff(s.t, pos);
           if (hands === 'CATCH' && (!bestInfieldIntercept || s.t < bestInfieldIntercept.t - 0.04)) {
             bestInfieldIntercept = { role, t: s.t, pos, marginSec: s.t - arriveSec };
+            groundSlack.P = s.t - arriveSec;
           }
           continue;
         }
@@ -1256,7 +1261,11 @@ export function resolvePhysicalBattedBall(
     // ファンブル（捕球ミス）エラー判定（送球エラーと分離したため純粋な捕球ファンブル確率）
     if (!input.isBuntPlay && input.rng) {
       const hardBonus = bestInfieldIntercept.marginSec < 0.10 ? 0.022 : 0;
-      const errProb = clamp(0.016 - (attrs.fielding - 50) * 0.00028 + hardBonus, 0.002, 0.065);
+      const [sx, , sz] = alignPos[role];
+      const reach = role === 'P' ? pReflexM : 1.00 + 0.50 * (attrs.fielding / 100);
+      const running = !groundDive && isRunningCatch(Math.hypot(pos.x - sx, pos.z - sz) - reach, groundSlack[role] ?? 0);
+      const shortHop = isShortHop(sim.bounces, tCatch, pos.y, sampleBattedBallAtTime(sim, tCatch).vy);
+      const errProb = clamp(0.016 - (attrs.fielding - 50) * 0.00028 + hardBonus, 0.002, 0.065) * catchErrorRate({ running, dive: groundDive, shortHop });
       if (input.rng.chance(errProb)) {
         return {
           sim,
@@ -1270,7 +1279,7 @@ export function resolvePhysicalBattedBall(
           isSacFlyCandidate: false,
         dived: groundDive,
           firstBaseArrivalSec,
-          description: `${ROLE_JP_LABEL[role]}が打球に追いつくもファンブル！記録はエラー！`,
+          description: `${ROLE_JP_LABEL[role]}が${groundDive ? '飛びついて捕るも、こぼした' : shortHop ? 'ショートバウンドを捕りそこねた' : running ? '走りながら捕ろうとしてファンブル' : '打球に追いつくもファンブル'}！記録はエラー！`,
         };
       }
     }
