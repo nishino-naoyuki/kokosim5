@@ -1,3 +1,4 @@
+import { GRAPHICS, GRAPHICS_LEVELS, graphicsLevel, setGraphicsLevel, type GraphicsLevel } from '../render/graphicsQuality';
 import { gameName, isNameFlipped, swapHead } from '../core/schoolNames';
 import { masterNames, onSchoolEdit } from '../core/schoolEdits';
 import { dateKey, type GameDate } from '../core/calendar';
@@ -73,11 +74,16 @@ const NAV: { id: ScreenId; label: string; icon: string; note: string }[] = [
 ];
 const navName = (n: (typeof NAV)[number]): string => n.label.replace(`${n.icon} `, '');
 
+/** 画質を選ぶボタン。☰ のメニューと、試合の「システム」で使う */
+export const graphicsPickHtml = (): string =>
+  `<div class="gq-pick">${GRAPHICS_LEVELS.map((l) => `<button class="${l === graphicsLevel() ? 'on' : ''}" data-act="graphics-pick" data-v="${l}" aria-pressed="${l === graphicsLevel()}"><b>${GRAPHICS[l].label}</b><small>${GRAPHICS[l].note}</small></button>`).join('')}</div>`;
+
 /** 縦の短い画面（横持ちのスマホ）で、右端の ☰ から開く画面の一覧 */
 function navMenuHtml(active: string): string {
   return `<div class="modal-back nav-back" data-act="close-modal-bg"><nav class="nav-menu" aria-label="画面の一覧">
     <div class="nav-top"><b>メニュー</b><button class="nav-x" data-act="close-modal">✕ 閉じる</button></div>
-    <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}</div>
+    <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}
+      <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
   </nav></div>`;
 }
 
@@ -369,6 +375,12 @@ registerActions({
     requestRender();
   },
   go: (el) => go(el.dataset.to as ScreenId),
+  'graphics-open': () => openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="modal gq-modal"><div class="modal-head"><h2>🖥️ 画質</h2><button class="x" data-act="close-modal">✕</button></div>
+    <div class="gq-body">${graphicsPickHtml()}<p>試合や練習の3Dがカクつくときは、下げてください。すぐに変わり、この端末に残ります。</p></div></div></div>`),
+  'graphics-pick': (el) => {
+    setGraphicsLevel(el.dataset.v as GraphicsLevel);
+    el.closest('.gq-pick')!.outerHTML = graphicsPickHtml();
+  },
   'nav-open': (el) => openModal(navMenuHtml(el.dataset.v ?? '')),
   'nav-go': (el) => {
     closeModal();

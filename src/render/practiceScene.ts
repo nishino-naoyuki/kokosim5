@@ -1,3 +1,4 @@
+import { graphics, graphicsLevel, type GraphicsLevel } from './graphicsQuality';
 import { CPU_CANVAS } from './cpuCanvas';
 import { playerStyle } from './uniformStyle';
 import * as THREE from 'three';
@@ -178,11 +179,13 @@ export class PracticeScene {
     this.canvas.remove();
   }
 
+  private drawnLevel: GraphicsLevel = graphicsLevel();
   private resize(): void {
+    this.drawnLevel = graphicsLevel();
     const h = this.host!;
     const [w, ht] = [h.clientWidth || 800, h.clientHeight || 340];
     const shown = h.getBoundingClientRect().width / w || 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75) * shown * this.quality);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75, graphics().maxPixelRatio) * shown * this.quality);
     this.renderer.setSize(w, ht);
     this.camera.aspect = w / ht;
   }
@@ -234,7 +237,7 @@ export class PracticeScene {
     this.clock += dt;
     if (this.clock - this.focusAt > this.holdSec) this.next();
     const h = this.host!;
-    if (h.clientWidth && Math.abs(this.camera.aspect - h.clientWidth / h.clientHeight) > 0.01) this.resize();
+    if (h.clientWidth && (this.drawnLevel !== graphicsLevel() || Math.abs(this.camera.aspect - h.clientWidth / h.clientHeight) > 0.01)) this.resize();
     for (const st of this.stations.values()) if (st.root.visible) st.update(this.clock, dt);
     this.item()?.update?.(this.clock, dt);
     this.moveCamera(dt);

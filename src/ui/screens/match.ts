@@ -23,7 +23,7 @@ import { cupInProgress, currentCup, matchToday } from '../../game/qualifier';
 import type { SchoolEntry } from '../../core/schools';
 import { finishOfficialMatch, game, touch } from '../../game/state';
 import { strengthOf } from '../../game/strength';
-import { faceImg } from '../faceImg';
+import { faceImg, prepareFaces, type FaceLook } from '../faceImg';
 import {
   initMatch3D,
   type CameraViewMode,
@@ -77,7 +77,7 @@ import { isHeld, PITCH_INTERVAL_CHOICES, PITCH_INTERVAL_MS, PitchClock, pitchInt
 import type { DefenseShift, LiveBases, LiveMatchState, LiveTeam, MatchSpeed, OffenseTactic, PitchOutcome, ThirdRunnerOrder } from '../../match/types';
 import { buntSkill } from '../../match/batting';
 import { changeCardHtml, messengerCardHtml } from '../changeCard';
-import { actions, closeModal, go, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed } from '../core';
+import { actions, closeModal, go, graphicsPickHtml, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed } from '../core';
 import { backNo, esc, HAND, jerseyTag, POS_JA, POS_LONG, rank } from '../format';
 import { currentLineup } from '../../game/lineup';
 import { squadFor } from '../../game/bench';
@@ -2571,7 +2571,7 @@ export function renderMatchScreen(): string {
 
     <!-- 2. Left Pitcher Card (ERA, Pitches, STAMINAバー) -->
     <aside class="tv-pitcher-card">
-      <div class="tv-avatar-frame">${faceImg(pitcher, { size: 84, uniform: pitchingTeam, insignia: m.isBottom ? kanjiA : kanjiB })}</div>
+      <div class="tv-avatar-frame">${faceImg(pitcher, tvPitcherLook(pitchingTeam, m.isBottom ? kanjiA : kanjiB))}</div>
       <div class="tv-pitcher-stats"><span class="tv-tag">${isPractice() ? '' : `<b>#${jerseyOf(pitchingTeam, pitcher) ?? '−'}</b>`}投手</span><b class="tv-nm">${nameHtml(pitcher)}</b>
         <div class="row"><span class="k">防御率</span><b class="v">${eraFormatted}</b></div>
         <div class="row"><span class="k">球数</span><b class="v">${pitcherState.pitches}</b></div>
@@ -2593,7 +2593,7 @@ export function renderMatchScreen(): string {
 
     <!-- 4. Right Batter Card (AVG, HR, 4つの結果タイル) -->
     <aside class="tv-batter-card">
-      <div class="tv-avatar-frame">${faceImg(batter, { size: 84, uniform: { ...battingTeam, helmetColor: battingTeam.uniform.helmetColor }, headwear: 'HELMET', insignia: m.isBottom ? kanjiB : kanjiA })}</div>
+      <div class="tv-avatar-frame">${faceImg(batter, tvBatterLook(battingTeam, m.isBottom ? kanjiB : kanjiA))}</div>
       <div class="tv-batter-stats"><span class="tv-tag"><span class="ord">${orderNo}番</span>${isPractice() ? '' : `<b>#${jerseyOf(battingTeam, batter) ?? '−'}</b>`}${POS_JA[batterPos] ?? ''}</span><b class="tv-nm">${nameHtml(batter)}</b>
         <div class="row"><span class="k">打率</span><b class="v">${avgFormatted}</b></div>
         <div class="row"><span class="k">本塁打</span><b class="v">${hrFormatted}</b></div>
@@ -3240,7 +3240,7 @@ function timeMenuHtml(m: LiveMatchState): string {
           card('PITCHER', '⚾', '投手交代', `${esc(mine.pitcher.player.name.family)}　${stamina(mine)}`),
           card('FIELD', '🛡️', '守備交代', '守備固め・守備位置の入れ替え'),
         ]),
-    card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・速さ'),
+    card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・画質・速さ'),
     `<button data-act="toggle-tactics-drawer"><i>${attacking ? '📋' : '🧤'}</i><b>作戦</b><small>${attacking ? 'サイン' : '守備陣形・バッテリー'}・伝令</small></button>`,
   ];
   const now = messengerTarget(m, mine);
@@ -3434,6 +3434,7 @@ function timeSystemHtml(m: LiveMatchState): string {
         <div class="speed-row"><button class="btn" data-act="toggle-sound" aria-pressed="${muted}">${muted ? '🔇 消音中（押すと音を出す）' : '🔊 消音にする'}</button><button class="btn" data-act="test-sound" ${muted ? 'disabled' : ''}>♪ ためしに鳴らす</button></div></div>` },
       { key: 'display', label: '💬 表示', html: `<div class="pane-scroll">${displaySettingsHtml()}</div>` },
       { key: 'camera', label: '🎥 カメラ', html: `<div class="pane-scroll">${renderCameraSettingsHtml()}</div>` },
+      { key: 'graphics', label: '🖥️ 画質', html: `<div class="pane-scroll">${graphicsPickHtml()}<p>カクつくときは、下げてください。</p></div>` },
       { key: 'speed', label: '⏩ 速さ', html: `<div class="pane-scroll">${renderSpeedSettingsHtml(m)}</div>` },
     ])}
     <div class="sys-view"><div class="bd-head">${cameraLabel()}</div><div><div id="match-canvas-host" class="match-canvas-host"></div></div></div>
@@ -3603,6 +3604,10 @@ function applyDemoUniformPreset() {
   });
 }
 
+/** 試合中のカードに出す顔の描き方（投手と打者） */
+const tvPitcherLook = (t: LiveMatchState['teamA'], insignia: string): FaceLook => ({ size: 84, uniform: t, insignia });
+const tvBatterLook = (t: LiveMatchState['teamA'], insignia: string): FaceLook => ({ size: 84, uniform: { ...t, helmetColor: t.uniform.helmetColor }, headwear: 'HELMET', insignia });
+
 /** 3Dキャンバスの初期化マウント（既存の3Dシーンがあれば破棄せずDOM再接続で高速＆アニメ継続） */
 export function mountMatch3D(): void {
   // 球場を見ている間は3D画面を貸し出している。閉じたときに描き直して戻す
@@ -3642,6 +3647,10 @@ export function mountMatch3D(): void {
       activeMatch.teamA.capColor,
       activeMatch.teamB.capColor,
     );
+    prepareFaces([activeMatch.teamA, activeMatch.teamB].flatMap((t) => [
+      [t.pitcher.player, tvPitcherLook(t, t.name.slice(0, 1))] as const,
+      ...t.lineup.map((p) => [p, tvBatterLook(t, t.name.slice(0, 1))] as const),
+    ]));
     match3d.setAttendance(debugCrowd ?? (debugMatch ? undefined : fixture?.crowd));
 
     if (isBatterDemoActive()) {

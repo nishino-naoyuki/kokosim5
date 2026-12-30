@@ -1,3 +1,4 @@
+import { graphics } from '../graphicsQuality';
 import * as THREE from 'three';
 
 /** 式典（抽選会・開会式・背番号渡し）の、1つの場面の見せ方 */
@@ -130,7 +131,7 @@ export class CeremonyPlayer {
   private paint(): void {
     const [w, h] = [this.host.clientWidth || 960, this.host.clientHeight || 540];
     const shown = this.host.getBoundingClientRect().width / w || 1;
-    const ratio = Math.min(window.devicePixelRatio, 1.75) * shown;
+    const ratio = Math.min(window.devicePixelRatio, 1.75, graphics().maxPixelRatio) * shown;
     const size = this.renderer.getSize(new THREE.Vector2());
     if (size.x !== w || size.y !== h || this.renderer.getPixelRatio() !== ratio) {
       this.renderer.setPixelRatio(ratio);

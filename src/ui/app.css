@@ -671,7 +671,6 @@ table.tbl tr.sel { background: #dbeafe !important; }
   grid-template-columns: 58px minmax(0, 1fr);
   gap: 4px 6px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(6px);
 }
 .tv-avatar-frame {
   align-self: center;
@@ -774,7 +773,6 @@ table.tbl tr.sel { background: #dbeafe !important; }
   grid-template-columns: 58px minmax(0, 1fr);
   gap: 4px 6px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(6px);
 }
 .tv-pa-tiles-row {
   grid-column: span 2;
@@ -2380,3 +2378,8 @@ table.tbl tr.sel { background: #dbeafe !important; }
   .can-fs #app:has(> .m-foot) > .m-body:not(:has(.scene)) { padding-right: 0; }
   .can-fs .cal { right: calc(var(--rail) + 4px); }
 }
+
+/* ---------- 画質の選択（☰ のメニューと、試合の「システム」） ---------- */
+.gq-modal { width: min(560px, 100%); } .gq-body { padding: 10px 12px; } .gq-body p { margin: 10px 0 0; }
+.gq-pick { display: flex; gap: 8px; } .gq-pick button { flex: 1 1 0; min-width: 0; min-height: 84px; padding: 6px; border: 2px solid #b6c3d9; border-radius: 10px; background: #fff; color: var(--text); } .gq-pick b { display: block; font-size: 18px; } .gq-pick small { display: block; line-height: 1.35; }
+.gq-pick button.on { border-color: var(--navy); background: var(--navy); color: #fff; }

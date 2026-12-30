@@ -9,6 +9,7 @@ import { backstopTexture } from './stadiumScenery';
 import { buildInfieldDirt, buildTracks, buildTurf } from './groundMesh';
 import { groundProfileOf, isOnDirt } from './groundShape';
 import { takeOffGlove } from './practiceItems';
+import { graphics, GRAPHICS_EVENT } from './graphicsQuality';
 import { BOARD_SCALE, buildSky, buildSlopeGates, buildStadiumSurroundings, setAttendance, paintStandardBoard, SCOREBOARD_FACE, type ScoreboardData, type ScoreboardPainter } from './stadiumParts';
 import { buildSchoolBackstop, buildSchoolSurroundings, buildSchoolDirt, schoolNetMaterial, SCHOOL_PANEL_M, schoolPanelTexture } from './schoolGround';
 import { meshNetMaterial, NET_TILE_M } from './meshKit';
@@ -1833,7 +1834,7 @@ export function initMatch3D(
   // 画面全体が拡大・縮小されているので、実際に見える大きさに合わせて解像度を決める
   const pixelRatio = (el: HTMLElement) => {
     const shown = el.clientWidth > 0 ? el.getBoundingClientRect().width / el.clientWidth : 1;
-    return Math.min(window.devicePixelRatio, window.innerHeight < 550 ? 2.5 : 2) * (shown || 1);
+    return Math.min(window.devicePixelRatio, window.innerHeight < 550 ? 2.5 : 2, graphics().maxPixelRatio) * (shown || 1);
   };
   renderer.setPixelRatio(pixelRatio(container));
   renderer.setSize(width, height);
@@ -2218,7 +2219,46 @@ export function initMatch3D(
     }
   }
 
+  /** 選手や球場が替わり、まだグラフィック側へ送っていないものができた時刻。送り終えたら null */
+  let coldSince: number | null = performance.now();
+  const warmKeys: Record<string, string> = {};
+  /** 同じ中身の設定が毎球くるので、変わったときだけ送り直す */
+  function markCold(what: string, value: unknown) {
+    const key = JSON.stringify(value);
+    if (warmKeys[what] === key) return;
+    warmKeys[what] = key;
+    coldSince = performance.now();
+  }
+  /** 絵にかかわる値だけを取り出す（顔は選手の id で見分ける） */
+  const styleKey = (o: Partial<PlayerStyleOptions>) => Object.entries(o).filter(([, v]) => typeof v !== 'object');
+
+  /**
+   * 隠れている選手と、いま映っていない球場の側を、画面の隅の1点にだけ先に描いておく。
+   * 打った瞬間に初めて描くと、形や絵をまとめて送るので画面が一瞬止まる。この直後に、いつもの画を上から描く
+   */
+  function warmScene() {
+    coldSince = null;
+    const hidden: THREE.Object3D[] = [];
+    const whole: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      // 灯りの数が変わると塗り方を作り直すことになるので、灯りには触らない
+      if ((o as THREE.Light).isLight) return;
+      if (!o.visible) hidden.push(o);
+      if (o.frustumCulled) whole.push(o);
+    });
+    for (const o of hidden) o.visible = true;
+    for (const o of whole) o.frustumCulled = false;
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.render(scene, camera);
+    renderer.setScissorTest(false);
+    for (const o of hidden) o.visible = false;
+    for (const o of whole) o.frustumCulled = true;
+  }
+
   function setDefenseFaces(faces: RoleFaces, numbers: Partial<Record<string, number>> = {}) {
+    // 守る選手が替わったら、新しい顔や背番号も先に送っておく
+    markCold('defense', fielders.map((f) => [(faces[f.role] as { id?: string } | undefined)?.id, numbers[f.role]]));
     pitcher.setUniform({ face: faces.P });
     catcherMesh.userData.setUniform?.({ face: faces.C });
     inPlayCatcher.setFace(faces.C);
@@ -2673,12 +2713,7 @@ export function initMatch3D(
   let idleClock = 0;
   /** 四死球で、打者と走者が次の塁へ歩いている */
   let walking = false;
-  let squadClock = 0;
   function updateWaitingActors(dtSec: number) {
-    if (fieldState === 'IDLE' && !opening && (squadClock += dtSec) > 0.7) {
-      squadClock = 0;
-      cheerSquad.prepareOne();
-    }
     if (fieldState === 'PLAY' || currentCameraMode !== 'PITCH_VIEW' || currentInPlayCameraStyle === 'DYNAMIC') return;
     idleClock += dtSec;
     fielders.forEach((f, i) => {
@@ -2981,6 +3016,7 @@ export function initMatch3D(
   }
 
   function setStadium(spec: StadiumSpec) {
+    coldSince = performance.now();
     scene.remove(fieldGroup);
     disposeObjectGroup(fieldGroup);
     scene.remove(grandstand);
@@ -2993,6 +3029,7 @@ export function initMatch3D(
     grandstand = buildBackstopGrandstand(spec);
     scene.add(grandstand);
     updateFielderDefaultPositions(spec);
+    tvCamsHere();
     if (isGameViewMode()) setCameraMode(currentCameraMode);
   }
 
@@ -3018,12 +3055,14 @@ export function initMatch3D(
   }
 
   function setPitcherUniform(opts: Partial<PlayerStyleOptions>) {
+    markCold('field', styleKey({ ...opts, jerseyNumber: undefined }));
     pitcher.setUniform(opts);
     fielderAssetPool.setTeamColors(opts);
     catcherMesh.userData.setUniform?.(opts);
   }
 
   function setBatterUniform(opts: Partial<PlayerStyleOptions>) {
+    markCold('bat', styleKey({ ...opts, jerseyNumber: undefined }));
     batter.setUniform(opts);
     const { face: _batter, ...team } = opts;
     battingTeamStyle = { ...team, jerseyNumber: undefined };
@@ -3225,6 +3264,9 @@ export function initMatch3D(
   }
 
   let lastAnimMs = performance.now();
+  let lastDrawMs = 0;
+  /** 続けて届く設定が出そろうのを待つ時間 */
+  const WARM_WAIT_MS = 120;
   function animate() {
     animId = requestAnimationFrame(animate);
     const nowMs = performance.now();
@@ -3247,6 +3289,10 @@ export function initMatch3D(
     updateStrikeZone();
     // タイムや選手交代の画面では、3Dは画面から外れている。見えない間は描かない
     if (!renderer.domElement.isConnected) return;
+    const { maxFps } = graphics();
+    if (maxFps && nowMs - lastDrawMs < 1000 / maxFps - 4) return;
+    lastDrawMs = nowMs;
+    if (coldSince !== null && nowMs - coldSince > WARM_WAIT_MS && fieldState === 'IDLE' && !opening && !freeCamera) warmScene();
     renderer.render(scene, opening?.camera ?? freeCamera ?? (boardViewSince === null ? camera : placeBoardCamera(nowMs)));
   }
   animate();
@@ -3366,12 +3412,13 @@ export function initMatch3D(
     resetUmpires();
   }
 
-  /** 中継カメラの置き場所。球場が変わるまで使い回す */
+  /** 中継カメラの置き場所。球場が変わるまで使い回す。探すのに時間がかかるので、球場を読み込むときに済ませる */
   let tvCamsOf: { spec: StadiumSpec; rigs: TvRigs } | null = null;
   function tvCamsHere(): TvRigs {
     if (tvCamsOf?.spec !== currentStadiumSpec) {
       const stage = new THREE.Group();
       stage.children = [fieldGroup, grandstand];
+      stage.updateMatrixWorld(true);
       tvCamsOf = { spec: currentStadiumSpec, rigs: tvRigs(currentStadiumSpec, tvSight(stage)) };
     }
     return tvCamsOf.rigs;
@@ -6595,6 +6642,14 @@ export function initMatch3D(
 
   window.addEventListener('resize', resize);
 
+  function applyGraphics() {
+    resize();
+    setAttendance(fieldGroup, attendance?.spec === currentStadiumSpec ? attendance.level : undefined);
+  }
+  window.addEventListener(GRAPHICS_EVENT, applyGraphics);
+  cheerSquad.prepare();
+  tvCamsHere();
+
   function dispose() {
     cancelAnimationFrame(animId);
     if (currentTweenId !== null) cancelAnimationFrame(currentTweenId);
@@ -6607,6 +6662,7 @@ export function initMatch3D(
       pendingCallTimer = null;
     }
     window.removeEventListener('resize', resize);
+    window.removeEventListener(GRAPHICS_EVENT, applyGraphics);
     opening?.dispose();
     opening = null;
     disposeObjectGroup(fieldGroup);

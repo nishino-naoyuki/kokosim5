@@ -1,3 +1,4 @@
+import { graphics } from './graphicsQuality';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { paintBoardFace } from './stadiumBoardFace';
@@ -547,7 +548,8 @@ export function setAttendance(around: THREE.Object3D, level?: number): { shown: 
     const at = c.userData.fillsAt as Float32Array;
     let n = 0;
     while (n < at.length && at[n] < edge) n++;
-    c.count = n;
+    // 画質を下げているときは、描く人数だけを減らす（入りの数は変えない）
+    c.count = Math.ceil(n * graphics().crowd);
     c.visible = n > 0;
     shown += n;
   }

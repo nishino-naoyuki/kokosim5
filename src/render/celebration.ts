@@ -225,9 +225,9 @@ export class CheerSquad {
   /** make は、攻撃側のユニフォームを着た、隠れている選手を1人作る */
   constructor(private readonly make: () => AnimatedBatter3D) {}
 
-  /** 投球を待つ間に1人ずつ作っておく。打った瞬間にまとめて作ると、画面が一瞬止まるため */
-  prepareOne(): void {
-    if (this.rigs.length < MATES_MAX) this.rigs.push(this.make());
+  /** 試合を読み込む間に全員作っておく。投球や打球の途中で作ると、画面が一瞬止まるため */
+  prepare(): void {
+    while (this.rigs.length < MATES_MAX) this.rigs.push(this.make());
   }
 
   /** 1人目の仲間（伝令にも使う） */

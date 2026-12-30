@@ -60,6 +60,14 @@ function draw(sheets: Awaited<ReturnType<typeof loadFaceSheets>>, j: Job): strin
   return canvas.toDataURL('image/webp', 0.9);
 }
 
+function remember(key: string, url: string): void {
+  if (done.size >= CACHE_MAX) done.delete(done.keys().next().value!);
+  done.set(key, url);
+}
+
+const keyOf = (job: Job): string =>
+  [job.owner.faceSeed, job.owner.position, job.owner.personality, job.headwear, job.cap, job.shirt, job.under, job.insignia, job.crop].join('|');
+
 async function run(): Promise<void> {
   if (running) return;
   running = true;
@@ -73,8 +81,7 @@ async function run(): Promise<void> {
         // もう画面にない顔は描かない
         if (!targets.length) continue;
         const url = draw(sheets, job);
-        if (done.size >= CACHE_MAX) done.delete(done.keys().next().value!);
-        done.set(key, url);
+        remember(key, url);
         for (const el of targets) el.setAttribute(el instanceof HTMLImageElement ? 'src' : 'href', url);
         if (performance.now() - start > FRAME_BUDGET_MS) break;
       }
@@ -89,7 +96,7 @@ async function run(): Promise<void> {
 }
 
 function request(job: Job): [key: string, url: string] {
-  const key = [job.owner.faceSeed, job.owner.position, job.owner.personality, job.headwear, job.cap, job.shirt, job.under, job.insignia, job.crop].join('|');
+  const key = keyOf(job);
   const hit = done.get(key);
   if (!hit) {
     waiting.set(key, job);
@@ -124,6 +131,17 @@ export function faceImg(owner: FaceOwner, look: FaceLook): string {
 export function faceHeadSvg(owner: FaceOwner, look: Omit<FaceLook, 'size'>, cx: number, chinY: number, side: number): string {
   const [key, url] = request(jobOf(owner, look, 'HEAD'));
   return `<image data-face="${attr(key)}" href="${url}" x="${cx - side / 2}" y="${chinY - (side * 412) / PORTRAIT_SIZE}" width="${side}" height="${side}"/>`;
+}
+
+/** これから出る選手の顔を、先にまとめて描いておく。試合の途中で描くと、画面が一瞬止まるため */
+export function prepareFaces(list: readonly (readonly [FaceOwner, FaceLook])[]): void {
+  void loadFaceSheets().then((sheets) => {
+    for (const [owner, look] of list) {
+      const job = jobOf(owner, look, look.size >= 100 ? 'BUST' : 'FACE');
+      const key = keyOf(job);
+      if (!done.has(key)) remember(key, draw(sheets, job));
+    }
+  }).catch((e) => console.error(e));
 }
 
 /** 使う前に部品の画像を読み込んでおく */
