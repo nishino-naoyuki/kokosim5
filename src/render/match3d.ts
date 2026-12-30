@@ -1793,7 +1793,38 @@ export function setRealisticPitchEasing(enabled: boolean): void {
 
 /** 試合画面のカメラモードと、その中の選択 */
 /** ハーフスイング：バットを止める所（打撃フォームの進み具合）と、塁審に聞くときの間（秒） */
-const CHECK_SWING = { held: 0.752, swung: 0.79, askSec: 0.62, appealSec: 1.7 };
+const CHECK_SWING = { held: 0.812, swung: 0.862, askSec: 0.62, appealSec: 1.7 };
+/** ふつうのスイングの、腰の割れ（progress 0.30）からインパクトまでの位相 */
+const SWING_FROM = 0.63;
+const SWING_TO = 0.8368;
+const swingPhaseAt = (progress: number): number => {
+  if (progress < 0.3) {
+    const t = progress / 0.3;
+    return 0.54 + t * (2 - t) * (SWING_FROM - 0.54);
+  }
+  return SWING_FROM + ((progress - 0.3) / 0.7) ** 1.55 * (SWING_TO - SWING_FROM);
+};
+
+/**
+ * ハーフスイングの、本塁を通る時刻からの秒 sec での姿勢。
+ * ふつうのスイングと同じ勢いで振り出し、stop の手前で急に止める。体は勢いで前へ残り、踏ん張ってからバットを引く
+ */
+function checkSwingAt(sec: number, stop: number, flightSec: number): { phase: number; lurch: number; back: number } {
+  const brake = 0.024;
+  const from = ((stop - brake - SWING_FROM) / (SWING_TO - SWING_FROM)) ** (1 / 1.55);
+  const speed = (1.55 * (SWING_TO - SWING_FROM) * from ** 0.55) / (0.7 * flightSec);
+  const t = sec + (1 - (0.3 + 0.7 * from)) * flightSec;
+  if (t <= 0) return { phase: swingPhaseAt(1 + sec / flightSec), lurch: 0, back: 0 };
+  // 一定の強さで止める。止まった後は、しなったバットが少し戻って揺れる
+  const brakeSec = (2 * brake) / speed;
+  const after = Math.max(0, t - brakeSec);
+  const phase = t < brakeSec ? stop - brake * (1 - t / brakeSec) ** 2 : stop - 0.011 * (1 - Math.exp(-after * 16) * Math.cos(after * 30));
+  const settle = THREE.MathUtils.smoothstep(t, 0.3, 0.7);
+  const lurch = THREE.MathUtils.smoothstep(t, 0, 0.13) * (1 - settle);
+  // 間を置いて、来た道を戻すようにバットを引く
+  const pull = THREE.MathUtils.smoothstep(t, 0.36, 0.8);
+  return { phase: phase + (0.56 - phase) * pull, lurch, back: THREE.MathUtils.smoothstep(t, 0.8, 1.2) };
+}
 
 export let currentInPlayCameraStyle: InPlayCameraStyle = 'TV_BROADCAST';
 export let currentFirstPersonRole: FirstPersonRole = 'BATTER';
@@ -3331,6 +3362,7 @@ export function initMatch3D(
     for (const base of trk.buntJump ?? []) {
       jump.push({ base, tl: planRunner(ctx, { from: base, to: (base + 1) as 2 | 3, out: false, ...legsOf(base), jump: 'BUNT' }) });
     }
+    if (trk.secondLead) jump.push({ base: 2, tl: planRunner(ctx, { from: 2, to: 3, out: false, ...legsOf(2), jump: 'LEAD' }) });
     return (trk.earlyFrom ?? []).map((base): { base: 1 | 2 | 3; tl: RunnerTimeline } => ({ base, tl: planRunner(ctx, { from: base, to: Math.min(4, base + 1) as 2 | 3 | 4, out: false, ...legsOf(base), early: true }) })).concat(jump);
   }
   /** 野手がインパクトのときにいる位置。送りバントの構えを見た一・三塁手だけ、定位置より前にいる */
@@ -3549,10 +3581,11 @@ export function initMatch3D(
     /** 塁審に聞くときの、判定が出るまでの間（右打者は一塁、左打者は三塁の塁審） */
     const appealSec = check?.appeal ? CHECK_SWING.appealSec : 0;
     const appealUmpire = umpires[currentBatterHandedness === 'L' ? 3 : 1];
-    /** 途中で止めたバットを、構えに戻す。sec は本塁を通ってからの秒 */
-    function returnCheck(sec: number) {
-      const u = THREE.MathUtils.clamp((sec - 0.16) / 0.6, 0, 1);
-      batter.setReturnToStance(checkPhase, u * u * (3 - 2 * u));
+    /** ハーフスイングの打者を動かす。sec は本塁を通ってからの秒（通る前は負） */
+    function poseCheck(sec: number) {
+      const { phase, lurch, back } = checkSwingAt(sec, checkPhase, (flightMs / 1000) * playbackSpeed);
+      if (back > 0) batter.setReturnToStance(0.56, back);
+      else batter.setCheckSwing(phase, lurch, sec < 0.1);
     }
     /** 塁審の判定を、大きく写す */
     function showAppeal() {
@@ -3641,19 +3674,19 @@ export function initMatch3D(
       keepCatch(sinceCatchMs / 1000);
       if (grief) {
         const sec = ((elapsed - impactMs) / 1000 - appealSec / playbackSpeed) * griefRate;
-        if (sec < 0 && check) returnCheck(sinceCatchMs / 1000);
+        if (sec < 0 && check) poseCheck(sinceCatchMs / 1000);
         else playGrief(sec);
         currentTweenId = sec < griefEndSec + 1 ? requestAnimationFrame(pitcherRecoveryLoop) : null;
         if (sec >= batterGriefSec) return;
       }
-      if (check) returnCheck(sinceCatchMs / 1000);
+      if (check) poseCheck(sinceCatchMs / 1000);
       else if (!isSwing) {
         // 見送った打者は、踏み込んだ足を戻しながら構え直す
         const u = Math.max(0, Math.min(1, (sinceCatchMs - 330) / 560));
         batter.setReturnToStance(0.56, u * u * (3 - 2 * u));
       }
       if (!grief) currentTweenId =
-        elapsed * playbackSpeed < PITCH_TOTAL_MS || sinceCatchMs < 900 ? requestAnimationFrame(pitcherRecoveryLoop) : null;
+        elapsed * playbackSpeed < PITCH_TOTAL_MS || sinceCatchMs < (check ? 1500 : 900) ? requestAnimationFrame(pitcherRecoveryLoop) : null;
     }
 
     // 球の回転：直球は後ろ回転、カーブは前回転、スライダーは横回転、フォークはほとんど回らない
@@ -3783,10 +3816,7 @@ export function initMatch3D(
         const back = isSwing ? 0 : THREE.MathUtils.smoothstep(progress, 0.45, 0.9);
         batter.setBuntPose(1 - back * 0.65);
       } else if (check) {
-        // ハーフスイング：打ちにいって、途中でバットを止める
-        const plant = Math.min(1, progress / 0.4);
-        const go = THREE.MathUtils.smoothstep(progress, 0.4, 0.96);
-        batter.setPhase(0.54 + plant * (2 - plant) * 0.09 + go * (checkPhase - 0.63));
+        poseCheck(((progress - 1) * flightMs * playbackSpeed) / 1000);
       } else if (!isSwing) {
         // 見送り：前足を着地させつつ手元をステイし、球筋を見極めてピタッと止まる人間らしい反応
         if (progress < 0.55) {
@@ -3801,17 +3831,7 @@ export function initMatch3D(
         // 自然で力強いキネティックチェーン・スイング（ワープ感のあった u^2.7 を廃止し、目で追える下半身主導加速へ）：
         // progress 0.00 ~ 0.30: 前足着地・腰の割れ（0.54 ➔ 0.63）
         // progress 0.30 ~ 1.00: 腰回転からバットがしなって真のインパクト（Frame 79.5 = 0.8368）で白球を捉える！
-        let bPhase = 0.54;
-        if (progress < 0.30) {
-          const t = progress / 0.30;
-          const easePlant = t * (2 - t);
-          bPhase = 0.54 + easePlant * (0.63 - 0.54);
-        } else {
-          const u = (progress - 0.30) / 0.70;
-          const easeSwing = Math.pow(u, 1.55);
-          bPhase = 0.63 + easeSwing * (0.8368 - 0.63);
-        }
-        batter.setPhase(bPhase);
+        batter.setPhase(swingPhaseAt(progress));
       }
 
       if (progress < 1.0) {
@@ -3905,7 +3925,7 @@ export function initMatch3D(
       } else if (isSwing) {
         batter.setPhase(1.0);
       } else if (check) {
-        returnCheck(0);
+        poseCheck(((elapsed - windupDurationMs - flightDurationMs) * playbackSpeed) / 1000);
       } else {
         batter.setPhase(0.56);
       }
@@ -4564,7 +4584,7 @@ export function initMatch3D(
           ];
           for (const b of [1, 2, 3] as const) {
             if (!currentBaseRunners[`b${b}`]) continue;
-            const legs = { ...defaultLegs, speed: runnerSpeed[b], early: trk?.earlyFrom?.includes(b), jump: b === 3 ? trk?.thirdJump : trk?.buntJump?.includes(b) ? 'BUNT' as const : undefined };
+            const legs = { ...defaultLegs, speed: runnerSpeed[b], early: trk?.earlyFrom?.includes(b), jump: b === 3 ? trk?.thirdJump : trk?.buntJump?.includes(b) ? 'BUNT' as const : b === 2 && trk?.secondLead ? 'LEAD' as const : undefined };
             if (isDoublePlay && b === 1) list.push({ from: 1, to: 2, out: true, ...legs });
             else if (steal && steal.from === b) {
               list.push({ from: b, to: (b + 1) as 2 | 3 | 4, out: !steal.success, ...legs });
@@ -4777,7 +4797,7 @@ export function initMatch3D(
         } else {
           addLeg(primaryRole, receiver, base, t0, plan.leg1FlightSec, throwOrigin, goal, plan.leg1Scatter);
         }
-        if (base === 4) legs[legs.length - 1].touchSec += 0.12;
+        if (base === 4 || moves.some((m) => m.from === 0 && m.to === base)) legs[legs.length - 1].touchSec += 0.12;
       }
     }
 
@@ -5215,7 +5235,10 @@ export function initMatch3D(
     const hrSeenSec = isHR ? sim.firstImpactTimeSec + 1.5 : Infinity;
 
     let resolveSec: number;
+    /** 外野からの返球で、二塁でアウトになった（一塁走者の封殺か、二塁打を狙った打者） */
+    const cutAtSecond = !hasInfieldThrow && !steal && !homeThrowLeg && moves.some((m) => m.out && m.to === 2);
     if (steal) resolveSec = throwEndSec + 0.22;
+    else if (cutAtSecond) resolveSec = Math.max(throwEndSec + 0.18, scorers.length > 0 ? lastScoreSec + 0.3 : 0);
     else if (passed && scorers.length === 0) resolveSec = Math.max(...runners.map((r) => r.tl.arriveSec)) + 0.15;
     else if (isBackFoul) resolveSec = 0.28; // 前へ飛んだと思わせないよう、すぐに「ファウル」を出す
     else if (isFoul) resolveSec = Math.min(sim.firstImpactTimeSec + 0.14, 2.05);
@@ -6065,7 +6088,7 @@ export function initMatch3D(
     for (const l of loose) sound(l.pickupSec, () => sfx.playFielderGlove(true));
 
     // 右下ダイヤモンド表示用：打者走者が何塁ぶん進んだか
-    const goalBases = isHR ? 4 : is3B ? 3 : is2B ? 2 : 1;
+    const goalBases = isHR ? 4 : is3B ? 3 : is2B || batterMove.to === 2 ? 2 : 1;
     const progressTable: number[] = [0];
     {
       let p = batterTl.sample(0);

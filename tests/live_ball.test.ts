@@ -87,6 +87,12 @@ describe('内野ゴロのアウト', () => {
         if (!t.runnerMoves?.some((r) => r.from === 3 && r.to === 4 && r.out) || t.throwEndSec <= t.throwReleaseSec!) early.push(`本塁 ${role}`);
         return;
       }
+      if (t.throwBase === 3) {
+        // 二塁走者が三塁を狙って、送球に負けた
+        const out = t.runnerMoves?.find((r) => r.from === 2 && r.to === 3 && r.out);
+        if (!out || t.throwEndSec <= t.throwReleaseSec!) early.push(`三塁 ${role}`);
+        return;
+      }
       if (t.selfTouchLeaveSec !== undefined) {
         seen.self++;
         const need = selfTouchFirst({ x: start['1B'][0], z: start['1B'][2] }, t.interceptPos, defense['1B']!);
@@ -136,7 +142,7 @@ describe('インプレーの続き', () => {
     expect(wrong).toEqual([]);
   }, 60000);
 
-  it('二塁打・三塁打の打者は、返球より先に塁へ着く', () => {
+  it('二塁打・三塁打の打者は、返球のタッチより先に塁へ着く', () => {
     let doubles = 0;
     const late: number[] = [];
     playGames('top', 60, ({ o, outs, bats }) => {
@@ -149,12 +155,57 @@ describe('インプレーの続き', () => {
         firstImpactSec: 1, hasInfieldThrow: false, ballAtBase: {}, outsBefore: outs, isAirBall: true,
       };
       const r = t.outfieldRelay;
-      const ball = t.throwReleaseSec + r.leg1FlightSec + (r.useRelay ? r.relayTurnSec + r.leg2FlightSec : 0);
+      const ball = t.throwReleaseSec + r.leg1FlightSec + (r.useRelay ? r.relayTurnSec + r.leg2FlightSec : 0) + ((r.leg2Scatter ?? r.leg1Scatter).receiveDelaySec ?? 0) + 0.12;
       const gap = ball - planRunner(ctx, batter).arriveSec;
       if (gap < 0) late.push(gap);
     });
     expect(doubles).toBeGreaterThan(60);
     expect(late).toEqual([]);
+  }, 60000);
+});
+
+describe('走者の進塁を、タイムで決める', () => {
+  it('単打での二塁の封殺も、ゴロでの三塁への進塁も、球と走者の早いほうで決まる', () => {
+    const wrong: string[] = [];
+    const seen = { on: 0, forced: 0, stay: 0, go: 0, late: 0 };
+    const look = (level: 'top' | 'low', n: number) => playGames(level, n, ({ o, outs, bats }) => {
+      const t = o.tracking;
+      const moves = t.runnerMoves ?? [];
+      if (t.isBunt || moves.some((m) => m.steps) || t.interceptTimeSec === undefined) return;
+      const ctx = (outcome: PlayRunContext['outcome']): PlayRunContext => ({
+        outcome, isFoul: false, bats, firstBaseArrivalSec: t.firstBaseArrivalSec ?? 4.3, interceptSec: t.interceptTimeSec!, firstImpactSec: 99,
+        hasInfieldThrow: Boolean(t.hasInfieldThrow), ballAtBase: {}, outsBefore: outs, isAirBall: false,
+      });
+      const first = moves.find((m) => m.from === 1 && m.to === 2);
+      const r = t.outfieldRelay;
+      if (first && r && !t.homeThrow && t.trajectoryType === 'GROUNDER' && /^(1B|FIELDERS_CHOICE)$/.test(o.inPlayOutcome ?? '')) {
+        const last = r.leg2Scatter ?? r.leg1Scatter;
+        const ball = last.isWildError ? Infinity : t.throwReleaseSec! + r.leg1FlightSec + (r.useRelay ? r.relayTurnSec + r.leg2FlightSec : 0) + (last.receiveDelaySec ?? 0);
+        const run = planRunner({ ...ctx('1B'), ballAtBase: { 2: ball } }, { ...first, out: false }).arriveSec;
+        seen.on++;
+        if (first.out !== ball < run) wrong.push(`二塁 球${ball} 走者${run} ${first.out}`);
+      }
+      if (first?.out && r) seen.forced++;
+      const second = moves.find((m) => m.from === 2);
+      if (!second || moves.some((m) => m.from === 1) || !t.hasInfieldThrow || outs >= 2 || o.inPlayOutcome !== 'GROUNDOUT') return;
+      if (second.to === 2) seen.stay++;
+      else if (second.goSec !== undefined) {
+        seen.late++;
+        if (second.goSec < (t.selfTouchLeaveSec ?? t.throwReleaseSec!)) wrong.push('一塁へ投げる前に走った');
+      } else seen.go++;
+      if (t.throwBase === 3) {
+        const run = planRunner({ ...ctx('GROUNDOUT'), ballAtBase: { 3: t.throwEndSec! } }, { ...second, out: false }).arriveSec;
+        if (!second.out || t.throwEndSec! >= run) wrong.push(`三塁 球${t.throwEndSec} 走者${run}`);
+      }
+    });
+    look('top', 50);
+    look('low', 50);
+    expect(wrong).toEqual([]);
+    expect(seen.on).toBeGreaterThan(50);
+    expect(seen.go).toBeGreaterThan(10);
+    expect(seen.stay).toBeGreaterThan(30);
+    expect(seen.go + seen.late).toBeLessThan(seen.stay * 4);
+    console.log('進塁', seen);
   }, 60000);
 });
 

@@ -77,6 +77,19 @@ function managePitcher(m: LiveMatchState, t: LiveTeam): TeamMove | null {
   return changePitcher(m, t.id, next.id) ? { kind: 'PITCHER', team: t, out: player, in: next } : null;
 }
 
+/** slot に sub を出しても、次の守りで全部の位置に守れる人がいるか。控え1人は、1か所の代わりにしか数えない */
+function canCover(m: LiveMatchState, t: LiveTeam, slot: number, sub: Player): boolean {
+  const box = boxes(m, t).bat;
+  const need = t.lineupPositions.filter((pos, i) => {
+    const p = i === slot ? sub : t.lineup[i];
+    const came = box[p.id]?.position;
+    return pos !== 'P' && pos !== 'DH' && (i === slot || came === 'PH' || came === 'PR') && !canPlay(p, pos);
+  });
+  const fill = (k: number, bench: Player[]): boolean =>
+    k >= need.length || bench.some((q) => canPlay(q, need[k]) && fill(k + 1, bench.filter((x) => x !== q)));
+  return fill(0, fresh(m, t).filter((p) => p.position !== 'P' && p !== sub));
+}
+
 function managePinchHit(m: LiveMatchState, t: LiveTeam, diff: number): TeamMove | null {
   const chance = Boolean(m.bases.b2 || m.bases.b3);
   const late = m.inning >= 8 && diff < 0;
@@ -94,7 +107,7 @@ function managePinchHit(m: LiveMatchState, t: LiveTeam, diff: number): TeamMove 
   }
   const bench = fresh(m, t).filter((p) => p.position !== 'P');
   // 守る人がいなくなる代打は出さない
-  const usable = bench.filter((p) => isPitcher || canPlay(p, pos) || bench.some((q) => q !== p && canPlay(q, pos)));
+  const usable = bench.filter((p) => isPitcher || canCover(m, t, slot, p));
   const sub = best(usable, bat);
   if (!sub || bat(sub) < bat(now) + 6) return null;
   return pinchHit(m, t.id, slot, sub.id) ? { kind: 'PINCH_HIT', team: t, out: now, in: sub } : null;
@@ -105,10 +118,11 @@ function managePinchRun(m: LiveMatchState, t: LiveTeam, diff: number): TeamMove 
   const base = m.bases.b2 ? 'b2' : m.bases.b1 ? 'b1' : null;
   const runner = base && m.bases[base];
   if (!base || !runner || (runner.id === t.pitcher.player.id && t.lineupPositions.includes('P')) || runner.abilities.speed >= 50) return null;
-  const pos = t.lineupPositions[t.lineup.findIndex((p) => p.id === runner.id)];
+  const slot = t.lineup.findIndex((p) => p.id === runner.id);
+  const pos = t.lineupPositions[slot];
   if (!pos || pos === 'P') return null;
   const bench = fresh(m, t).filter((p) => p.position !== 'P');
-  const sub = best(bench.filter((p) => canPlay(p, pos) || bench.some((q) => q !== p && canPlay(q, pos))), (p) => p.abilities.speed);
+  const sub = best(bench.filter((p) => canCover(m, t, slot, p)), (p) => p.abilities.speed);
   if (!sub || sub.abilities.speed < runner.abilities.speed + 20) return null;
   return pinchRun(m, t.id, base, sub.id) ? { kind: 'PINCH_RUN', team: t, out: runner, in: sub, base } : null;
 }
@@ -116,7 +130,11 @@ function managePinchRun(m: LiveMatchState, t: LiveTeam, diff: number): TeamMove 
 /** 代打・代走で入った選手が守れない位置なら、守れる控えに代える */
 function manageField(m: LiveMatchState, t: LiveTeam): TeamMove[] {
   const moves: TeamMove[] = [];
-  t.lineup.forEach((now, i) => {
+  // 守れる控えの少ない位置から決める（1人しかいない控えを、ほかの位置に使わない）
+  const options = (i: number) => fresh(m, t).filter((p) => p.position !== 'P' && canPlay(p, t.lineupPositions[i])).length;
+  const order = t.lineup.map((_, i) => i).sort((a, b) => options(a) - options(b));
+  order.forEach((i) => {
+    const now = t.lineup[i];
     const pos = t.lineupPositions[i];
     const came = boxes(m, t).bat[now.id]?.position;
     if (pos === 'P' || (came !== 'PH' && came !== 'PR') || canPlay(now, pos)) return;

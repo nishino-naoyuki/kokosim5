@@ -57,12 +57,12 @@ export const EARLY_START_SEC = -0.95;
 
 /**
  * 投球に合わせて、次の塁へ踏み出しておく距離 (m)。三塁走者はゴロゴー・ギャンブルスタートの指示、
- * 一・二塁走者は送りバントのとき（第二リード）
+ * 一・二塁走者は送りバントのとき、二塁走者はふだんの投球でも（第二リード）
  */
 export type ThirdJump = 'GROUND_GO' | 'GAMBLE';
-export type RunnerJump = ThirdJump | 'BUNT';
-const JUMP_LEAD_M: Record<RunnerJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8, BUNT: 2.6 };
-/** 二塁走者のバントの第二リード (m)。塁に付いて押さえる野手がいないので、一塁より大きく出られる */
+export type RunnerJump = ThirdJump | 'BUNT' | 'LEAD';
+const JUMP_LEAD_M: Record<RunnerJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8, BUNT: 2.6, LEAD: 4 };
+/** 二塁走者の第二リード (m)。塁に付いて押さえる野手がいないので、一塁より大きく出られる */
 const BUNT_LEAD_2B_M = 4;
 /** 踏み出しを終える時刻と、そのときの速さ */
 const JUMP_END_SEC = -0.06;
@@ -448,6 +448,10 @@ export interface RunnerMoveInput {
   early?: boolean;
   /** 投球に合わせて踏み出している（三塁走者のゴロゴー・ギャンブルスタート、バントの第二リード） */
   jump?: RunnerJump;
+  /** ゴロで塁の近くに残り、野手が一塁へ投げるのを見てから走り出す時刻（二塁走者） */
+  goSec?: number;
+  /** それまで待つ、塁からの距離 (m)。二塁へ投げられても戻れる所 */
+  waitM?: number;
   steps?: Array<{ to: 1 | 2 | 3 | 4; goSec: number; arriveSec?: number; slide?: boolean }>;
 }
 
@@ -539,16 +543,26 @@ export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): Ru
     return tl;
   }
 
-  if (move.to >= 2 && !move.out) {
+  if (move.to >= 2) {
     const goal = move.to as 2 | 3;
     const arrive =
       goal === 2
         ? solveSprintTimeForDistance(57.8, profile) + 0.38
         : solveSprintTimeForDistance(89.2, profile) + 0.95;
-    tl.run(buildBasePath(box, 0, goal), go, arrivalStyle(goal, arrive, ctx), arrive);
+    tl.run(buildBasePath(box, 0, goal), go, move.out ? 'SLIDE' : arrivalStyle(goal, arrive, ctx), arrive);
     const at = tl.arriveSec;
-    const f = toCenter(BASE_POINTS[goal]);
-    tl.hold(30, BASE_POINTS[goal], f.x, f.z, 'STAND');
+    const p = BASE_POINTS[goal];
+    const f = toCenter(p);
+    if (move.out) {
+      // 二塁打を狙って、返球にタッチされた
+      const end = tl.sample(at - 0.01);
+      const off = { x: p.x + f.x * 0.02, z: p.z + f.z * 0.02 };
+      tl.hold(0.7, p, end.dirX, end.dirZ, 'SLIDE');
+      tl.jog(buildPath([p, off]), 2.0);
+      tl.hold(30, off, 0, 1, 'STAND');
+    } else {
+      tl.hold(30, p, f.x, f.z, 'STAND');
+    }
     tl.arriveSec = at;
     return tl;
   }
@@ -712,7 +726,7 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
       tl.hold(30, p, 0, 1, 'STAND');
       return tl;
     }
-    const half = along(from === 3 ? 1.5 : jump === 'BUNT' ? 0.6 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
+    const half = along(from === 3 ? 1.5 : jump === 'BUNT' || jump === 'LEAD' ? 0.6 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
     tl.hold(0.22, lead, faceHome.x, faceHome.z, 'LEAD');
     tl.jog(buildPath([lead, half]), 3.6, 'SHUFFLE');
     if (tl.endSec < ctx.interceptSec) {
@@ -748,20 +762,37 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
   } else if (jump === 'GAMBLE') {
     // 打つ瞬間に合わせて、踏み出した勢いのまま走る
     v0 = 4;
+  } else if (move.goSec !== undefined) {
+    // 塁の近くで打球の処理を見て、一塁へ投げるのに合わせて走る
+    const w = (move.waitM ?? 3) / Math.hypot(nextBag.x - bag.x, nextBag.z - bag.z);
+    const off = { x: bag.x + (nextBag.x - bag.x) * w, z: bag.z + (nextBag.z - bag.z) * w };
+    tl.hold(0.15, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, off]), 3.4, 'SHUFFLE');
+    if (tl.endSec < move.goSec) tl.hold(move.goSec - tl.endSec, off, faceHome.x, faceHome.z, 'LEAD');
+    origin = off;
+    v0 = 0.6;
+  } else if (jump === 'LEAD' && !ctx.isAirBall && ctx.outsBefore < 2) {
+    // 二塁走者は、打球の方向を見て、行けると決めてから走る
+    tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+    v0 = 1.2;
   } else if (jump && !ctx.isAirBall) {
     // ゴロと分かったところで走る
     tl.hold(0.1, lead, faceHome.x, faceHome.z, 'LEAD');
     v0 = 2.4;
   } else if (ctx.isAirBall && ctx.outsBefore < 2 && ctx.firstImpactSec > 0.9) {
     // 落ちるのを確かめてから走る
-    const half = along(from === 1 ? 5 : 3);
-    tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
-    tl.jog(buildPath([lead, half]), 3.4, 'SHUFFLE');
     // 抜けたと分かる当たりは、落ちる前に判断して走り出す
     // 落球は、捕りそこねたのを見てから走る
+    const single = ctx.outcome === '1B' || ctx.outcome === 'FIELDERS_CHOICE';
     const goSec = ctx.outcome === 'ERROR'
       ? ctx.interceptSec + 0.15
-      : Math.min(ctx.firstImpactSec - 0.15, ctx.outcome === '1B' ? Math.max(0.5, ctx.firstImpactSec * 0.3) : Math.max(1.0, ctx.firstImpactSec * 0.55));
+      : Math.min(ctx.firstImpactSec - 0.15, single ? Math.max(0.5, ctx.firstImpactSec * 0.3) : Math.max(1.0, ctx.firstImpactSec * 0.55));
+    // 行けると分かったら、小走りの途中でも、そこから走り出す
+    const halfM = from === 1 ? 5 : 3;
+    const creepM = Math.max(0.3, Math.min(halfM, (goSec - 0.25) * 3.4));
+    const half = along(creepM);
+    tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
+    tl.jog(buildPath([lead, half]), 3.4, 'SHUFFLE');
     if (tl.endSec < goSec) {
       tl.hold(goSec - tl.endSec, half, faceHome.x, faceHome.z, 'LEAD');
     }

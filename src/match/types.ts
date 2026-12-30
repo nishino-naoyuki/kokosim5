@@ -84,7 +84,11 @@ export interface RunnerMove {
   /** 投球と同時にスタートを切った（フルカウント・エンドラン・スクイズ） */
   early?: boolean;
   /** 三塁走者が、投球に合わせて踏み出していた */
-  jump?: 'GROUND_GO' | 'GAMBLE' | 'BUNT';
+  jump?: 'GROUND_GO' | 'GAMBLE' | 'BUNT' | 'LEAD';
+  /** ゴロで残っていた二塁走者が、野手の一塁への送球を見て走り出した時刻 */
+  goSec?: number;
+  /** それまで待っていた、塁からの距離 (m) */
+  waitM?: number;
   /** こぼれ球の間にさらに進んだときの、もともと着くはずだった塁（元の塁に残るはずなら from と同じ） */
   via?: 0 | 1 | 2 | 3;
   /** こぼれ球の間の進塁。走り出す時刻と、次の塁に着く時刻（インパクトからの秒） */
@@ -200,6 +204,8 @@ export interface TrackingStats {
   thirdJump?: 'GROUND_GO' | 'GAMBLE';
   /** バントに備えて、投球に合わせて踏み出した走者のいる塁 */
   buntJump?: (1 | 2)[];
+  /** 二塁走者が、投球に合わせてリードを広げていた */
+  secondLead?: boolean;
   /** 送りバントの構えを見て、投球の間に一・三塁手が前へ詰めた */
   buntRush?: boolean;
   /** 一塁手が捕って自分で一塁を踏むとき、塁へ走り出す時刻 */

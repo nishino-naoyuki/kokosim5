@@ -3608,10 +3608,60 @@ function applyDemoUniformPreset() {
 const tvPitcherLook = (t: LiveMatchState['teamA'], insignia: string): FaceLook => ({ size: 84, uniform: t, insignia });
 const tvBatterLook = (t: LiveMatchState['teamA'], insignia: string): FaceLook => ({ size: 84, uniform: { ...t, helmetColor: t.uniform.helmetColor }, headwear: 'HELMET', insignia });
 
+/** 3D画面を作るのを待っている試合。作る間は画面が動かないので、先に読み込み画面を出す */
+let loadingMatch: LiveMatchState | null = null;
+
+function showMatchLoading(container: HTMLElement): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'match-loading';
+  el.setAttribute('role', 'status');
+  el.innerHTML = '<div class="ml-ball">⚾</div><b>球場を準備しています…</b>';
+  container.parentElement!.append(el);
+  return el;
+}
+
+/** 画面に描かれるのを待つ（裏に回っている間も止まらないよう、時間でも進める） */
+const nextPaint = (): Promise<void> => new Promise((done) => {
+  const t = window.setTimeout(done, 250);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); done(); }, 0));
+});
+
+/** 読み込み画面を出してから3D画面を作り、最初の絵が描けたら読み込み画面を消す */
+async function loadMatch3D(m: LiveMatchState, container: HTMLElement): Promise<void> {
+  showMatchLoading(container);
+  if (loadingMatch === m) return; // 待つ間に描き直された。作るのは1度だけ
+  loadingMatch = m;
+  stopAutoPlay();
+  await nextPaint();
+  await nextPaint();
+  if (loadingMatch !== m) return;
+  try {
+    // 待つ間に試合をやめた・別の画面へ移ったときは作らない。戻ってきたときに、あらためて作る
+    if (activeMatch === m && document.getElementById('match-canvas-host')) mountMatch3D(true);
+  } catch (e) {
+    console.error(e);
+  }
+  loadingMatch = null;
+  await nextPaint();
+  await nextPaint();
+  document.querySelectorAll('.match-loading').forEach((el) => {
+    el.classList.add('done');
+    setTimeout(() => el.remove(), 260);
+  });
+}
+
 /** 3Dキャンバスの初期化マウント（既存の3Dシーンがあれば破棄せずDOM再接続で高速＆アニメ継続） */
-export function mountMatch3D(): void {
+export function mountMatch3D(loaded = false): void {
   // 球場を見ている間は3D画面を貸し出している。閉じたときに描き直して戻す
   if (!activeMatch) bindOpponentScreen();
+  if (!match3d && !loaded && activeMatch && (matchScreenState === 'LIVE_3D' || isOpening()) && !isStadiumViewerOpen()) {
+    const host = document.getElementById('match-canvas-host');
+    if (host) {
+      bindVolumeSlider();
+      void loadMatch3D(activeMatch, host);
+      return;
+    }
+  }
   // 投球は自動。高速だけは、一時停止したまま待てる
   if (activeMatch && matchScreenState === 'LIVE_3D' && activeMatch.speed !== 'FAST' && !activeMatch.isGameOver && autoPlayTimer === null) startAutoPlay();
   bindVolumeSlider();
@@ -4757,12 +4807,16 @@ registerActions({
         case 'stolen': return steal?.success === true;
         case 'ground': return Boolean(o.tracking.groundRule);
         case 'caught': return steal?.success === false;
+        case 'force2': return moves.some((x) => x.out && x.from === 1 && x.to === 2) && res === 'FIELDERS_CHOICE';
+        case 'out3': return moves.some((x) => x.out && x.from === 2 && x.to === 3) && res === 'GROUNDOUT' && !o.tracking.isBunt;
+        case 'to3': return moves.some((x) => !x.out && x.from === 2 && x.to === 3) && res === 'GROUNDOUT' && !o.tracking.isBunt;
+        case 'out2': return moves.some((x) => x.out && x.from === 0 && x.to === 2);
         case 'pitchOut': return Boolean(o.tracking.pitchOut && steal);
         default: return true;
       }
     };
     // エンタイトル二塁打と死球はめったに出ないので、長く探す
-    for (let i = 0; i < (want === 'ground' || want === 'hbp' ? 60000 : 4000); i++) {
+    for (let i = 0; i < (want === 'ground' || want === 'hbp' || want === 'out2' ? 60000 : 4000); i++) {
       if (!hit(stepPitch(structuredClone(m), new Rng(`rig-${i}`)))) continue;
       riggedRng = new Rng(`rig-${i}`);
       requestRender();

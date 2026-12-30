@@ -31,11 +31,11 @@ export const TAG_SEC = { outfield: 0.12, infield: 0.1 } as const;
 const HOME_THROW_WINDOW_SEC = 1.3;
 
 /** 走者が、指定の塁に着く時刻。ballSec は送球がその塁に届く時刻（近ければ滑り込む） */
-export function runnerArrivesAt(ctx: PlayRunContext, p: Player, from: 1 | 2 | 3, to: 2 | 3 | 4, early: boolean, ballSec?: number, jump?: RunnerJump): number {
+export function runnerArrivesAt(ctx: PlayRunContext, p: Player, from: 1 | 2 | 3, to: 2 | 3 | 4, early: boolean, ballSec?: number, jump?: RunnerJump, late?: { goSec: number; waitM: number }): number {
   const { speed, accel, reaction } = p.abilities;
   return planRunner(
     { ...ctx, ballAtBase: ballSec === undefined ? {} : { [to]: ballSec } },
-    { from, to, out: false, speed: speed ?? 50, accel: accel ?? 50, reaction: reaction ?? 50, early, jump },
+    { from, to, out: false, speed: speed ?? 50, accel: accel ?? 50, reaction: reaction ?? 50, early, jump, ...late },
   ).arriveSec;
 }
 
@@ -199,6 +199,62 @@ export function planLeadThrow(
     releaseSec: reach - flight, expectSec, tagSec: expectSec + sc.receiveDelaySec,
     scatter: { sideM: sc.sideM, vertM: sc.vertM, isOneHop: sc.isOneHop, isWildError: sc.isWildError, receiveDelaySec: sc.receiveDelaySec },
   };
+}
+
+/** 外野からの返球が二塁に着く時刻（塁を踏めばアウト）。逸れたら Infinity */
+export function relayAtSecond(phys: PhysicalPlayResolution): number {
+  const plan = phys.outfieldRelay;
+  if (!plan || phys.throwReleaseSec === undefined) return Infinity;
+  const last = plan.leg2Scatter ?? plan.leg1Scatter;
+  if (last.isWildError) return Infinity;
+  return phys.throwReleaseSec + plan.leg1FlightSec + (plan.useRelay ? plan.relayTurnSec + plan.leg2FlightSec : 0) + (last.receiveDelaySec ?? 0);
+}
+
+/** 二塁走者が、アウトの危険を冒してでも三塁を狙う幅 (s)。野手は、たいてい確実な一塁へ投げる */
+const THIRD_DARE_SEC = 0.4;
+/** 野手が一塁のアウトを捨てて三塁へ投げるのは、これだけ余裕を持って刺せると見たとき (s) */
+const THIRD_THROW_MARGIN_SEC = 0.45;
+
+export interface SecondRunnerPlay {
+  /** 三塁へ走る */
+  goes: boolean;
+  /** 一塁への送球を見てから走り出す時刻と、それまで待つ塁からの距離。すぐに走るなら無い */
+  late?: { goSec: number; waitM: number };
+  /** 捕った野手が、三塁へ投げる */
+  thrown?: { plan: InfieldHome; out: boolean };
+}
+
+/**
+ * 内野ゴロで、押し出されない二塁走者が三塁へ行くか。
+ * 自分が着く時刻と、捕った野手の送球が三塁に着く時刻を比べて決める。残っても、一塁へ投げた球が三塁へ返るより早ければ走る。
+ */
+export function planSecondOnGrounder(
+  ctx: PlayRunContext, phys: PhysicalPlayResolution, defense: Defense, stadium: StadiumSpec, runner: Player, early: boolean,
+  startOf: (role: DefenseRole) => readonly [number, number, number], rng: Rng,
+): SecondRunnerPlay {
+  const role = phys.primaryFielderRole;
+  const c = { ...ctx, outcome: 'GROUNDOUT' as const };
+  const jump = early ? undefined : 'LEAD' as const;
+  const plan = planLeadThrow(phys, defense, stadium, 3, false, startOf, rng);
+  const arrive = runnerArrivesAt(c, runner, 2, 3, early, plan.tagSec, jump);
+  const misread = 0.1 + (100 - (runner.abilities.judgment ?? 50)) * 0.002;
+  if (early || plan.expectSec - arrive + rng.float(-misread, misread) > -THIRD_DARE_SEC) {
+    const blur = 0.1 + (100 - defense[role].judgment) * 0.002;
+    const thrown = arrive - plan.expectSec + rng.float(-blur, blur) > THIRD_THROW_MARGIN_SEC;
+    return { goes: true, thrown: thrown ? { plan, out: !plan.scatter.isWildError && plan.tagSec < arrive } : undefined };
+  }
+  const leave = phys.selfTouchLeaveSec ?? phys.throwReleaseSec;
+  if (leave === undefined || phys.throwEndSec === undefined) return { goes: false };
+  const first = phys.selfTouchLeaveSec !== undefined || role !== '1B' ? '1B' : phys.firstCover ?? 'P';
+  const m = calcFielderThrowMetrics(defense[first]);
+  const back = phys.throwEndSec + m.transferSec * CATCHER_EXCHANGE + turnToThrowSec({ x: 0, z: THROW_SPOTS[1].z }, THROW_SPOTS[1], THROW_SPOTS[3])
+    + calcThrowFlightTimeSec(THROW_SPOTS[1].x - THROW_SPOTS[3].x, m.throwSpeedMps) + TAG_SEC.infield;
+  // 二塁へ投げられたら、球が飛んでいる間に戻れる所までしか離れられない
+  const behind = Math.hypot(phys.interceptPos.x - THROW_SPOTS[2].x, phys.interceptPos.z - THROW_SPOTS[2].z) / calcFielderThrowMetrics(defense[role]).throwSpeedMps;
+  const late = { goSec: leave + 0.2, waitM: Math.min(5.5, 1.8 + 3.2 * Math.max(0, behind + TAG_SEC.infield - 0.2)) };
+  const margin = back - runnerArrivesAt(c, runner, 2, 3, false, back, jump, late);
+  // 刺されては元も子もないので、見込みを誤っても間に合うときだけ走る
+  return margin + rng.float(-misread, misread) > 0.35 ? { goes: true, late } : { goes: false };
 }
 
 /** 飛び出した走者のいる塁へ、捕った野手が投げる。戻るより球が早ければアウト */

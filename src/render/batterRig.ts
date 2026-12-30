@@ -60,6 +60,8 @@ export interface AnimatedBatter3D {
   setFormEdit: (form: BattingFormId, frames?: BattingFormFrame[]) => void;
   /** 見送ったあと、位相 from の姿勢から構えへ戻す（w = 0〜1） */
   setReturnToStance: (from: number, w: number) => void;
+  /** ハーフスイング。位相 progress で止めたバットと、勢いで前へつんのめる量 lurch（0〜1）。打った瞬間の光は出さず、バットの軌跡は trail のときだけ出す */
+  setCheckSwing: (progress: number, lurch: number, trail: boolean) => void;
   /** false にすると、打点へ手を寄せず、フォームそのままの形を出す（編集画面用） */
   setFollowsBall: (on: boolean) => void;
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
@@ -845,7 +847,20 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   let ownFrames = ownBatting(options.face)?.frames;
   let battingForm = formOf(options.face);
 
+  /** つんのめる量（m）。足は動かさず、上の部分ほど大きく動かす */
+  let lurchM = 0;
+  let checking: 'NONE' | 'TRAIL' | 'PLAIN' = 'NONE';
+  const lurchShare = (joint: BattingJoint): number =>
+    /^(ankle|toe|heel)/.test(joint) ? 0 : joint.startsWith('knee') ? 0.35 : /^(pelvis|hip)/.test(joint) ? 0.55 : 1;
+
   function sampleRawJoint(frameFloat: number, joint: BattingJoint): Vec3Arr {
+    const p = sampleFormJoint(frameFloat, joint);
+    if (!lurchM) return p;
+    const k = lurchM * lurchShare(joint);
+    return [p[0] + k * 0.75, p[1] - k * 0.35, p[2] + k * 0.65];
+  }
+
+  function sampleFormJoint(frameFloat: number, joint: BattingJoint): Vec3Arr {
     const list = frames();
     const clampedF = Math.max(0, Math.min(95, frameFloat));
     const idx0 = Math.floor(clampedF);
@@ -1129,7 +1144,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     shadowMesh.position.set(pelvis[0], 0.015, pelvis[2]);
 
     // ⑨ アニメ調スイング軌跡（コース連動後のバット軌道に完全一致させる）
-    if (currentFrameFloat >= 54 && currentFrameFloat <= 90) {
+    if (checking !== 'PLAIN' && currentFrameFloat >= 54 && currentFrameFloat <= 90) {
       const stepFrames = 10;
       trailGripHistory.length = 0;
       trailTipHistory.length = 0;
@@ -1154,7 +1169,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     }
 
     // ⑩ インパクト時の閃光＆衝撃波リング (真のインパクト Frame 79.5 を中心に発光)
-    if (currentFrameFloat >= 77 && currentFrameFloat <= 82.5) {
+    if (checking === 'NONE' && currentFrameFloat >= 77 && currentFrameFloat <= 82.5) {
       const impDist = Math.abs(currentFrameFloat - 79.5);
       const intensity = Math.max(0, 1.0 - impDist / 2.8);
       const sweetSpot = new THREE.Vector3(
@@ -1863,6 +1878,14 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     applyPose(f0, f1, alpha);
   }
 
+  function setCheckSwing(progress: number, lurch: number, trail: boolean) {
+    lurchM = lurch * 0.13;
+    checking = trail ? 'TRAIL' : 'PLAIN';
+    setPhase(progress);
+    lurchM = 0;
+    checking = 'NONE';
+  }
+
   function setReturnToStance(from: number, w: number) {
     const list = battingFrames(battingForm, ownFrames);
     const [a, b] = [list[Math.round(from * 95)], list[0]];
@@ -1980,6 +2003,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     setBattingForm: (form: BattingFormId) => setFormEdit(form),
     setFormEdit,
     setReturnToStance,
+    setCheckSwing,
     setFollowsBall: (on: boolean) => {
       followsBall = on;
     },

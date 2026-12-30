@@ -1640,9 +1640,14 @@ function addBackdrop(g: THREE.Group, spec: StadiumSpec, look: StadiumLook, rnd: 
 /** 青空と薄い雲。最初に1度だけ画像にしておき、ほかの物に隠れない部分だけ描く */
 export function buildSky(): THREE.Mesh {
   const [W, H] = [1024, 256];
+  // 格子点の値は何度も使うので、1度計算したら覚えておく（-1 はまだ計算していない所）
+  const GRID = 512;
+  const grid = new Float64Array(GRID * GRID).fill(-1);
   const hash = (x: number, y: number) => {
+    const at = y * GRID + x;
+    if (grid[at] >= 0) return grid[at];
     const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-    return v - Math.floor(v);
+    return (grid[at] = v - Math.floor(v));
   };
   const noise = (x: number, y: number) => {
     const [ix, iy] = [Math.floor(x), Math.floor(y)];

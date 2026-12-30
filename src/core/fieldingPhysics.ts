@@ -756,11 +756,17 @@ export interface ResolvePhysicalBattedBallInput {
   buntRush?: boolean;
   /** 打者走者の走り出しが、ふつうの打撃より遅れる分 (s)。送りバントは、転がしてから走る */
   batterDelaySec?: number;
+  /** 打者の判断力。長打で次の塁を狙うときの、見込みの確かさ */
+  batterJudgment?: number;
   rng?: Rng;
 }
 
+/** 塁で捕ってから、走者にタッチするまで（外野からの返球） */
+const RELAY_TAG_SEC = 0.12;
+/** 二塁まで行くのは、返球よりこれだけ早く着けると見たとき (s) */
+const SECOND_MARGIN_SEC = 0;
 /** 長打で三塁まで行くのは、返球よりこれだけ早く着けるときだけ。三塁でのアウトは割に合わない (s) */
-const THIRD_MARGIN_SEC = 1.5;
+const THIRD_MARGIN_SEC = 1.1;
 
 /** これより早く来る打球は、投手がとっさに手を出すだけになる (s) */
 const PITCHER_COMEBACK_SEC = 1.1;
@@ -793,6 +799,8 @@ export interface PhysicalPlayResolution {
   throwEndSec?: number;
   /** 捕球した野手がボールを手から放す時刻（インパクトからの秒） */
   throwReleaseSec?: number;
+  /** 二塁打を狙った打者が、返球にタッチされる時刻（間に合わなかったときだけ） */
+  stretchOutSec?: number;
   /** 一塁手が捕って自分で一塁を踏むとき、塁へ走り出す時刻 */
   selfTouchLeaveSec?: number;
   /** 一塁手が捕ったとき、代わりに一塁へ入る野手 */
@@ -1769,16 +1777,28 @@ export function resolvePhysicalBattedBall(
     rng: input.rng,
   });
 
-  const ballAt2BSec = retSec + pickupAndTurnSec + relay2BPlan.totalThrowAndRelaySec;
-  const ballAt3BSec = retSec + pickupAndTurnSec + relay3BPlan.totalThrowAndRelaySec;
+  /** 返球を受けて、打者にタッチできる時刻。expect は送球が乱れなかったときの見込み */
+  const tagTimes = (plan: typeof relay2BPlan) => {
+    const flight = plan.leg1FlightSec + (plan.useRelay ? plan.relayTurnSec + plan.leg2FlightSec : 0);
+    const last = plan.leg2Scatter ?? plan.leg1Scatter;
+    last.receiveDelaySec = Math.max(0, plan.totalThrowAndRelaySec - flight - (plan.useRelay ? 0.16 : 0.18));
+    const expect = retSec + pickupAndTurnSec + flight + RELAY_TAG_SEC;
+    return { expect, actual: last.isWildError ? Infinity : expect + last.receiveDelaySec };
+  };
+  const at2B = tagTimes(relay2BPlan);
+  const at3B = tagTimes(relay3BPlan);
+  // 打者は、送球が乱れるかどうかを知らずに、見込みだけで次の塁を狙う。判断の悪い打者ほど、見込みを誤る
+  const misread = 0.08 + (100 - (input.batterJudgment ?? 50)) * 0.002;
+  const read = input.rng ? input.rng.float(-misread, misread) : 0;
 
   let hitKind: '1B' | '2B' | '3B' = '1B';
-  if (runnerTo3BSec < ballAt3BSec - THIRD_MARGIN_SEC && (sim.hitFenceWall || retRadius >= 80)) {
+  if (runnerTo3BSec < at3B.expect - THIRD_MARGIN_SEC + read && (sim.hitFenceWall || retRadius >= 80)) {
     hitKind = '3B';
-  } else if (runnerTo2BSec < ballAt2BSec - 0.08) {
+  } else if (runnerTo2BSec < at2B.expect - SECOND_MARGIN_SEC + read) {
     // フェンス直撃でも、返球が先に二塁へ着くなら打者は一塁で止まる
     hitKind = '2B';
   }
+  const stretchOutSec = hitKind === '2B' && at2B.actual < runnerTo2BSec ? at2B.actual : undefined;
 
   const activeRelayPlan = hitKind === '3B' ? relay3BPlan : relay2BPlan;
   const { totalThrowAndRelaySec: _unusedTotal, ...outfieldRelayMeta } = activeRelayPlan;
@@ -1822,6 +1842,7 @@ export function resolvePhysicalBattedBall(
     throwScatter: activeRelayPlan.leg2Scatter ?? activeRelayPlan.leg1Scatter,
     outfieldRelay: outfieldRelayMeta,
     throwReleaseSec: retSec + pickupAndTurnSec,
+    stretchOutSec,
     isDeepChase,
     description: desc,
   };

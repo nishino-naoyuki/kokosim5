@@ -114,7 +114,7 @@ export function renderMain(): string {
   tips = managerTips();
   const face = tipFace();
   const body = `<div class="scene ${seasonOf(s.date.month)}">
-    <div id="practice-host" class="practice-host"><div class="practice-wait">グラウンドを準備しています…</div></div>
+    <div id="practice-host" class="practice-host"></div>
     <div class="sc-tint"></div>
     <button class="hud-school" data-act="open-schools" title="校名とユニフォームを変える">
       <div class="crest" style="background:${s.school.uniform.capColor}">${esc(schoolName(s.school.name)[0])}</div>
@@ -150,7 +150,16 @@ let wanted: string | null = null;
 export const showItemOnGround = (id: string): void => { wanted = id; };
 let tipTimer = 0;
 
-function showFocus(f: PracticeFocus): void {
+/** 前に見た校庭の小さな絵。試合の間に3Dを片づけても、戻ったときにすぐ見せられる */
+let still: { school: string; img: HTMLCanvasElement } | null = null;
+function keepStill(): void {
+  const img = practice?.still();
+  if (img) still = { school: shownSchool, img };
+}
+/** 練習風景に映している学校 */
+let shownSchool = '';
+
+function showFocus(f: PracticeFocus, first: boolean): void {
   document.querySelectorAll<HTMLElement>('.hud-groups button').forEach((b) => b.classList.toggle('on', b.dataset.v === (f?.startsWith('item:') ? 'item' : f ?? '')));
   const now = document.getElementById('practice-now');
   if (!now) return;
@@ -163,7 +172,7 @@ function showFocus(f: PracticeFocus): void {
   now.classList.remove('pop');
   void now.offsetWidth;
   now.classList.add('pop');
-  document.getElementById('practice-host')?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+  if (!first) document.getElementById('practice-host')?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
 }
 
 /** 描いた後に、3Dの練習風景を背景へ取り付ける */
@@ -173,28 +182,45 @@ export function mountMain(): void {
     if (!document.getElementById('mg-tip')) clearInterval(tipTimer);
     else if (!document.querySelector('.modal-back, .ev-wrap')) nextTip();
   }, 7000);
-  const attach = () => {
-    const host = document.getElementById('practice-host');
-    if (!host) return;
-    try {
-      practice ??= new PracticeScene();
-      practice.onFocus = showFocus;
-      const s = game();
-      practice.mount(host, { groups: practiceGroups(), jersey: s.jersey, uniform: s.school.uniform, season: seasonOf(s.date.month), owned: s.facilities });
-      if (wanted) practice.select(`item:${wanted}`);
-      wanted = null;
-    } catch (e) {
-      console.error(e);
-      host.innerHTML = '';
+  const host = document.getElementById('practice-host');
+  if (!host) return;
+  const s = game();
+  const input = { groups: practiceGroups(), jersey: s.jersey, uniform: s.school.uniform, season: seasonOf(s.date.month), owned: s.facilities };
+  try {
+    practice ??= new PracticeScene();
+    // すぐに映せないときは、前に見た絵を出しておき、裏で3Dを作って入れ替える。絵がないのは、ゲームを開いて最初の1回だけ
+    let cover: HTMLElement | null = null;
+    if (!practice.fits(input)) {
+      keepStill();
+      if (still?.school === s.school.name) {
+        cover = still.img;
+        cover.className = 'practice-still';
+      } else {
+        cover = document.createElement('div');
+        cover.className = 'practice-wait';
+        cover.textContent = 'グラウンドを準備しています…';
+      }
+      host.append(cover);
     }
-  };
-  // 初めて作るときは時間がかかるので、先に画面の枠を見せる
-  if (practice) attach();
-  else setTimeout(attach, 30);
+    shownSchool = s.school.name;
+    practice.onFocus = showFocus;
+    practice.mount(host, input, () => {
+      if (!cover) return;
+      const old = cover;
+      old.classList.add('done');
+      setTimeout(() => { if (old.classList.contains('done')) old.remove(); }, 400);
+    });
+    if (wanted) practice.select(`item:${wanted}`);
+    wanted = null;
+  } catch (e) {
+    console.error(e);
+    host.innerHTML = '';
+  }
 }
 
 /** 試合の3Dと同時に持たないよう、試合へ移るときに片づける */
 export function releaseMain(): void {
+  keepStill();
   practice?.dispose();
   practice = null;
 }

@@ -69,12 +69,18 @@ function arc(out: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, u: number, 
   out.y += 4 * peak * u * (1 - u);
 }
 
+const keyOf = (input: PracticeInput): string =>
+  JSON.stringify([input.season, input.uniform, input.owned, [...input.groups].map(([m, l]) => [m, l.map((p) => [p.id, p.position, input.jersey[p.id], p.forms])])]);
+
+/** 画面の描き直しと操作に、順番を譲る */
+const breath = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+
 export class PracticeScene {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(24, 2.4, 0.5, 900);
-  private readonly field: THREE.Group;
+  private field: THREE.Group | null = null;
   private pool: FielderAssetPool | null = null;
   private disposers: (() => void)[] = [];
   private stations = new Map<TrainingMenu, Station>();
@@ -106,7 +112,14 @@ export class PracticeScene {
   private clock = 0;
   private last = 0;
   private raf = 0;
-  onFocus: (f: PracticeFocus) => void = () => undefined;
+  /** first は、画面に出した直後の1回（場面が切り替わったわけではない） */
+  onFocus: (f: PracticeFocus, first: boolean) => void = () => undefined;
+  /** 作っている回の番号。新しく作り直すとき・片づけるときに進め、古い回をやめさせる */
+  private job = 0;
+  private ready = false;
+  private onReady: () => void = () => undefined;
+  /** 作っている間に選ばれた場所 */
+  private asked: PracticeFocus = null;
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
@@ -118,31 +131,118 @@ export class PracticeScene {
     const sun = new THREE.DirectionalLight(0xfff7e8, 2.5);
     sun.position.set(-20, 52, -26);
     this.scene.add(sun, new THREE.HemisphereLight(0x90caf9, 0x4a3f36, 1.25), new THREE.AmbientLight(0xffffff, 0.45));
-    this.scene.add(buildSky());
-    this.field = buildBaseballField(PRACTICE_STADIUMS.schoolGround);
-    this.scene.add(this.field, this.facilities);
+    this.scene.add(this.facilities);
   }
 
   // -------------------------------------------------------------------------
   // 画面への取り付け
   // -------------------------------------------------------------------------
-  mount(host: HTMLElement, input: PracticeInput): void {
+  /**
+   * 画面に取り付ける。前と同じ内容ならすぐに映る。そうでなければ、画面の操作を止めないよう少しずつ作り、
+   * できたら host に映して onReady を呼ぶ（それまで host には何も足さない）
+   */
+  mount(host: HTMLElement, input: PracticeInput, onReady: () => void = () => undefined): void {
     this.host = host;
-    host.replaceChildren(this.canvas);
-    this.tagLayer = document.createElement('div');
-    this.tagLayer.className = 'practice-tags';
-    host.append(this.tagLayer);
-    const key = JSON.stringify([input.season, input.uniform, input.owned, [...input.groups].map(([m, l]) => [m, l.map((p) => [p.id, p.position, input.jersey[p.id], p.forms])])]);
+    this.onReady = onReady;
+    const key = keyOf(input);
     if (key !== this.key) {
       this.key = key;
-      this.build(input);
-    }
+      this.ready = false;
+      this.asked = null;
+      cancelAnimationFrame(this.raf);
+      void this.prepare(input, ++this.job);
+    } else if (this.ready) this.attach();
+  }
+
+  /** この内容なら、作り直さずにすぐ映せるか */
+  fits(input: PracticeInput): boolean {
+    return this.ready && keyOf(input) === this.key;
+  }
+
+  private attach(): void {
+    const host = this.host!;
+    this.tagLayer?.remove();
+    this.tagLayer = document.createElement('div');
+    this.tagLayer.className = 'practice-tags';
+    host.prepend(this.canvas, this.tagLayer);
     if (!this.order().includes(this.focus)) this.focus = null;
     this.resize();
-    this.show(this.focus);
+    this.show(this.focus, true);
     cancelAnimationFrame(this.raf);
     this.last = 0;
+    this.draw(0);
     this.raf = requestAnimationFrame(this.loop);
+    this.onReady();
+  }
+
+  /** 少しずつ作る。区切りごとに画面へ処理を返し、途中でやめることになったら抜ける */
+  private async prepare(input: PracticeInput, job: number): Promise<void> {
+    const stopped = async (): Promise<boolean> => {
+      await breath();
+      return job !== this.job;
+    };
+    try {
+      if (await stopped()) return;
+      if (!this.field) {
+        const sky = buildSky();
+        if (await stopped()) return disposeObjectGroup(new THREE.Group().add(sky));
+        this.field = buildBaseballField(PRACTICE_STADIUMS.schoolGround);
+        this.scene.add(sky, this.field);
+        if (await stopped()) return;
+      }
+      for (const step of this.build(input)) {
+        step();
+        if (await stopped()) return;
+      }
+      await this.warm(stopped);
+      if (job !== this.job) return;
+      this.ready = true;
+      if (this.host?.isConnected) this.attach();
+      if (this.asked) this.select(this.asked);
+    } catch (e) {
+      if (job !== this.job) return;
+      console.error(e);
+      this.key = '';
+    }
+  }
+
+  /** シェーダと絵を、先に少しずつ描画の装置へ送っておく（最初の1コマで固まらないように） */
+  private async warm(stopped: () => Promise<boolean>): Promise<void> {
+    this.renderer.compile(this.scene, this.camera);
+    // compileAsync は、待つ間に片づけるとエラーになり終わらないので、自分で待つ。
+    // 聞くまで作り始めない機種があるので、毎回すべてに聞く（途中で打ち切ると1つずつになって遅い）
+    let left = 1;
+    while (left) {
+      if (await stopped()) return;
+      left = (this.renderer.info.programs ?? []).filter((p) => !(p as unknown as { isReady(): boolean }).isReady()).length;
+    }
+    const found = new Set<THREE.Texture>();
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+        const values = [...Object.values(mat), ...Object.values((mat as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u.value)];
+        for (const v of values) if (v instanceof THREE.Texture && v.image) found.add(v);
+      }
+    });
+    let from = performance.now();
+    for (const t of found) {
+      this.renderer.initTexture(t);
+      if (performance.now() - from < 8) continue;
+      if (await stopped()) return;
+      from = performance.now();
+    }
+  }
+
+  /** 見渡した所の、小さな絵（約0.6MB）。3Dを片づけた後、次にできるまでの間に見せる */
+  still(): HTMLCanvasElement | null {
+    if (!this.ready || this.renderer.getContext().isContextLost()) return null;
+    this.show(null, true);
+    this.draw(0);
+    const out = document.createElement('canvas');
+    out.width = 640;
+    out.height = Math.max(1, Math.round((640 * this.canvas.height) / this.canvas.width));
+    out.getContext('2d')?.drawImage(this.canvas, 0, 0, out.width, out.height);
+    return out;
   }
 
   /** 見て回る順。練習場所のあとに、買った道具を見せる */
@@ -162,16 +262,22 @@ export class PracticeScene {
 
   /** ボタンで選んだときは、自動の切り替えをしばらく待つ */
   select(f: PracticeFocus): void {
+    if (!this.ready) {
+      this.asked = f;
+      return;
+    }
     if (!this.order().includes(f)) return;
     this.show(f);
     this.holdSec = HOLD_SEC * 2.5;
   }
 
   dispose(): void {
+    this.job++;
+    this.ready = false;
     cancelAnimationFrame(this.raf);
     this.clearActors();
     this.clearFlakes();
-    disposeObjectGroup(this.field);
+    disposeObjectGroup(this.scene);
     this.ballGeo.dispose();
     this.ballMat.dispose();
     this.renderer.dispose();
@@ -190,7 +296,7 @@ export class PracticeScene {
     this.camera.aspect = w / ht;
   }
 
-  private show(f: PracticeFocus): void {
+  private show(f: PracticeFocus, first = false): void {
     this.focus = f;
     this.focusAt = this.clock;
     this.cut = true;
@@ -213,7 +319,7 @@ export class PracticeScene {
       this.tagLayer?.append(b);
       return b;
     });
-    this.onFocus(f);
+    this.onFocus(f, first);
   }
 
   private next(): void {
@@ -238,13 +344,17 @@ export class PracticeScene {
     if (this.clock - this.focusAt > this.holdSec) this.next();
     const h = this.host!;
     if (h.clientWidth && (this.drawnLevel !== graphicsLevel() || Math.abs(this.camera.aspect - h.clientWidth / h.clientHeight) > 0.01)) this.resize();
+    this.draw(dt);
+    this.placeTags();
+  };
+
+  private draw(dt: number): void {
     for (const st of this.stations.values()) if (st.root.visible) st.update(this.clock, dt);
     this.item()?.update?.(this.clock, dt);
     this.moveCamera(dt);
     this.moveFlakes(dt);
     this.renderer.render(this.scene, this.camera);
-    this.placeTags();
-  };
+  }
 
   private readonly look = new THREE.Vector3();
   private readonly want = new THREE.Vector3();
@@ -311,7 +421,8 @@ export class PracticeScene {
     this.pool = null;
   }
 
-  private build(input: PracticeInput): void {
+  /** 部員と道具を置く手順。1つずつ順に行う */
+  private *build(input: PracticeInput): Generator<() => void> {
     this.clearActors();
     if (this.season !== input.season) this.applySeason(input.season);
     const u = input.uniform;
@@ -330,12 +441,14 @@ export class PracticeScene {
     };
     for (const [menu, list] of input.groups) {
       if (!list.length) continue;
-      const st = make[menu](list);
-      this.stations.set(menu, st);
-      this.scene.add(st.root);
-      st.tags.forEach((t) => this.busy.add(t.player.id));
+      yield () => {
+        const st = make[menu](list);
+        this.stations.set(menu, st);
+        this.scene.add(st.root);
+        st.tags.forEach((t) => this.busy.add(t.player.id));
+      };
     }
-    this.buildItems(style, input.jersey);
+    yield () => this.buildItems(style, input.jersey);
     for (const root of [...[...this.stations.values()].map((s) => s.root), this.facilities]) root.traverse((o) => {
       const m = (o as THREE.Mesh).material;
       if (m && !Array.isArray(m) && m.side === THREE.BackSide) this.outlines.push(o);
@@ -1073,7 +1186,7 @@ export class PracticeScene {
   // -------------------------------------------------------------------------
   private applySeason(season: Season): void {
     this.season = season;
-    const leaves = this.field.getObjectByName(SCHOOL_LEAVES) as THREE.InstancedMesh | undefined;
+    const leaves = this.field!.getObjectByName(SCHOOL_LEAVES) as THREE.InstancedMesh | undefined;
     if (leaves) {
       const c = new THREE.Color();
       for (let i = 0; i < leaves.count; i++) {

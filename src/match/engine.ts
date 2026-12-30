@@ -14,7 +14,7 @@ import { samplePitchLocation, type PitchZoneLabel } from '../core/pitch';
 import { clamp, Rng } from '../core/rng';
 import type { Handedness, Player, Position } from '../core/types';
 import { computeInfieldFielderActions } from '../render/fielderPlans';
-import { planRunner, scatteredGoal, THROW_SPOTS, type PlayRunContext } from '../render/playDirector';
+import { scatteredGoal, THROW_SPOTS, type PlayRunContext } from '../render/playDirector';
 import { clampFieldPositionToWalls, FIELDER_CLEARANCE_BACKUP_M, FIELDER_CLEARANCE_CATCH_M, MOUND_DISTANCE, type StadiumSpec } from '../render/stadium';
 import type {
   BatterBoxScore,
@@ -33,7 +33,7 @@ import type {
 import { mercyLead, TIEBREAK_INNING } from '../core/matchSim';
 import { battersOf, fitPlayers, validStarters } from '../core/lineup';
 import { keepBook, newBook } from './book';
-import { infieldReceiver, planDoubleOff, planInfieldHome, planLeadThrow, planOutfieldHome, planSteal, runnerArrivesAt, SURE_START_SEC, sendsHome, takesThird, throwsHome } from './homePlay';
+import { infieldReceiver, planDoubleOff, planInfieldHome, planLeadThrow, planOutfieldHome, planSecondOnGrounder, planSteal, relayAtSecond, runnerArrivesAt, type SecondRunnerPlay, SURE_START_SEC, sendsHome, takesThird, throwsHome } from './homePlay';
 import { BATTER_READ, buntQuality, bunts, buntSkill, looksStrike, pitchGap, tryBunt, USUAL_GAP } from './batting';
 import { resolveLooseBall, type LooseBallInput, type LooseBallResult } from './looseBall';
 
@@ -364,6 +364,7 @@ function playWithRunners(state: LiveMatchState, rng: Rng): PitchOutcome {
   const onBase3 = Boolean(state.bases.b3);
   const buntRush = rushesBunt(state, tactic);
   const buntJump = ([1, 2] as const).filter((b) => state.bases[`b${b}`]);
+  const secondLead = Boolean(state.bases.b2) && (!bunts(tactic) || tactic === 'SAFETY_BUNT') && !early.includes(2);
   const out = playPitch(state, rng, early);
   if (jumps) out.tracking.thirdJump = thirdRunner as 'GAMBLE' | 'GROUND_GO';
   // バントの構えから、バットを引いて見送った球
@@ -373,6 +374,7 @@ function playWithRunners(state: LiveMatchState, rng: Rng): PitchOutcome {
     if (onBase3 && tactic === 'SAFETY_SQUEEZE') out.tracking.thirdJump = 'GROUND_GO';
     out.tracking.buntJump = buntJump;
   }
+  if (secondLead) out.tracking.secondLead = true;
   if (early.length === 0) return out;
   const called = state.isBottom === isBottom && !state.isGameOver && !out.tracking.loose
     && (out.ballResult === 'BALL' || out.ballResult === 'CALLED_STRIKE' || out.ballResult === 'SWINGING_STRIKE');
@@ -806,6 +808,7 @@ function resolveInPlay(
     batterSpeed: batter.abilities.speed ?? 50,
     batterAccel: batter.abilities.accel ?? 50,
     batterReaction: batter.abilities.reaction ?? 50,
+    batterJudgment: batter.abilities.judgment ?? 50,
     batterBats: batter.bats ?? 'R',
     outs: state.outs,
     bases: {
@@ -828,6 +831,12 @@ function resolveInPlay(
   let outsAdded = 0;
   /** 先の塁でアウトになった走者 */
   let cutDown: { from: 1 | 2 | 3; at: 2 | 3 | 4 } | null = null;
+  /** 内野ゴロで、押し出されない二塁走者がどうするか */
+  let second: SecondRunnerPlay | null = null;
+  /** 二塁打を狙った打者が、二塁でアウトになった */
+  let stretched = false;
+  /** 外野からの返球で、一塁走者が二塁で封殺された */
+  let forcedAtSecond = false;
   /** ゴロで本塁へ走った三塁走者 */
   let b3Breaks = false;
   const order: ThirdRunnerOrder = state.bases.b3 && state.outs < 2 ? state.thirdRunner : 'NORMAL';
@@ -847,15 +856,25 @@ function resolveInPlay(
     isAirBall: phys.trajectoryType !== 'GROUNDER',
   };
 
+  const jumpOf2 = earlyFrom.includes(2) ? undefined : 'LEAD' as const;
   /** 安打での進塁。二塁（二塁打なら一塁）の走者が本塁を狙い、際どければ外野手がバックホームする */
   const advanceOnHit = (kind: '1B' | '2B' | '3B'): { runs: number; note: string } => {
     const { bases } = state;
     // 内野安打と強襲安打は、球がすぐ近くにあるので1つずつ
-    if (kind === '1B' && (phys.hasInfieldThrow || phys.deflected || phys.throwReleaseSec === undefined)) return { ...advanceBasesOnError(bases, batter), note: '' };
+    if (kind === '1B' && (phys.hasInfieldThrow || phys.deflected || phys.throwReleaseSec === undefined)) {
+      // 押し出されない二塁走者は、三塁へ走ると決めたときだけ進む
+      const stays = second && !second.goes ? bases.b2 : null;
+      if (stays) bases.b2 = null;
+      const adv = advanceBasesOnError(bases, batter);
+      if (stays) bases.b2 = stays;
+      return { ...adv, note: '' };
+    }
     const { b1, b2, b3 } = bases;
     let runs = (b3 ? 1 : 0) + (kind !== '1B' && b2 ? 1 : 0) + (kind === '3B' && b1 ? 1 : 0);
     let note = '';
     bases.b1 = bases.b2 = bases.b3 = null;
+    const start = { b2, b3 };
+    let leadHome = 0;
     /** 本塁を狙う走者。狙わなければ三塁に止まる */
     const lead = kind === '1B' ? b2 : kind === '2B' ? b1 : null;
     if (phys.groundRule) {
@@ -867,12 +886,13 @@ function resolveInPlay(
     const from = kind === '1B' ? 2 : 1;
     if (lead) {
       const home = planOutfieldHome(phys, defenseAttrs, phys.throwReleaseSec! - phys.interceptTimeSec, Boolean(phys.isDeepChase), rng);
-      const arrive = runnerArrivesAt(planCtx, lead, from, 4, earlyFrom.includes(from), home.tagSec);
+      const arrive = runnerArrivesAt(planCtx, lead, from, 4, earlyFrom.includes(from), home.tagSec, from === 2 ? jumpOf2 : undefined);
       const margin = home.expectSec - arrive;
       if (!sendsHome(margin, outsBefore, from, rng)) {
         bases.b3 = lead;
       } else if (!throwsHome(margin)) {
         runs++;
+        leadHome = arrive;
       } else {
         homeThrow = home.homeThrow;
         if (home.wild || arrive <= home.tagSec) {
@@ -889,11 +909,35 @@ function resolveInPlay(
     if (kind === '1B') {
       if (b1) {
         if (!bases.b3 && takesThird(planCtx, phys, defenseAttrs, b1, earlyFrom.includes(1), homeThrow !== undefined, rng)) bases.b3 = b1;
-        else bases.b2 = b1;
+        else if (!homeThrow && relayAtSecond(phys) < runnerArrivesAt(planCtx, b1, 1, 2, earlyFrom.includes(1), relayAtSecond(phys))) {
+          // 強い当たりが外野手の正面へ行き、返球が一塁走者より先に二塁へ着いた
+          forcedAtSecond = true;
+          cutDown = { from: 1, at: 2 };
+          state.outs++;
+          outsAdded++;
+          if (state.outs >= 3) {
+            // フォースアウトが3つ目なら、その間の生還は認められない
+            runs = 0;
+            [bases.b2, bases.b3] = [start.b2, start.b3];
+          }
+        } else bases.b2 = b1;
       }
       bases.b1 = batter;
     } else {
       bases[kind === '2B' ? 'b2' : 'b3'] = batter;
+      // 本塁へ投げている間は、二塁へは投げられない
+      if (kind === '2B' && phys.stretchOutSec !== undefined && !homeThrow) {
+        stretched = true;
+        bases.b2 = null;
+        state.outs++;
+        outsAdded++;
+        note = ' 二塁を狙った打者は、返球でタッチアウト！';
+        if (state.outs >= 3 && leadHome > phys.stretchOutSec) {
+          // 3つ目のアウトより、本塁を踏むのが遅かった
+          runs--;
+          bases.b3 = lead;
+        }
+      }
     }
     return { runs, note };
   };
@@ -929,6 +973,29 @@ function resolveInPlay(
     }
   }
 
+  // 後ろに走者のいない二塁走者が、内野ゴロの間に三塁を狙う。三塁走者がいるなら、その走者が本塁へ走ったときだけ
+  if (
+    outsBefore < 2 && state.bases.b2 && !state.bases.b1 && (!state.bases.b3 || b3Breaks) && phys.hasInfieldThrow && phys.throwBase === undefined &&
+    (inPlayOutcome === 'GROUNDOUT' || inPlayOutcome === '1B')
+  ) {
+    const align = computeDefenseAlignmentPositions(state.stadium, state.defenseShift);
+    second = planSecondOnGrounder(planCtx, phys, defenseAttrs, state.stadium, state.bases.b2, earlyFrom.includes(2), (r) => align[r], rng);
+    if (second.thrown) {
+      const { plan, out } = second.thrown;
+      const who = phys.description.split(/ゴロ|が/)[0].replace('深い', '');
+      phys = { ...phys, throwReleaseSec: plan.releaseSec, throwEndSec: plan.tagSec, throwScatter: plan.scatter, throwBase: 3, firstCover: undefined, selfTouchLeaveSec: undefined };
+      if (plan.scatter.isWildError) {
+        inPlayOutcome = 'ERROR';
+        phys.description = `${who}が三塁へ投げるも大きく逸れる悪送球！`;
+      } else {
+        inPlayOutcome = out ? 'GROUNDOUT' : 'FIELDERS_CHOICE';
+        phys.description = out ? `${who}ゴロ、三塁へ送球！二塁走者をタッチアウト！` : `${who}が三塁へ送球するも、走者の足が勝ってセーフ！記録は野選！`;
+        if (out) cutDown = { from: 2, at: 3 };
+      }
+      desc = phys.description;
+    }
+  }
+
   if (inPlayOutcome === 'HR') batterReached = 4;
   else if (inPlayOutcome === '3B') batterReached = 3;
   else if (inPlayOutcome === '2B') batterReached = 2;
@@ -942,8 +1009,21 @@ function resolveInPlay(
   } else if (inPlayOutcome === '3B' || inPlayOutcome === '2B' || inPlayOutcome === '1B') {
     const adv = advanceOnHit(inPlayOutcome);
     runsScored = adv.runs;
-    desc = [phys.description, runsScored > 0 ? `（+${runsScored}点）` : '', adv.note].join('');
-    recordHit(state, batter, battingTeam, pitchingTeam, inPlayOutcome, runsScored);
+    if (forcedAtSecond) {
+      // 一塁走者が封殺されたら、打者に安打はつかない
+      inPlayOutcome = 'FIELDERS_CHOICE';
+      desc = `${phys.description.split('！')[0]}！しかし素早い返球で、一塁走者は二塁でフォースアウト！${runsScored > 0 ? `（+${runsScored}点）` : ''}`;
+      if (bBox) bBox.rbi += runsScored;
+      recordOut(battingTeam, batter, 'FC');
+    } else {
+      if (stretched) {
+        inPlayOutcome = '1B';
+        // 「二塁へ到達」までの文のうち、打球の説明だけを残す
+        phys.description = `${phys.description.split('！')[0]}！`;
+      }
+      desc = [phys.description, runsScored > 0 ? `（+${runsScored}点）` : '', adv.note].join('');
+      recordHit(state, batter, battingTeam, pitchingTeam, inPlayOutcome, runsScored);
+    }
   } else if (inPlayOutcome === 'ERROR') {
     if (state.isBottom) state.errorsA++;
     else state.errorsB++;
@@ -956,7 +1036,7 @@ function resolveInPlay(
     if (cutDown) {
       outsAdded = 1;
       state.outs++;
-      state.bases.b3 = null;
+      state.bases[`b${cutDown.from}`] = null;
     }
     runsScored = advanceBasesOnError(state.bases, batter).runs;
     if (bBox) bBox.rbi += runsScored;
@@ -1022,7 +1102,7 @@ function resolveInPlay(
       // ゴロで打者走者だけがアウトになった場合、フォースのかかる走者は次の塁へ進んでいる
       const scoring = b3Breaks ? state.bases.b3 : null;
       if (scoring) state.bases.b3 = null;
-      runsScored = advanceForcedRunners(state.bases, launch.sprayAngleDeg) + (scoring ? 1 : 0);
+      runsScored = advanceForcedRunners(state.bases, Boolean(second?.goes)) + (scoring ? 1 : 0);
       if (runsScored > 0) {
         if (bBox) bBox.rbi += runsScored;
         desc = `${phys.description} その間に三塁走者が生還！（+${runsScored}点）`;
@@ -1049,28 +1129,21 @@ function resolveInPlay(
   );
   for (const m of runnerMoves) {
     if (m.from === 3 && jump) m.jump = jump;
+    if (m.from === 2) {
+      m.jump = jumpOf2;
+      if (m.to === 3 && second?.late) Object.assign(m, second.late);
+    }
+    if (m.from === 0 && stretched) Object.assign(m, { to: 2, out: true });
     if (doubledOff && m.from === doubledOff.base) m.out = true;
   }
   if (doubledOff) state.bases[`b${doubledOff.base}`] = null;
   const runCtx: PlayRunContext = { ...planCtx, outcome: inPlayOutcome, hasInfieldThrow: phys.hasInfieldThrow };
 
-  // 二塁へ押し出される一塁走者や、長打の打者より先に返球が着いて見えることがないよう、外野手は間に合わないと見てひと呼吸おいて返す
-  // （逸れた送球は、逸れたこと自体がセーフの理由なので、そのまま投げる）
-  let throwReleaseSec = phys.throwReleaseSec;
-  const chased = inPlayOutcome === '1B'
-    ? runnerMoves.find((m) => m.from === 1 && m.to === 2)
-    : inPlayOutcome === '2B' || inPlayOutcome === '3B' ? runnerMoves.find((m) => m.from === 0) : undefined;
-  if (phys.outfieldRelay && !homeThrow && throwReleaseSec !== undefined && chased && (inPlayOutcome === '1B' || !phys.throwScatter?.isWildError)) {
-    const plan = phys.outfieldRelay;
-    const ballSec = throwReleaseSec + plan.leg1FlightSec + (plan.useRelay ? plan.relayTurnSec + plan.leg2FlightSec : 0);
-    throwReleaseSec += Math.max(0, planRunner(runCtx, chased).arriveSec + (inPlayOutcome === '1B' ? 0.2 : 0.12) - ballSec);
-  }
-
   // こぼれた球・逸れた球の続き。走者は行けるなら先へ進む
   let loose: LooseBallResult | null = null;
   const alreadyWon = state.inning >= 9 && state.isBottom && state.scoreB + runsScored > state.scoreA;
   if (state.outs < 3 && !alreadyWon) {
-    const start = looseStart(state, phys, inPlayOutcome, throwReleaseSec, homeThrow, rng);
+    const start = looseStart(state, phys, inPlayOutcome, phys.throwReleaseSec, homeThrow, rng);
     if (start) {
       loose = chaseLoose(state, start, phys, inPlayOutcome, defenseAttrs, runCtx, runnerMoves, rng);
       const extraRuns = applyLooseMoves(state, loose.moves, basesBefore, batter) - runsScored;
@@ -1121,7 +1194,7 @@ function resolveInPlay(
     firstBaseArrivalSec: phys.firstBaseArrivalSec,
     selfTouchLeaveSec: phys.selfTouchLeaveSec,
     firstCover: phys.firstCover,
-    throwReleaseSec,
+    throwReleaseSec: phys.throwReleaseSec,
     throwBase: phys.throwBase,
     deflected: phys.deflected,
     groundRule: phys.groundRule,
@@ -1619,9 +1692,9 @@ export function stealChance(state: LiveMatchState, pitchingTeam: LiveTeam, runne
 
 /**
  * ゴロで打者走者が一塁アウトになったときの、残り走者の進塁。
- * フォースのかかる走者は必ず進み、二塁走者だけの場合は一・二塁間方向の打球でのみ三塁へ進む。
+ * フォースのかかる走者は必ず進み、二塁走者だけの場合は、送球より早く着けると見て走ったとき（planSecondOnGrounder）だけ進む。
  */
-function advanceForcedRunners(bases: LiveBases, sprayAngleDeg: number): number {
+function advanceForcedRunners(bases: LiveBases, secondGoes: boolean): number {
   let runs = 0;
   if (bases.b1) {
     if (bases.b2) {
@@ -1630,7 +1703,7 @@ function advanceForcedRunners(bases: LiveBases, sprayAngleDeg: number): number {
     }
     bases.b2 = bases.b1;
     bases.b1 = null;
-  } else if (bases.b2 && !bases.b3 && sprayAngleDeg > 6) {
+  } else if (bases.b2 && !bases.b3 && secondGoes) {
     bases.b3 = bases.b2;
     bases.b2 = null;
   }

@@ -44,7 +44,7 @@ export function playCall(o: PitchOutcome, lead?: number, walkOff?: boolean): Pla
   }
   if (o.ballResult === 'IN_PLAY') {
     if (o.inPlayOutcome === 'HR') return { kind: 'HOMERUN', main: homerunText(o.runsScored, lead, walkOff) };
-    const nailed = t.runnerMoves?.some((m) => m.out && m.from !== 0);
+    const nailed = t.runnerMoves?.some((m) => m.out && (m.from !== 0 || m.to > 1));
     if (t.groundRule) return { kind: 'SAFE', main: 'エンタイトル二塁打' };
     const close = INFIELD.has(t.primaryFielderRole ?? '');
     switch (o.inPlayOutcome) {
@@ -55,7 +55,7 @@ export function playCall(o: PitchOutcome, lead?: number, walkOff?: boolean): Pla
       case '3B':
         return nailed ? { kind: 'OUT' } : null;
       case 'FIELDERS_CHOICE':
-        return { kind: 'SAFE' };
+        return { kind: nailed ? 'OUT' : 'SAFE' };
       default:
         return { kind: 'OUT' };
     }
