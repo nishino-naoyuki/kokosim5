@@ -1098,7 +1098,7 @@ export function resolvePhysicalBattedBall(
           firstBaseArrivalSec,
           dived: aerialDive,
           chase: reads[bestAerial.role],
-          description: `${ROLE_JP_LABEL[bestAerial.role]}が${aerialDive ? '飛びついて捕るも、こぼした' : running ? '走りながら捕ろうとして落とした' : '追いつくも痛恨の落球'}！記録はエラー！`,
+          description: `${ROLE_JP_LABEL[bestAerial.role]}が追いつくも痛恨の落球エラー！`,
         };
       }
 
@@ -1279,7 +1279,7 @@ export function resolvePhysicalBattedBall(
           isSacFlyCandidate: false,
         dived: groundDive,
           firstBaseArrivalSec,
-          description: `${ROLE_JP_LABEL[role]}が${groundDive ? '飛びついて捕るも、こぼした' : shortHop ? 'ショートバウンドを捕りそこねた' : running ? '走りながら捕ろうとしてファンブル' : '打球に追いつくもファンブル'}！記録はエラー！`,
+          description: `${ROLE_JP_LABEL[role]}が打球に追いつくもファンブル！記録はエラー！`,
         };
       }
     }
