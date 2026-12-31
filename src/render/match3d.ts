@@ -37,6 +37,8 @@ import type { DefenseShift, LooseBall, PitchOutcome, RunnerMove } from '../match
 import { checkSwingPhaseAt, swingPhaseAt, type CheckSwing } from '../match/checkSwing';
 import { ballRollAt } from '../match/looseBall';
 import { DUGOUT_DEPTH_M, dugoutOf, GATE_HALF_M, lineToField, NET_POST_STEP_M } from './openingPlan';
+import { ClosingScene, type ClosingHooks, type ClosingShow } from './closingScene';
+import { isWatchCut, playableCuts, ShowcaseScene, type ShowcaseShow } from './showcase/showcaseScene';
 import { OpeningScene, type DefenseFaces, type OpeningHooks, type OpeningTeams, type RoleFaces } from './openingScene';
 import { PitchType, PitchParams, pitchPosition, flightTime } from '../core/pitch';
 import {
@@ -105,7 +107,7 @@ import { STRETCH_BACK_M, STRETCH_REACH_M,
   applyFielderRigMotion,
   calcHumanRunCadenceRadPerSec,
   type AnimatedFielder3D,
-  type FielderMotionParams,
+  type FielderMotionParams, type FielderRigBones,
 } from './fielderRig';
 import {
   computeBroadcastRigPositions,
@@ -113,10 +115,11 @@ import {
   createBroadcastCameraController,
   type InPlayCameraStyle,
 } from './broadcastCamera';
+import type { MessengerStyle } from '../match/showcase';
 import type { TensionCut } from '../match/tension';
 import type { StrikeoutScene } from '../match/strikeoutScene';
 import { planSubstitution, sceneClock, subRate, travel, travelSec, type SubKind, type SubShot } from './substitution';
-import { PrayingFans, TENSION_CUT_SEC, strikeoutShot, tensionShot, type TensionHeads } from './tvTension';
+import { PrayingFans, TENSION_CUT_SEC, duelShot, strikeoutShot, tensionShot, type TensionHeads } from './tvTension';
 import { FIRST_CALL_SEC, frameTvCut, pickLow, planTvCuts, tvCutAt, tvRigs, tvSight, type TvPlay, type TvRigs } from './tvDirector';
 import {
   approachAngle,
@@ -331,7 +334,7 @@ export interface Match3DScene {
     onPhaseUpdate?: (phase: number, stageLabel: string) => void,
     onComplete?: () => void
   ) => void;
-  playMessenger: (kind: 'OFFENSE' | 'DEFENSE', who: CheerMate, isBottom: boolean, onComplete: () => void) => void;
+  playMessenger: (kind: 'OFFENSE' | 'DEFENSE', who: CheerMate, isBottom: boolean, onComplete: () => void, style?: MessengerStyle) => void;
   /** 選手交代の場面。先に、代わったあとの選手で画面をそろえておく */
   playSubstitution: (p: SubScene, isBottom: boolean, onComplete: () => void) => void;
   skipSubstitution: () => void;
@@ -390,7 +393,8 @@ export interface Match3DScene {
   playBatterIntro: (onEnd: () => void) => void;
   isBatterIntroActive: () => boolean;
   /** 緊迫の場面の寄りを、続けて見せる（TV中継）。投球が始まると打ち切る */
-  playTension: (cuts: TensionCut[], isBottom: boolean) => void;
+  /** teams を渡すと、ベンチと応援団のカットも出せる */
+  playTension: (cuts: TensionCut[], isBottom: boolean, teams?: Omit<ShowcaseShow, 'cuts' | 'base'>) => void;
   isTensionActive: () => boolean;
   /** 試合開始の場面（球場を上空から → 両校の挨拶）を始める。ceremony が false なら上空の場面だけ */
   playOpening: (teams: OpeningTeams, faces: DefenseFaces, ceremony: boolean, hooks: OpeningHooks) => void;
@@ -398,6 +402,10 @@ export interface Match3DScene {
   skipOpeningShot: () => void;
   /** 開始の場面をすべて終わらせて、試合の画面に戻す */
   endOpening: () => void;
+  /** 試合終了の整列（礼と握手）。飛ばすときは endOpening */
+  playClosing: (show: ClosingShow, hooks: ClosingHooks) => void;
+  /** プレーが決まったあとの、短いカットの続き。飛ばすときは skipOpeningShot（1カット）・endOpening（全部） */
+  playShowcase: (show: ShowcaseShow, onComplete: () => void) => void;
   /** グラフィック処理が落ちて、まだ戻っていないか */
   isLost: () => boolean;
   dispose: () => void;
@@ -2821,20 +2829,30 @@ export function initMatch3D(
   // -------------------------------------------------------------
   // 緊迫の場面の寄り（TV中継の、投球の前）
   // -------------------------------------------------------------
-  let tension: { cuts: TensionCut[]; sec: number; at: number; heads: TensionHeads; isBottom: boolean } | null = null;
+  /** 緊迫の場面で、ベンチや応援団を映しているところ */
+  let watching: ShowcaseScene | null = null;
+  /** 画面を左右に割るときの、右半分（打者）のカメラ */
+  const duelCamera = new THREE.PerspectiveCamera(20, 1, 0.1, 1200);
+  let duelOn = false;
+  function stopWatching() {
+    watching?.dispose();
+    watching = null;
+    duelOn = false;
+  }
+  let tension: { teams?: Omit<ShowcaseShow, 'cuts' | 'base'>; cuts: TensionCut[]; sec: number; at: number; heads: TensionHeads; isBottom: boolean } | null = null;
   let fans: PrayingFans | null = null;
 
-  function playTension(cuts: TensionCut[], isBottom: boolean) {
+  function playTension(cuts: TensionCut[], isBottom: boolean, teams?: Omit<ShowcaseShow, 'cuts' | 'base'>) {
     endBatterIntro();
     const canPray = PrayingFans.spotOf(currentStadiumSpec, 1) !== null;
-    const list = cuts.filter((c) => canPray || (c !== 'PRAY_ATTACK' && c !== 'PRAY_DEFENSE'));
+    const list = cuts.filter((c) => (isWatchCut(c) ? teams !== undefined && playableCuts([c], currentStadiumSpec).length > 0 : canPray || (c !== 'PRAY_ATTACK' && c !== 'PRAY_DEFENSE')));
     if (list.length === 0) return;
     batter.setPhase(0);
     scene.updateMatrixWorld(true);
     const headOf = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
     const lead = ([3, 2, 1] as const).find((b) => currentBaseRunners[`b${b}`]);
     tension = {
-      cuts: list, sec: 0, at: -1, isBottom,
+      cuts: list, sec: 0, at: -1, isBottom, teams,
       heads: { pitcher: headOf(pitcher.rigBones?.headBone ?? pitcher.group), batter: headOf(batter.headGroup), runner: lead ? headOf(baseRunners[`b${lead}`].headGroup) : null, bats: currentBatterHandedness },
     };
   }
@@ -2842,6 +2860,7 @@ export function initMatch3D(
   function endTension() {
     if (!tension) return;
     tension = null;
+    stopWatching();
     if (fans) fans.group.visible = false;
     batter.setPhase(0);
     if (isGameViewMode()) setCameraMode(currentCameraMode);
@@ -2859,6 +2878,14 @@ export function initMatch3D(
     const praying = cut === 'PRAY_ATTACK' || cut === 'PRAY_DEFENSE';
     if (at !== tension.at) {
       tension.at = at;
+      stopWatching();
+      duelOn = cut === 'DUEL';
+      if (isWatchCut(cut)) {
+        watching = new ShowcaseScene({
+          ...tension.teams!, cuts: [cut], base: 1, scene, spec: currentStadiumSpec, batter, runner: baseRunners.b1, bats: currentBatterHandedness,
+          aspect: () => camera.aspect, board: () => camera, onEnd: () => undefined,
+        });
+      }
       if (praying) {
         if (!fans) {
           fans = new PrayingFans();
@@ -2869,10 +2896,20 @@ export function initMatch3D(
       }
       if (fans) fans.group.visible = praying;
     }
-    if (cut === 'BATTER') batter.setPhase(0.035 * (1 - Math.cos((tension.sec / 1.7) * Math.PI * 2)) * 0.5);
+    if (watching) {
+      watching.update(dtSec);
+      return;
+    }
+    if (cut === 'BATTER' || cut === 'DUEL') batter.setPhase(0.035 * (1 - Math.cos((tension.sec / 1.7) * Math.PI * 2)) * 0.5);
     const u = tension.sec / TENSION_CUT_SEC - at;
     if (praying) fans!.update(tension.sec);
-    placeCamera(praying ? fans!.shot(u) : tensionShot(cut, tension.heads, u));
+    if (duelOn) {
+      const b = duelShot('BATTER', tension.heads, u);
+      duelCamera.position.set(b.pos.x, b.pos.y, b.pos.z);
+      duelCamera.fov = b.fov;
+      duelCamera.lookAt(b.lookAt.x, b.lookAt.y, b.lookAt.z);
+    }
+    placeCamera(praying ? fans!.shot(u) : duelOn ? duelShot('PITCHER', tension.heads, u) : tensionShot(cut, tension.heads, u));
     camera.updateProjectionMatrix();
   }
 
@@ -3275,12 +3312,14 @@ export function initMatch3D(
   // -------------------------------------------------------------
   // 試合開始の場面（球場を上空から → 両校の挨拶）
   // -------------------------------------------------------------
-  let opening: OpeningScene | null = null;
+  // 試合終了の整列も、同じ仕組みで見せる
+  let opening: OpeningScene | ClosingScene | ShowcaseScene | null = null;
 
   /** 挨拶に出る選手は別に作るので、試合用の選手は隠しておく */
   function hideMatchActors() {
     const actors = [pitcher.group, batter.group, catcherMesh, inPlayCatcher.group, ...fielders.map((f) => f.group), ...Object.values(baseRunners).map((r) => r.group)];
     for (const a of actors) a.visible = false;
+    if (opening instanceof ShowcaseScene) for (const a of opening.keeps) a.visible = true;
     for (const u of umpires) u.visible = opening?.showsUmpires ?? false;
   }
 
@@ -3299,10 +3338,52 @@ export function initMatch3D(
       aspect: () => camera.aspect,
       setGates: (open) => setDugoutGates(fieldGroup, open),
       onCeremony: hooks.onCeremony,
+      onLineUp: hooks.onLineUp,
       onBow: hooks.onBow,
       onEnd: () => {
         closeOpening();
         hooks.onEnd();
+      },
+    });
+  }
+
+  function playClosing(show: ClosingShow, hooks: ClosingHooks) {
+    closeOpening();
+    openScene(() => undefined);
+    opening = new ClosingScene({
+      ...show,
+      ...hooks,
+      scene,
+      umpires,
+      aspect: () => camera.aspect,
+      onEnd: () => {
+        closeOpening();
+        closeScene();
+        hooks.onEnd();
+      },
+    });
+  }
+
+  /** 点が入ったあとなどの、短いカットの続き。見た目だけで、試合の計算には関わらない */
+  function playShowcase(show: ShowcaseShow, onComplete: () => void) {
+    closeOpening();
+    openScene(() => undefined);
+    // 借りる走者は、このあとの塁に出ている人にすぐ戻す
+    if (show.out) baseRunners.b1.setUniform({ ...show.attack.style, ...show.out });
+    boardViewSince = null;
+    opening = new ShowcaseScene({
+      ...show,
+      scene,
+      spec: currentStadiumSpec,
+      batter,
+      runner: baseRunners.b1,
+      bats: currentBatterHandedness,
+      aspect: () => camera.aspect,
+      board: () => placeBoardCamera(performance.now()),
+      onEnd: () => {
+        closeOpening();
+        closeScene();
+        onComplete();
       },
     });
   }
@@ -3347,9 +3428,33 @@ export function initMatch3D(
     if (maxFps && nowMs - lastDrawMs < 1000 / maxFps - 4) return;
     lastDrawMs = nowMs;
     if (coldSince !== null && nowMs - coldSince > WARM_WAIT_MS && fieldState === 'IDLE' && !opening && !freeCamera) warmScene();
-    renderer.render(scene, opening?.camera ?? freeCamera ?? (boardViewSince === null ? camera : placeBoardCamera(nowMs)));
+    if (duelOn) {
+      drawDuel();
+      return;
+    }
+    renderer.render(scene, opening?.camera ?? watching?.camera ?? freeCamera ?? (boardViewSince === null ? camera : placeBoardCamera(nowMs)));
   }
   animate();
+
+  /** 投手を左、打者を右に、画面を割って描く */
+  function drawDuel() {
+    const size = renderer.getSize(new THREE.Vector2());
+    const half = Math.floor(size.x / 2);
+    const gap = Math.max(1, Math.round(size.x / 320));
+    const wide = camera.aspect;
+    renderer.setScissorTest(true);
+    for (const [cam, x] of [[camera, 0], [duelCamera, half + gap]] as const) {
+      cam.aspect = (half - gap) / size.y;
+      cam.updateProjectionMatrix();
+      renderer.setViewport(x, 0, half - gap, size.y);
+      renderer.setScissor(x, 0, half - gap, size.y);
+      renderer.render(scene, cam);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, size.x, size.y);
+    camera.aspect = wide;
+    camera.updateProjectionMatrix();
+  }
 
   // 投球・打球アニメーション再生（Phase 1 物理エンジン pitch.ts ＆ 案B 連続60fpsボーン補間連動）
   let currentTweenId: number | null = null;
@@ -4115,7 +4220,7 @@ export function initMatch3D(
    * 伝令。攻撃では打者に耳打ちし、打者がうなずく。守備では内野手と捕手がマウンドで輪になり、全員がうなずく。
    * 見た目だけで、試合の計算には関わらない。投球の合間にだけ呼ぶ。
    */
-  function playMessenger(kind: 'OFFENSE' | 'DEFENSE', who: CheerMate, isBottom: boolean, onComplete: () => void) {
+  function playMessenger(kind: 'OFFENSE' | 'DEFENSE', who: CheerMate, isBottom: boolean, onComplete: () => void, style: MessengerStyle = 'BASIC') {
     const attack = kind === 'OFFENSE';
     openScene(() => { if (!attack) standCatcher(); });
     gatesOpen = true;
@@ -4128,15 +4233,17 @@ export function initMatch3D(
     const inside = dug ? lineToField(side, dug.gateS, dug.wall + 1.5) : door;
     const box = { x: currentBatterHandedness === 'L' ? 0.92 : -0.92, z: 0.18 };
     const mound = { x: 0.12, z: -MOUND_DISTANCE };
-    /** 輪の中の立つ所 */
-    const ring = (a: number, r = 1.25) => ({ x: mound.x + Math.sin(a) * r, z: mound.z + Math.cos(a) * r });
+    /** 輪の中の立つ所。肩を組むときは、ぐっと小さな輪になる */
+    const huddle = style === 'SHOULDERS';
+    const ring = (a: number, r = huddle ? 0.72 : 1.25) => ({ x: mound.x + Math.sin(a) * r, z: mound.z + Math.cos(a) * r });
     // 攻撃：打者は打席を外し、捕手に聞こえない所までベンチのほうへ歩いて、そこで伝令を迎える
     const toDoor = Math.hypot(door.x, door.z);
     const toward = (d: number) => ({ x: (door.x / toDoor) * d, z: (door.z / toDoor) * d });
     const meet = toward(5.4);
-    const goal = attack ? toward(6.15) : ring(side * 0.75);
+    const goal = attack ? toward(style === 'CLAP' ? 6.35 : 6.15) : ring(huddle ? side * 0.52 : side * 0.75);
 
-    interface Walker { group: THREE.Group; from: { x: number; z: number }; via?: { x: number; z: number }; to: { x: number; z: number }; look: { x: number; z: number }; go: number; mps: number; cycle: number; move: (p: { v: number; cycle: number; dt: number; nod: number; talking: boolean; t: number }) => void }
+    interface Walker { bones?: FielderRigBones; group: THREE.Group; from: { x: number; z: number }; via?: { x: number; z: number }; to: { x: number; z: number }; look: { x: number; z: number }; go: number; mps: number; cycle: number; move: (p: { v: number; cycle: number; dt: number; nod: number; talking: boolean; t: number }) => void }
+    const upbeat = attack && style !== 'BASIC';
     const men: Walker[] = [];
     const add = (w: Omit<Walker, 'cycle'>) => {
       w.group.position.set(w.from.x, 0.02, w.from.z);
@@ -4147,6 +4254,18 @@ export function initMatch3D(
         ? { mode: 'SPRINT', cycleRad: cycle, speedMps: v, dtSec: dt }
         : { mode: 'RELAX', cycleRad: t * 1.9 + cycle, dtSec: dt, nod, headYaw: talking ? Math.sin(t * 2.4) * 0.5 : 0 });
 
+    /** 攻撃の伝令が話し終えたところの、手を合わせる・拳を握る動き */
+    const rousing = (t: number) => {
+      if (!upbeat || t < nodSec - 0.1 || t > leaveSec) return undefined;
+      return style === 'CLAP' ? { kind: 'CLAP' as const, t: t - nodSec - 0.45, strong: true } : { kind: 'FIST' as const, t: t - nodSec };
+    };
+    if (upbeat) {
+      // 両手をあけるので、バットは打席に置いていく
+      batter.setBatVisible(false);
+      droppedBatGroup.visible = true;
+      droppedBatGroup.position.set(box.x * 1.25, 0.045, 0.5);
+      droppedBatGroup.rotation.set(Math.PI / 2, 0, 2.2);
+    }
     let guest: AnimatedFielder3D | null = null;
     if (attack) {
       const rig = cheerSquad.first();
@@ -4155,12 +4274,12 @@ export function initMatch3D(
       add({
         group: rig.group, from: inside, via: door, to: goal, look: meet, go: 0.35, mps: 6,
         move: ({ v, cycle, dt, talking, t }) => rig.setRunnerMotion({
-          posture: v > 0.3 ? 'RUN' : talking ? 'CHEER' : 'STAND', cheer: talking ? { kind: 'WHISPER', t } : undefined, cycleRad: cycle, speedMps: v, dtSec: dt,
+          posture: v > 0.3 ? 'RUN' : talking || rousing(t) ? 'CHEER' : 'STAND', cheer: rousing(t) ?? (talking ? { kind: 'WHISPER', t } : undefined), cycleRad: cycle, speedMps: v, dtSec: dt,
         }),
       });
       add({
         group: batter.group, from: box, to: meet, look: goal, go: 0.4, mps: 2.3,
-        move: ({ v, cycle, dt, nod }) => batter.setRunnerMotion({ posture: v > 0.3 ? 'RUN' : 'STAND', cycleRad: cycle, speedMps: v, dtSec: dt, nod, bat: true }),
+        move: ({ v, cycle, dt, nod, t }) => batter.setRunnerMotion({ posture: v > 0.3 ? 'RUN' : rousing(t) ? 'CHEER' : 'STAND', cheer: rousing(t), cycleRad: cycle, speedMps: v, dtSec: dt, nod: upbeat ? 0 : nod, bat: !upbeat }),
       });
     } else {
       const jersey = who.jerseyNumber ?? 18;
@@ -4174,24 +4293,24 @@ export function initMatch3D(
       if (!guest.group.parent) scene.add(guest.group);
       guest.setFace(who.face);
       guest.group.visible = true;
-      add({ group: guest.group, from: inside, via: door, to: goal, look: mound, go: 0.35, mps: 6, move: asFielder(guest.setMotion) });
-      const angle: Record<string, number> = { '1B': 1.65, '2B': 2.45, SS: -2.45, '3B': -1.65 };
+      add({ bones: guest.bones, group: guest.group, from: inside, via: door, to: goal, look: mound, go: 0.35, mps: 6, move: asFielder(guest.setMotion) });
+      const angle: Record<string, number> = { '1B': huddle ? 1.42 : 1.65, '2B': huddle ? 2.32 : 2.45, SS: huddle ? -2.32 : -2.45, '3B': huddle ? -1.42 : -1.65 };
       for (const f of fielders) {
         if (angle[f.role] === undefined) continue;
-        add({ group: f.group, from: { x: f.initialPos.x, z: f.initialPos.z }, to: ring(angle[f.role]), look: mound, go: 0.5, mps: 4.4, move: asFielder((p) => f.rig.setMotion(p)) });
+        add({ bones: f.rig.bones, group: f.group, from: { x: f.initialPos.x, z: f.initialPos.z }, to: ring(angle[f.role]), look: mound, go: 0.5, mps: 4.4, move: asFielder((p) => f.rig.setMotion(p)) });
       }
-      add({ group: inPlayCatcher.group, from: { x: 0.05, z: 1.22 }, to: ring(-side * 0.35), look: mound, go: 0.3, mps: 4.4, move: asFielder((p) => inPlayCatcher.setMotion(p)) });
+      add({ bones: inPlayCatcher.bones, group: inPlayCatcher.group, from: { x: 0.05, z: 1.22 }, to: ring(huddle ? -side * 0.42 : -side * 0.35), look: mound, go: 0.3, mps: 4.4, move: asFielder((p) => inPlayCatcher.setMotion(p)) });
       const pb = pitcher.rigBones;
       if (pb) {
         const rig = { ...pb, legLens: { hipDrop: Math.max(0, -pb.rHipBone.position.y), thigh: 0.46, shin: 0.44, sole: 0.06 } };
-        const spot = ring(Math.PI, 0.55);
-        add({ group: pitcher.group, from: mound, to: spot, look: ring(0), go: 1.2, mps: 1.4, move: asFielder((p) => { applyFielderRigMotion(rig, p); pitcher.blendIntoFielding(p.dtSec ?? 0.016); }) });
+        const spot = ring(Math.PI, huddle ? 0.72 : 0.55);
+        add({ bones: pb, group: pitcher.group, from: mound, to: spot, look: ring(0), go: 1.2, mps: 1.4, move: asFielder((p) => { applyFielderRigMotion(rig, p); pitcher.blendIntoFielding(p.dtSec ?? 0.016); }) });
       }
     }
     const pathOf = (w: Walker) => (w.via ? [w.from, w.via, w.to] : [w.from, w.to]);
     const legSec = (w: Walker) => travelSec(pathOf(w), w.mps);
     const metSec = Math.max(...men.map((w) => w.go + legSec(w))) + 0.25;
-    const talkSec = attack ? 1.7 : 1.9;
+    const talkSec = attack ? (upbeat ? 1.2 : 1.7) : style === 'BASIC' ? 1.9 : 2.4;
     const nodSec = metSec + talkSec;
     const leaveSec = nodSec + 1.35;
     // 全員が元の所へ戻ってから、次の投球へ移る。伝令は、それまでにベンチへ入る
@@ -4203,7 +4322,68 @@ export function initMatch3D(
     const benchCam = dug ? lineToField(side, dug.gateS - 5, dug.wall - 9) : toward(8);
     const nodAt = (t: number) => (t < nodSec || t > nodSec + 1.2 ? 0 : 0.42 * Math.sin(((t - nodSec) / 0.6) * Math.PI) ** 2);
     const groundAt = (x: number, z: number) => 0.02 + 0.23 * Math.max(0, 1 - Math.hypot(x - mound.x, z - mound.z) / 2.7);
+    const smooth = (v: number) => { const u = THREE.MathUtils.clamp(v, 0, 1); return u * u * (3 - 2 * u); };
+    const span = (t: number, from: number, to: number, ease = 0.25) => smooth((t - from) / ease) * (1 - smooth((t - to) / ease));
+    /** 立ち姿の上に、敬礼・笑い・肩を組む・汗をぬぐう形を重ねる。i は men の番号（0 が伝令、最後が投手） */
+    const dress = (w: Walker, i: number, t: number) => {
+      const b = w.bones;
+      if (!b || attack || style === 'BASIC') return;
+      const arm = (hand: 'r' | 'l', [x, y, z, e]: readonly [number, number, number, number], k: number) => {
+        const [sh, el, m] = hand === 'r' ? [b.rShoulderBone, b.rElbowBone, 1] : [b.lShoulderBone, b.lElbowBone, -1];
+        sh.quaternion.slerp(armTo.setFromEuler(armEuler.set(x, y * m, z * m)), k);
+        el.quaternion.slerp(armTo.setFromEuler(armEuler.set(e, 0, 0)), k);
+      };
+      const isPitcher = i === men.length - 1;
+      if (style === 'SALUTE') {
+        // 着いてすぐと、帰る前に、帽子のつばへ手を当てる
+        const hello = i === 0 ? span(t, metSec - 0.35, metSec + 0.45, 0.16) : 0;
+        const bye = span(t, nodSec + (i ? 0.55 : 0.35), leaveSec - 0.2, 0.16);
+        const k = Math.max(hello, bye);
+        arm('r', [-1.5, 0.25, 0.55, -2.15], k);
+        b.spineBone.rotation.x *= 1 - k;
+      } else if (style === 'LAUGH') {
+        // 伝令がおどけて両腕を回し、みんながのけぞって笑う
+        const talk = i === 0 ? span(t, metSec, nodSec - 0.3) : 0;
+        if (talk) {
+          const a = t * 9;
+          arm('r', [-1.6 + 0.5 * Math.sin(a), 0, 0.7, -1.0], talk);
+          arm('l', [-1.6 - 0.5 * Math.sin(a), 0, 0.7, -1.0], talk);
+          b.pelvisBone.rotation.z = 0.12 * Math.sin(a) * talk;
+        } else {
+          const k = span(t, metSec + 0.7 + (i % 3) * 0.16, leaveSec - 0.1, 0.35);
+          b.spineBone.rotation.x = THREE.MathUtils.lerp(b.spineBone.rotation.x, (i % 2 ? -0.24 : 0.42) + 0.05 * Math.sin(t * 19 + i), k);
+          b.headBone.rotation.x = THREE.MathUtils.lerp(b.headBone.rotation.x, i % 2 ? -0.36 : 0.12, k);
+          if (i % 2) arm('r', [-0.75, -0.75, 0.1, -1.5], k);
+        }
+      } else if (style === 'SHOULDERS') {
+        // 肩を組んで頭を寄せ、最後にそろって腰を落として声を出す
+        const k = span(t, metSec - 0.2, leaveSec - 0.15, 0.4);
+        const shout = Math.sin(Math.PI * THREE.MathUtils.clamp((t - nodSec - 0.35) / 0.55, 0, 1));
+        arm('r', [-0.85, 0, 1.25, -0.2], k);
+        arm('l', [-0.85, 0, 1.25, -0.2], k);
+        b.spineBone.rotation.x = THREE.MathUtils.lerp(b.spineBone.rotation.x, 0.34 - 0.2 * shout, k);
+        b.headBone.rotation.x = THREE.MathUtils.lerp(b.headBone.rotation.x, 0.16 - 0.4 * shout, k);
+      } else if (style === 'SWEAT' && isPitcher) {
+        // 帽子のひさしの下の汗を、右の前腕でぬぐう
+        const k = span(t, metSec + 0.15, nodSec - 0.35, 0.3);
+        arm('r', [-1.75, -0.65 + 0.28 * Math.sin((t - metSec) * 3.4), 0.2, -1.85], k);
+        b.headBone.rotation.x = THREE.MathUtils.lerp(b.headBone.rotation.x, 0.06, k);
+      } else if (style === 'SWEAT' && i === men.length - 2) {
+        // 捕手は、投手の肩に手を置く
+        arm('r', [-1.25, 0, 0.2, -0.25], span(t, metSec + 0.1, nodSec + 0.9, 0.35));
+      }
+    };
+    const armTo = new THREE.Quaternion();
+    const armEuler = new THREE.Euler();
     const shows = currentInPlayCameraStyle === 'TV_BROADCAST' || currentInPlayCameraStyle === 'DYNAMIC';
+    /** 見せ方ごとの、マウンドの輪の撮り方 */
+    const MOUND_VIEW: Partial<Record<MessengerStyle, CameraPlacement>> & { BASIC: CameraPlacement } = {
+      BASIC: { pos: { x: side * 3.4, y: 3.1, z: mound.z + 8.2 }, lookAt: { x: mound.x, y: 1.05, z: mound.z }, fov: 34 },
+      SALUTE: { pos: { x: side * 7.2, y: 1.6, z: mound.z + 3.4 }, lookAt: { x: mound.x, y: 1.3, z: mound.z + 0.2 }, fov: 22 },
+      LAUGH: { pos: { x: side * 1.7, y: 1.95, z: mound.z + 8 }, lookAt: { x: mound.x, y: 1.2, z: mound.z }, fov: 20 },
+      SHOULDERS: { pos: { x: side * 2.6, y: 3.9, z: mound.z + 5.6 }, lookAt: { x: mound.x, y: 1.1, z: mound.z }, fov: 29 },
+      SWEAT: { pos: { x: -side * 6.6, y: 1.75, z: mound.z + 3.9 }, lookAt: { x: mound.x, y: 1.6, z: mound.z - 0.5 }, fov: 16 },
+    };
     const clock = sceneClock(Math.min(3, playbackSpeed));
     const loop = (now: number) => {
       const { t, dt } = clock(now);
@@ -4217,7 +4397,8 @@ export function initMatch3D(
         const cur = w.group.rotation.y;
         w.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * (1 - Math.exp(-dt * 10));
         w.cycle += calcHumanRunCadenceRadPerSec(s.v) * dt;
-        w.move({ v: s.v, cycle: w.cycle, dt, nod: i === 0 ? 0 : nodAt(t - (i % 3) * 0.07), talking: talking && i === 0, t });
+        w.move({ v: s.v, cycle: w.cycle, dt, nod: i === 0 || style === 'SHOULDERS' || style === 'LAUGH' ? 0 : nodAt(t - (i % 3) * 0.07), talking: talking && i === 0, t });
+        dress(w, i, t);
       });
       if (shows) {
         // 初めはベンチから飛び出すところ、そのあと輪（打者）のほうへ切り替える
@@ -4226,7 +4407,7 @@ export function initMatch3D(
           ? { pos: { x: benchCam.x, y: 1.9, z: benchCam.z }, lookAt: { x: door.x + (men[0].group.position.x - door.x) * 0.45, y: 1.05, z: door.z + (men[0].group.position.z - door.z) * 0.45 }, fov: 32 }
           : attack
           ? { pos: { x: mid.x - side * 1.4, y: 1.75, z: mid.z - 6.2 }, lookAt: { x: mid.x + (men[1].group.position.x - mid.x) * 0.75, y: 1, z: mid.z }, fov: 34 }
-          : { pos: { x: side * 3.4, y: 3.1, z: mound.z + 8.2 }, lookAt: { x: mound.x, y: 1.05, z: mound.z }, fov: 34 };
+          : MOUND_VIEW[style === 'SWEAT' && t > nodSec - 0.3 ? 'BASIC' : style] ?? MOUND_VIEW.BASIC;
         placeCamera(near);
         camera.updateProjectionMatrix();
       }
@@ -4430,6 +4611,8 @@ export function initMatch3D(
   }
 
   /** 試合終了のあと、勝ったチームが喜ぶ場面。見た目だけで、試合の計算には関わらない */
+  /** 優勝を決めた投手の寄りの長さ */
+  const ROAR_SEC = 1.5;
   function playGameSet(kind: GameSetKind, mates: CheerMate[], isBottomTeam: boolean, onComplete: () => void) {
     openScene(() => {
       standCatcher();
@@ -4502,7 +4685,9 @@ export function initMatch3D(
         const cur = rig.group.rotation.y;
         rig.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * (1 - Math.exp(-dt * 10));
         a.cycle += calcHumanRunCadenceRadPerSec(s.speed) * dt;
+        const roaring = isP && kind === 'GATHER' && t < ROAR_SEC + 0.5;
         rig.set(moving ? { mode: 'SPRINT', cycleRad: a.cycle, speedMps: s.speed, dtSec: dt }
+          : roaring ? { mode: 'FIST_BIG', actionP: t, dtSec: dt }
           : jumping ? { mode: 'JOY', actionP: j.dip, dtSec: dt }
             : { mode: 'RELAX', cycleRad: t * 1.9 + a.k, dtSec: dt });
         if (kind !== 'TOUCH' || moving) continue;
@@ -4512,7 +4697,14 @@ export function initMatch3D(
       if (kind === 'TOUCH') {
         cam.position.set(side * 3.3, 2.05, plan.center.z + 7 - Math.min(1.2, t * 0.16));
         cam.lookAt(plan.center.x, 1.62, plan.center.z);
+        cam.fov = 34;
+      } else if (t < ROAR_SEC) {
+        // 決めた投手のおたけびを、低い所から見上げる
+        cam.position.set(side * 2.2, 1.05, mound.z + 8.4 - t * 0.5);
+        cam.lookAt(mound.x, 1.62, mound.z);
+        cam.fov = 19;
       } else {
+        cam.fov = 34;
         const u = Math.min(1, t / plan.allSec);
         const k = u * u * (3 - 2 * u);
         cam.position.set(side * (4.4 - k * 1.4), 2.9 - k * 0.7, mound.z + 14 - k * 3.6);
@@ -6912,6 +7104,8 @@ export function initMatch3D(
     playTension,
     isTensionActive: () => tension !== null,
     playOpening,
+    playClosing,
+    playShowcase,
     skipOpeningShot: () => opening?.next(),
     endOpening: () => opening?.finish(),
     isLost: () => renderer.getContext().isContextLost(),

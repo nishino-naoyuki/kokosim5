@@ -261,6 +261,24 @@ interface OpeningTeam {
   uniform: UniformDesign;
 }
 
+/** 整列のときに下へ出す、校名の帯。上の細い帯に大会名、両端に県名。
+ * 本塁を正面から写すと一塁側（後攻）が左に見えるので、左に後攻を置く */
+export function versusTelop({ title, teams: [b, a] }: OpeningCard, id = 'op-versus'): string {
+  const long = Math.max(...[a, b].map((t) => [...schoolName(t.name)].length));
+  return `<div class="tv-versus" id="${id}" style="--n:${Math.max(5, long)}"><p>${esc(title)}</p>
+    <div><i>${esc(a.prefecture)}</i><b>${esc(schoolName(a.name))}</b><em>対</em><b>${esc(schoolName(b.name))}</b><i>${esc(b.prefecture)}</i></div></div>`;
+}
+
+/** 試合終了の整列で下へ出す、結果の帯。並びは校名の帯と同じで、左に後攻 */
+export function resultTelop(o: { title: string; note: string; teams: { name: string; score: number }[] }): string {
+  const long = Math.max(5, ...o.teams.map((t) => [...schoolName(t.name)].length));
+  const top = Math.max(...o.teams.map((t) => t.score));
+  const [a, b] = o.teams;
+  const num = (t: { score: number }) => `<strong class="${t.score === top ? 'win' : ''}">${t.score}</strong>`;
+  return `<div class="tv-result" id="tv-result" style="--n:${long}" role="status"><p>${esc(o.title)}</p>
+    <div><b>${esc(schoolName(b.name))}</b>${num(b)}<em>${o.note ? `<small>${esc(o.note)}</small>` : ''}試合終了</em>${num(a)}<b>${esc(schoolName(a.name))}</b></div></div>`;
+}
+
 export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMONY', isFast: boolean, exit = ''): string {
   const team = (t: OpeningTeam, turn: string) =>
     `<div class="op-team" style="--cap:${t.uniform.capColor}">${uniformMini(t.uniform, 58)}<div><i>${turn}</i><b>${esc(schoolFull(t.name))}</b><span>（${esc(t.prefecture)}）</span></div></div>`;
@@ -271,7 +289,7 @@ export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMO
     ${scene === 'SPLASH'
       ? `<div class="op-title">${esc(card.title)}</div>
       <div class="op-card"><div class="op-teams">${team(a, '先攻')}<em>対</em>${team(b, '後攻')}</div><div class="op-stadium">🏟️ ${esc(card.stadium)}</div></div>`
-      : '<div class="op-greet" id="op-greet">お願いします！</div>'}
+      : `<div class="op-greet" id="op-greet">お願いします！</div>${versusTelop(card)}`}
     <div class="op-skip"><span>タップで${scene === 'SPLASH' && !isFast ? '次へ' : '試合へ'}</span>${scene === 'SPLASH' && !isFast ? '<button data-act="opening-skip">試合開始まで飛ばす ▶▶</button>' : ''}</div>
   </div>`;
 }

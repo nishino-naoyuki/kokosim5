@@ -2,6 +2,7 @@ import { sfx } from './audio/sfx';
 import './ui/app.css';
 import './ui/match-info.css';
 import './ui/toss.css';
+import './ui/matchTelop.css';
 import { hasGame, setNationalView } from './game/state';
 import { preloadFaces } from './ui/faceImg';
 import { actions, setRenderHook, setSubScreen, type ScreenId } from './ui/core';
@@ -26,6 +27,7 @@ import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';
 import { filmsOnScreen } from './ui/filmFlow';
 import { happeningsOnScreen } from './ui/happeningFlow';
+import { showDisclaimer } from './ui/disclaimer';
 import { mountFullscreenButton } from './ui/fullscreen';
 import { bindTraining, renderTraining } from './ui/screens/training';
 
@@ -54,7 +56,10 @@ function syncViewportStage(): void {
 
 preloadFaces();
 syncViewportStage();
-if (stageEl) mountFullscreenButton(stageEl);
+if (stageEl) {
+  mountFullscreenButton(stageEl);
+  showDisclaimer(stageEl);
+}
 window.addEventListener('resize', syncViewportStage);
 window.addEventListener('orientationchange', () => setTimeout(syncViewportStage, 60));
 window.visualViewport?.addEventListener('resize', syncViewportStage);

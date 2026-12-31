@@ -1,0 +1,112 @@
+/**
+ * 試合終了の整列の段取り（いつ、だれが、どこにいるか）を決める純粋計算モジュール。Three.js には依存しない。
+ *   並ぶ → 球審が「ゲーム」と告げる → 全員で礼 → 歩み寄って握手
+ * サヨナラでは、その前に、勝った側の輪と、立ち上がれない負けた側を見せる。
+ */
+import type { P2 } from './playDirector';
+import { LINE_ORDER, lineSlot, MIRROR, planWalk, roundedPath, sampleWalk, type MoveSample, type Side, type Walk } from './openingPlan';
+
+export type ClosingTeam = 'A' | 'B';
+export interface ClosingPlan {
+  /** サヨナラの場面から、整列へ切り替える時刻（サヨナラでなければ 0） */
+  introSec: number;
+  linedUpSec: number;
+  /** 球審が告げる・礼を始める・歩み寄る・手を握る・手を放す・終わる */
+  callSec: number;
+  bowSec: number;
+  stepSec: number;
+  shakeSec: number;
+  releaseSec: number;
+  endSec: number;
+  men: ClosingMan[];
+}
+export interface ClosingMan {
+  team: ClosingTeam;
+  won: boolean;
+  role: string;
+  /** 本塁に近いほうが 0 */
+  slot: number;
+  at: (sec: number) => MoveSample;
+}
+
+/** 礼の長さ（下げる・止める・上げる）。試合前より深く長い */
+const BOW = { down: 0.55, hold: 1.5, up: 0.7 };
+export const WALKOFF_SEC = 6.4;
+/** 握手のときの、列の中心からの距離 */
+export const SHAKE_X_M = 0.37;
+/** 手を握る高さ */
+export const SHAKE_Y_M = 0.98;
+const ACCEL = 4.5;
+
+const ease = (v: number): number => {
+  const c = Math.max(0, Math.min(1, v));
+  return c * c * (3 - 2 * c);
+};
+export function closingBow(plan: ClosingPlan, sec: number): number {
+  const t = sec - plan.bowSec;
+  return ease(t / BOW.down) * (1 - ease((t - BOW.down - BOW.hold) / BOW.up));
+}
+/** 手を差し出している度合い 0〜1 */
+export const shakeAmount = (plan: ClosingPlan, sec: number): number => ease((sec - plan.shakeSec + 0.35) / 0.35) * (1 - ease((sec - plan.releaseSec) / 0.35));
+
+/** サヨナラのときに、負けた側の選手がいる所。外野手は遠いので出さない */
+const LEFT_AT: Record<string, P2> = { P: { x: 0.2, z: -16.9 }, C: { x: 1.5, z: -3.6 }, '1B': { x: 9.5, z: -20 }, '2B': { x: 5.6, z: -26.5 }, SS: { x: -4.6, z: -25 }, '3B': { x: -8.5, z: -19 } };
+/** 勝った側が本塁の前で跳ねる輪 */
+const RING: P2 = { x: -0.6, z: -1.6 };
+
+const still = (p: P2, to: P2): MoveSample => {
+  const len = Math.hypot(to.x - p.x, to.z - p.z) || 1;
+  return { ...p, dirX: (to.x - p.x) / len, dirZ: (to.z - p.z) / len, speedMps: 0 };
+};
+
+export function planClosing(winner: ClosingTeam, walkOff: boolean): ClosingPlan {
+  const introSec = walkOff ? WALKOFF_SEC : 0;
+  const line: { team: ClosingTeam; role: string; slot: number; side: Side; walk: Walk; start: number }[] = [];
+  for (const team of ['B', 'A'] as const) {
+    const side: Side = team === 'B' ? 1 : -1;
+    const lost = team !== winner;
+    LINE_ORDER.forEach((r, slot) => {
+      const to = lineSlot(side, slot);
+      const from = { x: to.x + side * 7.5, z: to.z - 1.2 };
+      line.push({ team, side, slot, role: side > 0 ? r : MIRROR[r] ?? r, walk: planWalk(roundedPath([from, to], []), lost && walkOff ? 3 : 4.6, ACCEL), start: introSec + ((slot * 7) % 4) * 0.09 });
+    });
+  }
+  const linedUpSec = Math.max(...line.map((l) => l.start + l.walk.durSec));
+  const callSec = linedUpSec + 0.35;
+  const bowSec = callSec + 1.25;
+  const stepSec = bowSec + BOW.down + BOW.hold + BOW.up + 0.15;
+  const shakeSec = stepSec + 1.55;
+  const releaseSec = shakeSec + 2.7;
+  const endSec = releaseSec + 1.5;
+  const men = line.map((l, i): ClosingMan => {
+    const won = l.team === winner;
+    const home = lineSlot(l.side, l.slot);
+    const meet = { x: l.side * SHAKE_X_M, z: home.z };
+    const near = planWalk(roundedPath([home, meet], []), 1.5, 2.2);
+    // 勝った側は輪、負けた側は打球を見送った所
+    const a = (l.slot / 9) * Math.PI * 2;
+    const early: P2 | null = won ? { x: RING.x + Math.sin(a) * (1 + (i % 2) * 0.75), z: RING.z + Math.cos(a) * (1 + (i % 2) * 0.75) } : LEFT_AT[l.role] ?? null;
+    // 捕手は、うずくまる投手のところへ歩いて行く
+    const help = !won && l.role === 'C' && early ? planWalk(roundedPath([early, { x: 0.95, z: LEFT_AT.P.z + 0.25 }], []), 3.6, 3) : null;
+    return {
+      team: l.team, won, role: l.role, slot: l.slot,
+      at(sec) {
+        if (sec < introSec) {
+          if (!early) return still({ x: l.side * 60, z: -70 }, RING);
+          if (help) {
+            const m = sampleWalk(help, sec - 0.4);
+            return sec - 0.4 > help.durSec ? still(m, LEFT_AT.P) : m;
+          }
+          return still(early, won ? RING : { x: early.x * 0.4, z: 2 });
+        }
+        if (sec >= stepSec) {
+          const m = sampleWalk(near, sec - stepSec);
+          return { ...m, dirX: -l.side, dirZ: 0, speedMps: sec - stepSec < near.durSec ? m.speedMps : 0 };
+        }
+        const m = sampleWalk(l.walk, sec - l.start);
+        return sec - l.start < l.walk.durSec ? m : { ...m, dirX: -l.side, dirZ: 0, speedMps: 0 };
+      },
+    };
+  });
+  return { introSec, linedUpSec, callSec, bowSec, stepSec, shakeSec, releaseSec, endSec, men };
+}

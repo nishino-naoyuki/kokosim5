@@ -1,3 +1,4 @@
+import { loadingHtml, readyLoading } from './loading';
 import { brushSvg, loadBrush, type BrushGlyphs } from './brush';
 import { sfx, type MusicHandle } from '../audio/sfx';
 import { CeremonyPlayer, type ArtName, type CeremonyMusic, type CeremonyWorld, type Cut, type Telop } from '../render/ceremony/stage';
@@ -56,6 +57,12 @@ function songText(box: HTMLElement, { heading, lines, samples, rate }: CeremonyM
 
 let player: CeremonyPlayer | null = null;
 
+/** 今の画面が、実際に描かれるのを待つ（裏に回っている間も止まらないよう、時間でも進める） */
+const nextPaint = (): Promise<void> => new Promise((done) => {
+  const t = setTimeout(done, 400);
+  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); }));
+});
+
 const SOUND: Record<NonNullable<Cut['sound']>, () => void> = {
   CHEER: () => sfx.playCheer(0.8),
   APPLAUSE: () => sfx.playCheer(0.35),
@@ -74,7 +81,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     <div class="film-tv" hidden></div>
     <div class="film-say" hidden><i></i><p></p></div>
     <div class="film-song" hidden></div>
-    <div class="film-load">${name}の準備をしています…</div>
+    <div class="film-load" aria-label="${name}">${loadingHtml()}</div>
     <button type="button" class="film-skip">最後まで飛ばす ▶▶</button><div class="film-hint">タップで次の場面へ</div>`;
   (document.getElementById('viewport-stage') ?? document.body).append(root);
   const el = (c: string) => root.querySelector<HTMLElement>(c)!;
@@ -130,23 +137,39 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     ev.stopPropagation();
     if ((ev.target as HTMLElement).closest('.film-skip')) close();
     // 校歌の間は、曲と画がずれないように、場面を送らない
-    else if (!music) player?.next();
+    else if (!root.classList.contains('with-song')) player?.next();
   });
-  // 先に「準備をしています」を出してから、重い組み立てを始める
+  // 先に読み込み画面を動かしてから、重い組み立てを始める
   setTimeout(async () => {
     try {
+      await Promise.race([readyLoading(), new Promise((r) => setTimeout(r, 600))]);
+      await nextPaint();
       const world = await build();
       art = await loadArt(world);
       const glyphs = world.music ? await loadBrush() : {};
       if (closed) return world.dispose();
-      el('.film-load').remove();
       const song = world.music;
-      player = new CeremonyPlayer(el('.film-host'), world, { cut: show, end: close, ...(song ? { time: songText(el('.film-song'), song, glyphs) } : {}) });
+      const words = song && songText(el('.film-song'), song, glyphs);
+      player = new CeremonyPlayer(el('.film-host'), world, { cut: show, end: close, ...(song && words ? { time: (sec: number) => words(sec - song.lead) } : {}) });
+      if (song) root.classList.add('with-song');
+      // 最初の絵が画面に出てから、読み込み画面を外して始める
+      player.warm();
+      await nextPaint();
+      if (closed) return;
+      const load = el('.film-load');
+      load.classList.add('done');
+      setTimeout(() => load.remove(), 450);
       if (song) {
-        root.classList.add('with-song');
-        music = sfx.playMusic(song.samples, song.rate);
-        player.clock = music.time;
+        // 整列した姿を見せてから、曲を始める
+        const from = performance.now();
+        player.clock = () => {
+          const sec = (performance.now() - from) / 1000;
+          if (!music && sec < song.lead) return sec;
+          music ??= sfx.playMusic(song.samples, song.rate);
+          return song.lead + music.time();
+        };
       }
+      player.start();
       onReady?.(player);
     } catch (e) {
       console.error(e);

@@ -1,0 +1,8 @@
+/* 「ロード中・・・」：キャラクターが右から左へ歩く（ui/loading.ts） */
+.ld { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; overflow: hidden; container-type: inline-size; background: radial-gradient(circle at 50% 40%, #17305e 0%, #0b1730 78%); color: #fff; }
+.ld p { margin: 0; text-align: center; font-size: 24px; font-weight: 800; letter-spacing: .08em; } .ld p i { font-style: normal; animation: ld-dot 1.2s infinite; } .ld p i:nth-child(2) { animation-delay: .2s; } .ld p i:nth-child(3) { animation-delay: .4s; }
+.ld-road { border-bottom: 3px solid rgba(245, 183, 60, .7); }
+.ld-walk { width: max-content; will-change: transform; animation: ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
+@keyframes ld-cross { from { transform: translateX(100cqw); } to { transform: translateX(-100%); } }
+@keyframes ld-step { to { transform: translateX(-100%); } }
+@keyframes ld-dot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }

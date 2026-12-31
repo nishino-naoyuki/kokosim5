@@ -1,7 +1,7 @@
 /**
  * 試合開始の挨拶の段取り（誰がいつどこを走るか）を決める純粋計算モジュール。Three.js には依存しない。
  *
- * ベンチの前の柵は判定に使う壁なので、選手は必ず柵の扉を通る。柵・支柱・ほかの選手を突き抜けない道順をここで作る。
+ * 両校はベンチの前に横1列で並び、審判の合図でいっせいに本塁へ走る。柵やほかの選手を突き抜けない道順をここで作る。
  */
 import { computeDefenseAlignmentPositions } from '../core/fieldingPhysics';
 import { computeStadiumBoundaryMetrics, foulWallAt, MOUND_DISTANCE, type StadiumSpec } from './stadium';
@@ -56,7 +56,7 @@ export interface MoveSample extends P2 {
   speedMps: number;
 }
 
-interface Walk {
+export interface Walk {
   t: number[];
   pts: P2[];
   v: number[];
@@ -64,7 +64,7 @@ interface Walk {
 }
 
 /** 折れ線の角を丸めて、細かい点に分ける */
-function roundedPath(knots: P2[], radius: number[]): P2[] {
+export function roundedPath(knots: P2[], radius: number[]): P2[] {
   const out: P2[] = [knots[0]];
   const dist = (a: P2, b: P2) => Math.hypot(b.x - a.x, b.z - a.z);
   const mix = (a: P2, b: P2, w: number): P2 => ({ x: a.x + (b.x - a.x) * w, z: a.z + (b.z - a.z) * w });
@@ -90,7 +90,7 @@ function roundedPath(knots: P2[], radius: number[]): P2[] {
 }
 
 /** 止まった所から走り出し、曲がり角では速さを落とし、最後に止まる */
-function planWalk(pts: P2[], vMax: number, accel: number): Walk {
+export function planWalk(pts: P2[], vMax: number, accel: number): Walk {
   const n = pts.length;
   const seg = pts.slice(1).map((p, i) => Math.max(1e-4, Math.hypot(p.x - pts[i].x, p.z - pts[i].z)));
   const v = pts.map((_, i) => {
@@ -109,7 +109,7 @@ function planWalk(pts: P2[], vMax: number, accel: number): Walk {
   return { t, pts, v, durSec: t[n - 1] };
 }
 
-function sampleWalk(w: Walk, sec: number): MoveSample {
+export function sampleWalk(w: Walk, sec: number): MoveSample {
   const last = w.pts.length - 1;
   const t = Math.max(0, Math.min(w.durSec, sec));
   let [lo, hi] = [0, last];
@@ -147,8 +147,8 @@ export interface OpeningActor {
 
 export interface OpeningPlan {
   actors: OpeningActor[];
-  /** それぞれのベンチから、最初の1人が走り出す時刻 */
-  dashSec: Record<'A' | 'B', number>;
+  /** 審判の合図で、両校がいっせいに走り出す時刻 */
+  dashSec: number;
   /** 全員が並び終わる時刻・礼を始める時刻・散り始める時刻・終わる時刻 */
   linedUpSec: number;
   bowSec: number;
@@ -160,7 +160,10 @@ export interface OpeningPlan {
 const BOW = { down: 0.45, hold: 0.75, up: 0.55 };
 /** 散り始めてから、試合の画面へ切り替わるまで */
 const LEAVE_SEC = 3.4;
-const TEAM_GAP_SEC = 1.5;
+/** ベンチの前に並んで合図を待つ長さ */
+const DASH_SEC = 2.2;
+/** 待つ列の、柵からの距離と、となりとの間隔 */
+const ROW = { fromWall: 1.15, step: 1.05 };
 const ACCEL = 5.6;
 
 /** 礼の深さ 0〜1 */
@@ -174,47 +177,40 @@ export function bowAmount(plan: OpeningPlan, sec: number): number {
 }
 
 /** 並ぶ順（本塁に近いほうから）。守りにつく道が、ほかの選手とぶつからない順にしてある */
-const LINE_ORDER = ['C', '1B', 'RF', '2B', 'P', 'CF', 'SS', 'LF', '3B'];
-const MIRROR: Record<string, string> = { '1B': '3B', '3B': '1B', RF: 'LF', LF: 'RF', '2B': 'SS', SS: '2B' };
+export const LINE_ORDER = ['C', '1B', 'RF', '2B', 'P', 'CF', 'SS', 'LF', '3B'];
+export const MIRROR: Record<string, string> = { '1B': '3B', '3B': '1B', RF: 'LF', LF: 'RF', '2B': 'SS', SS: '2B' };
 export const LINE_X_M = 1.9;
 
 /** 列の i 番目（本塁に近いほうが 0）の立つ場所 */
 export const lineSlot = (side: Side, i: number): P2 => ({ x: side * LINE_X_M, z: 0.35 - i });
 
+/** 合図を待つ、ベンチの前の横1列。本塁に近いほうが 0 番目 */
+export function waitingRow(spec: StadiumSpec, side: Side): P2[] {
+  const d = dugoutOf(spec, side);
+  const b = computeStadiumBoundaryMetrics(spec);
+  const mid = d ? (d.s0 + d.s1) / 2 : 14 + ROW.step * 4;
+  return Array.from({ length: 9 }, (_, i) => {
+    const s = mid + (i - 4) * ROW.step;
+    return lineToField(side, s, (d ? d.wallAt(s) : foulWallAt(b, side, s)) - ROW.fromWall);
+  });
+}
+
 export const UMPIRE_ROLES = ['UMP_HOME', 'UMP_1B', 'UMP_2B', 'UMP_3B'] as const;
 
 export function planOpening(spec: StadiumSpec, defending: 'A' | 'B' = 'B'): OpeningPlan {
   type Leg = { start: number; walk: Walk };
-  const legs: { team: 'A' | 'B'; side: Side; role: string; slot: number; spot: P2; back: P2[]; come: Leg }[] = [];
-  const dashSec = { B: 0.55, A: 0.55 + TEAM_GAP_SEC };
+  const legs: { team: 'A' | 'B'; side: Side; role: string; slot: number; to: P2; back: P2[]; come: Leg }[] = [];
 
   for (const team of ['B', 'A'] as const) {
     const side: Side = team === 'B' ? 1 : -1;
-    const d = dugoutOf(spec, side);
+    const row = waitingRow(spec, side);
     const order = side > 0 ? LINE_ORDER : LINE_ORDER.map((r) => MIRROR[r] ?? r);
-    // 扉の両側に分かれて待ち、2列で扉を通る。本塁寄りの列が、本塁に近い場所へ並ぶ
-    const room = (len: number) => Math.max(1, Math.floor((len - 0.36 - 0.55) / 0.9) + 1);
-    const near = d ? Math.max(9 - room(d.s1 - d.gateS), Math.min(4, room(d.gateS - d.s0))) : 4;
+    // 並ぶ順のまま横1列で待つので、まっすぐ走っても道は交わらない
     order.forEach((role, slot) => {
-      const low = slot < near;
-      const nth = low ? slot : slot - near;
       const to = lineSlot(side, slot);
-      let knots: P2[];
-      if (d) {
-        const lane = d.gateS + (low ? -0.55 : 0.55);
-        const at = (s: number, p: number) => lineToField(side, s, p);
-        const wait = (s: number) => d.wallAt(s) + 0.95;
-        const last = lane + (low ? -0.9 : 0.9) * nth;
-        knots = [at(last, wait(last)), at(lane, wait(lane)), at(lane, d.wall - 1.7), to];
-        if (nth === 0) knots.splice(1, 1);
-      } else {
-        // ベンチのない球場では、側壁の前から走る
-        const w = computeStadiumBoundaryMetrics(spec).foulWallOffset;
-        knots = [lineToField(side, 14 + slot * 0.9, w - 1), to];
-      }
-      const pts = roundedPath(knots, knots.length === 4 ? [0.55, 1.5] : [1.5]);
-      const walk = planWalk(pts, 7.1 + ((slot * 5) % 4) * 0.12, ACCEL);
-      legs.push({ team, side, role, slot, spot: knots[0], back: [...pts].reverse(), come: { start: dashSec[team] + nth * 0.3, walk } });
+      const pts = roundedPath([row[slot], to], []);
+      const walk = planWalk(pts, 7.3 + ((slot * 5) % 4) * 0.12, ACCEL);
+      legs.push({ team, side, role, slot, to, back: [...pts].reverse(), come: { start: DASH_SEC + ((slot * 7) % 4) * 0.05, walk } });
     });
   }
 
@@ -225,7 +221,7 @@ export function planOpening(spec: StadiumSpec, defending: 'A' | 'B' = 'B'): Open
     { role: 'UMP_HOME', x: -0.55, home: { x: -0.16, z: 1.95 }, wait: 0.5 },
     { role: 'UMP_2B', x: 0.55, home: { x: 4.4, z: -(diag * 2 + 3.8) }, wait: 1.8, via: { x: 1.3, z: 1.4 } },
     { role: 'UMP_1B', x: 1.65, home: { x: diag + 3.9, z: -(diag + 2.4) }, wait: 2.6 },
-  ].map((u) => ({ ...u, line: { x: u.x, z: 2.75 }, start: 1.4, walk: planWalk(roundedPath([{ x: u.x, z: 9.5 }, { x: u.x, z: 2.75 }], []), 3.2, 3) }));
+  ].map((u) => ({ ...u, line: { x: u.x, z: 2.75 }, start: DASH_SEC - 0.6, walk: planWalk(roundedPath([{ x: u.x, z: 9.5 }, { x: u.x, z: 2.75 }], []), 3.2, 3) }));
 
   const linedUpSec = Math.max(...legs.map((l) => l.come.start + l.come.walk.durSec), ...umpires.map((u) => u.start + u.walk.durSec));
   const bowSec = linedUpSec + 0.55;
@@ -252,16 +248,16 @@ export function planOpening(spec: StadiumSpec, defending: 'A' | 'B' = 'B'): Open
       const to: P2 = l.role === 'P' ? { x: 0.12, z: -MOUND_DISTANCE } : l.role === 'C' ? { x: 0.05, z: 1.22 } : { x: spots[l.role][0], z: spots[l.role][2] };
       go = { start: leaveSec + (8 - l.slot) * 0.12, walk: planWalk(roundedPath([lineSlot(l.side, l.slot), to], []), 6.9, ACCEL) };
     } else {
-      // 来た道を、来たときと逆の順に戻る
-      const own = legs.filter((x) => x.team === l.team);
-      const last = Math.max(...own.map((x) => x.come.start + x.come.walk.durSec));
+      // 来た道を、来たときと逆の順に戻る。となりとの間隔も、来たときと同じになる
+      const last = Math.max(...legs.filter((x) => x.team === l.team).map((x) => x.come.start + x.come.walk.durSec));
       go = { start: leaveSec + last - (l.come.start + l.come.walk.durSec), walk: planWalk(l.back, l.come.walk.v.reduce((a, b) => Math.max(a, b), 0), ACCEL) };
     }
-    return actor('PLAYER', l.team, l.role, { x: -l.side, z: 0 }, l.come, go, { x: -l.side * HALF, z: -HALF });
+    const [from, len] = [l.come.walk.pts[0], Math.hypot(l.to.x - l.come.walk.pts[0].x, l.to.z - l.come.walk.pts[0].z)];
+    return actor('PLAYER', l.team, l.role, { x: -l.side, z: 0 }, l.come, go, { x: (l.to.x - from.x) / len, z: (l.to.z - from.z) / len });
   });
   for (const u of umpires) {
     actors.push(actor('UMPIRE', null, u.role, { x: 0, z: -1 }, { start: u.start, walk: u.walk },
       { start: leaveSec + u.wait, walk: planWalk(roundedPath(u.via ? [u.line, u.via, u.home] : [u.line, u.home], [0.8]), 5.2, 3.5) }, { x: 0, z: -1 }));
   }
-  return { actors, dashSec, linedUpSec, bowSec, leaveSec, endSec: leaveSec + LEAVE_SEC };
+  return { actors, dashSec: DASH_SEC, linedUpSec, bowSec, leaveSec, endSec: leaveSec + LEAVE_SEC };
 }

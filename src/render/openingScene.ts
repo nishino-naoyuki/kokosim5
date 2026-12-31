@@ -4,7 +4,7 @@ import type { Vec3Like } from './broadcastCamera';
 import type { CameraPlacement } from './cameraViews';
 import { createFielderAssetPool, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
 import type { PlayerStyleOptions, UmpirePose } from './matchPlayers';
-import { bowAmount, dugoutOf, lineToField, planOpening, UMPIRE_ROLES, type OpeningActor, type OpeningPlan, type Side } from './openingPlan';
+import { bowAmount, planOpening, UMPIRE_ROLES, waitingRow, type OpeningActor, type OpeningPlan, type Side } from './openingPlan';
 import { MOUND_DISTANCE, type StadiumSpec } from './stadium';
 import { startTour, tourPlacement } from './stadiumTour';
 
@@ -16,6 +16,8 @@ export type DefenseFaces = Record<'A' | 'B', RoleFaces>;
 export interface OpeningHooks {
   /** 上空の場面が終わり、挨拶の場面に入った */
   onCeremony: () => void;
+  /** 正面から整列を写し始めた */
+  onLineUp: () => void;
   /** 礼を始めた */
   onBow: () => void;
   /** 開始の場面がすべて終わった（試合の画面に戻したあとに呼ぶ） */
@@ -83,24 +85,37 @@ export function splashPlacement(spec: StadiumSpec, sec: number, aspect: number):
   return { pos, lookAt: { x: pos.x + dir.x * 100, y: pos.y + dir.y * 100, z: pos.z + dir.z * 100 }, fov: mix(f.fov * (1 - 0.02 * Math.min(sec, FEATURE_SEC)), air.fov, w) };
 }
 
-/** 挨拶の場面のカメラ。自校のベンチ → 相手のベンチ → 整列 → 守備位置へ散る場面 */
+/** 正面から整列を写し始める時刻。校名の帯も、ここから出す */
+export const frontSec = (plan: OpeningPlan): number => plan.linedUpSec - 0.9;
+
+/** 挨拶の場面のカメラ。待つ列 → 走り出す列を正面から → 両校が本塁へ集まる全景 → 整列の正面 → 守備位置へ散る場面 */
 export function ceremonyPlacement(plan: OpeningPlan, spec: StadiumSpec, backstopM: number, sec: number): CameraPlacement {
-  const cutA = plan.dashSec.A - 0.15;
-  const cutLine = plan.dashSec.A + 2.1;
-  if (sec < cutLine) {
-    const side: Side = sec < cutA ? 1 : -1;
-    const since = sec - (side > 0 ? 0 : cutA);
-    const d = dugoutOf(spec, side);
-    const [gate, wall] = d ? [d.gateS, d.wall] : [18, 14];
-    const from = lineToField(side, gate - 4.6 - since * 0.35, wall - 8.2);
-    const at = lineToField(side, gate - since * 0.55, wall - 0.4 - since * 0.5);
-    return { pos: { x: from.x, y: 1.55, z: from.z }, lookAt: { x: at.x, y: 1.05, z: at.z }, fov: 34 };
+  const { dashSec: dash, leaveSec, endSec } = plan;
+  const front = frontSec(plan);
+  const head = (side: Side, i: number) => waitingRow(spec, side)[i];
+  if (sec < dash - 0.1) {
+    // 自校の列を端からなめて、奥まで写す
+    const w = sec / dash;
+    const [first, last] = [head(1, 0), head(1, 8)];
+    const [ux, uz] = [(last.x - first.x) / 8.4, (last.z - first.z) / 8.4];
+    const from = mix(-2.6, -1.7, w);
+    return { pos: { x: first.x + ux * from - 1.5, y: 1.35, z: first.z + uz * from - 1.1 }, lookAt: { x: first.x + ux * 3, y: 1.12, z: first.z + uz * 3 }, fov: 38 };
   }
-  if (sec < plan.leaveSec) {
-    const w = ease((sec - cutLine) / (plan.leaveSec - cutLine));
-    return { pos: { x: mix(2.2, 0.7, w), y: mix(4.4, 3.1, w), z: mix(-19.5, -14.5, w) }, lookAt: { x: 0, y: 0.7, z: -2.2 }, fov: 40 };
+  if (sec < dash + 1.15) {
+    // 相手の列が、いっせいにこちらへ走ってくる
+    const mid = head(-1, 4);
+    const w = sec - dash;
+    return { pos: { x: mid.x * 0.6, y: 0.7, z: mid.z * 0.6 + 0.8 }, lookAt: { x: mid.x, y: 1.05 + 0.1 * w, z: mid.z }, fov: 46 };
   }
-  const w = (sec - plan.leaveSec) / (plan.endSec - plan.leaveSec);
+  if (sec < front) {
+    const w = (sec - dash - 1.15) / (front - dash - 1.15);
+    return { pos: { x: 0, y: 9 - w, z: -31 + 3 * w }, lookAt: { x: 0, y: 0, z: -3 }, fov: 38 };
+  }
+  if (sec < leaveSec) {
+    const w = ease((sec - front) / (leaveSec - front));
+    return { pos: { x: mix(0.8, 0.2, w), y: mix(3.9, 3.5, w), z: mix(-15.5, -13.2, w) }, lookAt: { x: 0, y: -0.35, z: -2.6 }, fov: 38 };
+  }
+  const w = (sec - leaveSec) / (endSec - leaveSec);
   return { pos: { x: 0, y: 8.5 + w, z: Math.min(13.5, backstopM - 1.2) }, lookAt: { x: 0, y: 0.4, z: mix(-9, -17, ease(w)) }, fov: 50 };
 }
 
@@ -115,6 +130,7 @@ export class OpeningScene {
   readonly camera = new THREE.PerspectiveCamera(48, 16 / 9, 0.3, 1200);
   private phase: 'SPLASH' | 'CEREMONY' | 'DONE' = 'SPLASH';
   private sec = 0;
+  private lined = false;
   private bowed = false;
   private readonly plan: OpeningPlan;
   private readonly pools: FielderAssetPool[] = [];
@@ -158,6 +174,10 @@ export class OpeningScene {
       return;
     }
     this.play(dtSec);
+    if (!this.lined && this.sec >= frontSec(this.plan)) {
+      this.lined = true;
+      this.o.onLineUp();
+    }
     if (!this.bowed && this.sec >= this.plan.bowSec) {
       this.bowed = true;
       this.o.onBow();

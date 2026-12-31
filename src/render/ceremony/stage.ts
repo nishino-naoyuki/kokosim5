@@ -55,6 +55,8 @@ export interface Cut {
 export interface CeremonyMusic {
   samples: Float32Array;
   rate: number;
+  /** 場面が出てから、曲を始めるまでの秒。最初の場面の長さに入れておく */
+  lead: number;
   /** 歌い出しの前に出す題字 */
   heading: string[];
   lines: { at: number; text: string }[];
@@ -93,7 +95,7 @@ export class CeremonyPlayer {
   private over = false;
   /** 確認用：時間を止める */
   paused = false;
-  /** 曲の時計（秒）。あれば、場面はこの時計に合わせて進む */
+  /** 映像の頭からの秒を返す、曲の時計。あれば、場面はこの時計に合わせて進む */
   clock: (() => number) | null = null;
   /** 場面の始まりの、映像の頭からの秒 */
   private readonly starts: number[];
@@ -108,7 +110,17 @@ export class CeremonyPlayer {
     this.renderer.domElement.className = 'film-canvas';
     host.append(this.renderer.domElement);
     this.show(0);
-    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /** 最初の絵を、描き終わるまで待って出す。重いのはここまで */
+  warm(): void {
+    this.paint();
+    const gl = this.renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
+
+  start(): void {
+    if (!this.over) this.raf = requestAnimationFrame(this.loop);
   }
 
   get cuts(): readonly Cut[] { return this.world.cuts; }

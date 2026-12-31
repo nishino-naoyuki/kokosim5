@@ -1,6 +1,7 @@
 /** デバッグ用ポータル（/debug.html）に並べる、確認用のページと場面の一覧 */
 import { NATIONS } from '../data/nations';
 import { HAPPENINGS } from '../game/happenings/list';
+import { GRAND_SHOWS, SHOW_NAMES, type ShowCut } from '../match/showcase';
 import { CHEER_SCENES } from '../ui/cheerScenes';
 
 export interface DebugPage { name: string; url: string; note?: string }
@@ -17,6 +18,8 @@ const DEFENSE = ['overhead', 'gap', 'runCatch', 'ofDive', 'ofMiss', 'ifDive', 'i
 
 /** 日程の中で起きるできごと。それぞれ、起きた日のメイン画面から始まる */
 const HAPPEN_PAGES: DebugPage[] = HAPPENINGS.map((h) => ({ name: `${h.icon} ${h.title}`, url: `/?debug=happening&id=${h.id}`, note: h.choices ? '選ぶもの' : h.stop ? '止まるもの' : '小さなできごと' }));
+
+const showName = (cuts: ShowCut[]): string => cuts.map((c) => SHOW_NAMES[c]).join('→');
 
 export const DEBUG_GROUPS: DebugGroup[] = [
   {
@@ -99,8 +102,48 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: scenes.filter(([id]) => !PLAYS.includes(id) && !DEFENSE.includes(id)).map(([id, c]) => ({ name: c.name, url: `/tv-view.html?play=${id}` })),
   },
   {
+    title: '緊迫の場面（試合画面）', note: '左右に割る画・ネット裏・内野手・ベンチ・応援団。打席ごとに見せ方が変わる',
+    pages: [
+      { name: '通しで見る', url: '/?debug=test-tension&cuts=WIDE,FIELDERS,DUEL,BENCH_ATTACK,BENCH_DEFENSE,CHANT_ATTACK,CHANT_DEFENSE' },
+      ...each({ DUEL: '左右に割って投手と打者', WIDE: 'ネット裏からの全景', FIELDERS: '待ち構える内野手', BENCH_ATTACK: '見守るベンチ（攻める側）', BENCH_DEFENSE: '見守るベンチ（守る側）', CHANT_ATTACK: 'ハチマキの応援団', CHANT_DEFENSE: 'メガホンの生徒' }, (id) => `/?debug=test-tension&cuts=${id}`),
+    ],
+  },
+  {
+    title: '得点のあとの見せ方', note: '全国大会は6通りを順に、地方大会はもとからある喜びの場面だけ',
+    pages: [
+      ...GRAND_SHOWS.SCORE.map((cuts, i) => ({ name: `その${i + 1}：${showName(cuts)}`, url: `/?debug=test-show&event=SCORE&nth=${i}` })),
+      { name: '逆転打から続けて見る', url: '/?debug=test-cheer&scene=hit' },
+      { name: '逆転打（地方大会）', url: '/?debug=test-cheer&scene=hit&local=1' },
+    ],
+  },
+  {
+    title: '本塁打のあとの見せ方', note: '全国大会は5通りを順に、地方大会はもとからある場面だけ',
+    pages: [
+      ...GRAND_SHOWS.HOMERUN.map((cuts, i) => ({ name: `その${i + 1}：${showName(cuts)}`, url: `/?debug=test-show&event=HOMERUN&nth=${i}` })),
+      { name: '本塁打から続けて見る', url: '/?debug=test-cheer&scene=hr' },
+      { name: '本塁打（地方大会）', url: '/?debug=test-cheer&scene=hr&local=1' },
+    ],
+  },
+  {
+    title: '本塁タッチアウトのあとの見せ方', note: '判定が出たあとに映す。全国大会は4通り、地方大会は捕手のおたけびだけ',
+    pages: [
+      ...GRAND_SHOWS.TAG_OUT.map((cuts, i) => ({ name: `その${i + 1}：${showName(cuts)}`, url: `/?debug=test-show&event=TAG_OUT&nth=${i}` })),
+      { name: '返球から続けて見る', url: '/?debug=test-cheer&scene=homeOut' },
+      { name: '返球から（地方大会）', url: '/?debug=test-cheer&scene=homeOut&local=1' },
+    ],
+  },
+  {
+    title: '優勝のあとの見せ方',
+    pages: GRAND_SHOWS.VICTORY.map((cuts, i) => ({ name: `その${i + 1}：${showName(cuts)}`, url: `/?debug=test-show&event=VICTORY&nth=${i}` })),
+  },
+  {
     title: '試合終了',
     pages: [
+      { name: '整列・礼・握手（ふつうの試合）', url: '/?debug=test-closing&kind=normal', note: '下に大きな結果。lose=1 で自校が負けた試合、innings=10 で延長' },
+      { name: '整列・礼・握手（サヨナラ）', url: '/?debug=test-closing&kind=walkoff', note: '喜ぶ勝者と、うずくまる投手から' },
+      { name: '整列・礼・握手（決勝）', url: '/?debug=test-closing&kind=final' },
+      { name: 'ハイタッチから整列まで続けて', url: '/?debug=test-game-set&kind=touch&flow=1' },
+      { name: '優勝から整列まで続けて', url: '/?debug=test-game-set&kind=final&flow=1' },
       { name: 'ハイタッチ', url: '/tv-view.html?end=touch', note: 'ふつうの試合' },
       { name: 'マウンドに集まる', url: '/tv-view.html?end=gather', note: '決勝' },
       { name: 'ハイタッチ（試合画面）', url: '/?debug=test-game-set&kind=touch', note: '点の表示つき' },
@@ -222,8 +265,8 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     }, (id) => `/?debug=screen&date=${id.replace(/area=([^&]+)/, (_, a: string) => `area=${encodeURIComponent(a)}`)}#/records`),
   },
   {
-    title: '伝令',
-    pages: each({ OFFENSE: '攻撃の伝令（打者のところへ）', DEFENSE: '守備の伝令（マウンドへ）', 'OFFENSE&foe=1': '相手校の攻撃の伝令', 'DEFENSE&foe=1': '相手校の守備の伝令' }, (id) => `/?debug=test-messenger&kind=${id}`),
+    title: '伝令', note: '全国大会は守備5通り・攻撃3通りを順に、地方大会はいつもの1通り',
+    pages: each({ 'DEFENSE&style=SALUTE': '守備：敬礼', 'DEFENSE&style=LAUGH': '守備：みんなで笑う', 'DEFENSE&style=SHOULDERS': '守備：肩を組む', 'DEFENSE&style=SWEAT': '守備：汗をぬぐう投手', 'OFFENSE&style=CLAP': '攻撃：手を合わせる', 'OFFENSE&style=FIST': '攻撃：拳で気合いを入れる', OFFENSE: '攻撃の伝令（打者のところへ）', DEFENSE: '守備の伝令（マウンドへ）', 'OFFENSE&foe=1': '相手校の攻撃の伝令', 'DEFENSE&foe=1': '相手校の守備の伝令' }, (id) => `/?debug=test-messenger&kind=${id}`),
   },
   {
     title: '選手交代', note: 'ベンチから出て入れ替わる場面と、札',

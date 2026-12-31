@@ -201,5 +201,38 @@ describe('試合の流れの中の、集まる場面', () => {
     expect(over()).toBe(true);
     expect(calls.playGameSet?.length ?? 0).toBe(gathers);
     (calls.playGameSet?.[0][3] as Done | undefined)?.();
+    // 喜んだあとは、両校の整列・礼・握手をはさんでから結果へ進む
+    await vi.runAllTimersAsync();
+    if (!calls.playClosing) click('skip-game-set');
+    expect(calls.playClosing).toHaveLength(1);
+    const [show, hooks] = calls.playClosing[0] as [{ walkOff: boolean }, { onEnd: Done }];
+    expect(show.walkOff).toBe(!gathers);
+    hooks.onEnd();
+    await vi.runAllTimersAsync();
+    expect(calls.playClosing).toHaveLength(1);
+  });
+  it('点が入ったあとのカットの間は次の球を投げず、終わると試合が続く', async () => {
+    const calls = start();
+    fake.before = (m) => {
+      const { lineup } = m.isBottom ? m.teamB : m.teamA;
+      Object.assign(m, { inning: 3, outs: 0, scoreA: 0, scoreB: 0, bases: { b1: null, b2: lineup[7], b3: lineup[8] } });
+    };
+    for (let i = 0; i < 200 && !calls.playShowcase; i++) {
+      click('step-pitch');
+      await (calls.playPitchAnimation.at(-1)![1] as Done)();
+      await vi.advanceTimersByTimeAsync(500);
+      if (!calls.playShowcase) click('close-inning-board');
+    }
+    expect(calls.playShowcase).toHaveLength(1);
+    const before = { ...getActiveMatch()! };
+    const thrown = calls.playPitchAnimation.length;
+    click('step-pitch');
+    expect(calls.playPitchAnimation).toHaveLength(thrown);
+    (calls.playShowcase[0][1] as Done)();
+    // 見せ方は、点・アウト・走者を変えない
+    const { scoreA, scoreB, outs, bases } = getActiveMatch()!;
+    expect({ scoreA, scoreB, outs, bases }).toEqual({ scoreA: before.scoreA, scoreB: before.scoreB, outs: before.outs, bases: before.bases });
+    click('step-pitch');
+    expect(calls.playPitchAnimation).toHaveLength(thrown + 1);
   });
 });

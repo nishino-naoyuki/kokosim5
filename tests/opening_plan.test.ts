@@ -28,21 +28,24 @@ describe('試合開始の挨拶の段取り', () => {
     }
   });
 
-  it('選手は扉だけを通り、柵・仕切り・ベンチを突き抜けない', () => {
+  it('両校ともベンチの前に横1列で並び、同時に走り出す。柵には触れない', () => {
     for (const spec of specs) for (const defending of ['A', 'B'] as const) {
       const plan = planOpening(spec, defending);
+      for (const a of plan.actors) if (a.kind === 'PLAYER') expect(a.startSec - plan.dashSec).toBeLessThan(0.2);
+      for (const team of ['A', 'B'] as const) {
+        const done = plan.actors.filter((a) => a.team === team).map((a) => a.sample(plan.linedUpSec).speedMps);
+        expect(Math.max(...done)).toBe(0);
+      }
+      expect(plan.linedUpSec - plan.dashSec).toBeLessThan(6.5);
+      const dugouts = { A: dugoutOf(spec, -1)!, B: dugoutOf(spec, 1)! };
+      let worst = { gap: 99, label: '' };
       each(plan, (t, at) => plan.actors.forEach((a, i) => {
-        if (a.kind !== 'PLAYER') return;
-        const d = dugoutOf(spec, a.team === 'B' ? 1 : -1)!;
+        if (!a.team) return;
         const { s, p } = fieldToLine(a.team === 'B' ? 1 : -1, at[i]);
-        const wall = d.wallAt(s);
-        if (p < wall - BODY_M - 0.1) return;
-        const label = `${spec.name} ${a.team}${a.role} ${t.toFixed(2)}`;
-        if (p < wall + BODY_M + 0.1) expect(Math.abs(s - d.gateS), label).toBeLessThan(GATE_HALF_M - BODY_M);
-        expect(s, label).toBeGreaterThan(d.s0 + 0.11 + BODY_M - 0.01);
-        expect(s, label).toBeLessThan(d.s1 - 0.11 - BODY_M + 0.01);
-        expect(p, label).toBeLessThan(wall + 1.87 - BODY_M);
-      }));
+        const gap = dugouts[a.team].wallAt(s) - p;
+        if (gap < worst.gap) worst = { gap, label: `${spec.name} ${a.team}${a.role} ${t.toFixed(2)}` };
+      }), 0.1);
+      expect(worst.gap, worst.label).toBeGreaterThan(BODY_M);
     }
   });
 

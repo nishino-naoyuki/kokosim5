@@ -282,6 +282,8 @@ export async function startDebug(render: () => void): Promise<void> {
   again.onclick = () => press(kind, data);
   document.body.append(again);
   setInterval(() => { again.style.visibility = isDebugReady() ? 'visible' : 'hidden'; }, 200);
+  // 重いときは3D画面の準備が遅れる。間に合わないうちに押すと、場面が始まらない
+  for (let i = 0; i < 100 && !isDebugReady(); i++) await wait(100);
   shots?.begin();
   press(kind, data);
 }

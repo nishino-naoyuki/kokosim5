@@ -42,11 +42,25 @@ export function tensionShot(cut: TensionCut, h: TensionHeads, u: number): Camera
       // 塁の内側（本塁の方）から見る
       return push(low(r, -0.18), { x: (-r.x / d) * 9 + 2, y: -0.2, z: (-r.z / d) * 9 }, 1.35, 1.1, u);
     }
+    case 'WIDE':
+      // バックネット裏の高い所から、グラウンド全体へゆっくり寄る
+      return push({ x: 0, y: 0.6, z: -11 }, { x: 1.6, y: 7.4, z: 28 }, 14.5, 11.5, u);
+    case 'FIELDERS':
+      // 遊撃手の後ろの低い所から、待ち構える背中ごしに、投手と打者を見る
+      return push({ x: lerp(-7.4, -6.6, u), y: 1.35, z: -31 }, { x: -6.2, y: 0.2, z: -17 }, 4.6, 4.1, u);
     case 'PITCHER_BACK':
       return push(low(h.pitcher, -0.3), { x: 2.6, y: 0.1, z: -10 }, 1.9, 1.5, u);
     default:
       return push(low(h.pitcher, -0.05), { x: -3.6, y: -0.35, z: 10.5 }, 0.8, 0.56, u);
   }
+}
+
+/** 画面を左右に割るときの、右半分（打者）。左半分は投手 */
+export function duelShot(who: 'PITCHER' | 'BATTER', h: TensionHeads, u: number): CameraPlacement {
+  const v = who === 'PITCHER' ? h.pitcher : h.batter;
+  // 上の選手の札に顔が隠れないよう、顔を画面の真ん中に置く
+  const at = { x: v.x, y: v.y + 0.12, z: v.z };
+  return who === 'PITCHER' ? push(at, { x: -3.6, y: -0.35, z: 10.5 }, 1.45, 1.2, u) : push(at, { x: (h.bats === 'R' ? 1 : -1) * 8.4, y: -0.7, z: -7.6 }, 1.45, 1.2, u);
 }
 
 /** 三振のあとの、打者・投手の上半身の寄り */

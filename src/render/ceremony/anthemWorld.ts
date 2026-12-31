@@ -42,7 +42,11 @@ const UMPIRES_BACK_M = 1.9;
 const OFFICIAL = { capColor: 0x1e293b, shirtColor: 0x7fb2dd, pantsColor: 0x475569 };
 /** 曲のあとの礼の長さ（秒） */
 export const BOW_SEC = 3.4;
-const CUT_SEC = 5.6;
+const CUT_SEC = 7;
+/** 整列した姿が出てから、曲が始まるまでの秒 */
+const LEAD_SEC = 2.6;
+/** 列に沿って流すカメラの速さ（m/秒）。1人を1秒あまりで過ぎる */
+const PAN_MPS = 0.6;
 
 /** 帽子は右手に持つ */
 const CAP_ARM: BodyPose['r'] = [0.04, 0, 0.13, -0.22];
@@ -140,18 +144,28 @@ export async function buildAnthemWorld(show: AnthemShow, sound: { samples: Float
     const m = men[id ?? 0];
     const y = faceY(m.rig) - 0.04;
     const side = m.x > 0 ? -1 : 1;
-    return glide(shot([m.x + side * 0.62, y - 0.08, 1.75], [m.x + side * 0.1, y - 0.08, 0], 30), shot([m.x + side * 0.42, y - 0.06, 1.5], [m.x + side * 0.1, y - 0.07, 0], 29));
+    return glide(shot([m.x + side * 0.5, y - 0.07, 1.6], [m.x + side * 0.1, y - 0.08, 0], 29.5), shot([m.x + side * 0.42, y - 0.06, 1.5], [m.x + side * 0.1, y - 0.07, 0], 29));
   };
-  const pan = (from: number, to: number): Cut['cam'] => glide(shot([from, 1.42, 3.5], [from + 0.3, 1.32, 0], 32), shot([to, 1.42, 3.5], [to + 0.3, 1.32, 0], 32));
+  const intro = Math.min(show.sec * 0.4, (show.lines[0]?.at ?? 3) + 1.4);
+  const count = Math.max(1, Math.round((show.sec - intro) / CUT_SEC));
+  const cutSec = (show.sec - intro) / count;
+  /** 列に沿って、同じ速さで流す */
+  const pan = (from: number, way: 1 | -1): Cut['cam'] => {
+    const to = from + way * Math.min(half * 2 - 2, PAN_MPS * cutSec);
+    return (u) => {
+      const x = from + (to - from) * u;
+      return shot([x, 1.42, 3.5], [x + 0.3, 1.32, 0], 32);
+    };
+  };
   const views = {
-    panRight: pan(-half + 0.6, half - 1.4),
-    panLeft: pan(half - 1, -half + 1),
+    panRight: pan(-half + 1, 1),
+    panLeft: pan(half - 1.4, -1),
     // 後ろから：審判と選手の背中の向こうに、スコアボード
-    back: glide(shot([3.6, 2.5, -7.2], [-0.6, 1.5, 6], 46), shot([1.0, 2.2, -6.4], [-0.2, 1.7, 6], 44)),
+    back: glide(shot([2.1, 2.32, -6.75], [-0.4, 1.6, 6], 45), shot([1.0, 2.2, -6.4], [-0.2, 1.7, 6], 44)),
     // 列の端から、横顔が並ぶ
-    row: glide(shot([-half - 1.7, 1.52, 1.35], [0.5, 1.36, 0.05], 27), shot([-half - 1.3, 1.5, 1.05], [0.9, 1.38, 0.05], 26)),
-    high: glide(shot([-4, 7.6, -11.5], [0, 1, 6], 48), shot([-1, 8.6, -12.5], [0, 1, 7], 48)),
-    wide: glide(shot([7.5, 3.0, 12], [0.8, 1.9, -1], 40), shot([5.2, 2.4, 10], [0.6, 1.8, -1], 38)),
+    row: glide(shot([-half - 1.5, 1.51, 1.2], [0.7, 1.37, 0.05], 26.5), shot([-half - 1.3, 1.5, 1.05], [0.9, 1.38, 0.05], 26)),
+    high: glide(shot([-2.4, 8.1, -12], [0, 1, 6.6], 48), shot([-1, 8.6, -12.5], [0, 1, 7], 48)),
+    wide: glide(shot([6.2, 2.65, 10.9], [0.7, 1.85, -1], 39), shot([5.2, 2.4, 10], [0.6, 1.8, -1], 38)),
   };
   const crying = men.flatMap((m, i) => (m.weep ? [i] : []));
   const plain = men.flatMap((m, i) => (!m.weep && i ? [i] : []));
@@ -165,18 +179,16 @@ export async function buildAnthemWorld(show: AnthemShow, sound: { samples: Float
   const add = (sec: number, cam: Cut['cam'], more: Partial<Cut> = {}) => {
     const start = from;
     from += sec;
-    cuts.push({ sec, cam, tick: (t) => act(start + t), ...more });
+    cuts.push({ sec, cam, tick: (t) => act(start + t - LEAD_SEC), ...more });
   };
-  const intro = Math.min(show.sec * 0.4, (show.lines[0]?.at ?? 3) + 1.4);
-  act(0);
-  add(intro, glide(shot([-12, 5.6, 17], [1.5, 1.6, -2], 36), shot([-8.5, 4.2, 14], [1.2, 1.5, -2], 35)));
-  const count = Math.max(1, Math.round((show.sec - intro) / CUT_SEC));
-  for (let i = 0; i < count; i++) add((show.sec - intro) / count, order[i % order.length]());
-  add(BOW_SEC, glide(shot([-5.5, 2.4, 9.5], [0, 1.2, 0], 40), shot([-6.5, 3.0, 11.5], [0, 1.2, 0], 40)), { sound: show.final ? 'CHEER' : 'APPLAUSE' });
+  act(-LEAD_SEC);
+  add(LEAD_SEC + intro, glide(shot([-10.4, 4.95, 15.6], [1.35, 1.55, -2], 35.5), shot([-8.5, 4.2, 14], [1.2, 1.5, -2], 35)));
+  for (let i = 0; i < count; i++) add(cutSec, order[i % order.length]());
+  add(BOW_SEC, glide(shot([-5.5, 2.4, 9.5], [0, 1.2, 0], 40), shot([-5.9, 2.65, 10.3], [0, 1.2, 0], 40)), { sound: show.final ? 'CHEER' : 'APPLAUSE' });
 
   return {
     scene, cuts, exposure: 1.1,
-    music: { ...sound, heading: [`${show.school}　校歌`, ...(show.song ? [show.song] : [])], lines: show.lines },
+    music: { ...sound, lead: LEAD_SEC, heading: [`${show.school}　校歌`, ...(show.song ? [show.song] : [])], lines: show.lines },
     dispose() {
       for (const m of men) m.face.dispose();
       cast.dispose();
