@@ -20,6 +20,7 @@
 .ps-tbl thead th { background: #1e3a8a; color: #fff; font-weight: 700; } .ps-tbl.pit thead th { background: #9f1239; }
 .ps-tbl th:first-child { width: 22%; } .ps-tbl th:nth-child(3) { width: 15%; } .ps-tbl tbody th { background: #eef2ff; color: var(--navy); } .ps-tbl.pit tbody th { background: #fff1f2; }
 .ps-tbl .av { color: #b91c1c; }
+.pp-note { margin: 0; font-size: var(--fs-dense); line-height: 1.45; color: #475569; }
 
 /* 対戦相手の名前（押すと選手の一覧） */
 .foe-bar { flex-shrink: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; margin-top: 5px; padding: 0 10px; border: 1.5px solid #b45309; border-radius: 9px; background: linear-gradient(#fffbeb, #fde68a); color: #0f172a; font-family: inherit; text-align: left; cursor: pointer; }
@@ -61,6 +62,6 @@
 .pp.ab .pp-st, .pp.st .pp-ab { display: none; }
 .pp-tabs { flex-shrink: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } .pp-tabs button { min-height: 32px; padding: 0; border: 1.5px solid #94a3b8; border-radius: 7px; background: #fff; color: var(--navy); font: inherit; font-size: var(--fs-body); font-weight: 800; cursor: pointer; } .pp-tabs button.on { border-color: #1e3a8a; background: #1e3a8a; color: #fff; }
 @container (min-height: 400px) { .pp-tabs { display: none; } .pp .pp-ab, .pp .pp-st, .pp.ab .pp-st, .pp.st .pp-ab { display: flex; } }
-.time-screen .foe-bar { width: auto; margin: 6px 12px 0; }
+.time-screen .foe-line { display: flex; gap: 8px; margin: 6px 12px 0; } .time-screen .foe-bar { flex: 1; width: auto; min-width: 0; margin: 0; } .suspend-btn { flex-shrink: 0; min-height: 40px; font-size: var(--fs-ui); }
 /* 選手を選んでいる間は、相手校の帯を細くして能力・成績を広く見せる */
 .bd-panel:has(.pp) .foe-bar { min-height: 30px; margin-top: 3px; } .bd-panel:has(.pp) .foe-bar b { font-size: 15px; }

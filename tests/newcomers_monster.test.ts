@@ -117,10 +117,11 @@ describe('名前生成', () => {
   });
 });
 
-describe('怪物（10年に1人 = 全国40万人に1人）', () => {
+describe('怪物（5年に1人 = 全国20万人に1人）', () => {
   const schools = Array.from({ length: 4000 }, (_, i) => ({ id: `s${i}` }));
 
-  it('年間発生確率は10%（シミュレーション）', () => {
+  it('年間発生確率は20%（シミュレーション）', () => {
+    expect(MONSTER_ANNUAL_PROBABILITY).toBe(0.2);
     let hit = 0;
     const Y = 4000;
     for (let y = 0; y < Y; y++) if (rollAnnualMonster(schools, y, 'w')) hit++;
@@ -147,7 +148,7 @@ describe('怪物（10年に1人 = 全国40万人に1人）', () => {
     expect(rollAnnualMonster(schools, 2030, 'seed')).toEqual(rollAnnualMonster(schools, 2030, 'seed'));
   });
 
-  it('怪物投手の初期スペック（球速150〜155km/h・制球B〜A・スタミナA・金特3種・天才肌）', () => {
+  it('怪物投手は、入学したときから変化球・スタミナ・肩・フォーム95以上、制球90以上で、165km/h前後を投げる', () => {
     for (let i = 0; i < 50; i++) {
       const ps = generateFreshmen(school('x'), 2030 + i, 'm', { monster: { kind: 'PITCHER', slot: 3 } });
       const m = ps[3];
@@ -155,27 +156,23 @@ describe('怪物（10年に1人 = 全国40万人に1人）', () => {
       expect(m.position).toBe('P');
       expect(m.personality).toBe('GENIUS');
       expect(['SUPER_EARLY', 'NORMAL']).toContain(m.growthType);
-      expect(m.traits).toEqual(['怪童', 'ドクターK', 'マウンドの威圧感']);
+      expect(m.traits[0]).toBe('MONSTER_P');
       const v = monsterVelocity(m);
-      expect(v).toBeGreaterThanOrEqual(149);
-      expect(v).toBeLessThanOrEqual(156);
-      expect(m.abilities.control).toBeGreaterThanOrEqual(75);
-      expect(m.abilities.control).toBeLessThanOrEqual(82);
-      expect(m.abilities.stamina).toBeGreaterThanOrEqual(82);
-      expect(m.abilities.stamina).toBeLessThanOrEqual(88);
+      expect(v).toBeGreaterThanOrEqual(161);
+      expect(v).toBeLessThanOrEqual(169);
+      expect(m.abilities.control).toBeGreaterThanOrEqual(90);
+      for (const k of ['breaking', 'stamina', 'arm', 'form'] as const) expect(m.abilities[k], k).toBeGreaterThanOrEqual(95);
     }
   });
 
-  it('怪物打者の初期スペック（長打S・ミートA・選球眼/度胸A〜S・金特3種）', () => {
+  it('怪物打者は、入学したときから長打力・ミート力・選球眼が96以上', () => {
     for (let i = 0; i < 50; i++) {
       const m = generateFreshmen(school('y'), 2030 + i, 'm', { monster: { kind: 'BATTER', slot: 5 } })[5];
       expect(m.monster).toBe('BATTER');
       expect(m.position).not.toBe('P');
-      expect(m.abilities.power).toBeGreaterThanOrEqual(88);
-      expect(m.abilities.contact).toBeGreaterThanOrEqual(76);
-      expect(m.abilities.eye).toBeGreaterThanOrEqual(85);
+      for (const k of ['power', 'contact', 'eye'] as const) expect(m.abilities[k], k).toBeGreaterThanOrEqual(96);
       expect(m.abilities.guts).toBeGreaterThanOrEqual(85);
-      expect(m.traits).toEqual(['怪力アーチスト', 'スラッガーの威圧感', '勝負師']);
+      expect(m.traits[0]).toBe('MONSTER_B');
     }
   });
 });
@@ -238,7 +235,7 @@ describe('新入生生成', () => {
   it('元プロ名スカウトは天才肌の特級新入生を確実に1名以上獲得', () => {
     for (let y = 0; y < 30; y++) {
       const ps = generateFreshmen(school('t', 40, 40), 2000 + y, 'w', { scout: 'ELITE' });
-      expect(ps.some((p) => p.personality === 'GENIUS' && p.traits.length > 0)).toBe(true);
+      expect(ps.some((p) => p.personality === 'GENIUS')).toBe(true);
     }
   });
   it('平均的な新入生の球速は125km/h前後（怪物以外が150km/hを超えない）', () => {

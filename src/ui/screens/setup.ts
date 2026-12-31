@@ -1,17 +1,18 @@
-import { createCustomSchool, DEFAULT_NEW_UNIFORM, DIFFICULTIES, PREFECTURES, REGION_BLOCKS, prefectureInfo, schoolsOf, type Difficulty, type SchoolEntry } from '../../core/schools';
+import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM, DIFFICULTIES, PREFECTURES, REGION_BLOCKS, prefectureInfo, schoolsOf, type Difficulty, type SchoolEntry } from '../../core/schools';
 import { gameName, isNameFlipped, swapHead } from '../../core/schoolNames';
 import { POWER_LABELS, powerTotal, type SchoolPowers } from '../../core/schoolPower';
 import type { UniformDesign } from '../../core/types';
 import { cupNumber } from '../../game/qualifier';
 import { createNewGame, FRESHMEN_YEAR_START, hasSave, loadSave, monsterNews, newWorldSeed, setGame, startingFunds } from '../../game/state';
 import { seasonStrength, startOf, type Strength } from '../../game/strength';
-import { go, registerActions, requestRender, toast, schoolFull, schoolName, managerGreeting, showEvent } from '../core';
+import { actions, go, registerActions, requestRender, toast, schoolFull, rowName, schoolName, managerGreeting, showEvent } from '../core';
+import { formatFacts } from '../cupFormatText';
 import { esc, yen } from '../format';
 import { autoNumberColor, uniformEditor } from '../uniformEditor';
 import { uniformFigureSvg, uniformMini } from '../uniformSvg';
 
 type Mode = 'REAL' | 'NEW';
-type Filter = 'ALL' | 'PRIVATE' | 'PUBLIC' | 'ELITE';
+type SortKey = 'RANK' | 'NAME' | 'AREA';
 
 interface Draft {
   /** 始めるゲームの種。先に決めておくので、ここで見せる戦力が、そのまま始めたときの戦力になる */
@@ -19,31 +20,39 @@ interface Draft {
   step: 1 | 2;
   mode: Mode;
   pref: string;
-  filter: Filter;
   query: string;
+  /** 一覧の並べ方。back なら逆順（ランクは弱い順） */
+  sort: SortKey;
+  back: boolean;
   selectedId: string | null;
   newName: string;
   newPref: string;
+  /** 県内の地区 */
+  newArea: string;
   newPublic: boolean;
   difficulty: Difficulty;
   /** 自分で割り振った戦力 */
   powers: SchoolPowers;
-  motto: string;
   uniform: UniformDesign;
 }
 
 function freshDraft(): Draft {
   return {
-    worldSeed: newWorldSeed(), step: 1, mode: 'REAL', pref: '福岡県', filter: 'ALL', query: '', selectedId: null,
-    newName: '青雲', newPref: '福岡県', newPublic: false, difficulty: 'NORMAL', powers: { ...DIFFICULTIES.NORMAL.powers }, motto: '不屈の闘志・甲子園初出場を目指す',
+    worldSeed: newWorldSeed(), step: 1, mode: 'REAL', pref: '福岡県', query: '', sort: 'RANK', back: false, selectedId: null,
+    newName: '青雲', newPref: '福岡県', newArea: areasOf('福岡県')[0], newPublic: false, difficulty: 'NORMAL', powers: { ...DIFFICULTIES.NORMAL.powers },
     uniform: { ...DEFAULT_NEW_UNIFORM },
   };
 }
 
 let d: Draft = freshDraft();
 
+/** 新規高校の都道府県を変える。地区は、その県の1つ目にする */
+function setNewPref(pref: string): void {
+  Object.assign(d, { newPref: pref, newArea: areasOf(pref)[0] });
+}
+
 /** 作っている途中の高校 */
-const draftSchool = (): SchoolEntry => createCustomSchool(d.newName.trim(), d.newPref, d.newPublic, d.uniform, d.motto, d.difficulty, d.powers);
+const draftSchool = (): SchoolEntry => createCustomSchool(d.newName.trim(), d.newPref, d.newPublic, d.uniform, d.newArea, d.difficulty, d.powers);
 /** まだ割り振っていないポイント */
 const pointsLeft = (): number => powerTotal(DIFFICULTIES[d.difficulty].powers) - powerTotal(d.powers);
 /** 就任するときの部員数 */
@@ -54,15 +63,23 @@ const currentSchool = (): SchoolEntry | null => (d.mode === 'NEW' ? draftSchool(
 
 /** 就任するときの部員から求めた強さ */
 const strengthNow = (s: SchoolEntry): Strength => s.difficulty ? startOf(d.worldSeed, s, FRESHMEN_YEAR_START).strength : seasonStrength(d.worldSeed, s, { schoolYear: FRESHMEN_YEAR_START, term: 'SUMMER' });
-const isElite = (s: SchoolEntry): boolean => 'SAB'.includes(strengthNow(s).rank);
 
 function visibleSchools(): SchoolEntry[] {
   const q = d.query.trim();
+  const byName = (a: SchoolEntry, b: SchoolEntry) => schoolName(a.name).localeCompare(schoolName(b.name), 'ja');
+  const byRank = (a: SchoolEntry, b: SchoolEntry) => strengthNow(b).total - strengthNow(a).total;
+  const areas = areasOf(d.pref);
+  const dir = d.back ? -1 : 1;
+  const order: Record<SortKey, (a: SchoolEntry, b: SchoolEntry) => number> = {
+    RANK: (a, b) => byRank(a, b) * dir || byName(a, b),
+    NAME: (a, b) => byName(a, b) * dir,
+    // 同じ地区の中は強い順。地区の分からない学校は、いつも最後
+    AREA: (a, b) => Number(!a.area) - Number(!b.area) || (areas.indexOf(a.area ?? '') - areas.indexOf(b.area ?? '')) * dir || byRank(a, b) || byName(a, b),
+  };
   return schoolsOf(d.pref)
-    .filter((s) => (d.filter === 'PRIVATE' ? !s.isPublic : d.filter === 'PUBLIC' ? s.isPublic : d.filter === 'ELITE' ? isElite(s) : true))
     // 実際の校名で入れても見つかるように、反転した名前でも探す
     .filter((s) => (q ? s.name.includes(q) || swapHead(s.name).includes(q) || s.name === gameName(q) : true))
-    .sort((a, b) => strengthNow(b).total - strengthNow(a).total || a.name.localeCompare(b.name, 'ja'));
+    .sort(order[d.sort]);
 }
 
 function schoolRows(): string {
@@ -70,7 +87,7 @@ function schoolRows(): string {
   if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
   return list
     .map((s) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === d.selectedId ? 'sel-a' : ''}" data-act="pick-school" data-id="${s.id}">
-      <span class="su-rk">${strengthNow(s).rank}</span>${uniformMini(s.uniform, 42)}<span class="tr-who"><b>${esc(schoolName(s.name))}</b><span>${s.area ? `${esc(s.area)}・` : ''}${s.isPublic ? '公立' : '私立'}・総合${strengthNow(s).total}${s.note ? `　${esc(s.note)}` : ''}</span></span></button>`)
+      <span class="su-rk rk-${strengthNow(s).rank}">${strengthNow(s).rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>総合${strengthNow(s).total}${s.area ? `・${esc(s.area)}` : ''}</span></span></button>`)
     .join('');
 }
 
@@ -93,7 +110,7 @@ function preview(): string {
   if (!s) {
     const info = prefectureInfo(d.pref);
     return `<div class="bd-panel su-prev"><div class="bd-head">チームプレビュー</div>
-      <div class="su-empty"><i>🏫</i><b>左の一覧から、率いる高校を選んでください</b><span>${info.name}は${schoolsOf(info.name).length}校。<br>夏の大会：${esc(info.summer)}</span></div></div>`;
+      <div class="su-empty pane-scroll cf-empty"><b>左の一覧から、率いる高校を選んでください</b><span>${info.name}は${schoolsOf(info.name).length}校</span>${formatFacts(info.name)}</div></div>`;
   }
   const now = strengthNow(s);
   const custom = d.mode === 'NEW';
@@ -104,7 +121,7 @@ function preview(): string {
         ${POWER_LABELS.map(([k, l]) => powerBar(l, now.powers[k])).join('')}
         <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
           <dt>部費</dt><dd>${yen(startingFunds(s))}</dd><dt>部員</dt><dd>${membersOf(s)}</dd>
-          <dt>大会</dt><dd>第${cupNumber(FRESHMEN_YEAR_START)}回 ${esc(s.prefecture)}夏季大会</dd></dl>
+          <dt>大会</dt><dd>第${cupNumber(FRESHMEN_YEAR_START)}回 ${esc(['北海道', '東京都'].includes(s.prefecture) ? s.district : s.prefecture)}夏季大会</dd></dl>
         ${s.note ? `<p class="rec-say">「${esc(s.note)}」</p>` : ''}
         <p class="su-src">戦力は、${FRESHMEN_YEAR_START}年4月の部員の平均です。${custom ? '' : `<br>${s.basis === 'RECORD' ? '部員は、2017〜2026年の戦績をもとに作っています。' : '上位の戦績が見つからないため、部員の強さは推定です。'}<br>${s.uniformKnown ? 'ユニフォームは、実際の配色をもとにしています。' : 'ユニフォームは、資料が見つからず推定です。'}`}</p>
         ${custom ? '' : `<button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>`}
@@ -116,13 +133,14 @@ const modeTabs = (): string => {
   return `<div class="tabset su-mode">${tab('REAL', '🏫 高校を選ぶ')}${tab('NEW', '✏️ 新規高校を作る')}</div>`;
 };
 
+/** 一覧の見出し。押すとその順に並べ、もう一度押すと逆にする */
+const SORTS: [SortKey, string][] = [['RANK', 'ランク'], ['NAME', '高校名'], ['AREA', '地区']];
+
 function realSchool(): string {
-  const cnt = (f: Filter) => schoolsOf(d.pref).filter((s) => (f === 'PRIVATE' ? !s.isPublic : f === 'PUBLIC' ? s.isPublic : f === 'ELITE' ? isElite(s) : true)).length;
-  const filters: [Filter, string][] = [['ALL', 'すべて'], ['PRIVATE', '私立'], ['PUBLIC', '公立'], ['ELITE', '強豪']];
-  return `<div class="board su-board"><div class="bd-panel">${modeTabs()}
-      <div class="bd-bench pane-scroll su-scroll">
+  return `<div class="board su-board"><div class="bd-panel">
+      <div class="bd-bench pane-scroll su-scroll">${modeTabs()}
         <div class="su-tools">${prefSelect(d.pref)}<input id="q" type="search" aria-label="校名で探す" placeholder="🔍 校名" value="${esc(d.query)}"><button class="btn flip ${isNameFlipped() ? 'on' : ''}" data-act="name-flip" title="校名の1文字目と2文字目を入れ替える">⇄ 反転</button></div>
-        <div class="tabset su-filter">${filters.map(([k, l]) => `<button class="${d.filter === k ? 'on' : ''}" data-act="set-filter" data-filter="${k}">${l} ${cnt(k)}</button>`).join('')}</div>
+        <div class="su-sort" role="group" aria-label="並び替え">${SORTS.map(([k, l]) => `<button class="${d.sort === k ? 'on' : ''}" data-act="set-sort" data-sort="${k}" aria-pressed="${d.sort === k}">${l}<i>${d.sort !== k ? '' : (k === 'RANK') === d.back ? '▲' : '▼'}</i></button>`).join('')}</div>
         <div class="su-rows" id="school-list">${schoolRows()}</div>
       </div></div>${preview()}</div>`;
 }
@@ -130,14 +148,12 @@ function realSchool(): string {
 function newSchool(): string {
   return `<div class="board su-board"><div class="bd-panel">${modeTabs()}
       <div class="su-form pane-scroll">
-        <div class="su-field"><label for="newName">学校名</label><input id="newName" type="text" maxlength="12" value="${esc(d.newName)}"><span>高校</span></div>
-        <div class="su-field"><span>都道府県</span>${prefSelect(d.newPref)}<div class="su-radio" role="radiogroup" aria-label="学校の種類">${([[false, '私立'], [true, '公立']] as const).map(([v, l]) =>
-          `<button role="radio" aria-checked="${d.newPublic === v}" data-act="set-public" data-v="${v ? 1 : 0}"><i></i>${l}</button>`).join('')}</div></div>
+        <div class="su-field"><label for="newName">学校名</label><input id="newName" type="text" maxlength="12" value="${esc(d.newName)}"><span>高校</span><select class="su-kind" aria-label="学校の種類" data-su="public"><option value="0">私立</option><option value="1" ${d.newPublic ? 'selected' : ''}>公立</option></select></div>
+        <div class="su-field"><span>場所</span>${prefSelect(d.newPref)}<select aria-label="地区" data-su="area">${areasOf(d.newPref).map((a) => `<option ${a === d.newArea ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>
         <div class="su-field"><span>難易度</span><div class="su-radio" role="radiogroup" aria-label="難易度">${(Object.keys(DIFFICULTIES) as Difficulty[]).map((k) =>
           `<button role="radio" aria-checked="${d.difficulty === k}" data-act="set-difficulty" data-v="${k}"><i></i>${DIFFICULTIES[k].label}</button>`).join('')}</div></div>
         <div class="su-points" role="group" aria-label="戦力の割り振り"><p>戦力の割り振り　<span class="${pointsLeft() ? 'left' : ''}">残り <b>${pointsLeft()}</b> / ${powerTotal(DIFFICULTIES[d.difficulty].powers)}ポイント</span></p>
           ${POWER_LABELS.map(([k, l]) => `<div><span>${l}</span><button aria-label="${l}を下げる" data-act="set-power" data-k="${k}" data-v="-1" ${d.powers[k] <= 1 ? 'disabled' : ''}>−</button><b>${d.powers[k]}</b><button aria-label="${l}を上げる" data-act="set-power" data-k="${k}" data-v="1" ${d.powers[k] >= 20 || !pointsLeft() ? 'disabled' : ''}>＋</button></div>`).join('')}</div>
-        <div class="su-field"><label for="motto">モットー</label><input id="motto" type="text" maxlength="30" value="${esc(d.motto)}"></div>
         <p class="su-src">ユニフォームは、次の画面で決めます。</p>
       </div></div>${preview()}</div>`;
 }
@@ -179,8 +195,16 @@ export function bindSetup(root: HTMLElement): void {
   });
   root.querySelector<HTMLSelectElement>('[data-su=pref]')?.addEventListener('change', (e) => {
     const p = (e.target as HTMLSelectElement).value;
-    if (d.mode === 'NEW') d.newPref = p;
+    if (d.mode === 'NEW') setNewPref(p);
     else Object.assign(d, { pref: p, selectedId: null, query: '' });
+    requestRender();
+  });
+  root.querySelector<HTMLSelectElement>('[data-su=public]')?.addEventListener('change', (e) => {
+    d.newPublic = (e.target as HTMLSelectElement).value === '1';
+    requestRender();
+  });
+  root.querySelector<HTMLSelectElement>('[data-su=area]')?.addEventListener('change', (e) => {
+    d.newArea = (e.target as HTMLSelectElement).value;
     requestRender();
   });
   root.querySelector<HTMLInputElement>('#newName')?.addEventListener('input', (e) => {
@@ -189,10 +213,6 @@ export function bindSetup(root: HTMLElement): void {
     const next = root.querySelector<HTMLButtonElement>('[data-act=setup-next]');
     if (next) next.disabled = !newReady();
   });
-  root.querySelector<HTMLInputElement>('#motto')?.addEventListener('input', (e) => {
-    d.motto = (e.target as HTMLInputElement).value;
-    refreshPreview();
-  });
 }
 
 registerActions({
@@ -200,17 +220,15 @@ registerActions({
     if (d.mode === el.dataset.mode) return;
     d.mode = el.dataset.mode as Mode;
     if (d.mode === 'NEW') {
-      d.newPref = d.pref;
+      if (d.newPref !== d.pref) setNewPref(d.pref);
       d.uniform = { ...DEFAULT_NEW_UNIFORM };
     } else d.selectedId = null;
     requestRender();
   },
-  'set-filter': (el) => {
-    d.filter = el.dataset.filter as Filter;
-    requestRender();
-  },
-  'set-public': (el) => {
-    d.newPublic = el.dataset.v === '1';
+  'set-sort': (el) => {
+    const k = el.dataset.sort as SortKey;
+    d.back = d.sort === k && !d.back;
+    d.sort = k;
     requestRender();
   },
   'set-difficulty': (el) => {
@@ -245,7 +263,7 @@ registerActions({
     const s = loadSave();
     if (!s) return toast('セーブデータがありません');
     setGame(s);
-    go('main');
+    actions['title-continue'](document.body, new Event('click'));
   },
   'setup-start': () => {
     const uniform: UniformDesign = { ...d.uniform, numberColor: autoNumberColor(d.uniform) };

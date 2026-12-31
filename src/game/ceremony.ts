@@ -1,4 +1,3 @@
-import { createOpponentRoster, schoolYearOf, termOf } from '../core/opponents';
 import { Rng } from '../core/rng';
 import type { SchoolEntry } from '../core/schools';
 import type { Player } from '../core/types';
@@ -23,9 +22,9 @@ export const isGrandStage = (cup: Pick<Qualifier, 'kind'> | null | undefined): b
 const cupTitleOf = (cup: Qualifier): string =>
   cup.kind === 'SENBATSU' ? `第${seasonNumber('SENBATSU', cup.year)}回 選抜高校野球大会` : `第${cupNumber(cup.year)}回 全国高校野球選手権大会`;
 
-/** その学校の主将。相手校の名簿は、いつも同じものが作られる */
-const leaderAt = (s: GameState, school: SchoolEntry): Player =>
-  school.id === s.school.id ? leaderOf(squadFor(s)) : leaderOf(createOpponentRoster(s.worldSeed, school, schoolYearOf(s.date), termOf(s.date)));
+/** その学校の主将。相手校は、大会で戦う名簿から選ぶ */
+const leaderAt = (s: GameState, cup: Qualifier, school: SchoolEntry): Player =>
+  leaderOf(school.id === s.school.id ? squadFor(s) : cup.sim.squads.get(school.id)!.roster);
 
 export function drawShowOf(s: GameState, nameOf: (name: string) => string): DrawShow | null {
   const cup = currentCup(s);
@@ -49,8 +48,8 @@ export function drawShowOf(s: GameState, nameOf: (name: string) => string): Draw
   const first = cup.path.find((m) => !m.bye) ?? cup.next!;
   const date = `${first.date.month}月${first.date.day}日`;
   return {
-    title: cupTitleOf(cup), slots, own, leader: leaderAt(s, s.school), foe, foeLeader: foe && leaderAt(s, schoolAt(foe)),
-    others: others.map((team) => ({ team, leader: leaderAt(s, schoolAt(team)) })),
+    title: cupTitleOf(cup), slots, own, leader: leaderAt(s, cup, s.school), foe, foeLeader: foe && leaderAt(s, cup, schoolAt(foe)),
+    others: others.map((team) => ({ team, leader: leaderAt(s, cup, schoolAt(team)) })),
     when: foe ? `${date}の<b>${first.name}</b>で、初戦を迎えます。` : `1回戦は不戦勝。${date}の<b>${first.name}</b>からの登場です。`,
     seed,
   };
@@ -69,7 +68,7 @@ export function openingShowOf(s: GameState, nameOf: (name: string) => string): O
   const seed = `${s.worldSeed}/${cup.year}/${cup.kind}/opening`;
   // 宣誓の主将は、出場校のくじ引きで決まる
   const chosen = schools[Math.floor(new Rng(seed).next() * schools.length)];
-  const leader = leaderAt(s, chosen);
+  const leader = leaderAt(s, cup, chosen);
   const squad = squadFor(s);
   const mine = leaderOf(squad);
   const members = [mine, ...squad.filter((p) => p !== mine).sort((a, b) => (s.jersey[a.id] ?? 99) - (s.jersey[b.id] ?? 99))].slice(0, 20);

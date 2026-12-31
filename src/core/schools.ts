@@ -1,4 +1,5 @@
 import { SCHOOL_AREAS } from '../data/schoolAreas';
+import { RETIRED_SCHOOLS } from '../data/retiredSchools';
 import { SCHOOL_DATA } from '../data/schoolData';
 import { gameName } from './schoolNames';
 import { powerRank, powerTotal, ratingFromTotal, stabilityFromSteadiness, type PowerRank, type SchoolPowers } from './schoolPower';
@@ -21,7 +22,7 @@ const ALL = ['全県'] as const;
 export const REGION_BLOCKS = ['北海道・東北', '関東', '北信越', '東海', '近畿', '中国', '四国', '九州・沖縄'] as const;
 
 export const PREFECTURES: readonly PrefectureInfo[] = [
-  { name: '北海道', block: '北海道・東北', count: 164, districts: ['北北海道', '南北海道'], summer: '支部予選 ➜ 南北海道大会（96チーム）／北北海道大会（68チーム）' },
+  { name: '北海道', block: '北海道・東北', count: 164, districts: ['北北海道', '南北海道'], summer: '1・2回戦は地区の中で対戦 ➜ ベスト32から南北海道大会（96チーム）／北北海道大会（68チーム）' },
   { name: '青森県', block: '北海道・東北', count: 45, districts: ALL, summer: '全県一斉トーナメント（45チーム）' },
   { name: '岩手県', block: '北海道・東北', count: 49, districts: ALL, summer: '全県一斉トーナメント（49チーム）' },
   { name: '秋田県', block: '北海道・東北', count: 35, districts: ALL, summer: '全県一斉トーナメント（35チーム）' },
@@ -160,7 +161,7 @@ export const DEFAULT_NEW_UNIFORM: UniformDesign = uniformFromCode('Ainnnnn2nw');
 // ---------------------------------------------------------------------------
 
 export interface SchoolEntry extends SchoolMaster {
-  /** 県の中の地区（見せるだけで、大会の組み合わせには使わない）。分からない学校は '' */
+  /** 県の中の地区。見せるためのもので、大会の組み合わせには district を使う。分からない学校は '' */
   area?: string;
   /** 備考（この10年の主な戦績など） */
   note: string;
@@ -178,16 +179,6 @@ export interface SchoolEntry extends SchoolMaster {
 }
 
 export { powerRank };
-
-/** 名声などの0〜100の値をランクにする */
-export function ratingRank(value: number): 'S' | 'A' | 'B' | 'C' | 'D' | 'E' {
-  if (value >= 80) return 'S';
-  if (value >= 65) return 'A';
-  if (value >= 52) return 'B';
-  if (value >= 38) return 'C';
-  if (value >= 25) return 'D';
-  return 'E';
-}
 
 let cache: SchoolEntry[] | null = null;
 const byId = new Map<string, SchoolEntry>();
@@ -247,10 +238,26 @@ export function schoolsOf(prefecture: string): SchoolEntry[] {
   return byPref.get(prefecture) ?? [];
 }
 
+let retired: Map<string, SchoolEntry> | null = null;
+function retiredSchool(id: string): SchoolEntry | undefined {
+  retired ??= new Map(PREFECTURES.flatMap((pref, p) => (RETIRED_SCHOOLS[pref.name]?.trim().split('\n') ?? []).map((l) => {
+    const s = parseLine(l, pref, p);
+    return [s.id, s] as const;
+  })));
+  return retired.get(id);
+}
+
+/** 学校を番号で探す。前の版にあって一覧から外した学校も、前のセーブを読むために返す */
 export function findSchool(id: string): SchoolEntry | undefined {
   allSchools();
-  return byId.get(id);
+  return byId.get(id) ?? retiredSchool(id);
 }
+
+/** 学校の一覧にない学校か（自分で作った高校と、前の版にあって一覧から外した学校） */
+export const isUnlisted = (id: string): boolean => {
+  allSchools();
+  return !byId.has(id);
+};
 
 /** 校名とユニフォームを直す前の、学校データの値（直しは schoolEdits.ts） */
 const originals = new Map<string, Pick<SchoolEntry, 'name' | 'uniform'>>();
@@ -293,14 +300,18 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyStart> = {
   EASY: { label: '簡単', funds: 1_000_000, freshmenOnly: false, rank: 'C', powers: { batting: 10, defense: 10, pitching: 10, running: 10 } },
 };
 
-/** 新規高校（オリジナル校）を参入させる。powers は、始めるときの部員の戦力（割り振ったもの） */
+/**
+ * 新規高校（オリジナル校）を参入させる。powers は、始めるときの部員の戦力（割り振ったもの）。
+ * area は県内の地区（areasOf のどれか）。大会が地区で分かれる県では、その地区の大会に出る
+ */
 export function createCustomSchool(
-  name: string, prefecture: string, isPublic: boolean, uniform: UniformDesign, motto: string, difficulty: Difficulty = 'NORMAL', powers: SchoolPowers = DIFFICULTIES[difficulty].powers,
+  name: string, prefecture: string, isPublic: boolean, uniform: UniformDesign, area: string, difficulty: Difficulty = 'NORMAL', powers: SchoolPowers = DIFFICULTIES[difficulty].powers,
 ): SchoolEntry {
   const total = powerTotal(powers);
+  const district = schoolsOf(prefecture).find((s) => s.area === area)?.district ?? prefectureInfo(prefecture).districts[0];
   return {
-    id: 'custom', name, prefecture, district: prefectureInfo(prefecture).districts[0], isPublic,
+    id: 'custom', name, prefecture, district, area, isPublic,
     baseRating: ratingFromTotal(total), stability: 38, reputation: 25, uniform: { ...uniform },
-    note: motto || '新規参入・挑戦校', powers: { ...powers }, total, steadiness: 1, basis: 'CUSTOM', difficulty, uniformKnown: false,
+    note: '', powers: { ...powers }, total, steadiness: 1, basis: 'CUSTOM', difficulty, uniformKnown: false,
   };
 }

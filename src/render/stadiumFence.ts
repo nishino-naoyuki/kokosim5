@@ -211,6 +211,7 @@ const ROWS: Record<string, Row> = {
   小郡市野球場: P(1.4, { pad: 0x3f7f72, steel: 0x6d8a4a, cap: YELLOW }),
   久留米市野球場: P(2.1, { steel: GREEN }),
   鳥栖市民球場: P(1.6, { steel: GREEN, cap: YELLOW }),
+  唐津市野球場: P(null, { pad: 0x2a52b4, steel: BLACK, cap: 0x2a52b4, mesh: 'RECT' }),
   佐賀市立野球場: P(1.6, { steel: 0x5a7288, cap: YELLOW, mesh: 'RECT' }),
   長崎ビッグNスタジアム: D(2.75, { pad: 0x1b4a42, steel: BLACK, cap: ORANGE }),
   リブワーク藤崎台球場: P(1.8, { h: 3, pad: 0x565c5c, steel: GREEN, cap: YELLOW, mesh: 'RECT', step: 2 }),

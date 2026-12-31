@@ -7,13 +7,12 @@ import { CAMERA_BAY_END, addKoshienParts, buildKoshienBoard, buildKoshienFacade,
 import { isParkKind, parkOf } from './mlb';
 import { buildPark } from './mlb/parts';
 import { addRareParts } from './stadiumRareParts';
-import { computeStadiumBoundaryMetrics, fenceDistance, fenceHeightAt, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallLength, backWallPoint, computeStadiumBoundaryMetrics, fenceDistance, fenceHeightAt, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 import { spectatorEyePosition, SPECTATOR_SEATS } from './cameraViews';
 import { canvasTexture, Mesher, seeded, type P3 } from './meshKit';
 import { behind, lenAtDeg, planLoop, planStandY, spanAt, spotAt, surveyAt } from './planShape';
-import { KOSHIEN_SCREEN, RING_CENTER_Z, backStandY, outDepthOf, outEdgeOf, outEnds, outStandY, outSurfaceY, outTierBase, outTierY, reachesPole, ringPoint, sideSpan, sideStandY, standTop, WRAP_FROM } from './standShape';
-import { lightSpots } from './stadiumLights';
-import { addScenery, buildFacade, distanceOutsideWall, isOccupied, beyondStand, type WallSegment } from './stadiumScenery';
+import { KOSHIEN_SCREEN, POLE_STAND_FROM, RING_CENTER_Z, backFront, backStandY, outDepthOf, outEdgeOf, outEnds, outStandY, outSurfaceY, outTierBase, outTierY, reachesPole, ringPoint, sideSpan, sideStandY, standTop, WRAP_FROM } from './standShape';
+import { addScenery, ARM_M, buildFacade, distanceOutsideWall, isOccupied, beyondStand, towerSpots, type WallSegment } from './stadiumScenery';
 import type { Backdrop, BoardShape, Facade, OutTier, PlanStand, StadiumLook } from './stadiumLookKit';
 
 /** 球場のスコアボードに出す、試合の実際の経過 */
@@ -91,12 +90,13 @@ function backBowl(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLo
   return {
     at: (u, d) => {
       if (look.outline) return ringPoint(spec, bm, look, 'BACK', u, d);
+      if (bm.back) return backWallPoint(bm, u, d);
       const a = (u * 2 - 1) * half(d);
       const r = bm.backstopRadius + d;
       return { x: r * Math.sin(a), z: r * Math.cos(a) };
     },
     y: (_u, d) => backStandY(bm, look, d),
-    length: 2 * half(8) * (bm.backstopRadius + 8),
+    length: bm.back ? backWallLength(bm) + 8 * 2 * bm.backstopHalfArc : 2 * half(8) * (bm.backstopRadius + 8),
   };
 }
 
@@ -181,17 +181,29 @@ interface StandOptions {
   u0: number;
   u1: number;
   depth: number;
-  /** 前端の奥行き（ダグアウトの上などで下がる） */
-  front: (u: number) => number;
+  /** いちばん前の段の奥行き。区画の中では動かさない */
+  front: number;
   color: (u: number, k: number, rows: number) => number;
   /** 打者の背景になる暗い区画 */
   dark?: (u: number) => boolean;
   endWall?: number;
   wall: number;
   /** 曲がりのきつい区画は細かく分ける */
-  fine?: boolean;
+  fine?: boolean | number;
+  stripe?: number;
   /** 座席でなく長いす */
   bench?: boolean;
+  /**
+   * 前の段を省く奥行き m（ダグアウトの屋根の上、高い壁の後ろ）。段の並びは動かさず、この奥行きより手前の段だけを作らない。
+   * 並びごと後ろへずらすと、後ろの段まで斜めにゆがむ
+   */
+  cut?: (u: number) => number;
+  /** 前の段を省いた所をふさぐ、壁の上から続く床の高さ */
+  deck?: (u: number) => number | undefined;
+  /** その場所の奥行き m。depth より浅い所は、後ろの段を作らない */
+  deep?: (u: number) => number;
+  /** 最前列の下をふさぐ高さ m */
+  drop?: number;
   /** 外壁の面をここへ集める */
   outside: WallSegment[];
   /** 観客席カメラの位置。すぐ近くには出入口を作らない */
@@ -327,37 +339,74 @@ function addStand(m: Mesher, bowl: Bowl, o: StandOptions, crowd: number, rnd: ()
     const [a, z] = [b / blocks, (b + 1) / blocks];
     const gate = gates.has(b);
     const aisle = (gate ? GATE_W : o.packed ? 0.95 : 1.1) / len;
-    const n = o.fine ? 2 : 1;
+    const n = o.fine === true ? 2 : o.fine || 1;
     for (let i = 0; i < n; i++) cuts.push({ u0: a + ((z - aisle - a) * i) / n, u1: a + ((z - aisle - a) * (i + 1)) / n, aisle: false });
     if (gate && o.packed) {
       const walk = 0.95 / len;
       cuts.push({ u0: z - aisle, u1: z - walk, aisle: false, gate, beside: true }, { u0: z - walk, u1: z, aisle: true, gate });
     } else cuts.push({ u0: z - aisle, u1: z, aisle: true, gate });
   }
+  const pitch = (o.depth - o.front) / rows;
   const point = (u: number, k: number, yk: number): P3 => {
-    const f = o.front(u);
-    const g = bowl.at(u, f + ((o.depth - f) * k) / rows);
-    const fy = f + ((o.depth - f) * Math.max(0, yk)) / rows;
-    return [g.x, bowl.y(u, fy) + (f > 1 ? 0.12 : 0), g.z];
+    const g = bowl.at(u, o.front + pitch * k);
+    return [g.x, bowl.y(u, o.front + pitch * Math.max(0, yk)), g.z];
   };
+  /** その場所で作る段 [最初, 最後の次] */
+  const span = (u: number): [number, number] => {
+    const k0 = Math.max(0, Math.ceil(((o.cut?.(u) ?? 0) - o.front) / pitch - 0.3));
+    const k1 = o.deep ? Math.min(rows, Math.max(k0 + 2, Math.round((o.deep(u) - o.front) / pitch))) : rows;
+    return [Math.min(k0, k1 - 2), k1];
+  };
+  if (o.cut) {
+    // 省く段が変わる所で、区画を切り分ける
+    const n = Math.ceil(len / 0.25);
+    const at = (i: number) => o.cut!(U((i + 0.5) / n));
+    for (let i = 1; i < n; i++) if (Math.abs(at(i) - at(i - 1)) > 0.3) {
+      const t = i / n;
+      const j = cuts.findIndex((c) => t > c.u0 + 0.3 / len && t < c.u1 - 0.3 / len);
+      if (j >= 0) cuts.splice(j, 1, { ...cuts[j], u1: t, gate: false, beside: undefined }, { ...cuts[j], u0: t, gate: false, beside: undefined });
+    }
+  }
   /** 出入口を掘り込む段。頭の高さまで上がるのに要る段数を数え、長くなりすぎるなら作らない */
   const gateRows = (u: number, b: number): [number, number] | null => {
     const from = Math.floor(rows * (o.twoGates ? (b % 3 ? 0.24 : 0.56) : rows > 20 ? 0.5 : 0.34));
-    for (let k = from + 1; k <= Math.min(from + (o.marks ? 11 : 8), rows - 2); k++) {
+    const [k0, k1] = span(u);
+    if (from < k0) return null;
+    for (let k = from + 1; k <= Math.min(from + (o.marks ? 11 : 8), k1 - 2); k++) {
       if (point(u, k, k)[1] - point(u, from, from)[1] >= GATE_H + 0.3) return [from, k];
     }
     return null;
   };
-  for (const cut of cuts) {
+  /** 段の横の面。隣の区画に段がない所をふさぐ */
+  const cheek = (u: number, from: number, to: number, foot: (y: number) => number, up = 0) => {
+    for (let k = from; k < to; k++) {
+      const [a, b] = [point(u, k, k), point(u, k + 1, k)];
+      m.quad([a[0], foot(a[1]), a[2]], [b[0], foot(b[1]), b[2]], [b[0], b[1] + up, b[2]], [a[0], a[1] + up, a[2]], o.endWall ?? o.wall);
+    }
+  };
+  const footOf = (y: number) => (o.open ? y - 0.9 : 0);
+  for (const [i, cut] of cuts.entries()) {
     const [ua, ub] = [U(cut.u0), U(cut.u1)];
+    const [k0, k1] = span((ua + ub) / 2);
+    if (i > 0) {
+      const [p0, p1] = span(U((cuts[i - 1].u0 + cuts[i - 1].u1) / 2));
+      cheek(ua, Math.min(p0, k0), Math.max(p0, k0), (y) => y - 1.2);
+      cheek(ua, Math.min(p1, k1), Math.max(p1, k1), footOf);
+    }
     const hole = cut.gate ? gateRows((ua + ub) / 2, Math.ceil(cut.u1 * blocks - 1e-6) - 1) : null;
     if (hole && !cut.beside) addGate(m, point, cut.gate && o.packed ? U(cut.u1 - GATE_W / len) : ua, ub, hole[0], hole[1], o.marks);
     const isDark = o.dark?.((ua + ub) / 2) ?? false;
     const seats = Math.max(1, Math.round(((ub - ua) * bowl.length) / 0.58));
     // 壁の上端と最前列のあいだをふさぐ立ち上がり
-    const [fa, fb] = [point(ua, 0, 0), point(ub, 0, 0)];
-    m.quad([fa[0], fa[1] - 0.5, fa[2]], [fb[0], fb[1] - 0.5, fb[2]], fb, fa, isDark ? DARK_HERE : 0xb9b6ad);
-    for (let k = 0; k < rows; k++) {
+    const [fa, fb] = [point(ua, k0, k0), point(ub, k0, k0)];
+    const drop = k0 > 0 ? 1 : o.drop ?? 0.5;
+    m.quad([fa[0], fa[1] - drop, fa[2]], [fb[0], fb[1] - drop, fb[2]], fb, fa, isDark ? DARK_HERE : 0xb9b6ad);
+    const deck = k0 > 0 ? o.deck?.((ua + ub) / 2) : undefined;
+    if (deck !== undefined) {
+      const [wa, wb] = [bowl.at(ua, 0.05), bowl.at(ub, 0.05)];
+      m.quad([wa.x, deck, wa.z], [wb.x, deck, wb.z], [fb[0], deck, fb[2]], [fa[0], deck, fa[2]], 0xaeaca4);
+    }
+    for (let k = k0; k < k1; k++) {
       if (hole && k >= hole[0] && k < hole[1]) continue;
       const concourse = !o.packed && rows > 20 && k === Math.floor(rows * 0.5);
       const tread = isDark ? DARK_HERE : cut.aisle ? o.aisle ?? 0xbebbb2 : concourse ? o.aisle ?? 0xbfbcb3 : o.tread ?? 0x8d8c88;
@@ -365,7 +414,7 @@ function addStand(m: Mesher, bowl: Bowl, o: StandOptions, crowd: number, rnd: ()
       const [a, b] = [point(ua, k, k), point(ub, k, k)];
       const [c, d] = [point(ub, k + 1, k), point(ua, k + 1, k)];
       m.quad(a, b, c, d, tread);
-      if (k === rows - 1) continue;
+      if (k === k1 - 1) continue;
       // 背もたれ兼、次の段の立ち上がり
       const [e, f] = [point(ub, k + 1, k + 1), point(ua, k + 1, k + 1)];
       // 上の階との間は、通路の開いた壁になる
@@ -393,12 +442,12 @@ function addStand(m: Mesher, bowl: Bowl, o: StandOptions, crowd: number, rnd: ()
       }
     }
     // 外壁と最上段の手すり
-    const [ta, tb] = [point(ua, rows, rows - 1), point(ub, rows, rows - 1)];
+    const [ta, tb] = [point(ua, k1, k1 - 1), point(ub, k1, k1 - 1)];
     const wallTop = 1.1;
     if (o.open) {
       // 床の裏と、背中の壁
       const under = (q: P3): P3 => [q[0], q[1] - 0.9, q[2]];
-      m.quad(under(fa), under(ta), under(tb), under(fb), 0x8e8d87);
+      m.quad(under(fa), under(ta), under(tb), under(fb), o.stripe !== undefined && i % 2 ? o.stripe : o.stripe !== undefined ? o.wall : 0x8e8d87);
       m.quad(under(ta), under(tb), [tb[0], tb[1] + 1.1, tb[2]], [ta[0], ta[1] + 1.1, ta[2]], o.wall);
       if (o.skirt) {
         o.outside.push({ a: [ta[0], o.skirt, ta[2]], b: [tb[0], o.skirt, tb[2]], ...o.facade });
@@ -407,12 +456,9 @@ function addStand(m: Mesher, bowl: Bowl, o: StandOptions, crowd: number, rnd: ()
     } else o.outside.push({ a: [ta[0], ta[1] + wallTop, ta[2]], b: [tb[0], tb[1] + wallTop, tb[2]], ...o.facade });
   }
   // 端の側壁
-  for (const u of [o.u0, o.u1]) {
-    for (let k = 0; k < rows; k++) {
-      const [a, b] = [point(u, k, k), point(u, k + 1, k)];
-      const foot = (q: P3) => (o.open ? q[1] - 0.9 : 0);
-      m.quad([a[0], foot(a), a[2]], [b[0], foot(b), b[2]], [b[0], b[1] + (o.open ? 0.6 : 0), b[2]], [a[0], a[1] + (o.open ? 0.6 : 0), a[2]], o.endWall ?? o.wall);
-    }
+  for (const c of [cuts[0], cuts[cuts.length - 1]]) {
+    const [k0, k1] = span(U((c.u0 + c.u1) / 2));
+    cheek(c === cuts[0] ? o.u0 : o.u1, k0, k1, footOf, o.open ? 0.6 : 0);
   }
 }
 
@@ -822,11 +868,13 @@ function addPlan(zones: { m: Mesher; fans: Fan[] }[], extra: Mesher, spec: Stadi
     const [a0, b0] = [near(0), near(1)];
     const depth = Math.max(...(st.survey ? st.survey.map((_, i) => i / (st.survey!.length - 1)) : [0, 0.25, 0.5, 0.75, 1]).map((t) => far(t) - near(t)));
     // 奥行きの目盛りは区画の中でそろえ、端で浅くなる分は縮める
-    const real = (t: number, d: number) => near(t) + (d / depth) * (far(t) - near(t));
+    // 段を水平に保つ客席では、縮めずに後ろの段を減らす
+    const level = loop.level.get(st);
+    const real = (t: number, d: number) => near(t) + (level !== undefined ? d : (d / depth) * (far(t) - near(t)));
     const mid = at(0.5, (a0 + b0) / 2);
     const bowl: Bowl = {
       at: (t, d) => at(t, real(t, d)),
-      y: (t, d) => planStandY(st, spot(t), t, real(t, d)),
+      y: (t, d) => planStandY(st, spot(t), t, real(t, d), level),
       // 奥の列まで入れた、まん中の列の長さ
       length: (l1 - l0) * Math.min(1.7, 1 + (depth / 2 + (a0 + b0) / 2) / Math.max(30, Math.hypot(mid.x, mid.z - RING_CENTER_Z))),
     };
@@ -837,14 +885,18 @@ function addPlan(zones: { m: Mesher; fans: Fan[] }[], extra: Mesher, spec: Stadi
       continue;
     }
     addStand(m, bowl, {
-      ...base, outside: hidden && !st.skirt ? [] : base.outside, open: st.open, skirt: st.skirt, pillar: st.pillar, aisle: 0xa19e97, packed: isParkKind(spec), tread: isParkKind(spec) ? shadeOf(st.colors[0]) : undefined, facade: st.facade && { kind: st.facade, color: st.wall }, u0: 0, u1: 1, depth, fine: true, bench: st.bench, endWall: st.endWall,
+      ...base, outside: hidden && !st.skirt ? [] : base.outside, open: st.open, skirt: st.skirt, pillar: st.pillar, aisle: 0xa19e97, packed: isParkKind(spec), tread: isParkKind(spec) ? shadeOf(st.colors[0]) : undefined, facade: st.facade && { kind: st.facade, color: st.wall }, u0: 0, u1: 1, depth, fine: st.steps ?? true, stripe: st.stripe, bench: st.bench, endWall: st.endWall,
       wall: st.open ? st.fascia ?? base.wall : base.wall,
-      front: (t) => {
-        if (!low) return 0;
-        const { s } = spot(t);
+      front: low ? 0.25 : 0,
+      cut: low ? (t) => {
+        const { s, top } = spot(t);
         const [s0, s1] = plan.dugoutGap ?? [9.2, 26.8];
-        return 0.25 + 2.75 * Math.max(0, Math.min(1, (s - s0) / 1.4, (s1 - s) / 1.4));
-      },
+        if (s > s0 && s < s1) return 3;
+        return level !== undefined && top > level ? (top - level) / (typeof st.slope === 'number' ? st.slope : st.slope[0]) : 0;
+      } : undefined,
+      deck: (t) => spot(t).top || undefined,
+      deep: level !== undefined ? (t) => far(t) - near(t) : undefined,
+      drop: level !== undefined ? 1.2 : undefined,
       color: (_u, k, rows) => st.colors[Math.min(st.colors.length - 1, Math.floor((k / rows) * st.colors.length))],
       dark: st.dark ? () => true : undefined,
     }, look.crowd * (st.crowd ?? 1), rnd, fans);
@@ -914,6 +966,35 @@ function addPlan(zones: { m: Mesher; fans: Fan[] }[], extra: Mesher, spec: Stadi
       if (w.facade) base.outside.push({ a: p(ta, w.y1, 0.3), b: p(tb, w.y1, 0.3), kind: w.facade });
     }
   }
+  const petals = plan.petals;
+  if (petals) {
+    const [l0, l1] = reach(petals);
+    const shade = (k: number) => new THREE.Color(petals.color).multiplyScalar(k).getHex();
+    // u＝並びの中の位置 0〜1、k＝下から上へ 0〜1、w＝1枚の中の位置 0〜1
+    const p = (u: number, k: number, w: number): P3 => {
+      const s = spotAt(loop, l0 + (l1 - l0) * u);
+      const [near, far] = [spanAt(petals.d0, u, s), spanAt(petals.d1, u, s)];
+      // 板は中ほどがふくらみ、上へ行くほど立つ。高さは真後ろからポールへ向かって少しずつ低くなる
+      const q = behind(s, near + (far - near) * Math.sin((k * Math.PI) / 2) + 1.3 * Math.sin(Math.PI * w) * k);
+      const side = Math.abs(u - 0.5) * 2;
+      const lift = (petals.y1 - petals.y0) * (1 - 0.2 * side * side) - 1.8 * (u < 0.5 ? 1 - w : w) ** 2;
+      return [q.x, petals.y0 + lift * k, q.z];
+    };
+    for (let i = 0; i < petals.n; i++) for (let a = 0; a < 6; a++) for (let b = 0; b < 5; b++) {
+      const at = (x: number, k: number) => {
+        const gap = 0.02 + 0.05 * k;
+        const w = x / 6;
+        return p((i + gap + (1 - gap * 2) * w) / petals.n, k, w);
+      };
+      extra.quad(at(a, b / 5), at(a + 1, b / 5), at(a + 1, (b + 1) / 5), at(a, (b + 1) / 5), shade(a % 2 ? 1 : 0.95));
+    }
+    if (petals.towers) for (const deg of [-1, 1]) {
+      const s = spotAt(loop, lenAtDeg(loop, 180 + deg * 4.2));
+      const q = behind(s, spanAt(petals.d1, 0.5, s) + 2);
+      extra.beam([q.x, 0, q.z], [q.x, petals.towers * 0.84, q.z], 3.8, shade(1.04));
+      for (let i = 0; i < 4; i++) extra.beam([q.x, petals.towers * (0.84 + 0.04 * i), q.z], [q.x, petals.towers * (0.88 + 0.04 * i), q.z], 3.8 * (0.88 - 0.22 * i), shade(1.04));
+    }
+  }
   for (const o of plan.bands ?? []) {
     const [l0, l1] = reach(o);
     const n = Math.max(2, Math.round((l1 - l0) / (o.led ? 5 : 8)));
@@ -962,19 +1043,26 @@ function addOutBand(m: Mesher, spec: StadiumSpec, look: StadiumLook, out: OutBow
 // ---------------------------------------------------------------------------
 // 照明塔
 // ---------------------------------------------------------------------------
-/** 神宮の照明塔が、グラウンド側へ張り出す長さ m（公表値） */
-const ARM_M = 10;
+/** 照明塔に縦書きで掲げる文字 */
+function towerSign(text: string): THREE.MeshBasicMaterial {
+  const n = [...text].length;
+  return new THREE.MeshBasicMaterial({
+    transparent: true, alphaTest: 0.4, side: THREE.DoubleSide,
+    map: canvasTexture(128, 128 * n, (c) => {
+      c.clearRect(0, 0, 128, 128 * n);
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.font = 'bold 112px sans-serif';
+      c.fillStyle = '#e8ebec';
+      [...text].forEach((ch, i) => c.fillText(ch, 64, 128 * i + 66));
+    }),
+  });
+}
+
 function addLights(g: THREE.Group, m: Mesher, spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLook) {
   const l = look.lights;
   if (!l) return;
-  // 測った位置が客席の中に入るときは、その方角で客席のすぐ外へ出す
-  const spots = lightSpots(l).map(([deg, dist]) => {
-    // 1区画ずつ実測した球場では、客席の中に立つ塔もある。位置を測っていない塔は、ほかの球場と同じく客席の外へ
-    const measured = look.plan && l.at?.some(([d, q]) => d === deg && q === dist);
-    const r = measured ? dist : Math.max(dist, beyondStand(spec, bm, look, deg, Math.abs(deg) < 50 ? 2 : 4));
-    const a = (deg * Math.PI) / 180;
-    return [r * Math.sin(a), -r * Math.cos(a)];
-  });
+  const spots = towerSpots(spec, bm, look);
 
   const H = l.h ?? 33;
   const fore = l.style === 'ARM' ? ARM_M : 0;
@@ -999,14 +1087,21 @@ function addLights(g: THREE.Group, m: Mesher, spec: StadiumSpec, bm: StadiumBoun
   });
   // 縦長は、灯の並びを90度回して使う
   const [pw, ph] = l.panel ?? (l.tall ? [4.2, 13] : [9, 4.6]);
-  const panel = l.round ? new THREE.CircleGeometry(4.2, 28) : l.tall ? new THREE.PlaneGeometry(ph, pw).rotateZ(Math.PI / 2) : new THREE.PlaneGeometry(pw, ph);
+  const panel = l.hex ? new THREE.CircleGeometry(pw / 2, 6) : l.round ? new THREE.CircleGeometry(4.2, 28) : l.tall ? new THREE.PlaneGeometry(ph, pw).rotateZ(Math.PI / 2) : new THREE.PlaneGeometry(pw, ph);
   const py = l.panel ? H + ph / 2 : H + 2.1 - (ph - 4.6) / 2;
-  for (const [x, z] of spots) {
+  const sign = l.sign && towerSign(l.sign.text);
+  for (const { x, z, deg } of spots) {
     const yaw = Math.atan2(-x, -30 - z);
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     const at = (lx: number, y: number, lz = 0): P3 => [x + lx * c + lz * s, y, z - lx * s + lz * c];
     if (l.style === 'POLE') {
-      m.beam(at(0, 0), at(0, H), 0.95, l.color);
+      m.beam(at(0, H * (l.foot === undefined ? 0 : 0.42)), at(0, H), 0.95, l.color);
+      if (l.foot !== undefined) m.beam(at(0, 0), at(0, H * 0.42), 1.1, l.foot);
+    } else if (l.style === 'WAIST') {
+      // 足もとから中ほどへくびれ、灯の下でまた開く
+      const half = [3.1, 2.1, 1.25, 0.85, 1.2, 2.2, 3.5];
+      for (const q of [-1, 1]) for (let i = 0; i < 6; i++) m.beam(at(q * half[i], (H * i) / 6), at(q * half[i + 1], (H * (i + 1)) / 6 + (i === 5 ? 1.5 : 0)), 1.25, l.color);
+      for (const [y, w] of [[H * 0.5, 0.9], [H * 0.86, 2.4]]) m.beam(at(-w, y), at(w, y), 0.5, l.color);
     } else if (l.style === 'ARM') {
       // 太い柱は 3/4 の高さから、灯の下までなめらかに曲がる
       const bend = (t: number): [number, number] => [ARM_M * (1 - Math.cos((t * Math.PI) / 2)), H * 0.76 + H * 0.24 * Math.sin((t * Math.PI) / 2)];
@@ -1028,8 +1123,9 @@ function addLights(g: THREE.Group, m: Mesher, spec: StadiumSpec, bm: StadiumBoun
       for (const y of [0.1, 2, 4, 5.9]) m.beam(at(-pw / 2, H + y, ARM_M - 1.2), at(pw / 2, H + y, ARM_M - 1.2), 0.25, l.color);
       for (let i = 0; i <= 6; i++) m.beam(at(pw * (i / 6 - 0.5), H, ARM_M - 1.2), at(pw * (i / 6 - 0.5), H + 6, ARM_M - 0.4), 0.16, l.color);
     } else if (l.style === 'TWIN') {
-      for (const q of [-1.8, 1.8]) m.beam(at(q, 0), at(q, H), 0.6, l.color);
-      for (const y of [9, 18, 27]) m.beam(at(-1.8, y), at(1.8, y), 0.35, l.color);
+      const w = l.gap ?? 1.8;
+      for (const q of [-w, w]) m.beam(at(q, 0), at(q, H), l.gap ? 0.85 : 0.6, l.color);
+      for (const y of [9, 18, 27]) m.beam(at(-w, y), at(w, y), 0.35, l.color);
     } else {
       const width = (y: number) => (l.style === 'FAN' ? 0.8 + 5.4 * Math.max(0, y / H - 0.35) : (2.1 - 1.0 * (y / H)) * (l.panel ? 1.35 : 1));
       const steps = 8;
@@ -1044,12 +1140,20 @@ function addLights(g: THREE.Group, m: Mesher, spec: StadiumSpec, bm: StadiumBoun
         }
       }
     }
-    if (l.round) m.beam(at(0, H + 2.1, -0.6), at(0, H + 2.1, 0), 7.4, l.color);
+    if (l.hex || l.style === 'WAIST') for (const y of [-0.6, 0, 0.6]) m.box(at(0, py + (y * pw) / 2 - 0.15, -0.35), pw * (1 - Math.abs(y) * 0.55), 0.3, 0.6, yaw, l.color);
+    else if (l.round) m.beam(at(0, H + 2.1, -0.6), at(0, H + 2.1, 0), 7.4, l.color);
     else m.box(at(0, py - ph / 2 - 0.2, fore - 0.35), pw + 0.4, ph + 0.4, 0.5, yaw, l.style === 'ARM' ? 0xdfe3e5 : 0x2b3036);
     const head = new THREE.Mesh(panel, lamps);
     head.position.set(...at(0, py, fore + 0.05));
     head.rotation.y = yaw;
     g.add(head);
+    if (sign && l.sign!.at.includes(deg)) {
+      // 外から読む向き。骨組みのすき間から見えるので、内側からは裏返しに見える
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 19.2), sign);
+      plate.position.set(...at(0, H * 0.6, -1.3));
+      plate.rotation.y = yaw + Math.PI;
+      g.add(plate);
+    }
   }
 }
 
@@ -1769,20 +1873,19 @@ export function buildStadiumSurroundings(spec: StadiumSpec, look: StadiumLook): 
 
   if (look.plan) addPlan(zones, m, spec, look, base, rnd);
   else {
-  addStand(zBack.m, back, { ...base, u0: 0, u1: 1, depth: look.depth, front: () => 0.25, color: (u, k, r) => (koshien ? koshienBackSeat(u, k / r) : undefined) ?? pick(k, r), fine: true, twoGates: koshien ? (u) => Math.abs(u - 0.5) > 0.2 : undefined }, look.crowd, rnd, zBack.fans);
+  addStand(zBack.m, back, { ...base, u0: 0, u1: 1, depth: look.depth, front: 0.25, cut: bm.back ? () => backFront(bm, look.rake?.[0] ?? 0.66) : undefined, deck: () => bm.backstopWallHeight + 0.05, color: (u, k, r) => (koshien ? koshienBackSeat(u, k / r) : undefined) ?? pick(k, r), fine: true, twoGates: koshien ? (u) => Math.abs(u - 0.5) > 0.2 : undefined }, look.crowd, rnd, zBack.fans);
   sides.forEach((side, i) => {
     const { m: zm, fans } = i === 0 ? zLeft : zRight;
     const outDepth = outDepthOf(look, side.sign < 0);
-    // ダグアウトの屋根の上は一段下げて始める
-    const front = (u: number) => {
+    // ダグアウトの屋根の上には席を作らない
+    const cut = (u: number) => {
       const s = bm.sideWallStartS + u * side.length;
-      // 甲子園は、ベンチの先に続くカメラ席の分も下げる
-      const k = Math.max(0, Math.min(1, (s - 9.2) / 1.4, ((koshien ? CAMERA_BAY_END : 26.8) - s) / 1.4));
-      return 0.25 + k * 2.75;
+      // 甲子園は、ベンチの先に続くカメラ席の分も空ける
+      return s > 9.2 && s < (koshien ? CAMERA_BAY_END : 26.8) ? 3 : 0;
     };
     const blocks = side.sign < 0 ? look.sideSeats?.left : look.sideSeats?.right ?? look.sideSeats?.left;
     const infield = (u1: number) => addStand(zm, side, {
-      ...base, u0: 0, u1, depth: look.depth, front, twoGates: koshien ? () => true : undefined,
+      ...base, u0: 0, u1, depth: look.depth, front: 0.25, cut, twoGates: koshien ? () => true : undefined,
       color: (u, k, r) => (blocks ? blocks[Math.min(blocks.length - 1, Math.floor((u / u1) * blocks.length))] : pick(k, r)),
     }, look.crowd, rnd, fans);
     if (look.alps) {
@@ -1790,17 +1893,17 @@ export function buildStadiumSurroundings(spec: StadiumSpec, look: StadiumLook): 
       const from = side.uAt(look.alps.from);
       const alps = look.alps.color;
       infield(from - 2.4 / side.length);
-      addStand(zm, side, { ...base, u0: from, u1: 1, depth: look.depth, front: () => 0.35, color: () => alps }, look.crowd, rnd, fans);
+      addStand(zm, side, { ...base, u0: from, u1: 1, depth: look.depth, front: 0.35, color: () => alps }, look.crowd, rnd, fans);
       // ポールを越えて、外野席との切れ目まで
       const w = look.alps.wrap - 0.004;
       const [u0, u1] = side.sign < 0 ? [0, w] : [1 - w, 1];
-      addStand(zm, out, { ...base, u0, u1, depth: look.depth, front: () => 0.35, color: () => alps, fine: true }, look.crowd, rnd, fans);
+      addStand(zm, out, { ...base, u0, u1, depth: look.depth, front: 0.35, color: () => alps, fine: true }, look.crowd, rnd, fans);
     } else if (reachesPole(bm, look, side.sign)) {
-      infield(0.72);
+      infield(POLE_STAND_FROM - 5e-4);
       // 内野席から外野席へ、奥行きをそろえながらつなぐ
       const depth = look.outline ? look.depth : Math.min(look.depth, outDepth);
-      if (look.outfield === 'BERM' || look.outfield === 'NONE') addBerm(zm, side, 0.72, 1, depth, berm, look.crowd * 0.5, rnd, fans);
-      else addStand(zm, side, { ...base, u0: 0.72, u1: 1, depth, front: () => 0.35, color: () => outer, bench: look.outfield === 'BENCH' }, look.crowd * 0.92, rnd, fans);
+      if (look.outfield === 'BERM' || look.outfield === 'NONE') addBerm(zm, side, POLE_STAND_FROM, 1, depth, berm, look.crowd * 0.5, rnd, fans);
+      else addStand(zm, side, { ...base, u0: POLE_STAND_FROM, u1: 1, depth, front: 0.35, color: () => outer, bench: look.outfield === 'BENCH' }, look.crowd * 0.92, rnd, fans);
     } else {
       const uEnd = side.uAt(bm.sideWallStartS + look.reach);
       infield(uEnd);
@@ -1818,15 +1921,15 @@ export function buildStadiumSurroundings(spec: StadiumSpec, look: StadiumLook): 
   const gap = koshien ? out.uAtDeg((Math.atan(KOSHIEN_SCREEN.half / spec.center) * 180) / Math.PI) - 0.5 : 0;
   for (const [u0, u1, depth] of [[cut, 0.5 - gap, outDepthOf(look, true)], [0.5 + gap, 1 - cut, outDepthOf(look, false)]]) {
     if (look.outfield === 'STAND' || look.outfield === 'BENCH') {
-      addStand(zOut.m, out, { ...base, u0, u1, depth, front: () => 0.35, color: () => outer, dark: koshien ? undefined : dark, bench: look.outfield === 'BENCH' }, look.crowd * 0.85, rnd, zOut.fans);
+      addStand(zOut.m, out, { ...base, u0, u1, depth, front: 0.35, color: () => outer, dark: koshien ? undefined : dark, bench: look.outfield === 'BENCH' }, look.crowd * 0.85, rnd, zOut.fans);
     } else {
       addBerm(zOut.m, out, u0, u1, depth, berm, look.crowd * 0.4, rnd, zOut.fans, look.outfield === 'BERM' ? dark : undefined, look.screen && berm);
       const up = look.outUpper;
-      if (up) addStand(zOut.m, out, { ...base, u0, u1, depth, front: () => up.d, color: () => up.color, dark, bench: up.kind === 'BENCH' }, look.crowd * 0.6, rnd, zOut.fans);
+      if (up) addStand(zOut.m, out, { ...base, u0, u1, depth, front: up.d, color: () => up.color, dark, bench: up.kind === 'BENCH' }, look.crowd * 0.6, rnd, zOut.fans);
     }
   }
   for (const t of look.outTiers ?? []) for (const b of tierBowls(spec, look, t, out, sides)) {
-    const fits = { ...base, u0: 0, u1: 1, depth: t.depth, front: () => 0, color: () => t.color };
+    const fits = { ...base, u0: 0, u1: 1, depth: t.depth, front: 0, color: () => t.color };
     addStand(zOut.m, b, fits, look.crowd * 0.75, rnd, zOut.fans);
     addTierFront(zOut.m, spec, look, t, b);
   }

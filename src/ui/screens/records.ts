@@ -1,28 +1,33 @@
 import { gameName, isNameFlipped, swapHead, toggleNameFlip } from '../../core/schoolNames';
-import { allSchools, areasOf, findSchool, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
+import { allSchools, areasOf, findSchool, isUnlisted, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
 import { POWER_LABELS, powerRank } from '../../core/schoolPower';
 import { activeMonsters, schoolYearOf, seasonOf, type Term } from '../../core/opponents';
 import { leagueTable } from '../../core/cupDraw';
-import { autumnDates, autumnRegion, hostOf, jinguDates, REGION_NAMES, REGIONS, springRegion, type Region } from '../../data/cupFormats';
+import { autumnDates, autumnRegion, CUP_FORMATS, hostOf, jinguDates, REGION_NAMES, REGIONS, springRegion, type Region } from '../../data/cupFormats';
 import { PREFECTURE_STADIUMS } from '../../render/stadium';
-import { drawDay, isCentury, isNational, isSeasonKind, ownSeasonCup, runCup, seasonNumber, seasonTitle, springHeld, type CupRun, type SeasonKind } from '../../game/season';
-import { cupNumber, currentCup, currentQualifier, homeArea, isDrawn, nationalKoshien, otherQualifier, summerAreas } from '../../game/qualifier';
+import { drawDay, drawSummer, isCentury, isNational, isSeasonKind, ownSeasonCup, runCup, seasonNumber, seasonTitle, springHeld, type CupRun, type SeasonKind } from '../../game/season';
+import { cupNumber, currentCup, currentQualifier, homeArea, isDrawn, nationalKoshien, otherQualifier, summerAreas, summerZone } from '../../game/qualifier';
 import { champion, type TournamentTeam } from '../../core/tournament';
-import { simulateTournament, tournamentRecords, type SimTournament } from '../../core/tournamentSim';
+import { playBracket, simulateTournament, tournamentRecords, type SimTournament } from '../../core/tournamentSim';
 import { individualRecords, teamRecords, type PlayedMatch, type RecordEntry } from '../../game/history';
 import { awaitsField, entryText, keepKoshienFields, type KoshienCup } from '../../game/koshien';
+import { rankWins, type WinKey } from '../../game/koshienWins';
 import { currentLineup } from '../../game/lineup';
 import { game } from '../../game/state';
+import type { RankRole } from '../../game/playerRanking';
 import { seasonStrength, strengthOf, type Strength } from '../../game/strength';
+import { drawNote } from '../cupFormatText';
 import { bracketPageSvg, bracketPages, bracketTabs, pageOfTeam, roundName } from '../bracketView';
 import { calledText, type GameResult } from '../../core/matchSim';
 import { closeModal, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
+import { playerRankHtml, rankWaitHtml } from '../playerRankView';
 import { placeText, schoolById } from '../schoolPopup';
 import { esc } from '../format';
 import { playedBox, simBoxRows } from '../simBox';
 import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
 import { avgText, batTable, eraText, inningsText, pitTable, type BoxPos } from '../statTable';
 import { uniformMini } from '../uniformSvg';
+import { guideButton } from '../tournamentGuide';
 
 type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'RANKING' | 'SCHOOLS';
 let tab: RecTab = 'TOURNAMENT';
@@ -57,9 +62,9 @@ function lineScore(rows: { name: string; line: (number | string)[]; r: number; h
 }
 
 /** その大会のときの強さ（総合）。自校だけは今の部員で数える */
-function cupTotal(x: SchoolEntry, term: Term): number {
+function cupTotal(x: SchoolEntry, term: Term, months?: number): number {
   const s = game();
-  return (x.id === s.school.id ? strengthOf(s, x) : seasonStrength(s.worldSeed, x, { schoolYear: schoolYearOf(s.date), term })).total;
+  return (x.id === s.school.id ? strengthOf(s, x) : seasonStrength(s.worldSeed, x, { schoolYear: schoolYearOf(s.date), term, months })).total;
 }
 const summerTotal = (x: SchoolEntry): number => cupTotal(x, 'SUMMER');
 
@@ -69,11 +74,16 @@ function simOf(areaId: string, schools: () => SchoolEntry[]): SimTournament {
   const key = `${s.worldSeed}/${schoolYearOf(s.date)}/${areaId}`;
   let sim = simCache.get(key);
   if (!sim) {
-    sim = simulateTournament(schools(), `summer/${key}`, {
+    const world = {
       worldSeed: s.worldSeed,
       schoolYear: schoolYearOf(s.date),
       mine: { schoolId: s.school.id, roster: s.roster, starters: currentLineup() },
-    }, undefined, summerTotal, areaId !== 'KOSHIEN');
+    };
+    const list = schools();
+    const seed = `summer/${key}`;
+    // 地方大会は、本番と同じ方式で組み合わせを作る
+    sim = areaId === 'KOSHIEN' ? simulateTournament(list, seed, world, undefined, summerTotal, false, true)
+      : playBracket(drawSummer(s, areaId.split('/')[0], list, world.schoolYear, seed), list, seed, world, { mercy: true });
     simCache.set(key, sim);
   }
   return sim;
@@ -82,7 +92,7 @@ function simOf(areaId: string, schools: () => SchoolEntry[]): SimTournament {
 /** 全国の学校データに自分の高校を混ぜる。自分で作った高校も、地元の大会に出る */
 function withMine(list: SchoolEntry[], areaId: string): SchoolEntry[] {
   const mine = game().school;
-  if (mine.id !== 'custom') return list;
+  if (!isUnlisted(mine.id)) return list;
   return homeArea(mine).id === areaId ? [...list, mine] : list;
 }
 
@@ -104,7 +114,7 @@ function summerSim(areaId: string): { sim: SimTournament; real: boolean } {
 export function showHomeCup(): void {
   tab = 'TOURNAMENT';
   const cup = currentCup(game());
-  selectedTourId = cup?.kind ?? 'SUMMER';
+  selectedTourId = (cup?.kind ?? 'SUMMER') as TourId;
   tourArea = homeArea(game().school).id;
   tourPref = tourRegion = tourGroup = '';
   selectTeam(game().school.id);
@@ -234,7 +244,7 @@ function tabSeasonCup(kind: SeasonKind): string {
   const where = isNational(kind) ? '' : byRegion
     ? `<select aria-label="地区" data-rec="region">${regions.map((r) => `<option value="${r}" ${r === area ? 'selected' : ''}>${r}</option>`).join('')}</select>`
     : `<select aria-label="都道府県" data-rec="pref">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl).map((p) => `<option value="${p.name}" ${p.name === area ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('')}</select>`;
-  if (!run || !pick) return `<div class="bd-panel rec-big"><div class="bk-bar">${tourSelect()}${where}</div><p class="rec-say">${notYet(kind, area)}</p>${areaFacts(kind, area, null)}</div>`;
+  if (!run || !pick) return `<div class="bd-panel rec-big"><div class="bk-bar">${tourSelect()}${where}${guideButton(kind, area, '📖 ガイド')}</div><p class="rec-say">${notYet(kind, area)}</p>${areaFacts(kind, area, null)}</div>`;
   const { sim } = pick.g;
   const b = sim.bracket;
   const teams = b.slots.filter((t): t is TournamentTeam => !!t);
@@ -250,9 +260,9 @@ function tabSeasonCup(kind: SeasonKind): string {
     <div class="bk-bar">${tourSelect()}${where}
       ${groups.length > 1 ? `<select aria-label="段階と組" data-rec="group">${stages}</select>` : ''}
       <select aria-label="学校を探す" data-rec="team"><option value="">🔍 学校を探す</option>${findable(run).map(({ t, n }) => `<option value="${t.id}">${esc(n)}</option>`).join('')}</select>
-      ${findable(run).some((x) => x.t.id === mine.id) ? '<button class="btn gold" data-act="bk-mine">自校の組へ</button>' : ''}</div>
+      ${findable(run).some((x) => x.t.id === mine.id) ? '<button class="btn gold" data-act="bk-mine">自校の組へ</button>' : ''}${guideButton(kind, area, '📖 ガイド')}</div>
     ${areaFacts(kind, area, run)}<div class="bk-main">${b.league ? '' : bracketTabs(b, bkPage, hasMine ? mine.id : null)}
-      <div class="rec-scroll">${b.league ? leagueHtml(sim) : bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: byRegion || isNational(kind) ? (t) => (isCentury(century, t.id) ? '21世紀枠' : `${kind === 'JINGU' ? autumnRegion(schoolOf(t).prefecture) : pref(t)}${run.places?.has(t.id) ? `${run.places.get(t.id)}位` : ''}`) : undefined, prize: prizeOf(kind, pick.stage.id), stage: stageName(pick.stage), width, height: window.innerHeight - 250 })}
+      <div class="rec-scroll">${b.league ? leagueHtml(sim, CUP_FORMATS[area]?.autumn.take) : bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: byRegion || isNational(kind) ? (t) => (isCentury(century, t.id) ? '21世紀枠' : `${kind === 'JINGU' ? autumnRegion(schoolOf(t).prefecture) : pref(t)}${run.places?.has(t.id) ? `${run.places.get(t.id)}位` : ''}`) : undefined, prize: prizeOf(kind, pick.stage.id), stage: stageName(pick.stage), width, height: window.innerHeight - 250 })}
         <p class="bk-note">${no ? `第${no}回 ` : ''}${esc(seasonTitle(kind, area))}${pick.stage.label && groups.length > 1 ? ` ${pick.stage.label}` : ''}（${sim.played ? (b.league ? `${sim.played}日目まで終了` : `${roundName(b, sim.played - 1, false, stageName(pick.stage))}まで終了`) : 'これから開幕'}）。スコアを押すと、その試合の詳しい結果が出ます。</p></div></div>
   </div>`;
 }
@@ -267,10 +277,10 @@ function findable(run: CupRun): { t: TournamentTeam; n: string }[] {
 }
 
 /** リーグ戦の順位表と、試合の一覧 */
-function leagueHtml(sim: SimTournament): string {
+function leagueHtml(sim: SimTournament, take = 2): string {
   const mine = game().school.id;
   const name = (t: TournamentTeam) => esc(schoolName(t.name));
-  return `<table class="tbl lg-table"><thead><tr><th>順位</th><th>高校</th><th>勝</th><th>敗</th><th>得点</th><th>失点</th></tr></thead><tbody>${leagueTable(sim).map((r, i) => `<tr class="${r.team.id === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm"><b>${name(r.team)}</b>${i < 2 && sim.results.size ? '<span class="lg-in">通過圏</span>' : ''}</td><td>${r.win}</td><td>${r.loss}</td><td>${r.scored}</td><td>${r.lost}</td></tr>`).join('')}</tbody></table>
+  return `<table class="tbl lg-table"><thead><tr><th>順位</th><th>高校</th><th>勝</th><th>敗</th><th>得点</th><th>失点</th></tr></thead><tbody>${leagueTable(sim).map((r, i) => `<tr class="${r.team.id === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm"><b>${name(r.team)}</b>${i < take && sim.results.size ? '<span class="lg-in">通過圏</span>' : ''}</td><td>${r.win}</td><td>${r.loss}</td><td>${r.scored}</td><td>${r.lost}</td></tr>`).join('')}</tbody></table>
     <div class="lg-games">${sim.bracket.matches.map((round, i) => `<b>第${i + 1}戦</b>${round.map((m) => {
       const key = `${m.round}-${m.index}`;
       const g = sim.results.get(key);
@@ -305,12 +315,12 @@ function tabBigTournament(): string {
     <div class="bk-bar">${tourSelect()}
       ${national ? '' : `<select aria-label="地方大会" data-rec="area">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${areas.filter((a) => a.block === bl).map((a) => `<option value="${a.id}" ${a.id === tourArea ? 'selected' : ''}>${esc(a.label)}（${withMine(a.schools, a.id).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`}
       <select aria-label="学校を探す" data-rec="team"><option value="">🔍 学校を探す（${teams.length}校）</option>${teams.map((t) => ({ t, n: schoolName(t.name) })).sort((x, y) => x.n.localeCompare(y.n, 'ja')).map(({ t, n }) => `<option value="${t.id}">${esc(n)}</option>`).join('')}</select>
-      ${hasMine ? '<button class="btn gold" data-act="bk-mine">自校の山へ</button>' : ''}</div>
+      ${hasMine ? '<button class="btn gold" data-act="bk-mine">自校の山へ</button>' : ''}${guideButton(selectedTourId, national ? '' : tourArea, '📖 ガイド')}</div>
     <div class="bk-main">${bracketTabs(b, bkPage, hasMine ? mine.id : null)}
-      <div class="rec-scroll">${bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: national ? (t) => schoolOf(t).prefecture.replace(/[都府県]$/, '') : undefined, prize: national ? '全国制覇' : '甲子園出場', width, height: window.innerHeight - 250 })}
+      <div class="rec-scroll">${bracketPageSvg({ bracket: b, results: sim.results, pageKey: bkPage, mineId: mine.id, activeKey: bkMatch, label: (t) => schoolName(t.name), sub: national ? (t) => schoolOf(t).prefecture.replace(/[都府県]$/, '') : b.zoned ? (t) => summerZone(schoolOf(t)) : undefined, prize: national ? '全国制覇' : '甲子園出場', width, height: window.innerHeight - 250 })}
         <p class="bk-note">${real
           ? `第${cupNumber(schoolYearOf(game().date))}回大会の結果です（${sim.played ? `${roundName(b, sim.played - 1)}まで終了` : 'これから開幕'}）。`
-          : '今の各校の選手で、全試合を1打席ずつ行った予想です。'}スコアを押すと、その試合の詳しい結果が出ます。</p></div></div>
+          : '今の各校の選手で、全試合を1打席ずつ行った予想です。'}${drawNote(b, sim.played)}スコアを押すと、その試合の詳しい結果が出ます。</p></div></div>
   </div>`;
 }
 
@@ -327,7 +337,7 @@ function openMatchModal(): void {
   const mineId = game().school.id;
   const side = (t: TournamentTeam) => {
     const s = schoolOf(t);
-    return `<div class="bk-side ${m.winner?.id === t.id ? 'win' : ''}">${uniformMini(s.uniform, 46)}<b>${esc(schoolName(s.name))}</b><span>${national ? `${esc(s.prefecture)}<br>` : ''}${powerRank(cupTotal(s, term))}ランク・総合${cupTotal(s, term)}</span></div>`;
+    return `<div class="bk-side ${m.winner?.id === t.id ? 'win' : ''}">${uniformMini(s.uniform, 46)}<b>${esc(schoolName(s.name))}</b><span>${national ? `${esc(s.prefecture)}<br>` : ''}${powerRank(cupTotal(s, term, sim.months))}ランク・総合${cupTotal(s, term, sim.months)}</span></div>`;
   };
   const cell = (v: number) => (v < 0 ? 'X' : v);
   const called = calledText(g.innings);
@@ -412,20 +422,72 @@ function tabChampions(): string {
   const list = [...(game().champions ?? [])].reverse();
   if (!list.length) return '<p class="rec-say">夏の甲子園・明治神宮大会・春のセンバツが終わると、優勝校がここに残ります。</p>';
   const from = (name: string, pref: string) => `${esc(schoolName(name))}（${esc(pref)}）`;
-  return `<div class="rec-champs pane-scroll">${list.map((c) => `<div class="rec-ch ${c.cup === 'SENBATSU' ? 'spring' : 'summer'}"><span class="rc-t">${c.cup === 'JINGU' ? `第${c.year - 1969}回 明治神宮大会` : c.cup === 'SENBATSU' ? `第${c.year - 1928}回 春のセンバツ` : `第${cupNumber(c.year)}回 夏の選手権`}</span><span class="rc-w">${c.mine ? '👑' : '🏆'} <b>${from(c.winner, c.winnerFrom)}</b></span><span class="rc-s">${c.score}</span><span class="rc-r">${c.year}年　準優勝 ${from(c.runnerUp, c.runnerUpFrom)}</span></div>`).join('')}</div>`;
+  return `<div class="rec-champs pane-scroll">${list.map((c) => `<div class="rec-ch ${c.cup === 'SENBATSU' ? 'spring' : 'summer'}"><span class="rc-t">${c.cup === 'JINGU' ? `第${seasonNumber('JINGU', c.year)}回 明治神宮大会` : c.cup === 'SENBATSU' ? `第${seasonNumber('SENBATSU', c.year - 1)}回 春のセンバツ` : `第${cupNumber(c.year)}回 夏の選手権`}</span><span class="rc-w">${c.mine ? '👑' : '🏆'} <b>${from(c.winner, c.winnerFrom)}</b></span><span class="rc-s">${c.score}</span><span class="rc-r">${c.year}年　準優勝 ${from(c.runnerUp, c.runnerUpFrom)}</span></div>`).join('')}</div>`;
 }
 
 type Row = SchoolEntry & { now: Strength };
 let rankKey: 'total' | keyof SchoolEntry['powers'] = 'total';
 const stars = (n: number): string => `<span class="st5" aria-label="安定度${n}">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 
+/** ランキングで見ているもの。高校・投手・打者・甲子園の勝利数 */
+let rankOf: 'SCHOOL' | 'WINS' | RankRole = 'SCHOOL';
+let winKey: WinKey = 'total';
+/** 勝利数を、学校ごとではなく都道府県ごとに見ているか */
+let winByPref = false;
 function tabRanking(): string {
+  const byPref = rankOf === 'WINS' && winByPref;
+  const national = !byPref && rankScope === 'NATIONAL';
+  const home = game().school.prefecture;
+  const button = (act: string, on: boolean, v: string, label: string) => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" data-act="${act}" data-v="${v}">${label}</button>`;
+  const { own, body } = rankOf === 'SCHOOL' ? schoolRanking() : rankOf === 'WINS' ? winRanking() : playerRankHtml(rankOf, national ? null : rankScope);
+  const prefs = `<select aria-label="都道府県のランキング" data-rec="rank" class="${national || byPref ? '' : 'on'}"><option value="NATIONAL" ${national || byPref ? 'selected' : ''}>都道府県を選ぶ</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl)
+    .map((p) => `<option value="${p.name}" ${!byPref && p.name === rankScope ? 'selected' : ''}>${p.name}（${schoolsOf(p.name).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
+  return `<div class="rec-rank pr">
+    <div class="rec-rankbar"><div class="tabset pr-of">${([['SCHOOL', '高校'], ['P', '投手'], ['F', '打者'], ['WINS', '勝利数']] as const).map(([k, l]) => button('rec-rank-of', rankOf === k, k, l)).join('')}</div>
+      <div class="tabset pr-scope ${rankOf === 'WINS' ? 'three' : ''}">${button('rec-rank-scope', national, 'NATIONAL', '全国')}${button('rec-rank-scope', !byPref && rankScope === home, home, '自県')}${rankOf === 'WINS' ? button('rec-rank-scope', byPref, 'BY_PREF', '県別') : ''}</div>${prefs}${own ? `<span class="pr-own">${own}</span>` : ''}<button class="btn flip ${isNameFlipped() ? 'on' : ''}" data-act="name-flip" title="校名を反転" aria-label="校名を反転">⇄ 校名</button></div>
+    ${body}
+  </div>`;
+}
+
+/** 甲子園の勝利数。このゲームを始めてからの大会だけを数える */
+function winRanking(): { own: string; body: string } {
+  const s = game();
+  const cups = s.koshienWins ?? [];
+  const count = (cup: KoshienCup) => cups.filter((c) => c.cup === cup).length;
+  if (!cups.length) return { own: '', body: `<p class="rec-say">まだ終わった大会がありません。夏の甲子園と春のセンバツが終わるたびに、勝利数がここに増えます。${s.startYear}年の夏が第1回大会です。</p>` };
+  const rows = winByPref
+    ? rankWins(cups, winKey, (id) => schoolById(id)?.prefecture, PREFECTURES.map((p) => p.name))
+    : rankWins(cups, winKey, (id) => {
+      const x = schoolById(id);
+      return x && (rankScope === 'NATIONAL' || x.prefecture === rankScope) ? id : undefined;
+    });
+  const mineId = winByPref ? s.school.prefecture : s.school.id;
+  const mine = rows.find((r) => r.id === mineId);
+  const nameCell = (id: string) => {
+    if (winByPref) return `<b>${esc(id)}</b>`;
+    const x = schoolById(id)!;
+    return `${uniformMini(x.uniform, 40)}<button data-act="open-school" data-id="${esc(id)}">${esc(schoolName(x.name))}</button><span>${esc(x.prefecture.replace(/[都府県]$/, ''))}</span>`;
+  };
+  const cell = (n: number, key: WinKey) => `<td class="wn ${winKey === key ? 'key' : ''}">${n}</td>`;
+  const head = (k: WinKey, label: string) => `<th><button class="${winKey === k ? 'on' : ''}" data-act="rec-win-key" data-v="${k}">${label}${winKey === k ? '▼' : ''}</button></th>`;
+  const row = (r: (typeof rows)[number]) => `<tr class="${r.id === mineId ? 'sel' : ''}"><td><b>${r.rank}</b></td><td class="nm">${nameCell(r.id)}</td>${cell(r.summer, 'summer')}${cell(r.spring, 'spring')}${cell(r.total, 'total')}</tr>`;
+  const shown = rows.slice(0, 100);
+  return {
+    own: winByPref ? (mine ? `自県 <b>${mine.rank}位</b>` : '') : mine ? `自校 <b>${mine.rank}位</b>` : '自校 0勝',
+    body: `<div class="pane-scroll rec-ranklist rec-wins"><table class="tbl"><thead><tr><th>順位</th><th>${winByPref ? '都道府県' : '高校'}</th>${head('summer', '夏の勝利')}${head('spring', '春の勝利')}${head('total', '合計勝利')}</tr></thead>
+      <tbody>${shown.map(row).join('')}${mine && !shown.includes(mine) ? row(mine) : ''}</tbody></table>${rows.length ? '' : '<p class="rec-say">この都道府県の高校は、まだ甲子園で勝っていません。</p>'}<p class="pr-foot">甲子園での勝利数です。このゲームを始めてからの大会（夏${count('SUMMER')}回・春${count('SPRING')}回）を数えています。</p></div>`,
+  };
+}
+
+function schoolRanking(): { own: string; body: string } {
+  // 県の順位にも全国の順位を添えるので、いつも全国を計算する
+  const wait = rankWaitHtml(null);
+  if (wait) return { own: '', body: wait };
   const s = game();
   const national = rankScope === 'NATIONAL';
-  const home = s.school.prefecture;
   // 今いる部員の平均で比べる。部員は毎年入れかわるので、順位も変わる
   const v = ({ now }: Row) => (rankKey === 'total' ? now.total : now.powers[rankKey]);
-  const everyone = (s.school.id === 'custom' ? [...allSchools(), s.school] : allSchools())
+  const everyone = (isUnlisted(s.school.id) ? [...allSchools(), s.school] : allSchools())
     .map((x): Row => ({ ...x, now: strengthOf(s, x) }))
     .sort((a, b) => v(b) - v(a) || b.now.total - a.now.total || b.steadiness - a.steadiness);
   const season = seasonOf(s.date);
@@ -439,15 +501,12 @@ function tabRanking(): string {
   const mine = ranked.findIndex((x) => x.id === s.school.id);
   const val = (n: number, key: string) => `<td class="${n >= 17 ? 'hi' : ''} ${rankKey === key ? 'key' : ''}">${n}</td>`;
   const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<button data-act="open-school" data-id="${esc(x.id)}">${esc(schoolName(x.name))}</button><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span></td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}<td>${stars(x.steadiness)}</td><td class="nt">${remark(x)}</td></tr>`;
-  const scope = (k: string, label: string) => `<button class="${rankScope === k ? 'on' : ''}" data-act="rec-rank-scope" data-v="${k}">${label}</button>`;
-  const prefs = `<select aria-label="都道府県のランキング" data-rec="rank" class="${national ? '' : 'on'}"><option value="NATIONAL" ${national ? 'selected' : ''}>都道府県を選ぶ</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl)
-    .map((p) => `<option value="${p.name}" ${p.name === rankScope ? 'selected' : ''}>${p.name}（${schoolsOf(p.name).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
   const head = (k: typeof rankKey, label: string) => `<th><button class="${rankKey === k ? 'on' : ''}" data-act="rec-rank-key" data-v="${k}">${label}${rankKey === k ? '▼' : ''}</button></th>`;
-  return `<div class="rec-rank">
-    <div class="rec-rankbar"><div class="tabset">${scope('NATIONAL', '全国')}${scope(home, `自県（${esc(home)}）`)}</div>${prefs}${mine >= 0 ? `<span>自校 <b>${mine + 1}位</b></span>` : ''}<button class="btn flip ${isNameFlipped() ? 'on' : ''}" data-act="name-flip">⇄ 校名を反転</button></div>
-    <div class="pane-scroll rec-ranklist"><table class="tbl"><thead><tr><th>順位</th><th>高校</th>${head('total', '総合')}${POWER_LABELS.map(([k, l]) => head(k, l)).join('')}<th>安定度</th><th>この10年</th></tr></thead>
-      <tbody>${(national ? ranked.slice(0, 100) : ranked).map(row).join('')}${national && mine >= 100 ? row(ranked[mine], mine) : ''}</tbody></table></div>
-  </div>`;
+  return {
+    own: mine >= 0 ? `自校 <b>${mine + 1}位</b>` : '',
+    body: `<div class="pane-scroll rec-ranklist"><table class="tbl"><thead><tr><th>順位</th><th>高校</th>${head('total', '総合')}${POWER_LABELS.map(([k, l]) => head(k, l)).join('')}<th>安定度</th><th>この10年</th></tr></thead>
+      <tbody>${(national ? ranked.slice(0, 100) : ranked).map(row).join('')}${national && mine >= 100 ? row(ranked[mine], mine) : ''}</tbody></table></div>`,
+  };
 }
 
 /** 甲子園の出場校で見ている大会（「SUMMER/2026」）。'' なら、いちばん新しい大会 */
@@ -466,7 +525,7 @@ function tabKoshien(): string {
   const fields = [...(s.koshienFields ?? [])].sort((a, b) => b.year - a.year || (a.cup === 'SUMMER' ? -1 : 1));
   if (!fields.length) return '<p class="rec-say">夏の甲子園の出場校は8月の抽選会、春のセンバツの出場校は1月の選考委員会のあとに、ここに出ます。出場回数は、このゲームを始めてから数えます。</p>';
   const now = fields.find((f) => `${f.cup}/${f.year}` === fieldKey) ?? fields[0];
-  const label = (cup: KoshienCup, year: number) => (cup === 'SUMMER' ? `${year}年 夏（第${cupNumber(year)}回）` : `${year}年 春（第${year - 1928}回）`);
+  const label = (cup: KoshienCup, year: number) => (cup === 'SUMMER' ? `${year}年 夏（第${cupNumber(year)}回）` : `${year}年 春（第${seasonNumber('SENBATSU', year - 1)}回）`);
   const cup = s.champions?.find((c) => c.year === now.year && (now.cup === 'SUMMER' ? !c.cup : c.cup === 'SENBATSU'));
   const order = new Map(PREFECTURES.map((p, i) => [p.name, i]));
   // 北海道と東京は、夏は2校出るので、北海道・北北海道のように分ける
@@ -486,7 +545,7 @@ function schoolCells(): string {
   const s = game();
   const q = find.query.trim();
   const pool = find.pref === 'NATIONAL' ? allSchools() : schoolsOf(find.pref);
-  const own = s.school.id === 'custom' && (find.pref === 'NATIONAL' || find.pref === s.school.prefecture) ? [s.school] : [];
+  const own = isUnlisted(s.school.id) && (find.pref === 'NATIONAL' || find.pref === s.school.prefecture) ? [s.school] : [];
   const hit = [...own, ...pool].filter((x) => (!find.area || x.area === find.area) && (find.kind === 'ALL' || x.isPublic === (find.kind === 'PUBLIC'))
     && (!q || x.name.includes(q) || swapHead(x.name).includes(q) || x.name === gameName(q)));
   const list = hit.map((x) => ({ x, now: strengthOf(s, x) })).sort((a, b) => b.now.total - a.now.total || a.x.name.localeCompare(b.x.name, 'ja'));
@@ -511,7 +570,7 @@ const REC_TABS: [RecTab, string, () => string][] = [
   ['TEAM', 'チーム記録', tabTeam],
   ['CHAMPIONS', '歴代優勝校', tabChampions],
   ['KOSHIEN', '甲子園出場校', tabKoshien],
-  ['RANKING', '戦力ランキング', tabRanking],
+  ['RANKING', 'ランキング', tabRanking],
   ['SCHOOLS', '全国の高校', tabSchools],
 ];
 
@@ -520,7 +579,7 @@ export function renderRecords(): string {
   const key = cup ? `${game().school.id}/${cup.kind}/${cup.year}` : '';
   if (key && key !== openedCup) {
     openedCup = key;
-    selectedTourId = cup!.kind;
+    selectedTourId = cup!.kind as TourId;
     tourPref = tourRegion = tourGroup = '';
   }
   const body = `<div class="fit"><div class="rec">
@@ -550,6 +609,7 @@ export function bindRecords(root: HTMLElement): void {
   root.querySelector<HTMLSelectElement>('[data-rec=team]')?.addEventListener('change', (ev) => showTeam((ev.target as HTMLSelectElement).value));
   root.querySelector<HTMLSelectElement>('[data-rec=rank]')?.addEventListener('change', (ev) => {
     rankScope = (ev.target as HTMLSelectElement).value;
+    winByPref = false;
     requestRender();
   });
   root.querySelector<HTMLSelectElement>('[data-rec=field]')?.addEventListener('change', (ev) => {
@@ -638,8 +698,17 @@ registerActions({
     rankKey = el.dataset.v as typeof rankKey;
     requestRender();
   },
+  'rec-win-key': (el) => {
+    winKey = el.dataset.v as WinKey;
+    requestRender();
+  },
+  'rec-rank-of': (el) => {
+    rankOf = el.dataset.v as typeof rankOf;
+    requestRender();
+  },
   'rec-rank-scope': (el) => {
-    rankScope = el.dataset.v!;
+    winByPref = el.dataset.v === 'BY_PREF';
+    if (!winByPref) rankScope = el.dataset.v!;
     requestRender();
   },
   'rec-hist-scope': (el) => {

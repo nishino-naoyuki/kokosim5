@@ -57,11 +57,11 @@ export const EARLY_START_SEC = -0.95;
 
 /**
  * 投球に合わせて、次の塁へ踏み出しておく距離 (m)。三塁走者はゴロゴー・ギャンブルスタートの指示、
- * 一・二塁走者は送りバントのとき、二塁走者はふだんの投球でも（第二リード）
+ * 一・二塁走者は送りバントのときと、ふだんの投球でも（第二リード。一塁は LEAD1、二塁は LEAD）
  */
 export type ThirdJump = 'GROUND_GO' | 'GAMBLE';
-export type RunnerJump = ThirdJump | 'BUNT' | 'LEAD';
-const JUMP_LEAD_M: Record<RunnerJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8, BUNT: 2.6, LEAD: 4 };
+export type RunnerJump = ThirdJump | 'BUNT' | 'LEAD' | 'LEAD1';
+const JUMP_LEAD_M: Record<RunnerJump, number> = { GROUND_GO: 3.2, GAMBLE: 3.8, BUNT: 2.6, LEAD: 4, LEAD1: 2.2 };
 /** 二塁走者の第二リード (m)。塁に付いて押さえる野手がいないので、一塁より大きく出られる */
 const BUNT_LEAD_2B_M = 4;
 /** 踏み出しを終える時刻と、そのときの速さ */
@@ -208,6 +208,8 @@ export type RunnerPosture =
   | 'SHUFFLE'
   | 'RUN'
   | 'SLIDE'
+  /** 一塁への、頭からの滑り込み */
+  | 'HEAD_SLIDE'
   /** 塁上・走り終わり */
   | 'STAND'
   /** タッチアップの構え */
@@ -301,6 +303,13 @@ export function planSprint(
   };
 }
 
+/** 頭からの滑り込み：踏み切ってから手が塁に着くまで、手が着いてから止まるまでの秒と距離 */
+const DIVE_SEC = 0.52;
+const DIVE_SKID_SEC = 0.34;
+const DIVE_SKID_M = 0.3;
+/** 腹ばいで伸ばした手の先と、腰との距離 (m) */
+export const DIVE_REACH_M = 1.06;
+
 /** 1人の走者の、プレー開始から終わりまでの動き */
 export class RunnerTimeline {
   private readonly segs: Segment[] = [];
@@ -354,6 +363,30 @@ export class RunnerTimeline {
         slideP: sliding ? (t - leg.brakeFrom) / Math.max(0.01, leg.arriveSec - leg.brakeFrom) : 0,
       };
     });
+  }
+
+  /**
+   * 頭から滑り込む。path は、伸ばした手が塁に届く所まで。
+   * 手が塁に着くのは arriveAt（判定に使った時刻）ちょうどで、そのあと少しだけ土の上を滑って止まる。止まった位置を返す
+   */
+  dive(path: RunPath, profile: RunnerSprintProfile, arriveAt: number): P2 {
+    const start = this.endSec;
+    const leg = planSprint(path.length, profile, 'THROUGH', Math.max(0.2, arriveAt - start));
+    const from = leg.arriveSec - DIVE_SEC;
+    this.arriveSec = start + leg.arriveSec;
+    this.slideStartSec = start + from;
+    this.push(leg.arriveSec, (t) => {
+      const { dist, vel } = leg.kin(t);
+      const diving = t >= from;
+      return { ...samplePath(path, dist), speedMps: vel, posture: diving ? 'HEAD_SLIDE' : vel < 0.3 ? 'STAND' : 'RUN', slideP: diving ? (t - from) / DIVE_SEC : 0 };
+    });
+    const end = samplePath(path, path.length);
+    const at = (d: number): P2 => ({ x: end.x + end.dirX * d, z: end.z + end.dirZ * d });
+    this.push(DIVE_SKID_SEC, (t) => {
+      const u = t / DIVE_SKID_SEC;
+      return { ...end, ...at(DIVE_SKID_M * (2 * u - u * u)), speedMps: ((2 * DIVE_SKID_M) / DIVE_SKID_SEC) * (1 - u), posture: 'HEAD_SLIDE', slideP: 1 };
+    });
+    return at(DIVE_SKID_M);
   }
 
   /** 一定の速さで流す（前後は滑らかに加減速） */
@@ -486,8 +519,25 @@ export interface PlayRunContext {
   outsBefore: number;
   /** 打球が空中を飛ぶ当たりか */
   isAirBall: boolean;
+  /** 打者走者が、一塁へ頭から滑り込む */
+  headFirst?: boolean;
   /** 打っていない投球を捕手が逸らしたプレー。走者はリードの位置で待ち、逸れたのを見て走る */
   isPitch?: boolean;
+}
+
+/** これより大きく遅れていれば、頭から行っても間に合わないので、駆け抜ける (s) */
+const HOPELESS_SEC = 1.3;
+/** 同点なら、際どいときだけ頭から行く (s) */
+const CLOSE_SEC = 0.45;
+
+/**
+ * 打者走者が、一塁へ頭から滑り込むか。9回以降の二死で、負けている（同点なら際どい）ときの内野ゴロ。
+ * アウトかセーフかは見ない。判定に使った時刻のまま滑り込むので、結果も変わらない
+ */
+export function headSlides(p: { inning: number; outsBefore: number; /** 攻撃側の得点 − 守備側の得点 */ lead: number; grounder: boolean; toFirst: boolean; firstBaseArrivalSec: number; throwEndSec?: number }): boolean {
+  if (p.inning < 9 || p.outsBefore !== 2 || p.lead > 0 || !p.grounder || !p.toFirst || p.throwEndSec === undefined) return false;
+  const late = p.firstBaseArrivalSec - p.throwEndSec;
+  return late < (p.lead < 0 ? HOPELESS_SEC : CLOSE_SEC) && late > -CLOSE_SEC;
 }
 
 const toCenter = (p: P2) => ({ x: -p.x, z: -(BASE_DIAG_M + p.z) });
@@ -568,6 +618,25 @@ export function planBatterRunner(ctx: PlayRunContext, move: RunnerMoveInput): Ru
   }
 
   if (ctx.hasInfieldThrow || move.out || ctx.outcome === 'ERROR') {
+    if (ctx.headFirst && move.to === 1) {
+      const whole = buildBasePath(box, 0, 1);
+      const end = samplePath(whole, whole.length - DIVE_REACH_M);
+      // 塁を踏んでいる一塁手をよけて、ベースのファウル側の端へ手を伸ばす
+      const touch = { ...end, x: end.x + 0.27, z: end.z + 0.27 };
+      const stop = tl.dive(buildPath([box, touch]), go, ctx.firstBaseArrivalSec);
+      const at = tl.arriveSec;
+      // アウトなら、しばらく起き上がれない
+      tl.hold(move.out ? 3.2 : 0.9, stop, touch.dirX, touch.dirZ, 'HEAD_SLIDE');
+      const f = toCenter(first);
+      if (move.out) tl.hold(30, stop, touch.dirX, touch.dirZ, 'STAND');
+      else {
+        tl.hold(0.7, stop, touch.dirX, touch.dirZ, 'STAND');
+        tl.jog(buildPath([stop, first]), 1.6);
+        tl.hold(30, first, f.x, f.z, 'STAND');
+      }
+      tl.arriveSec = at;
+      return tl;
+    }
     // 一塁を駆け抜ける
     tl.run(buildBasePath(box, 0, 1), go, 'THROUGH', ctx.firstBaseArrivalSec);
     const at = tl.arriveSec;
@@ -726,7 +795,7 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
       tl.hold(30, p, 0, 1, 'STAND');
       return tl;
     }
-    const half = along(from === 3 ? 1.5 : jump === 'BUNT' || jump === 'LEAD' ? 0.6 : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
+    const half = along(from === 3 ? 1.5 : jump === 'BUNT' || jump === 'LEAD' ? 0.6 : jump === 'LEAD1' ? (ctx.outcome === 'LINEOUT' ? 0.4 : 4.3) : ctx.outcome === 'LINEOUT' ? 1.8 : from === 1 ? 6.5 : 3.5);
     tl.hold(0.22, lead, faceHome.x, faceHome.z, 'LEAD');
     tl.jog(buildPath([lead, half]), 3.6, 'SHUFFLE');
     if (tl.endSec < ctx.interceptSec) {
@@ -775,6 +844,10 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
     // 二塁走者は、打球の方向を見て、行けると決めてから走る
     tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');
     v0 = 1.2;
+  } else if (jump === 'LEAD1' && !ctx.isAirBall) {
+    // 一塁走者は、ゴロなら押し出されるので、転がったと見てすぐに走る
+    tl.hold(ctx.outsBefore >= 2 ? 0.12 : 0.2, lead, faceHome.x, faceHome.z, 'LEAD');
+    v0 = 1.2;
   } else if (jump && !ctx.isAirBall) {
     // ゴロと分かったところで走る
     tl.hold(0.1, lead, faceHome.x, faceHome.z, 'LEAD');
@@ -784,11 +857,13 @@ export function planBaseRunner(ctx: PlayRunContext, move: RunnerMoveInput): Runn
     // 抜けたと分かる当たりは、落ちる前に判断して走り出す
     // 落球は、捕りそこねたのを見てから走る
     const single = ctx.outcome === '1B' || ctx.outcome === 'FIELDERS_CHOICE';
+    // 一塁走者は、外野の頭を越えそうな当たりでも、捕られれば戻らなければならない。二塁の近くまで出て、落ちると分かってから走る
+    const deepFrom1 = from === 1 && (ctx.outcome === '2B' || ctx.outcome === '3B');
     const goSec = ctx.outcome === 'ERROR'
       ? ctx.interceptSec + 0.15
-      : Math.min(ctx.firstImpactSec - 0.15, single ? Math.max(0.5, ctx.firstImpactSec * 0.3) : Math.max(1.0, ctx.firstImpactSec * 0.55));
+      : Math.min(ctx.firstImpactSec - 0.15, single ? Math.max(0.5, ctx.firstImpactSec * 0.3) : deepFrom1 ? Math.max(1.0, ctx.firstImpactSec - 0.6) : Math.max(1.0, ctx.firstImpactSec * 0.55));
     // 行けると分かったら、小走りの途中でも、そこから走り出す
-    const halfM = from === 1 ? 5 : 3;
+    const halfM = deepFrom1 ? 10 : from === 1 ? 5 : 3;
     const creepM = Math.max(0.3, Math.min(halfM, (goSec - 0.25) * 3.4));
     const half = along(creepM);
     tl.hold(0.25, lead, faceHome.x, faceHome.z, 'LEAD');

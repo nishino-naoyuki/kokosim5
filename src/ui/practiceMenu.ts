@@ -15,7 +15,9 @@ const DRILL_LOOK: Record<DrillId, MenuLook> = {
   ARM: { icon: '☄️', title: '肩', sub: '遠投。肩の強さが大きく伸びる' },
   CONTROL: { icon: '🎯', title: '制球', sub: '的をねらう投球。コントロールが大きく伸びる' },
   VELOCITY: { icon: '🔥', title: '球速', sub: '全力の投げ込み。投球フォームと肩が伸び、球が速くなる' },
-  BREAKING: { icon: '🌀', title: '変化球', sub: '変化球の投げ込み。曲がりの鋭さが大きく伸びる' },
+  BREAKING: { icon: '🌀', title: '変化球全般', sub: '投げられる変化球を、まんべんなく投げ込む。全部のキレが少しずつ上がる' },
+  POLISH: { icon: '💎', title: '変化球練習', sub: '1つの球種だけを投げ込み、その制球とキレを大きく伸ばす。球種は「球種」で選ぶ' },
+  LEAD: { icon: '🧩', title: '配球', sub: '捕手の配球の勉強。リードが大きく伸び、判断力も少し。疲れは少ない' },
   NEWPITCH: { icon: '✨', title: '新球種', sub: '新しい変化球を覚える練習。覚える球種は「球種」で選ぶ' },
   STAMINA: { icon: '👟', title: '走り込み', sub: '長い距離を走る。スタミナが大きく伸びる。疲れやすい' },
   WEIGHT: { icon: '🏋️', title: '筋トレ', sub: 'ウエイト。長打力と肩の強さが伸びる。疲れやすい' },
@@ -54,8 +56,8 @@ export type MenuGroup = 'WIDE' | 'BAT' | 'FIELD' | 'PITCH' | 'BODY' | 'AUTO';
 export const GROUP_LABELS: Record<MenuGroup, string> = { WIDE: 'まとめて', BAT: '打撃', FIELD: '守備・走塁', PITCH: '投球', BODY: '体づくり', AUTO: 'おまかせ' };
 const FINE: Record<Exclude<MenuGroup, 'WIDE'>, readonly (DrillId | AutoId | 'BUNT')[]> = {
   BAT: ['CONTACT', 'POWER', 'EYE', 'BUNT'],
-  FIELD: ['CATCH', 'REACTION', 'JUDGE', 'SPRINT', 'ARM'],
-  PITCH: ['CONTROL', 'VELOCITY', 'BREAKING', 'NEWPITCH'],
+  FIELD: ['CATCH', 'REACTION', 'JUDGE', 'SPRINT', 'ARM', 'LEAD'],
+  PITCH: ['CONTROL', 'VELOCITY', 'BREAKING', 'POLISH', 'NEWPITCH'],
   BODY: ['STAMINA', 'WEIGHT', 'GUTS'],
   AUTO: AUTO_IDS,
 };

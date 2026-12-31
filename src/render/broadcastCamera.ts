@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { StadiumSpec } from './stadium';
+import { getBackstopRadius, getFoulWallOffset, type StadiumSpec } from './stadium';
 
 /** 試合画面のカメラモード。打球中にカットを割るのは TV_BROADCAST と DYNAMIC だけ */
 export type InPlayCameraStyle = 'TV_BROADCAST' | 'DYNAMIC' | 'FIRST_PERSON' | 'SPECTATOR';
@@ -30,6 +30,8 @@ export interface BroadcastShotInput {
   secondBasePos: Vec3Like;
   thirdBasePos: Vec3Like;
   isFoul: boolean;
+  /** 捕られるファウルフライ。球と、追う野手の両方を入れる */
+  foulFly?: boolean;
   isHR: boolean;
   isExtraBase: boolean;
   isTriple: boolean;
@@ -54,19 +56,6 @@ export interface BroadcastShotTarget {
   ballVisualScale?: number;
 }
 
-function resolveBackstopRadiusLocal(spec: StadiumSpec): number {
-  if (typeof spec.backstopDistanceMeters === 'number') return spec.backstopDistanceMeters;
-  if (spec.backstopDepthSize === 'WIDE') return 21.0;
-  if (spec.backstopDepthSize === 'NARROW') return 15.8;
-  return 18.5;
-}
-
-function resolveFoulMarginLocal(spec: StadiumSpec): number {
-  if (spec.foulTerritorySize === 'WIDE') return 20.5;
-  if (spec.foulTerritorySize === 'NARROW') return 11.0;
-  return 15.5;
-}
-
 function clampNum(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -84,8 +73,8 @@ function mixVec(a: Vec3Like, b: Vec3Like, wB: number): Vec3Like {
  * 球場のバックネット距離・ファウルグラウンド幅に合わせ、壁裏に埋まらない実在カメラ席座標を算出する。
  */
 export function computeBroadcastRigPositions(spec: StadiumSpec, baseDiag: number): BroadcastRigSet {
-  const backstopR = resolveBackstopRadiusLocal(spec);
-  const foulMargin = resolveFoulMarginLocal(spec);
+  const backstopR = getBackstopRadius(spec);
+  const foulMargin = getFoulWallOffset(spec);
   const safeSideOffset = Math.max(5.2, Math.min(9.2, foulMargin - 1.4));
 
   return {
@@ -163,6 +152,18 @@ export function evaluateBroadcastCameraTarget(inp: BroadcastShotInput): Broadcas
     useCrucial1BCam,
     rigs,
   } = inp;
+
+  // 捕られるファウルフライ。はじめから、追う野手を下に、球を上に入れておき、捕る所で寄る
+  if (inp.foulFly) {
+    const camId: BroadcastCamId = interceptPos.x <= 0 ? 'DUGOUT_1B' : 'DUGOUT_3B';
+    const camPos = camId === 'DUGOUT_1B' ? rigs.dugout1B : rigs.dugout3B;
+    const near = clampNum((simSec / Math.max(0.5, ballInterceptSec) - 0.7) / 0.3, 0, 1);
+    const focus = mixVec({ x: ballPos.x, y: 0, z: ballPos.z }, { x: primaryFielderPos.x, y: 0, z: primaryFielderPos.z }, 0.5 + near * 0.35);
+    const up = Math.max(0, ballPos.y - 1);
+    focus.y = 1 + up * 0.42;
+    const fov = calcBroadcastZoomFov(camPos, focus, Math.max(17 - near * 7, up * 1.25), 9.0, 40.0);
+    return { camId, camPos, lookAt: focus, fov, panSpeed: 9.0, zoomSpeed: 5.3, ballVisualScale: calcAdaptiveBallScale(camPos, ballPos, fov) };
+  }
 
   // 1. ファウル。捕る人はいないので、落ちたあとまで球だけを追う
   if (isFoul) {

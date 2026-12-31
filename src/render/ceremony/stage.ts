@@ -1,7 +1,7 @@
 import { graphics } from '../graphicsQuality';
 import * as THREE from 'three';
 
-/** 式典（抽選会・開会式・背番号渡し）の、1つの場面の見せ方 */
+/** 式典や行事の映像（抽選会・開会式・背番号渡し・円陣・インタビューなど）の、1つの場面の見せ方 */
 export interface Shot {
   pos: [number, number, number];
   look: [number, number, number];
@@ -9,13 +9,26 @@ export interface Shot {
 }
 
 /** 差し込む一枚絵（public/ceremony）。元の画像は ceremony_parts */
-export type ArtName = 'number_table' | 'draw_box' | 'trumpets' | 'number_sewing' | 'flag_hands' | 'cap_chest' | 'bench_out' | 'draw_seats';
+export type ArtName = 'number_table' | 'draw_box' | 'trumpets' | 'number_sewing' | 'flag_hands' | 'cap_chest' | 'bench_out' | 'draw_seats'
+  | 'huddle_sky' | 'sand_hands' | 'sand_bag' | 'retire_flowers' | 'retire_glove' | 'freshmen_sakura';
 
 export interface Art {
   name: ArtName;
   /** 絵の見せる高さ（0＝上端、100＝下端）と大きさを、場面の間にゆっくり変える */
   y: [number, number];
   zoom: [number, number];
+}
+
+/** 中継のテロップ（ヒーローインタビュー）。bat は打席の結果、pit は投球の成績の [見出し, 数字] */
+export interface Telop {
+  school: string;
+  grade: number;
+  family: string;
+  given: string;
+  kana: string;
+  captain: boolean;
+  bat?: { no: number; label: string; hit: boolean; rbi: number }[];
+  pit?: [string, string][];
 }
 
 export interface Cut {
@@ -30,6 +43,7 @@ export interface Cut {
   sub?: string;
   /** 左下の名札（選手の紹介） */
   plate?: { main: string; sub: string };
+  tv?: Telop;
   sound?: 'CHEER' | 'APPLAUSE' | 'CARD' | 'WHISTLE';
   /** u は場面の中の進み（0〜1）、t は場面が始まってからの秒 */
   cam: (u: number, t: number) => Shot;

@@ -1,0 +1,76 @@
+/* 大会ガイド（tournamentGuide.ts）。情報サイトの記事を、画面いっぱいに重ねて出す。
+   細い注釈のほかは本文15px以上、押す所は縦44px */
+.gd { --gd: #0b4a36; position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #fff; color: #1f2937; }
+.gd-bar { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #dfe3ea; border-bottom: 1px solid #b8c0cd; }
+.gd-url { flex: 1 1 90px; min-width: 0; height: 34px; padding: 0 12px; border-radius: 99px; background: #fff; color: #475569; font-size: var(--fs-dense); line-height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .gd-url i { margin-right: 5px; font-style: normal; font-size: 11px; }
+.gd-bar select { flex: 0 1 150px; min-width: 0; height: 44px; padding: 0 6px; border: 1px solid #a9b4c6; border-radius: 8px; background: #fff; color: #111827; font: 800 var(--fs-ui) var(--font); }
+.gd-stage { flex-shrink: 0; display: flex; } .gd-stage button { height: 44px; padding: 0 12px; border: 1px solid #a9b4c6; background: #fff; color: #374151; font-size: var(--fs-body); font-weight: 800; } .gd-stage button:first-child { border-radius: 8px 0 0 8px; } .gd-stage button:last-child { border-left: 0; border-radius: 0 8px 8px 0; } .gd-stage .on { background: #374151; color: #fff; }
+.gd-x { flex-shrink: 0; height: 44px; padding: 0 14px; border: 1px solid #a9b4c6; border-radius: 8px; background: #fff; color: #111827; font-size: var(--fs-body); font-weight: 800; }
+.gd-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: 0; }
+.gd-site { display: flex; align-items: baseline; gap: 12px; padding: 7px max(16px, calc(50% - 440px)); background: var(--gd); color: #d7efe4; font-size: var(--fs-dense); font-weight: 700; } .gd-site b { color: #fff; font-size: var(--fs-lead); font-weight: 900; letter-spacing: .06em; }
+.gd-nav { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; padding: 0 max(16px, calc(50% - 440px)); border-bottom: 2px solid var(--gd); background: #fff; }
+.gd-nav button { flex-shrink: 0; height: 44px; padding: 0 18px; border: 0; background: none; color: #4b5563; font-size: var(--fs-ui); font-weight: 800; } .gd-nav .on { background: var(--gd); color: #fff; }
+.gd-nav span { margin-left: auto; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4b5563; font-size: var(--fs-dense); font-weight: 700; }
+.gd-body { max-width: 912px; margin: 0 auto; padding: 10px 16px 28px; font-size: var(--fs-body); line-height: 1.75; }
+.gd-body p { margin: 0 0 8px; } .gd-body b.mine { padding: 0 4px; border-radius: 4px; background: #fde68a; }
+.gd-body h1 { margin: 2px 0 8px; font-size: 25px; font-weight: 900; line-height: 1.35; } .gd-body h1 b { font-weight: inherit; }
+.gd-body h2 { margin: 20px 0 8px; padding: 0 0 4px; border-bottom: 1px solid #cbd5d0; color: var(--gd); font-size: 18px; font-weight: 900; line-height: 1.4; } .gd-body h3 { margin: 0; font-size: 17px; font-weight: 900; line-height: 1.35; }
+.gd-date { color: #6b7280; font-size: var(--fs-dense); line-height: 1.5; }
+.gd-body .gd-facts { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-bottom: 10px; padding: 7px 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; line-height: 1.5; } .gd-facts b { margin-right: 7px; color: var(--gd); }
+.gd-body .gd-sub, .gd-body .gd-note { color: #6b7280; font-size: var(--fs-dense); line-height: 1.6; } .gd-body .gd-note { margin-top: 16px; }
+.gd-marks > div { display: grid; grid-template-columns: 62px 40px minmax(0, 1fr); align-items: start; gap: 0 12px; padding: 9px 0; border-bottom: 1px solid #e5e7eb; } .gd-marks p { margin: 0; line-height: 1.6; } .gd-marks h3 small { margin-left: 10px; color: #6b7280; }
+.gd-mark { display: flex; align-items: center; gap: 3px; color: #374151; font-size: var(--fs-dense); font-weight: 800; white-space: nowrap; } .gd-mark i { font-style: normal; font-size: 24px; line-height: 1; } .gd-marks .top .gd-mark { color: #b91c1c; }
+.gd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 24px; } .gd-cards > div { padding: 8px 0; border-bottom: 1px solid #e5e7eb; line-height: 1.6; } .gd-cards span { color: #6b7280; font-size: var(--fs-dense); font-weight: 700; } .gd-cards p { margin: 0; } .gd-cards .gd-vs { font-size: 17px; font-weight: 900; } .gd-vs i { margin: 0 8px; color: #6b7280; font-style: normal; font-size: var(--fs-dense); }
+.gd-lead p { margin-bottom: 12px; line-height: 1.85; }
+.gd-blocks h2 small { margin-left: 10px; color: #6b7280; font-size: var(--fs-dense); } .gd-blocks p { line-height: 1.8; }
+.gd-men { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 0 28px; } .gd-man { padding: 10px 0; border-bottom: 1px solid #e5e7eb; line-height: 1.6; } .gd-man p { margin: 0; }
+.gd-man.photo { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; } .gd-man .face, .gd-key .face { background: #dbe7e1; }
+.gd-who { color: #4b5563; font-size: var(--fs-dense); } .gd-tag { margin-right: 8px; color: #b91c1c; } .gd-body .gd-rec { min-height: 21px; color: var(--gd); font-size: var(--fs-dense); font-weight: 700; }
+.gd-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .gd-pick button { min-height: 44px; padding: 0 12px; border: 1px solid #9fb5ab; border-radius: 6px; background: #fff; color: var(--gd); font-size: var(--fs-body); font-weight: 800; } .gd-pick small { margin-left: 5px; } .gd-pick .on { background: var(--gd); color: #fff; }
+.gd-school { padding: 14px 0; border-bottom: 2px solid #cbd5d0; } .gd-school.mine h3 { text-decoration: underline 6px #fde68a; text-underline-offset: -3px; text-decoration-skip-ink: none; }
+.gd-school header { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 12px; margin-bottom: 8px; line-height: 1.4; } .gd-school header span { color: #4b5563; font-size: var(--fs-dense); font-weight: 700; } .gd-school h3 { font-size: 21px; } .gd-school em { font-style: normal; font-weight: 800; color: #b91c1c; }
+.gd-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 24px; } .gd-cols p { line-height: 1.6; }
+.gd-school dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 8px 0 0; line-height: 1.5; } .gd-school dt { color: var(--gd); font-weight: 800; } .gd-school dd { min-height: 22px; margin: 0; }
+.gd-key > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; line-height: 1.45; } .gd-key b { display: block; font-weight: 900; } .gd-key span { color: #374151; font-size: var(--fs-dense); font-weight: 700; } .gd-key .gd-rec { line-height: 1.45; }
+.gd-none { padding-top: 22px; } .gd-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; } .gd-links button { min-height: 52px; padding: 6px 14px; border: 1px solid #9fb5ab; border-radius: 6px; background: #fff; color: var(--gd); text-align: left; font-size: var(--fs-ui); line-height: 1.4; } .gd-links b, .gd-links span { display: block; } .gd-links span { color: #4b5563; font-size: var(--fs-dense); }
+.gd-wait { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; font-size: var(--fs-ui); font-weight: 700; } .gd-wait > div { width: 50%; height: 8px; border-radius: 99px; background: #e5e7eb; overflow: hidden; } .gd-wait i { display: block; width: 0; height: 100%; background: var(--gd); }
+.gd-bar + .gd-page:focus-visible { outline: 0; }
+.bk-bar .gd-open { flex-shrink: 0; }
+/* 実施中大会の画面：ボタンが3つ並ばないスマホの幅では、進むボタンを下の段に置く */
+@media (max-width: 860px) {
+  .cup-board .bd-btns:has(.gd-open) { flex-wrap: wrap; }
+  .cup-board .bd-btns:has(.gd-open) > .btn-playball { flex: 1 0 100%; }
+}
+.gd-who span { white-space: nowrap; }
+
+/* 甲子園の特別号。夏は空の青、春は桜の色。題字は明朝 */
+.gd-page.summer { --gd: #0d3f8a; } .gd-page.spring { --gd: #a02c5a; }
+.gd-page.summer, .gd-page.spring { --gd-serif: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', 'Noto Serif CJK JP', serif; }
+.gd-cover { position: relative; display: flex; align-items: flex-end; height: 252px; margin: -10px -16px 12px; padding: 0 8px 0 18px; overflow: hidden; background: #6fa3d3 center 72% / cover; }
+.gd-cover::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(6 28 66 / .82), rgb(6 28 66 / .5) 48%, rgb(6 28 66 / 0) 78%); }
+.spring .gd-cover::before { background: linear-gradient(90deg, rgb(88 14 46 / .84), rgb(88 14 46 / .5) 48%, rgb(88 14 46 / 0) 78%); }
+.gd-title { position: relative; z-index: 2; flex: 1 1 0; min-width: 0; align-self: center; color: #fff; }
+.gd-title span { display: block; font-size: var(--fs-ui); font-weight: 800; line-height: 1.4; } .gd-title em { display: inline-block; margin: 5px 0 8px; padding: 2px 12px; background: #d3202f; font-style: normal; font-size: var(--fs-lead); font-weight: 900; line-height: 1.4; }
+.gd-cover h1 { margin: 0; font-family: var(--gd-serif); font-size: 27px; font-weight: 800; line-height: 1.4; word-break: auto-phrase; text-shadow: 0 2px 8px rgb(0 0 0 / .55); } .gd-cover b.mine { padding: 0; background: none; color: #fde047; }
+.gd-people { position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: flex-end; } .gd-people figure { position: relative; width: 136px; margin: 0 0 0 -30px; } .gd-people figure:first-child { margin-left: 0; } .gd-people svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .45)); }
+.gd-people figcaption { position: absolute; inset: auto 8px 6px; padding: 2px 4px; background: #0c1526; color: #fff; font-size: var(--fs-note); font-weight: 700; line-height: 1.35; text-align: center; } .gd-people figcaption b, .gd-people figcaption span { display: block; white-space: nowrap; overflow: hidden; } .gd-people figcaption span { font-size: var(--fs-body); font-weight: 900; }
+.gd-people.n4 figure { width: 118px; }
+.gd-body .gd-teaser { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin: 4px 0 14px; padding: 8px 16px; border: 0; border-left: 6px solid #e2b13c; background: #14171f; color: #fff; text-align: left; font-size: var(--fs-ui); font-weight: 800; line-height: 1.4; }
+.gd-teaser b { color: #f1c75b; font-size: 26px; font-weight: 900; font-style: italic; white-space: nowrap; } .gd-teaser em { display: block; color: #cbd5e1; font-style: normal; font-size: var(--fs-dense); } .gd-teaser i { color: #f1c75b; font-style: normal; white-space: nowrap; }
+.gd-feature { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 18px; margin: 14px 0 18px; } .gd-feature:nth-of-type(even) { grid-template-columns: minmax(0, 1fr) 252px; } .gd-feature:nth-of-type(even) figure { order: 2; }
+.gd-feature figure { align-self: start; margin: 0; background: linear-gradient(#cfe2f5, #eef5fb); } .spring .gd-feature figure { background: linear-gradient(#f8d9e4, #fdf3f6); } .gd-feature svg { display: block; width: 100%; height: auto; } .gd-feature figcaption { position: relative; padding: 4px 6px; background: var(--gd); color: #fff; font-size: var(--fs-body); font-weight: 900; line-height: 1.35; text-align: center; } .gd-feature small { display: block; }
+.gd-feature h3 { margin-bottom: 4px; padding-bottom: 3px; border-bottom: 2px solid var(--gd); font-family: var(--gd-serif); font-size: 23px; } .gd-feature h3 small { display: inline; margin-left: 10px; color: #4b5563; font-family: var(--font); } .gd-feature p { margin: 0; }
+.gd-duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 4px 0; } .gd-duel > div { display: flex; align-items: center; gap: 8px; } .gd-duel > div:last-child { flex-direction: row-reverse; text-align: right; } .gd-duel .face { flex-shrink: 0; background: #dbe6f2; } .gd-duel > i { color: var(--gd); font-style: normal; font-size: var(--fs-lead); font-weight: 900; } .gd-duel .gd-vs { line-height: 1.35; } .gd-duel small { display: block; color: #4b5563; }
+.summer .gd-cards, .spring .gd-cards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+/* 特集 BIG3・BIG4。黒と金 */
+.gd-nav .big { color: #8a5a00; } .gd-nav .big.on { background: #14171f; color: #f1c75b; }
+.gd-cover.dark::before { background: linear-gradient(90deg, rgb(10 12 18 / .92), rgb(10 12 18 / .62) 60%, rgb(10 12 18 / .4)); }
+.gd-title strong { display: block; margin: 2px 0 4px; color: #f1c75b; font-size: 48px; font-weight: 900; font-style: italic; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; } .dark h1 { font-size: 22px; }
+.gd-hero { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 20px; margin: 0 -16px; padding: 18px 16px; border-top: 1px solid #d6dae2; }
+.gd-photo { position: relative; align-self: start; overflow: hidden; background: linear-gradient(160deg, #2b313f, #10131a); } .gd-photo svg { display: block; width: 100%; height: auto; } .gd-photo i { position: absolute; top: 2px; left: 9px; color: #f1c75b; font-size: 40px; font-weight: 900; line-height: 1.1; }
+.gd-hero .gd-copy { margin: 0 0 2px; color: #b3122a; font-family: var(--gd-serif); font-size: 21px; font-weight: 800; line-height: 1.4; } .gd-hero h2 { margin: 0; padding: 0; border: 0; color: #111827; font-size: 25px; } .gd-hero .gd-who { margin: 0 0 6px; }
+.gd-hero dl { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; border-top: 1px solid #d6dae2; line-height: 1.5; } .gd-hero dt, .gd-hero dd { margin: 0; padding: 3px 0; border-bottom: 1px solid #e5e7eb; } .gd-hero dt { padding-right: 16px; color: #6b4a00; font-weight: 800; } .gd-line { min-height: 29px; }
+.gd-text { grid-column: 1 / -1; margin-top: 12px; } .gd-text p { line-height: 1.85; }
+.gd-big aside { margin: 6px 0 14px; padding: 12px 16px; background: #14171f; color: #fff; } .gd-big aside h2 { margin: 0 0 4px; padding: 0; border: 0; color: #f1c75b; } .gd-big aside p { margin: 0; line-height: 1.8; } .gd-big aside b.mine { background: none; color: #fde047; padding: 0; } .gd-end { font-family: var(--gd-serif); font-size: 17px; font-weight: 700; line-height: 1.8; }
+.gd-shot { display: block; width: 100%; height: auto; background: #aebcca; } .gd-page figure.none { display: none; }
+.gd-shots { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; } .gd-shots figure { margin: 0; } .gd-shots figcaption { padding: 4px 2px 0; color: #4b5563; font-size: var(--fs-body); font-weight: 700; line-height: 1.4; }

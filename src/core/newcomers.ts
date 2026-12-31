@@ -1,11 +1,13 @@
 import { createAbilities } from './abilities';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from './constants';
 import { generateFaceSeed } from './face';
+import { overall } from './lineup';
 import { FRESHMEN_PER_SCHOOL, applyMonster, type MonsterAssignment } from './monster';
 import { generateUniqueName } from './names';
-import { type SchoolPowers, steadinessFromStability } from './schoolPower';
+import { powerTotal, type SchoolPowers, steadinessFromStability } from './schoolPower';
 import { type AbilityKey, type GrowthType, type Personality, type Player, type Position, type SchoolMaster } from './types';
 import { clamp, Rng } from './rng';
+import { rollTraits } from './traits';
 
 /** プレイヤー校のスカウト契約（設計書 3.3） */
 export type ScoutTier = 'NONE' | 'REGIONAL' | 'NATIONAL' | 'ELITE';
@@ -32,7 +34,7 @@ export interface FreshmenOptions {
 }
 
 /** 新入生を作るときに使う学校の値。4つの戦力がなければ、基準戦力を4つに等しく分ける */
-export type FreshmenSchool = Pick<SchoolMaster, 'id' | 'prefecture' | 'baseRating' | 'stability'> & { powers?: SchoolPowers; steadiness?: number };
+export type FreshmenSchool = Pick<SchoolMaster, 'id' | 'prefecture' | 'baseRating' | 'stability'> & { isPublic?: boolean; basis?: 'RECORD' | 'ESTIMATE' | 'CUSTOM'; powers?: SchoolPowers; steadiness?: number };
 
 // ---------------------------------------------------------------------------
 // 学校の戦力と、入ってくる選手の能力
@@ -66,6 +68,30 @@ const personSpread = (steadiness: number): number => 1.45 - 0.15 * clamp(steadin
 export const freshmanMean = (baseRating: number): number => levelOfPower(clamp(baseRating, 0, 100) / 4.8) + FRESHMAN_GAP.batting;
 /** 安定度（0〜100）の学校の、新入生のばらつき */
 export const freshmanSigma = (stability: number): number => yearSpread(steadinessFromStability(stability));
+
+// ---------------------------------------------------------------------------
+// 有力な中学生の進路
+// ---------------------------------------------------------------------------
+/**
+ * 中学で目立った選手は、推薦や特待の誘いで強豪へ進む。だから、強豪でない学校には、入学の時点で全国級の選手はまず来ない。
+ * 誘う力（学校のもとの総合。私立は推薦の枠が広い分だけ足す）が ELITE_PULL 以上の学校からは、だれも引き抜かれない。
+ * 実際の散らばり（U-18代表の20人は全員が私立の強豪、高校生のドラフト支配下指名の公立は約7%）は
+ * doc/school_master_and_tournament_specification.md の 3.2.2 に書いた。
+ */
+const PRIVATE_PULL = 5;
+const ELITE_PULL = 62;
+/** 誘われる目安（入学した時の総合）。誘う力 PULL_FLOOR 以下の学校では LOCAL_BAR、そこから ELITE_PULL まで上がる */
+const PULL_FLOOR = 46;
+const LOCAL_BAR = 55;
+const BAR_SLOPE = 0.7;
+/** 誘いを断って地元の学校に残る割合 */
+const STAY_HOME = 0.01;
+/** 推薦の枠1つにつき、来たがる選手の中から選ぶ人数 */
+const RECRUIT_CHOICES = 4;
+
+const pullOf = (powers: SchoolPowers, isPublic = false): number => powerTotal(powers) + (isPublic ? 0 : PRIVATE_PULL);
+/** 推薦で採る人数。守備位置の並びのまま選ぶ */
+const recruitCount = (pull: number): number => clamp(Math.round((pull - 52) / 6), 0, 4);
 
 /** チームの総合を、打力・守備力・投手力・走力に割り振る。どれも1から始めて、残りを1ずつ、ランダムに足す（上限は20） */
 export function splitTotal(total: number, rng: Rng): SchoolPowers {
@@ -101,12 +127,6 @@ export const POSITION_BIAS: Record<Position, Partial<Record<AbilityKey, number>>
   DH: {},
 };
 
-const ELITE_TRAITS: Partial<Record<Position, readonly string[]>> = {
-  P: ['奪三振'],
-  C: ['キャッチャー◎'],
-  '1B': ['パワーヒッター'],
-};
-
 function weightedPersonality(rng: Rng, scout: ScoutTier): Personality {
   const items = (Object.keys(PERSONALITY_TABLE) as Personality[]).map((p) => {
     let w = PERSONALITY_TABLE[p].weight;
@@ -125,6 +145,15 @@ function weightedGrowthType(rng: Rng): GrowthType {
 /** バントのうまさ。ミートと足のある選手ほどうまく、長打の選手はふだんやらない。1人ずつの差が大きい */
 export function buntTalent(a: Player['abilities'], rng: Rng): number {
   return Math.round(clamp(22 + a.contact * 0.42 + (a.speed - a.power) * 0.2 + rng.normal(0, 10), 5, 90));
+}
+
+/**
+ * 捕手のリード（配球のうまさ）。判断力と度胸のある捕手ほど高いが、1人ずつの差が大きい。
+ * 捕手をしていない選手は、球種のサインを出したことがないので低い
+ */
+export function leadTalent(a: Player['abilities'], position: Position, rng: Rng): number {
+  const read = a.judgment * 0.5 + a.guts * 0.15;
+  return Math.round(position === 'C' ? clamp(read + 11 + rng.normal(0, 9), 5, 90) : clamp(read * 0.4 + rng.normal(0, 4), 5, 40));
 }
 
 /** 名前と顔のほかの、試合や戦力に関わる部分 */
@@ -159,12 +188,30 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
   const eliteSlot = scout === 'ELITE' ? rng.pick(eliteSlots) : -1;
   const person = personSpread(steadiness);
 
+  // 進路の抽選は別の乱数で引くので、誘われない選手の能力には影響しない
+  const scouting = rng.fork('scouting');
+  const pull = pullOf(powers, school.isPublic);
+  // 自分で作った高校は、割り振った戦力のとおりに始めるので、進路の抽選をしない
+  const open = Boolean(shares) || school.basis === 'CUSTOM';
+  const bar = open || pull >= ELITE_PULL ? Infinity : LOCAL_BAR + Math.max(0, pull - PULL_FLOOR) * BAR_SLOPE;
+  // 推薦の枠は、よい選手を選べる分だけ高い。学校の平均の戦力は変えないので、その分は同じ組（投手・野手）のほかの選手が低くなる
+  const extra = positions.map(() => 0);
+  const slots = open ? 0 : recruitCount(pull);
+  for (const i of scouting.shuffle(positions.map((_, k) => k)).slice(0, slots)) {
+    extra[i] = Math.max(...Array.from({ length: RECRUIT_CHOICES }, () => scouting.normal(0, 4.5 * person)));
+  }
+  for (const group of [true, false]) {
+    const men = positions.flatMap((p, i) => ((p === 'P') === group ? [i] : []));
+    const mean = men.reduce((sum, i) => sum + extra[i], 0) / men.length;
+    if (men.length > 1) for (const i of men) extra[i] -= mean;
+  }
+
   return positions.map((position, i) => {
     const personality = weightedPersonality(rng, scout);
     const growthType = weightedGrowthType(rng);
     const own = shares?.[i];
     const level = (k: keyof SchoolPowers) => (own ? levelOfPower(own[k]) + FRESHMAN_GAP[k] - SPRING_EDGE + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0) : mean[k]);
-    const talent = (own ? 0 : rng.normal(0, 4.5 * person)) + (personality === 'GENIUS' ? 8 : 0) + (i === eliteSlot ? 10 : 0);
+    const talent = (own ? 0 : rng.normal(0, 4.5 * person)) + (personality === 'GENIUS' ? 8 : 0) + (i === eliteSlot ? 10 : 0) + extra[i];
     const abilities = createAbilities(0);
     const set = (keys: readonly AbilityKey[], level: number) => {
       for (const k of keys) abilities[k] = Math.round(clamp(level + talent + rng.normal(0, 5.5 * person) + (POSITION_BIAS[position][k] ?? 0), 5, 90));
@@ -184,14 +231,27 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
       set(['stamina'], 42);
     }
 
+    // 強豪に誘われる力のある選手は、そちらへ進む。空いた枠には、誘われないくらいの選手が入る
+    if (i !== eliteSlot) {
+      const over = overall({ position, abilities } as Player) - bar;
+      if (over > 0 && !scouting.chance(STAY_HOME)) {
+        const less = over + Math.abs(scouting.normal(0, 2));
+        for (const k of Object.keys(abilities) as AbilityKey[]) if (k !== 'guts') abilities[k] = Math.max(5, Math.round(abilities[k] - less));
+      }
+    }
+
     abilities.bunt = buntTalent(abilities, rng.fork(`bunt${i}`));
+    abilities.lead = leadTalent(abilities, position, rng.fork(`lead${i}`));
 
     const core: FreshmanCore = { position, personality, growthType, abilities, traits: [] };
     if (i === eliteSlot) {
       core.personality = 'GENIUS';
-      core.traits = [rng.pick(ELITE_TRAITS[position] ?? ['アベレージヒッター'])];
+      // 前の版の特級の新入生は、ここで特性を1つ引いていた。続く選手の能力を変えないよう、引く回数だけをそろえる
+      rng.next();
     }
     if (monster?.slot === i) applyMonster(core, monster.kind, rng.fork('monster'));
+    // 特性は、能力とは別の乱数で決める。だから、能力の高い選手にも低い選手にも同じように付く
+    core.traits = [...core.traits, ...rollTraits(core.position, rng.fork(`trait${i}`))];
     return core;
   });
 }

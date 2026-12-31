@@ -1,5 +1,5 @@
 /** 投手の持ち球と、新しい球種の習得 */
-import { Rng } from './rng';
+import { clamp, Rng } from './rng';
 import type { Player } from './types';
 
 /** 練習で覚えられる球種 */
@@ -58,6 +58,79 @@ export function practicePitch(p: Player, rate: number): BreakingPitch | null {
     return null;
   }
   p.learned = [...(p.learned ?? []), type];
+  // 覚えたての球は、まだ思いどおりに曲がらず、狙った所にも行かない
+  const { control, sharp } = p.polish?.[type] ?? { control: 0, sharp: 0 };
+  p.polish = { ...p.polish, [type]: { control: control + NEW_PITCH.control, sharp: sharp + NEW_PITCH.sharp } };
   delete p.learning;
   return type;
 }
+
+// ---------------------------------------------------------------------------
+// 球種ごとの制球とキレ
+// ---------------------------------------------------------------------------
+/** 1つの球種の力（0〜100）。直球のキレは、球のノビ */
+export interface PitchSkill { control: number; sharp: number }
+type Thrower = Pick<Player, 'id' | 'abilities' | 'polish'>;
+
+/**
+ * 捕手はいい球を多く要求するので、投げる球の平均は、持ち球の平均より高くなる。その分だけ、球種ごとの値を下げておく。
+ * ふつうの捕手が受けたときに、投げる球の平均が、能力の「変化球」「コントロール」とちょうど同じ強さになる
+ */
+const CHOSEN: PitchSkill = { control: 0.4, sharp: 2.2 };
+/** 選手ごとの、球種の得意・不得意の大きさ（標準偏差） */
+const TASTE = { control: 4.5, sharp: 6.5 } as const;
+/** 覚えたての球種の、ふつうとの差 */
+const NEW_PITCH: PitchSkill = { control: -8, sharp: -10 };
+/** 変化球練習で足せる上限。近づくほど伸びにくい */
+export const POLISH_MAX = 24;
+
+const tastes = new Map<string, Record<string, PitchSkill>>();
+/** 生まれつきの、球種の得意・不得意。選手の番号から決まるので、保存しない。平均は0 */
+function tasteOf(id: string): Record<string, PitchSkill> {
+  let t = tastes.get(id);
+  if (!t) {
+    const rng = new Rng(`pitch-taste/${id}`);
+    t = Object.fromEntries(['ストレート', ...BREAKING_PITCHES].map((type) => {
+      const roll = (sd: number) => clamp(rng.normal(0, sd), -2 * sd, 2 * sd);
+      return [type, { control: roll(TASTE.control), sharp: roll(TASTE.sharp) }];
+    }));
+    if (tastes.size > 4000) tastes.clear();
+    tastes.set(id, t);
+  }
+  return t;
+}
+
+const NONE: PitchSkill = { control: 0, sharp: 0 };
+/**
+ * その球種の、制球とキレ。能力の「コントロール」と「変化球」が全部の球種の土台で、球種ごとの差だけをここで足す。
+ * 試合の計算は、能力の代わりに必ずこの値を使う（両方は使わないので、二重には効かない）。
+ * 直球のキレも、指先で回転をかける力なので「変化球」の能力が土台になる。球の速さは、肩とフォームで別に決まる
+ */
+export function pitchSkill(p: Thrower, type: string): PitchSkill {
+  const [own, more] = [tasteOf(p.id)[type] ?? NONE, p.polish?.[type] ?? NONE];
+  return {
+    control: clamp(p.abilities.control + own.control + more.control - CHOSEN.control, 1, 99),
+    sharp: clamp(p.abilities.breaking + own.sharp + more.sharp - CHOSEN.sharp, 1, 99),
+  };
+}
+
+/** 投げられる変化球の中で、いちばんキレるもの */
+export function bestBreaking(p: Player): string | null {
+  const list = pitchTypesOf(p).slice(1);
+  return list.length ? list.reduce((a, b) => (pitchSkill(p, b).sharp > pitchSkill(p, a).sharp ? b : a)) : null;
+}
+/** 変化球練習でみがく球種。選んでいなければ、いちばんキレる変化球 */
+export const polishTarget = (p: Player): string | null => (p.polishing && pitchTypesOf(p).includes(p.polishing) ? p.polishing : bestBreaking(p));
+
+/** 変化球練習の1日。選んだ球種の制球とキレだけが上がる。rate は、能力の1日の伸びの基準に、成長の速さや性格を掛けたもの */
+export function polishPitch(p: Player, rate: number): { type: string; control: number; sharp: number } | null {
+  const type = polishTarget(p);
+  if (!type) return null;
+  const now = p.polish?.[type] ?? NONE;
+  const up = (v: number, gain: number) => Math.max(v, Math.min(POLISH_MAX, v + gain * rate * clamp(1 - v / (POLISH_MAX * 1.1), 0.05, 1)));
+  const next = { control: up(now.control, POLISH_GAIN.control), sharp: up(now.sharp, POLISH_GAIN.sharp) };
+  p.polish = { ...p.polish, [type]: next };
+  return { type, control: next.control - now.control, sharp: next.sharp - now.sharp };
+}
+/** 1日の伸びの倍率（広い練習のメインが 1）。全部の変化球が上がる「変化球」の練習（2.2）より、1つの球種だけは速い */
+const POLISH_GAIN: PitchSkill = { control: 1.6, sharp: 2.6 };

@@ -5,7 +5,8 @@ import { findSchool, originalOf, PREFECTURES, REGION_BLOCKS, schoolsOf, type Sch
 import type { UniformDesign } from '../../core/types';
 import { renameInHistory } from '../../game/history';
 import { game, hasGame, touch } from '../../game/state';
-import { closeModal, go, registerActions, requestRender, schoolFull, schoolName, toast, type ScreenId } from '../core';
+import { closeModal, go, registerActions, requestRender, schoolFull, rowName, schoolName, toast, type ScreenId } from '../core';
+import { formatFacts } from '../cupFormatText';
 import { esc } from '../format';
 import { openSchoolPopup } from '../schoolPopup';
 import { uniformEditor } from '../uniformEditor';
@@ -42,12 +43,12 @@ function list(): SchoolEntry[] {
 function rows(): string {
   const all = list();
   if (!all.length) return `<div class="bd-none">${onlyEdited ? '直した学校は、まだありません' : '当てはまる学校がありません'}</div>`;
-  return all.map((s) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === picked ? 'sel-a' : ''}" data-act="se-pick" data-id="${esc(s.id)}">${uniformMini(s.uniform, 42)}<span class="tr-who"><b>${esc(schoolName(s.name))}</b><span>${isOwn(s.id) ? '★自校・' : ''}${esc(s.prefecture)}・${s.isPublic ? '公立' : '私立'}${isEdited(s.id) ? '・✏️変更あり' : ''}</span></span></button>`).join('');
+  return all.map((s) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === picked ? 'sel-a' : ''}" data-act="se-pick" data-id="${esc(s.id)}">${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>${isOwn(s.id) ? '★自校・' : ''}${esc(s.prefecture)}${isEdited(s.id) ? '・✏️変更あり' : ''}</span></span></button>`).join('');
 }
 
 function detail(): string {
   const s = entryOf(picked);
-  if (!s) return '<div class="bd-panel"><div class="su-empty"><i>✏️</i><b>左の一覧から、直す学校を選んでください</b><span>校名とユニフォームを変えられます。<br>強さや対戦の組み合わせは変わりません。</span></div></div>';
+  if (!s) return `<div class="bd-panel"><div class="su-empty pane-scroll cf-empty"><b>左の一覧から、直す学校を選んでください</b><span>校名とユニフォームを変えられます。強さや対戦の組み合わせは変わりません。</span>${onlyEdited ? '' : formatFacts(pref)}</div></div>`;
   const base = originalOf(s);
   return `<div class="bd-panel"><div class="bd-head">${esc(schoolFull(s.name))}（${esc(s.prefecture)}）</div>
     <div class="se-form"><div class="se-name"><label for="se-name">校名</label><input id="se-name" type="text" maxlength="${SCHOOL_NAME_MAX}" value="${esc(nameDraft ?? schoolName(s.name))}"><span>高校</span><button class="btn gold" data-act="se-save-name">変更</button></div>

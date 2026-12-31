@@ -4,7 +4,11 @@ import { masterNames, onSchoolEdit } from '../core/schoolEdits';
 import { dateKey, type GameDate } from '../core/calendar';
 import { ABILITY_LABELS, reputationRank } from '../core/types';
 import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
-import { advanceGame, game, applyTicket, monsterNews, type AdvanceReport } from '../game/state';
+import { advanceGame, clubGame, game, applyTicket, isNationalView, monsterNews, setNationalView, type AdvanceReport } from '../game/state';
+import { isNationName } from '../core/nationTeam';
+import { awaitsNational, nationalHold, nationalToday } from '../game/national';
+import { nationalAdvanceLines, NATIONAL_EVENT_TEXT } from './nationalLines';
+import { suspendedInfo } from '../game/suspend';
 import { awaitsChampion } from '../game/history';
 import { awaitsField } from '../game/koshien';
 import { benchDue } from '../game/bench';
@@ -17,7 +21,7 @@ import { shade } from './uniformSvg';
 import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
 import { currentManager, managerImg, managerTitle, uniformOf } from './managerImg';
 
-export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools';
+export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'national';
 
 export type ActionFn = (el: HTMLElement, ev: Event) => void;
 export const actions: Record<string, ActionFn> = {};
@@ -40,8 +44,10 @@ export function setSubScreen(open: boolean): void {
   subScreen = open;
 }
 
-export function go(id: ScreenId): void {
+export function go(to: ScreenId): void {
   subScreen = false;
+  // 日本代表として戦っている間の「大会」は、代表の画面
+  const id = to === 'cup' && isNationalView() ? 'national' : to;
   if (location.hash === `#/${id}`) requestRender();
   else location.hash = `#/${id}`;
 }
@@ -54,9 +60,14 @@ export function schoolName(name: string): string {
   flippable ??= masterNames();
   return flippable.has(name) ? swapHead(name) : name;
 }
+/** 2列に並べる学校の一覧の校名。長い名前は、切れないように字を小さくする */
+export const rowName = (raw: string): string => {
+  const name = schoolName(raw);
+  return `<b class="${name.length >= 9 ? 'nm-s' : name.length >= 7 ? 'nm-m' : ''}">${esc(name)}</b>`;
+};
 export const schoolFull = (raw: string): string => {
   const name = schoolName(raw);
-  return /高校$|高等学校$/.test(name) ? name : `${name}高校`;
+  return isNationName(raw) || /高校$|高等学校$/.test(name) ? name : `${name}高校`;
 };
 
 const SAMPLE_REAL = /九州国際大付|九国大付|西日本短大付|西短大付|福岡大大濠|福大大濠|大阪桐蔭|仙台育英|智弁和歌山|健大高崎|京都国際|報徳学園|慶應義塾|関東一|福岡第一|筑陽学園|自由ケ丘|真颯館|東福岡|修猷館|祐誠|飯塚(?!球場|市)|小倉(?!球場|北|南)|広陵|星稜|横浜(?!スタジアム|市)/g;
@@ -65,7 +76,6 @@ export const sampleText = (html: string): string => html.replace(SAMPLE_REAL, (m
 
 const NAV: { id: ScreenId; label: string; icon: string; note: string }[] = [
   { id: 'main', label: '🏟️ メイン', icon: '🏟️', note: 'グラウンドを見る' },
-  { id: 'match', label: '⚾ 試合', icon: '⚾', note: '公式戦・練習試合' },
   { id: 'players', label: '選手一覧', icon: '👕', note: '能力・成績' },
   { id: 'training', label: '練習指示', icon: '🏋️', note: '1週間の練習' },
   { id: 'order', label: 'オーダー', icon: '📋', note: '打順・守備' },
@@ -83,6 +93,8 @@ function navMenuHtml(active: string): string {
   return `<div class="modal-back nav-back" data-act="close-modal-bg"><nav class="nav-menu" aria-label="画面の一覧">
     <div class="nav-top"><b>メニュー</b><button class="nav-x" data-act="close-modal">✕ 閉じる</button></div>
     <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}
+      <button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>
+      <button data-act="guide-open"><i>📖</i><span><b>大会ガイド</b><small>展望・注目選手</small></span></button>
       <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
   </nav></div>`;
 }
@@ -93,6 +105,7 @@ export function shell(active: ScreenId, title: string | null, body: string): str
   const cap = s.school.uniform.capColor;
   const rep = Math.round(s.school.reputation);
   const members = s.roster.length;
+  const due = !!matchToday(s) || !!nationalToday(s);
   const head = title === null ? '' : `
   <header class="m-head">
     <div class="crest clickable" data-act="go" data-to="main" style="cursor:pointer;background:${cap};color:#fff;border-color:${shade('#f5b73c', 0)}" title="トップ画面（グラウンド）へ戻る">${esc(s.school.name[0])}</div>
@@ -111,7 +124,7 @@ export function shell(active: ScreenId, title: string | null, body: string): str
     <button class="railbtn" data-act="nav-open" data-v="${active}" aria-haspopup="true"><i>☰</i>メニュー</button>
     <button class="railbtn rail-home" data-act="go" data-to="main"><i>🏟️</i>メイン</button>
     ${NAV.map((n) => `<button class="navbtn ${n.id === active ? 'active' : ''}" data-act="go" data-to="${n.id}">${n.label}</button>`).join('')}
-    <button class="advbtn" data-act="advance"><span class="adv-wide">${matchToday(s) ? '⚾ 試合へ ▶' : '日程を進める ▶'}</span><span class="adv-rail"><i>${matchToday(s) ? '⚾' : '▶'}</i>${matchToday(s) ? '試合へ' : '進める'}</span></button>
+    <button class="advbtn" data-act="advance"><span class="adv-wide">${due ? '⚾ 試合へ ▶' : '日程を進める ▶'}</span><span class="adv-rail"><i>${due ? '⚾' : '▶'}</i>${due ? '試合へ' : '進める'}</span></button>
   </footer>`;
 }
 
@@ -160,7 +173,7 @@ function fmtMs(ms: number): string {
 }
 
 export function openAdvancePanel(message?: string): void {
-  const s = game();
+  const s = clubGame();
   rechargeQuota(s.quota, Date.now());
   const q = s.quota;
   const next = msUntilNextDay(q, Date.now());
@@ -246,6 +259,7 @@ export function managerGreeting(): EventLine[] {
 const hasSeniors = (): boolean => game().roster.some((p) => p.grade === 3);
 
 const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
+  ...NATIONAL_EVENT_TEXT,
   ENTRANCE: () => [['監督、入学式が終わりました！新入部員のみなさんが集まっています。', 'SMILE'], ['今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！', 'GLAD']],
   MIDTERM_TEST: () => [['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', 'WORRY'], '部員たちには勉強もがんばるよう伝えておきますね。'],
   DRAW_CEREMONY: () => [['監督、地方大会の組み合わせ抽選会の日です。', 'SERIOUS'], firstMatchText()],
@@ -255,6 +269,7 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
     benchDue(game())?.kind === 'SUMMER' && hasSeniors() ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
   CUP_DRAW: () => [['監督、大会の組み合わせが決まる日です。', 'SERIOUS'], [firstMatchText(), currentCup(game())?.status === 'OUT' ? 'SAD' : 'NORMAL']],
   FINAL_TEST: () => [['監督、期末テストの時期です。学業と野球の両立、応援しています！', 'SMILE']],
+  FAREWELL: () => [['監督、今日は3年生の引退式です。後輩たちも、みんなグラウンドに集まっています。', 'CALM'], [`いい式でしたね…。${game().date.month === 8 && game().date.day > 28 ? '' : '3年生は、8月の終わりまで練習に残って、後輩を手伝ってくれるそうです。'}`, 'TEARS'], ['新チームになるのは、9月1日です。それまで、教わることがたくさんありますね。', 'SMILE']],
   RETIREMENT: () => !game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲子園を目指しましょう！', 'SMILE']],
   SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
   SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
@@ -285,6 +300,16 @@ export function reportAdvance(rep: AdvanceReport): void {
   if (rep.event) lines.push(...(EVENT_TEXT[rep.event.kind]?.(s.date) ?? [esc(rep.event.label)]));
   const news = rep.event?.kind === 'ENTRANCE' ? monsterNews(s, s.date.year, schoolFull) : null;
   if (news) lines.push([`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE']);
+  // 日本代表の試合の日と前の日は、学校の大会ではなく代表の話をする
+  const abroad = nationalAdvanceLines(s, r.stopReason === 'OFFICIAL_MATCH', rep.event?.kind);
+  if (abroad) {
+    lines.push(...abroad, ...rep.notices.map((n) => [esc(n), 'SAD'] as const));
+    if (rep.event?.kind === 'FAREWELL' || rep.event?.kind === 'KOSHIEN_OPENING') {
+      later = { lines: lines.slice(1), to: 'national' };
+      return showEvent(lines.slice(0, 1), rep.event.kind === 'FAREWELL' ? 'farewell' : 'opening');
+    }
+    return showEvent(lines, 'national');
+  }
   const next = r.stopReason === 'OFFICIAL_MATCH' ? currentCup(s)?.next : null;
   if (next) {
     const foe = next.opponent ? `相手は<b>${esc(schoolFull(next.opponent.name))}</b>です。` : '';
@@ -292,7 +317,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   }
   // 式の映像を先に見せ、決まった相手などは、そのあとで話す
   const cup = currentCup(s);
-  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : (rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW') && cup?.next && isGrandStage(cup) ? 'draw' : '';
+  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : rep.event?.kind === 'FAREWELL' ? 'farewell' : (rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW') && cup?.next && isGrandStage(cup) ? 'draw' : '';
   const ask = !!benchDue(s) && (!!next || rep.event?.kind === 'BENCH_SELECTION');
   if (ask && rep.event?.kind !== 'BENCH_SELECTION') lines.push(['監督、<b>ベンチ入りメンバーがまだ決まっていません</b>。試合の前に決めましょう。', 'WORRY']);
   if (r.stopReason === 'MAJOR_INJURY') {
@@ -306,7 +331,7 @@ export function reportAdvance(rep: AdvanceReport): void {
     if (upText) lines.push([`練習の成果です。${upText}`, 'JOY']);
     // 合宿は、動きやすいジャージで
     const camp = rep.event?.kind === 'SUMMER_CAMP' || rep.event?.kind === 'WINTER_CAMP';
-    const to = ask ? 'bench' : next || film ? 'cup' : '';
+    const to = ask ? 'bench' : next || (film && film !== 'farewell') ? 'cup' : '';
     if (film) {
       later = { lines: lines.slice(1), to };
       return showEvent(lines.slice(0, 1), film);
@@ -329,10 +354,26 @@ function growthCard(html: string): void {
   setTimeout(() => el.remove(), 4200);
 }
 
+/** 日程を進める前に見せるもの。あれば出して true（ui/happeningFlow.ts が入れる） */
+export const advanceHold: { show: () => boolean } = { show: () => false };
+
+/** 中断中の試合があれば、その案内の画面へ移って true。日程や別の試合へは、再開するか、やめるかを決めてから進む */
+export function heldByMatch(): boolean {
+  if (!suspendedInfo(game())) return false;
+  closeModal();
+  go('match');
+  return true;
+}
+
 /** 日程を進めて、結果を知らせる。試合・行事・大きなけががあれば、そこで止まる */
 export function advanceBy(days: number): void {
+  setNationalView(false);
   const s = game();
+  // 監督の返事を待っているできごとは、先に見せる
+  if (advanceHold.show()) return;
+  if (nationalHold(s) || nationalToday(s)) return go('national');
   if (matchToday(s)) return go('cup');
+  if (heldByMatch()) return;
   rechargeQuota(s.quota, Date.now());
   if (!s.quota.unlimited && s.quota.days <= 0) return openAdvancePanel('進行可能日数がなくなりました。少し待つか、チケットを使うと進められます。');
   const run = () => {
@@ -341,7 +382,7 @@ export function advanceBy(days: number): void {
     requestRender();
     reportAdvance(rep);
   };
-  if (!awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days)) return run();
+  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days)) return run();
   // 甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
   // 先に知らせを出し、その間は画面を押せないようにする
   openModal('<div class="modal-back"><div class="adv-wait">日程を進めています…</div></div>');
@@ -389,7 +430,7 @@ registerActions({
   'open-advance': () => openAdvancePanel(),
   'go-cup': () => {
     closeModal();
-    go('cup');
+    go(nationalToday(clubGame()) ? 'national' : 'cup');
   },
   'close-modal': () => closeModal(),
   'close-modal-bg': (el, ev) => {
@@ -420,7 +461,8 @@ registerActions({
       return afterEvent[after](() => (rest?.lines.length ? showEvent(rest.lines, rest.to) : go('cup')));
     }
     if (after === 'bench') return actions['bench-open']?.(el, new Event('open'));
-    if (after === 'entrance') go('entrance');
+    if (after === 'national') go('national');
+    else if (after === 'entrance') go('entrance');
     else if (after === 'graduation') go('graduation');
     else if (after === 'cup' && currentCup(game())) go('cup');
     else requestRender();

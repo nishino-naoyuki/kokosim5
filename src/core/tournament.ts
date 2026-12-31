@@ -34,6 +34,10 @@ export interface Bracket {
   slots: (TournamentTeam | null)[];
   /** 総当たりのリーグ戦（勝ち上がりがなく、matches[r] は r 節の試合） */
   league?: true;
+  /** はじめの rounds 回は、同じ地区の中で戦う大会 */
+  zoned?: { rounds: number };
+  /** 途中の回で抽選をやり直す大会。from はその回（0始まり）、labels は並び順のブロックの名前。その回が来るまで、並びは見せない */
+  redraw?: { from: number[]; labels: string[] };
 }
 
 export function nextPowerOfTwo(n: number): number {
@@ -64,6 +68,8 @@ export function seedSlots(size: number, seedCount: number): number[] {
     const e = size / 16;
     for (const k of [10, 5, 2, 13, 6, 9, 14, 1].slice(0, seedCount - 8)) slots.push(k * e + (k % 2 ? e - 1 : 0));
   }
+  // 第17〜32シード（第2シード）は、16の山のもう片方の端。第16シードの山に第17シード、…、第1シードの山に第32シード
+  if (seedCount > 16) for (let i = 15; i >= 32 - seedCount; i--) slots.push(slots[i] % (size / 16) ? slots[i] - size / 16 + 1 : slots[i] + size / 16 - 1);
   return slots.slice(0, seedCount);
 }
 
@@ -115,7 +121,7 @@ export function generateBracket(teams: readonly TournamentTeam[], rng: Rng): Bra
 
   const slots: (TournamentTeam | null)[] = new Array(size).fill(null);
   const occupied = new Set<number>();
-  const positions = seedSlots(size, Math.min(seeded.length, size >= 32 ? 16 : 8, size));
+  const positions = seedSlots(size, Math.min(seeded.length, size >= 128 ? 32 : size >= 32 ? 16 : 8, size));
   seeded.slice(0, positions.length).forEach((team, i) => {
     slots[positions[i]] = team;
     occupied.add(positions[i]);

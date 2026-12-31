@@ -12,7 +12,7 @@ const roster = (id: string): Player[] =>
     personality: 'COOL', growthType: 'NORMAL', faceSeed: `${id}${i}`,
     abilities: {
       power: 65, contact: 72, eye: 60, speed: 40 + ((i * 17) % 55), accel: 60, fielding: 50, arm: 55, reaction: 55, judgment: 55,
-      control: 40, stamina: 70, breaking: 40, form: 50, guts: 50, bunt: 50,
+      control: 40, stamina: 70, breaking: 40, form: 50, guts: 50, bunt: 50, lead: 50,
     },
     fatigue: 0, injury: null, traits: [], condition: 0,
   }));
@@ -62,8 +62,8 @@ function audit(matches: number): { wrong: Record<string, number>; runs: number }
         if (moves.filter((r) => r.out).length !== o.outsAdded) note(`${kind}: アウトの人数が違う`);
         const at = moves.filter((r) => !r.out && r.to < 4).map((r) => r.to);
         if (new Set(at).size !== at.length && outs + o.outsAdded < 3) note(`${kind}: 同じ塁に2人止まる`);
-        // 3つ目のアウトが本塁でのタッチアウトなら、その前に還った先の走者の点は認められる
-        const cutHome = moves.find((r) => r.out && r.to === 4 && r.from !== 0);
+        // 3つ目のアウトがタッチアウト（本塁、単打で三塁を狙った一塁走者、一塁を踏んだ後に二塁を狙った打者）なら、その前に還った先の走者の点は認められる
+        const cutHome = moves.find((r) => r.out && (r.from !== 0 && r.to === 4 || o.inPlayOutcome === '1B' && r.to - r.from === 2));
         const beforeIt = cutHome !== undefined && moves.every((r) => r.to !== 4 || r.out || r.from > cutHome.from);
         if (outs + o.outsAdded >= 3 && o.outsAdded > 0 && o.runsScored > 0 && !beforeIt) note(`${kind}: 3アウトなのに点が入る`);
       } else if (o.ballResult === 'IN_PLAY') note(`${kind}: 走者の記録が無い`);

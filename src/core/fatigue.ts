@@ -2,6 +2,7 @@ import { INJURY_TABLE, SUNDAY_RECOVERY, injuryRateByFatigue } from './constants'
 import { fatigueRange, type Practice } from './drills';
 import type { CareEffect } from './facilities';
 import { clamp, type Rng } from './rng';
+import { frailRate, healSpeed, injuryRate } from './traits';
 import type { Injury, Player } from './types';
 
 export type FatigueZone = 'SAFE' | 'CAUTION' | 'DANGER' | 'LIMIT';
@@ -27,9 +28,9 @@ export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, m
 }
 
 /** ケガ判定。発生した場合は Injury を返す。休養メニューでは発生しない。 */
-export function rollInjury(fatigueAtStart: number, menu: Practice, rng: Rng, rateScale = 1): Injury | null {
+export function rollInjury(fatigueAtStart: number, menu: Practice, rng: Rng, rateScale = 1, always = 0): Injury | null {
   if (menu === 'REST') return null;
-  if (!rng.chance(injuryRateByFatigue(fatigueAtStart) * rateScale)) return null;
+  if (!rng.chance((injuryRateByFatigue(fatigueAtStart) + always) * rateScale)) return null;
   const entry = rng.weighted(INJURY_TABLE.map((e) => [e, e.weight] as const));
   const days = rng.int(entry.days[0], entry.days[1]);
   return { severity: entry.severity, daysRemaining: days, totalDays: days };
@@ -58,13 +59,16 @@ export function processFatigueDay(
   // ケガ中：強制休養。治療日数を消化。
   if (player.injury) {
     player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng, care), 0, 100);
-    player.injury.daysRemaining -= 1;
+    // 風邪と補習の長さは、体の強さでは変わらない
+    // 治りの早い選手は、1日おきに2日分ずつ治る（1.5倍）
+    const extra = !player.injury.kind && healSpeed(player) > 1 && player.injury.daysRemaining % 2 === 0;
+    player.injury.daysRemaining -= extra ? 2 : 1;
     if (player.injury.daysRemaining <= 0) player.injury = null;
     return { injury: null };
   }
 
   const fatigueAtStart = player.fatigue;
-  const injury = rollInjury(fatigueAtStart, menu, rng, care?.injuryRate);
+  const injury = rollInjury(fatigueAtStart, menu, rng, (care?.injuryRate ?? 1) * injuryRate(player), frailRate(player));
   if (injury) {
     player.injury = injury;
     player.fatigue = clamp(player.fatigue + fatigueDelta(player, 'REST', rng, care), 0, 100);

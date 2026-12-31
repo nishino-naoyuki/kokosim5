@@ -1,3 +1,4 @@
+import { createCapMark } from './capMark';
 import { CPU_CANVAS } from './cpuCanvas';
 import { createCatcherMitt } from './catcherMitt';
 import { CATCHER_FROM_PITCHER, pitcherHead } from './neckTilt';
@@ -363,7 +364,9 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const visorMesh = createCelMesh(createCelVisorGeometry(HEAD_R, 0.074), visorMat);
   const capBtn = createCelMesh(new THREE.SphereGeometry(0.010, 12, 8), visorMat);
   capBtn.position.set(0, 0.108, 0);
-  capGroup.add(crownMesh, visorMesh, capBtn);
+  const capMark = createCapMark(HEAD_R, 0.108);
+  capMark.set(curUniformPattern);
+  capGroup.add(crownMesh, visorMesh, capBtn, capMark.mesh());
   headBone.add(capGroup);
 
   // 4. 右腕（投球腕：右側 +X = +0.160、Shoulder_R -> Elbow_R -> Wrist_R + BallInHand）
@@ -699,6 +702,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     if (opts.accentColor !== undefined) curAccentColor = opts.accentColor;
     if (opts.jerseyNumber !== undefined) curJerseyNumber = opts.jerseyNumber;
     if (opts.uniformPattern !== undefined) curUniformPattern = opts.uniformPattern;
+    capMark.set(curUniformPattern);
     if ('visorColor' in opts) curVisorColor = opts.visorColor;
     if ('socksColor' in opts) curSocksColor = opts.socksColor;
     if ('socksLine' in opts) curSocksLine = opts.socksLine;
@@ -833,6 +837,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       capSeamTex.dispose();
       capMat.dispose();
       visorMat.dispose();
+      capMark.dispose();
       underMat.dispose();
       pantsMat.dispose();
       shirtPlainMat.dispose();
@@ -1525,8 +1530,18 @@ export function createRealisticOfficial(
   rHand.position.set(0, -0.21, 0);
   rElbowBone.add(rHand);
 
-  rShoulderBone.rotation.set(0.32, 0.15, -0.28);
-  rElbowBone.rotation.set(-0.92, 0, 0.45);
+  // 塁審を指すときだけ出す人さし指
+  const pointer = createCelMesh(new THREE.CapsuleGeometry(0.011, 0.075, 4, 10), skinMat);
+  pointer.position.set(0, -0.285, 0);
+  pointer.visible = false;
+  rElbowBone.add(pointer);
+
+  function restRightArm() {
+    pointer.visible = false;
+    rShoulderBone.rotation.set(0.32, 0.15, -0.28);
+    rElbowBone.rotation.set(-0.92, 0, 0.45);
+  }
+  restRightArm();
 
   // 7. 左腕（捕球ミット腕 +X：肩 ➜ 肘 ➜ 手首 ➜ 立体3Dキャッチャーミットが完全接続！）
   const lShoulderBone = new THREE.Group();
@@ -1653,6 +1668,10 @@ export function createRealisticOfficial(
 
   applyCatcherTarget(0.0, 0.68, 0.0);
 
+  const _pointQ = new THREE.Quaternion();
+  const _pointDir = new THREE.Vector3();
+  const _straight = new THREE.Quaternion();
+
   g.userData = {
     head: headBone,
     setTarget: (worldPlateX: number, worldPlateY: number, blend = 1.0) => {
@@ -1660,6 +1679,7 @@ export function createRealisticOfficial(
     },
     resetTarget: () => {
       kickM = 0;
+      restRightArm();
       mitt.setClosed(0);
       applyCatcherTarget(0.0, 0.68, 0.0);
     },
@@ -1669,6 +1689,29 @@ export function createRealisticOfficial(
       kickM = 0.075 * Math.min(1, sec / 0.035) * Math.exp(-Math.max(0, sec - 0.035) * 11);
       mitt.setClosed(1 - (1 - Math.min(1, sec / 0.07)) ** 2);
       applyCatcherTarget(worldPlateX, worldPlateY, 1);
+      g.updateMatrixWorld(true);
+      return mitt.seat(ball);
+    },
+    /** 塁審に確かめる。体と顔を spot（ワールド座標）へ向け、右手で指す。w は 0〜1 で、catchBall のあとに続けて呼ぶ */
+    pointAt: (spot: { x: number; z: number }, w: number, ball: THREE.Vector3) => {
+      if (w <= 0) return restRightArm();
+      const u = Math.min(1, w);
+      restRightArm();
+      _pointDir.set(spot.x, 1.7, spot.z);
+      g.worldToLocal(_pointDir);
+      const yaw = Math.atan2(_pointDir.x, _pointDir.z);
+      // 左を指すときは、右腕が顔の前をふさがないように、体を大きく回す
+      spineBone.rotation.y += (yaw * (yaw > 0 ? 0.95 : 0.55) - spineBone.rotation.y) * u;
+      spineBone.rotation.x += (0.1 - spineBone.rotation.x) * u;
+      spineBone.position.y += 0.05 * u;
+      headBone.rotation.y += (yaw * (yaw > 0 ? 0.1 : 0.42) - headBone.rotation.y) * u;
+      headBone.rotation.x += (-0.1 - headBone.rotation.x) * u;
+      g.updateMatrixWorld(true);
+      _pointDir.set(spot.x, 1.7, spot.z);
+      spineBone.worldToLocal(_pointDir).sub(rShoulderBone.position).normalize();
+      rShoulderBone.quaternion.slerp(_pointQ.setFromUnitVectors(_armDownAxis, _pointDir), u);
+      rElbowBone.quaternion.slerp(_straight, u);
+      pointer.visible = u > 0.5;
       g.updateMatrixWorld(true);
       return mitt.seat(ball);
     },

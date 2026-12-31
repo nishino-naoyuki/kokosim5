@@ -6,10 +6,14 @@ import { baseMenu } from '../../core/drills';
 import { reputationRank, type Player, type TrainingMenu } from '../../core/types';
 import { benchDue, cupKey } from '../../game/bench';
 import { currentLineup } from '../../game/lineup';
+import { nationalBusy, nationalHold, nationalToday } from '../../game/national';
 import { currentCup, matchToday, nextOfficial } from '../../game/qualifier';
 import { ensureTraining, game, menuFor, overall } from '../../game/state';
-import { PracticeScene, type PracticeFocus, type Season } from '../../render/practiceScene';
+import { CAMP_VIEWS, PracticeScene, type PracticeFocus, type Season } from '../../render/practiceScene';
+import { CAMP_COURSES, CAMP_HARD, campDay, campOn } from '../../game/camp';
+import { suspendedInfo } from '../../game/suspend';
 import { registerActions, shell, schoolFull, schoolName } from '../core';
+import { heldText } from '../heldMatch';
 import { posGroup, MENU_ICON, MENU_META, MENU_ORDER, POS_LONG, esc, facilityImg, repLabel, yen } from '../format';
 import { posFit } from '../lineupBoard';
 import type { ManagerMood } from '../../render/managerPortrait';
@@ -49,8 +53,13 @@ function managerTips(): Tip[] {
   const goTo = (to: string) => ({ act: 'go', data: `data-to="${to}"` });
   const detail = (p: Player) => ({ act: 'pl-detail', data: `data-id="${p.id}"` });
 
+  const held = suspendedInfo(s);
+  if (held) tips.push({ text: `<b>${esc(schoolFull(held.opponent))}</b>との試合が、途中で止まっています。みんな、待っていますよ！`, mood: 'SERIOUS', label: '続きから', act: 'resume-match' });
   const nm = nextOfficial(s);
   const cup = currentCup(s);
+  const [hold, japan] = [nationalHold(s), nationalBusy(s)];
+  if (hold) tips.push({ text: hold === 'OFFER' ? '<b>日本代表の監督</b>の依頼が届いています。お返事を待っているそうです！' : '<b>日本代表の20人</b>を、まだ選んでいません。', mood: 'JOY', label: '見る', ...goTo('national') });
+  else if (japan?.next) tips.push({ text: `<b>${esc(japan.title)}</b>の${japan.next.name}は、${japan.next.date.month}月${japan.next.date.day}日です。${japan.next.opponent ? `相手は<b>${esc(schoolFull(japan.next.opponent.name))}</b>です。` : ''}`, mood: 'SERIOUS', label: '代表', ...goTo('national') });
   if (benchDue(s) && (s.benchAsked === cupKey(benchDue(s)!) || (nm.daysLeft ?? 99) <= 7)) tips.push({ text: '<b>ベンチ入りの選手</b>と背番号が、まだ決まっていません。', mood: 'WORRY', label: '決める', act: 'bench-open' });
   if (cup?.next) tips.push({
     text: nm.daysLeft === 0
@@ -64,7 +73,7 @@ function managerTips(): Tip[] {
     : { text: `<b>${esc(nm.label)}</b>まで、あと<b>${nm.daysLeft}日</b>です。${nm.daysLeft <= 14 ? 'いよいよですね！' : '今のうちに力をつけましょう。'}`, label: 'オーダー', ...goTo('order') });
 
   const hurt = s.roster.filter((p) => p.injury);
-  if (hurt.length) tips.push({ text: `${full(hurt[0])}${hurt.length > 1 ? `たち${hurt.length}人` : ''}がケガで休んでいます。${full(hurt[0])}は、あと${hurt[0].injury!.daysRemaining}日で治るそうです。`, mood: 'WORRY', label: '様子を見る', ...detail(hurt[0]) });
+  if (hurt.length) tips.push({ text: `${full(hurt[0])}${hurt.length > 1 ? `たち${hurt.length}人` : ''}が${hurt[0].injury!.kind === 'COLD' ? '風邪' : hurt[0].injury!.kind === 'STUDY' ? '補習' : 'ケガ'}で休んでいます。${full(hurt[0])}は、あと${hurt[0].injury!.daysRemaining}日で${hurt[0].injury!.kind === 'STUDY' ? '終わる' : '治る'}そうです。`, mood: 'WORRY', label: '様子を見る', ...detail(hurt[0]) });
   const tired = s.roster.filter((p) => !p.injury && p.fatigue >= 60).sort((a, b) => b.fatigue - a.fatigue);
   if (tired.length && !ensureTraining(s).autoRest) tips.push({ text: `${full(tired[0])}${tired.length > 1 ? `など${tired.length}人` : ''}に疲れがたまっています。休ませてあげませんか？`, mood: 'WORRY', label: '練習指示', ...goTo('training') });
   const hot = s.roster.filter((p) => !p.injury && p.condition >= 3).sort((a, b) => b.condition - a.condition)[0];
@@ -107,15 +116,16 @@ const MENU_SHORT: Record<TrainingMenu, string> = { BATTING: '打撃', BUNT: 'バ
 
 export function renderMain(): string {
   const s = game();
+  const held = suspendedInfo(s);
   rechargeQuota(s.quota, Date.now());
   const q = s.quota;
   const rep = Math.round(s.school.reputation);
   const groups = practiceGroups();
   tips = managerTips();
   const face = tipFace();
+  const camp = campOn(s, s.date);
   const body = `<div class="scene ${seasonOf(s.date.month)}">
     <div id="practice-host" class="practice-host"></div>
-    <div class="sc-tint"></div>
     <button class="hud-school" data-act="open-schools" title="校名とユニフォームを変える">
       <div class="crest" style="background:${s.school.uniform.capColor}">${esc(schoolName(s.school.name)[0])}</div>
       <div class="hs-main">
@@ -125,6 +135,7 @@ export function renderMain(): string {
     </button>
     <button class="hud-quota" data-act="open-advance">⏳ 進行可能 <b>${q.days}日</b>${q.days > QUOTA_MAX_DAYS ? ' <span class="badge gold">上限突破</span>' : ''} <small>🎫${s.tickets.free} 💎${s.tickets.paid}</small></button>
     ${calendarHtml()}
+    ${camp ? `<div class="hud-camp">${camp.kind === 'SUMMER' ? '🏕️ 夏' : '🏔️ 冬'}の合宿 <b>${campDay(camp, s.date)}日目</b><small>${CAMP_COURSES[camp.course].label}・${CAMP_HARD[camp.load].label}</small></div>` : ''}
     <div class="hud-now" id="practice-now"></div>
     <div class="hud-manager">
       <button class="mg-face" data-act="mg-next" title="${esc(managerTitle())}" aria-label="次のひとこと">${face}</button>
@@ -134,9 +145,15 @@ export function renderMain(): string {
       <div class="hud-groups">
         <button data-act="practice-focus" data-v=""><span class="ic">🏫 </span>全体</button>
         ${MENU_ORDER.filter((m) => groups.get(m)!.length).map((m) => `<button data-act="practice-focus" data-v="${m}"><span class="ic">${MENU_ICON[m]} </span>${MENU_SHORT[m]}<b>${groups.get(m)!.length}</b></button>`).join('')}
-        ${s.facilities.length ? `<button data-act="practice-item" data-v="item"><span class="ic">🧰 </span>道具<b>${s.facilities.length}</b></button>` : ''}
+        ${camp ? Object.entries(CAMP_VIEWS).map(([id, v]) => `<button data-act="practice-focus" data-v="item:${id}"><span class="ic">${v.icon} </span>${v.label}</button>`).join('') : s.facilities.length ? `<button data-act="practice-item" data-v="item"><span class="ic">🧰 </span>道具<b>${s.facilities.length}</b></button>` : ''}
       </div>
-      ${matchToday(s)
+      ${held
+        ? `<button class="btn-playball held" data-act="resume-match"><small>中断中　${heldText(held)}</small>⚾ 試合の続きから ▶</button>`
+        : nationalHold(s) || nationalToday(s)
+        ? `<button class="btn-playball" data-act="go" data-to="national">🌏 ${nationalToday(s) ? '日本代表の試合へ' : '日本代表の依頼'} ▶</button>`
+        : nationalBusy(s)
+        ? '<button class="btn gold cup-link" data-act="go" data-to="national">🌏 日本代表</button>'
+        : matchToday(s)
         ? '<button class="btn-playball" data-act="go" data-to="cup">⚾ 公式戦へ ▶</button>'
         : `${currentCup(s)?.next || currentCup(s)?.upcoming ? '<button class="btn gold cup-link" data-act="go" data-to="cup">🏆 大会</button>' : ''}<button class="btn-playball" data-act="start-demo-match">⚾ 練習試合を行う</button>`}
     </div>
@@ -156,11 +173,14 @@ function keepStill(): void {
   const img = practice?.still();
   if (img) still = { school: shownSchool, img };
 }
-/** 練習風景に映している学校 */
+/** 映す場所。合宿の間は、校庭の絵を出さない */
+const placeKey = (): string => `${game().school.name}/${campOn(game(), game().date)?.key ?? ''}`;
+/** 練習風景に映している場所 */
 let shownSchool = '';
 
 function showFocus(f: PracticeFocus, first: boolean): void {
-  document.querySelectorAll<HTMLElement>('.hud-groups button').forEach((b) => b.classList.toggle('on', b.dataset.v === (f?.startsWith('item:') ? 'item' : f ?? '')));
+  const campView = f?.startsWith('item:camp_') ? CAMP_VIEWS[f.slice(5) as keyof typeof CAMP_VIEWS] : undefined;
+  document.querySelectorAll<HTMLElement>('.hud-groups button').forEach((b) => b.classList.toggle('on', b.dataset.v === (campView ? f : f?.startsWith('item:') ? 'item' : f ?? '')));
   const now = document.getElementById('practice-now');
   if (!now) return;
   const item = f?.startsWith('item:') ? FACILITY_ITEMS.find((x) => x.id === f.slice(5)) : undefined;
@@ -168,6 +188,7 @@ function showFocus(f: PracticeFocus, first: boolean): void {
   now.classList.toggle('item', !!item);
   now.closest('.scene')?.classList.toggle('show-item', !!item);
   now.innerHTML = item ? `${facilityImg(item.id)}<div><b>${esc(item.name)}</b><em>${esc(effectText(item))}</em></div>`
+    : campView ? `<b>${campView.icon} ${campView.label}</b> ${campView.note}`
     : f ? `<b>${MENU_META[f as TrainingMenu].title}</b> ${MENU_META[f as TrainingMenu].sub}` : '';
   now.classList.remove('pop');
   void now.offsetWidth;
@@ -185,14 +206,14 @@ export function mountMain(): void {
   const host = document.getElementById('practice-host');
   if (!host) return;
   const s = game();
-  const input = { groups: practiceGroups(), jersey: s.jersey, uniform: s.school.uniform, season: seasonOf(s.date.month), owned: s.facilities };
+  const input = { groups: practiceGroups(), jersey: s.jersey, uniform: s.school.uniform, season: seasonOf(s.date.month), owned: campOn(s, s.date) ? [] : s.facilities, camp: !!campOn(s, s.date) };
   try {
     practice ??= new PracticeScene();
     // すぐに映せないときは、前に見た絵を出しておき、裏で3Dを作って入れ替える。絵がないのは、ゲームを開いて最初の1回だけ
     let cover: HTMLElement | null = null;
     if (!practice.fits(input)) {
       keepStill();
-      if (still?.school === s.school.name) {
+      if (still?.school === placeKey()) {
         cover = still.img;
         cover.className = 'practice-still';
       } else {
@@ -202,7 +223,7 @@ export function mountMain(): void {
       }
       host.append(cover);
     }
-    shownSchool = s.school.name;
+    shownSchool = placeKey();
     practice.onFocus = showFocus;
     practice.mount(host, input, () => {
       if (!cover) return;

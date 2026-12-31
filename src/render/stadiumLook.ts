@@ -1,7 +1,7 @@
 import { isParkKind, parkOf } from './mlb';
 import { RARE_LOOKS } from './stadiumRare';
 import type { StadiumSpec } from './stadium';
-import {
+import { closeSlits, 
   BASE, beside, board, C, lights, look, LOW_WALL, PAD_BAND, PRO_PAD, roof, type StadiumLook,
 } from './stadiumLookKit';
 import { backstopFor } from './stadiumBackstops';
@@ -449,6 +449,9 @@ export const STADIUM_LOOKS: Record<string, StadiumLook> = {
   ...Object.fromEntries(Object.entries(MAIN_LOOKS).map(([name, l]) => [name, withBoard(name, withBackstop(name, l, 0))])),
   ...Object.fromEntries(VENUES.map((v) => [v.spec.name, withBoard(v.spec.name, withBackstop(v.spec.name, v.look, v.spec.fenceColor ?? 0))])),
 };
+
+// 地方球場は、通路の有無まで見て stadiumPlansRegional.ts でつないである
+for (const [name, l] of [...Object.entries(STADIUM_LOOKS), ...Object.entries(RARE_LOOKS)]) if (l.plan && !REGIONAL_PLANS[name]) closeSlits(l.plan.stands);
 
 const PRACTICE_A = withBoard('練習A', withBackstop('練習A', look({ seats: [C.sky], depth: 12, reach: 48, lights: lights(4, 'POLE', C.gray), backdrop: ['TREES', 'HILLS'], crowd: 0.12, source: 'NONE' }), 0));
 const PRACTICE_B = withBoard('練習B', withBackstop('練習B', look({ seats: [C.green], depth: 11, reach: 42, lights: undefined, board: board('SLAB', C.boardGreen, 16), backdrop: ['TREES', 'CITY'], crowd: 0.1, source: 'NONE' }), 0));

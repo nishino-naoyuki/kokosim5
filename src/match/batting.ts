@@ -5,6 +5,7 @@
  * 送りバントは、夏の甲子園の無死一塁で走者を進めた割合（約82%）を、ふつうの選手の目安にする。
  */
 import { breakVector, strikeZoneMissDistance, type PitchType } from '../core/pitch';
+import { stageOf } from '../core/matchRules';
 import { clamp, type Rng } from '../core/rng';
 import type { Abilities } from '../core/types';
 import type { LiveMatchState, OffenseTactic } from './types';
@@ -27,9 +28,18 @@ export const BATTER_READ = {
   /** 直前の球との差で、空振りが増える分と、打球が弱くなる分（投手の球の良さに足す） */
   gapMiss: 0.16,
   gapWeak: 16,
+  /** 甘い球ほど、バットに当たりやすい分 */
+  heartHit: 0.07,
   /** 低さ（0〜1）。ストライクゾーンの下のほうから数え始め、ひざ下で1になる */
   lowness: (plateZ: number): number => clamp((0.64 - plateZ) / 0.2, 0, 1),
 } as const;
+
+/**
+ * コースの甘さ（0〜1）。真ん中で1、ゾーンのふちで0に近い。甘い球ほど芯でとらえやすく、際どい球ほど当てるだけになる。
+ * USUAL_HEART は、打者が当てた球の平均。ここを境にするので、全体の打球の強さは変わらない
+ */
+export const heartOf = (plateX: number, plateZ: number): number => Math.exp(-((plateX / 0.15) ** 2) - ((plateZ - 0.75) / 0.18) ** 2);
+export const USUAL_HEART = 0.3;
 
 const BREAKING: Record<string, PitchType> = { スライダー: 'SLIDER', カーブ: 'CURVE', フォーク: 'FORK', チェンジアップ: 'CHANGEUP', シンカー: 'SINKER' };
 
@@ -45,7 +55,7 @@ export function looksStrike(p: { pitchType: string; plateX: number; plateZ: numb
 }
 
 /** 1打席の中での、直前の球 */
-export interface PrevPitch { speedKmh: number; plateX: number; plateZ: number }
+export interface PrevPitch { speedKmh: number; plateX: number; plateZ: number; type?: string }
 /** ふつうの配球での、直前の球との差。これを境に、打ちにくくも打ちやすくもなる */
 export const USUAL_GAP = 0.4;
 /** 直前の球との差（0〜1）。球速の差と、内外・高低の差を合わせる */
@@ -61,14 +71,15 @@ export const bunts = (t: OffenseTactic): t is 'BUNT' | 'SAFETY_BUNT' | 'SQUEEZE'
   t === 'BUNT' || t === 'SAFETY_BUNT' || t === 'SQUEEZE' || t === 'SAFETY_SQUEEZE';
 
 /** 緊迫した場面か（0〜1）。1点差以内の終盤ほど大きい */
-export function tightness(m: Pick<LiveMatchState, 'inning' | 'scoreA' | 'scoreB'>): number {
+export function tightness(m: Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' | 'scoreB'>): number {
   const gap = Math.abs(m.scoreA - m.scoreB);
-  if (m.inning < 7 || gap > 2) return 0;
-  return (m.inning >= 9 ? 1 : 0.7) * (gap === 2 ? 0.5 : 1);
+  const inning = stageOf(m);
+  if (inning < 7 || gap > 2) return 0;
+  return (inning >= 9 ? 1 : 0.7) * (gap === 2 ? 0.5 : 1);
 }
 
 /** この場面での、バントのうまさ。緊迫した場面では、度胸のない選手ほど手が縮む */
-export const buntSkill = (m: Pick<LiveMatchState, 'inning' | 'scoreA' | 'scoreB'>, a: Pick<Abilities, 'bunt' | 'guts'>): number =>
+export const buntSkill = (m: Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' | 'scoreB'>, a: Pick<Abilities, 'bunt' | 'guts'>): number =>
   clamp((a.bunt ?? 45) + tightness(m) * ((a.guts ?? 50) - 62) * 0.5, 0, 100);
 
 interface BuntTry {

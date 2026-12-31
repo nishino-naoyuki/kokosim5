@@ -45,7 +45,7 @@ export function menuMultiplier(menu: Practice, ability: AbilityKey): number {
   return 0;
 }
 
-const COOL_ABILITIES: AbilityKey[] = ['control', 'eye', 'judgment'];
+const COOL_ABILITIES: AbilityKey[] = ['control', 'eye', 'judgment', 'lead'];
 const CRAFT_ABILITIES: AbilityKey[] = ['breaking', 'fielding', 'contact'];
 
 /** 性格係数（M_personality）— 仕様 2章 */
@@ -91,7 +91,8 @@ export function facilityMultiplier(ctx: GrowthContext, ability: AbilityKey): num
  * 限界（potential）に近づくほど M_limit が下がる。限界を持たない選手は、どちらも 1。
  */
 export function dailyGain(player: Player, ability: AbilityKey, ctx: GrowthContext): number {
-  const mMenu = menuMultiplier(ctx.menu, ability);
+  // 内野の守備でリードも覚えるのは、捕手だけ。ほかの選手は、リードの練習をした日に少しだけ伸びる
+  const mMenu = menuMultiplier(ctx.menu, ability) * (ability === 'lead' && player.position !== 'C' ? (ctx.menu === 'LEAD' ? 0.5 : 0) : 1);
   if (mMenu === 0) return 0;
   const mType = GROWTH_TYPE_TABLE[player.growthType].byGrade[player.grade];
   const mPersonality = personalityMultiplier(player, ability, ctx);
@@ -101,6 +102,11 @@ export function dailyGain(player: Player, ability: AbilityKey, ctx: GrowthContex
   const boost = ctx.extraBoost ?? 1.0;
   return BASE_GROWTH * mMenu * mType * mPersonality * mCondition * mFacility * aura * boost * paceOf(player).rate * (player.potential ? limitMultiplier(player.abilities[ability], player.potential[ability]) : 1);
 }
+
+/** 変化球練習でみがく分の、1日の伸びの基準。能力と同じ倍率（成長の型・性格・調子・道具・成長の速さ）を掛ける */
+export const polishRate = (p: Player, ctx: GrowthContext): number =>
+  BASE_GROWTH * GROWTH_TYPE_TABLE[p.growthType].byGrade[p.grade] * personalityMultiplier(p, 'breaking', ctx) * conditionMultiplier(p.condition)
+    * facilityMultiplier(ctx, 'breaking') * (ctx.leaderAura ? 1.1 : 1) * (ctx.extraBoost ?? 1) * paceOf(p).rate;
 
 /** 1日分の練習成長を選手へ反映し、各能力の上昇量を返す */
 export function applyDailyGrowth(

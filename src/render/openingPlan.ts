@@ -4,7 +4,7 @@
  * ベンチの前の柵は判定に使う壁なので、選手は必ず柵の扉を通る。柵・支柱・ほかの選手を突き抜けない道順をここで作る。
  */
 import { computeDefenseAlignmentPositions } from '../core/fieldingPhysics';
-import { computeStadiumBoundaryMetrics, MOUND_DISTANCE, type StadiumSpec } from './stadium';
+import { computeStadiumBoundaryMetrics, foulWallAt, MOUND_DISTANCE, type StadiumSpec } from './stadium';
 import type { P2 } from './playDirector';
 
 export type Side = -1 | 1;
@@ -20,8 +20,10 @@ export interface Dugout {
   /** ライン沿いの位置（本塁からの距離）の、始まりと終わり */
   s0: number;
   s1: number;
-  /** ファウルラインから柵までの距離 */
+  /** ファウルラインから柵までの距離。扉のまん中で測った値 */
   wall: number;
+  /** ライン沿いの位置 s での、柵までの距離。柵がラインと平行でない球場がある */
+  wallAt: (s: number) => number;
   /** 扉の中央の、ライン沿いの位置 */
   gateS: number;
 }
@@ -39,7 +41,9 @@ export function dugoutOf(spec: StadiumSpec, side: Side): Dugout | null {
   // 扉は、支柱と支柱の間で、いちばん中央に近い所
   const mid = (s0 + s1) / 2;
   const k = Math.round((mid - bm.sideWallStartS) / NET_POST_STEP_M - 0.5);
-  return { s0, s1, wall: bm.foulWallOffset, gateS: bm.sideWallStartS + (k + 0.5) * NET_POST_STEP_M };
+  const gateS = bm.sideWallStartS + (k + 0.5) * NET_POST_STEP_M;
+  const wallAt = (s: number) => foulWallAt(bm, side, s);
+  return { s0, s1, wall: wallAt(gateS), wallAt, gateS };
 }
 
 // ---------------------------------------------------------------------------
@@ -199,8 +203,9 @@ export function planOpening(spec: StadiumSpec, defending: 'A' | 'B' = 'B'): Open
       if (d) {
         const lane = d.gateS + (low ? -0.55 : 0.55);
         const at = (s: number, p: number) => lineToField(side, s, p);
-        const wait = d.wall + 0.95;
-        knots = [at(lane + (low ? -0.9 : 0.9) * nth, wait), at(lane, wait), at(lane, d.wall - 1.7), to];
+        const wait = (s: number) => d.wallAt(s) + 0.95;
+        const last = lane + (low ? -0.9 : 0.9) * nth;
+        knots = [at(last, wait(last)), at(lane, wait(lane)), at(lane, d.wall - 1.7), to];
         if (nth === 0) knots.splice(1, 1);
       } else {
         // ベンチのない球場では、側壁の前から走る

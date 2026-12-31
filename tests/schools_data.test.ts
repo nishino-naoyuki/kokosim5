@@ -1,5 +1,6 @@
 import { opponentPowers } from '../src/core/opponents';
-import { powerTotal } from '../src/core/schoolPower';
+import { powerTotal, RANK_FLOOR, rankAtLeast } from '../src/core/schoolPower';
+import { seasonStrength } from '../src/game/strength';
 import { describe, expect, it } from 'vitest';
 import { SCHOOL_DATA } from '../src/data/schoolData';
 import { gameName, swapHead } from '../src/core/schoolNames';
@@ -55,6 +56,24 @@ describe('全国の学校データ', () => {
     expect(n.C).toBe(Math.max(...Object.values(n)));
   });
 
+  it('ランクはCを真ん中にした釣り鐘の形で、D以下がやや多い', () => {
+    const order = RANK_FLOOR.map(([r]) => r);
+    for (const term of ['SUMMER', 'AUTUMN'] as const) {
+      const n = Object.fromEntries(order.map((r) => [r, 0]));
+      for (const s of all) n[seasonStrength('bell', s, { schoolYear: 2028, term }).rank]++;
+      const count = order.map((r) => n[r]);
+      const mid = order.indexOf('C');
+      // C から離れるほど減る
+      for (let i = 0; i < mid; i++) expect(count[i], order[i]).toBeLessThan(count[i + 1]);
+      for (let i = mid; i + 1 < count.length; i++) expect(count[i + 1], order[i + 1]).toBeLessThan(count[i]);
+      const share = (from: number, to: number) => count.slice(from, to).reduce((a, b) => a + b, 0) / all.length;
+      expect(share(mid, mid + 1)).toBeGreaterThan(0.38);
+      const [high, low] = [share(0, mid), share(mid + 1, 9)];
+      expect(low).toBeGreaterThan(high);
+      expect(low - high).toBeLessThan(0.12);
+    }
+  });
+
   it('この10年の甲子園優勝校はすべてS。佐賀・鳥取・宮崎のように全国で勝てていない県にSはない', () => {
     for (const name of ['花咲徳栄', '大阪桐蔭', '履正社', '智弁和歌山', '仙台育英', '慶応', '京都国際', '沖縄尚学', '東邦', '東海大相模', '山梨学院', '健大高崎', '横浜']) {
       expect(powerRank(findByRealName(name)!.total), name).toBe('S');
@@ -101,16 +120,27 @@ describe('大会の計算とトーナメント表', () => {
     expect([...seen.values()].every((n) => n === 1)).toBe(true);
   });
 
-  it('大阪の大会を制するのは、ほとんどがSかAの学校。BやCの優勝は、たまにある波乱', () => {
+  it('大阪の大会を制するのは、ほとんどがSかAの学校（BやCの優勝は100大会に1回ほど）。途中の試合には、波乱がある', () => {
     const list = schoolsOf('大阪府');
+    const far = { games: 0, upsets: 0 };
     const ranks = Array.from({ length: 40 }, (_, i) => {
       const worldSeed = `rank${i}`;
       const total = (s: { id: string }) => powerTotal(opponentPowers(worldSeed, list.find((x) => x.id === s.id)!, { schoolYear: 2026, term: 'SUMMER' }));
-      return powerRank(total(champion(simulateTournament(list, `r${i}`, { ...WORLD, worldSeed }, 8, total, true).bracket)!));
+      const { bracket } = simulateTournament(list, `r${i}`, { ...WORLD, worldSeed }, 8, total, true);
+      for (const m of bracket.matches.flat()) {
+        if (!m.a || !m.b || !m.winner) continue;
+        const gap = total(m.a) - total(m.b);
+        if (Math.abs(gap) < 10) continue;
+        far.games++;
+        far.upsets += Number((gap > 0) !== (m.winner.id === m.a.id));
+      }
+      return powerRank(total(champion(bracket)!));
     });
-    const top = ranks.filter((r) => r === 'S' || r === 'A').length / ranks.length;
+    const top = ranks.filter((r) => rankAtLeast(r, 'A')).length / ranks.length;
     expect(top).toBeGreaterThan(0.75);
-    expect(top).toBeLessThan(1);
+    // 総合が10以上ちがう試合での番狂わせ
+    expect(far.upsets / far.games).toBeGreaterThan(0.03);
+    expect(far.upsets / far.games).toBeLessThan(0.2);
   }, 60000);
 
   it('強い学校ほど勝ちやすいが、いつも同じ学校が優勝するわけではない', () => {

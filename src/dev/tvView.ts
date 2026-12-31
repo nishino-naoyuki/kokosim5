@@ -17,7 +17,7 @@ import { createLiveMatch } from '../match/engine';
 import type { TensionCut } from '../match/tension';
 import { initMatch3D, setCameraSettings } from '../render/match3d';
 import { getAllStadiumCatalog } from '../render/stadium';
-import { findStadiums } from '../render/stadiumTour';
+import { stadiumByName } from './stadiumMatch';
 import type { Vec3Like } from '../render/broadcastCamera';
 import { TV_SPOTS, tvRigs, tvSight } from '../render/tvDirector';
 import { CHEER_SCENES, makeCheerScene } from '../ui/cheerScenes';
@@ -28,7 +28,7 @@ const play = query.get('play') ?? 'homeOut';
 const seed = query.get('seed') ?? '1';
 const sheet = Number(query.get('sheet')) || 0;
 const catalog = getAllStadiumCatalog();
-const { spec } = catalog[findStadiums(catalog, '', query.get('name') ?? '阪神甲子園球場')[0] ?? 0];
+const spec = stadiumByName(catalog, query.get('name') ?? '阪神甲子園球場');
 
 // 一覧を作るときは、時計を自分で進める（画面が隠れていても、同じ画になる）
 let clock = performance.now();

@@ -1,11 +1,12 @@
 import { sfx } from './audio/sfx';
 import './ui/app.css';
 import './ui/match-info.css';
-import { hasGame } from './game/state';
+import { hasGame, setNationalView } from './game/state';
 import { preloadFaces } from './ui/faceImg';
 import { actions, setRenderHook, setSubScreen, type ScreenId } from './ui/core';
 import { renderBench } from './ui/screens/bench';
 import { renderCup } from './ui/screens/cup';
+import { bindNational, renderNational } from './ui/screens/national';
 import { renderEntrance } from './ui/screens/entrance';
 import { bindFacility, renderFacility } from './ui/screens/facility';
 import { renderGraduation } from './ui/screens/graduation';
@@ -17,9 +18,12 @@ import { bindRecords, renderRecords } from './ui/screens/records';
 import { bindSetup, renderSetup } from './ui/screens/setup';
 import { bindSchools, renderSchools } from './ui/screens/schools';
 import { mountUniformStage } from './ui/uniformEditor';
+import { keepRanking } from './ui/rankKeeper';
 import { loadSchoolEdits } from './core/schoolEdits';
 import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';
+import { filmsOnScreen } from './ui/filmFlow';
+import { happeningsOnScreen } from './ui/happeningFlow';
 import { mountFullscreenButton } from './ui/fullscreen';
 import { bindTraining, renderTraining } from './ui/screens/training';
 
@@ -55,7 +59,7 @@ window.visualViewport?.addEventListener('resize', syncViewportStage);
 
 function currentScreen(): ScreenId {
   const raw = location.hash.replace(/^#\/?/, '') as ScreenId;
-  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools'];
+  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'national'];
   if (!valid.includes(raw)) return 'title';
   if (raw !== 'title' && raw !== 'setup' && raw !== 'schools' && !hasGame()) return 'setup';
   return raw;
@@ -75,6 +79,9 @@ function render(): void {
   if (shownScreen === 'match' && scr !== 'match') sfx.stopLong();
   shownScreen = scr;
   draw(scr);
+  keepRanking(scr);
+  filmsOnScreen(scr);
+  happeningsOnScreen(scr);
   mountUniformStage();
   const now = kept.length ? [...app.querySelectorAll<HTMLElement>(SCROLLERS)] : [];
   for (const [i, cls, top] of kept) {
@@ -85,6 +92,8 @@ function render(): void {
 }
 
 function draw(scr: ScreenId): void {
+  // 日本代表の見え方は、オーダーと試合の画面だけ。ほかの画面は、いつも学校のもの
+  if (scr !== 'match' && scr !== 'order') setNationalView(false);
   switch (scr) {
     case 'title':
       app.innerHTML = renderTitle();
@@ -129,6 +138,10 @@ function draw(scr: ScreenId): void {
     case 'schools':
       app.innerHTML = renderSchools();
       bindSchools(app);
+      break;
+    case 'national':
+      app.innerHTML = renderNational();
+      bindNational();
       break;
     case 'cup':
       app.innerHTML = renderCup();

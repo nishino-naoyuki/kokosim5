@@ -724,6 +724,9 @@ function addTrees(g: THREE.Group, spots: { x: number; z: number; h: number; hue:
   g.add(leaves, trunks);
 }
 
+/** 校舎。合宿の間は隠して、合宿所の景色を置く（campScene.ts） */
+export const SCHOOL_HOUSE = 'school-house';
+
 /** 学校の球場の、壁・フェンスより外側 */
 export function buildSchoolSurroundings(spec: StadiumSpec): THREE.Group {
   const g = new THREE.Group();
@@ -893,7 +896,9 @@ export function buildSchoolSurroundings(spec: StadiumSpec): THREE.Group {
   }
   addTrees(g, spots, rnd);
 
-  g.add(buildSchoolhouse(spec));
+  const schoolhouse = buildSchoolhouse(spec);
+  schoolhouse.name = SCHOOL_HOUSE;
+  g.add(schoolhouse);
   g.add(buildRidge(300, 16, 44, 0x4b6f45, 0x5c8053, 2.1), buildRidge(430, 34, 80, 0x7f9bb0, 0x8fa9bd, 0.6));
   addDistanceMarks(g, spec);
   g.userData.paintScoreboard = buildScoreboard(g, spec);

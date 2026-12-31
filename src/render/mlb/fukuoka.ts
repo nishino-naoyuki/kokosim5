@@ -598,9 +598,9 @@ function tower(b: ParkBuilder) {
 export const FUKUOKA: MlbPark = park({
   id: 'fuk', league: 'NPB', metric: true, name: 'みずほPayPayドーム福岡', capacity: 40029, airView: [22, 34],
   note: '福岡市中央区地行浜。1993年開場、日本で最初の開閉式屋根の球場。旧名は福岡ドーム、福岡Yahoo! JAPANドーム（ヤフードーム）、福岡ヤフオク!ドーム、福岡PayPayドーム（英語名 Mizuho PayPay Dome Fukuoka）。外野の柵の後ろにホームランテラス。将来用で、試合の会場にはまだ選ばれない。',
-  fence: [[-45, 100], [-38, 102.5], [-30, 106.5], [-22.5, 111], [-15, 117], [-8, 121.3], [0, 122], [8, 121.3], [15, 117], [22.5, 111], [30, 106.5], [38, 102.5], [45, 100]],
+  fence: [[-45, 100], [-31, 105.2], [-17.5, 113.2], [-12, 117], [-6, 121.3], [0, 122], [6, 121.3], [12, 117], [17.5, 113.2], [31, 105.2], [45, 100]],
   tops: [[-45, 4.2], [45, 4.2]], solid: 2.7,
-  // 本塁の真後ろは資料がない。航空写真で測った斜め後ろの壁（本塁から約24〜26m）と、なめらかにつながる値
+  // 客席の図面を写し取ったときの値。いまの壁は foulDrawings.ts
   backstop: 20.5, wallColor: WALL, surface: 'ARTIFICIAL_TURF',
   marks: [[-42.8, '100'], [0, '122'], [42.8, '100']],
   look: {
@@ -621,6 +621,7 @@ export const FUKUOKA: MlbPark = park({
   ground: {
     infield: { k: 'CUTOUT', base: 3.7, home: 4 }, dirt: 0xc9672f, mound: 0xb0703c, turf: 0x99b93d, mow: { k: 'NONE', w: 6, amp: 0 },
     track: { out: 4.6, side: 0, back: 0, color: 0xb8502c, turf: true, noLine: true },
+    // line は、客席の図面を写し取ったときの壁。いまの壁の形は foulDrawings.ts（2026年の場内写真とも合う）
     foul: { wide: 19.3, pole: 1.6, bend: 26.6, line: [[0, 19.3], [9.4, 19.3], [26.6, 19.3], [28, 16.6], [29.5, 14.4], [32.3, 11.8], [35.1, 9.2], [40.6, 6.5], [44.7, 4.7], [52.9, 2.4], [66, 1.8]] },
     rail: K.orange, pole: 0xf09a26, poleH: 17, dugout: 0x17392e, dugoutIn: [0x15332a, 0x2a4a3e],
   },

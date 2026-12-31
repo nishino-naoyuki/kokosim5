@@ -3,11 +3,12 @@ import { addDays, dateKey, type AdvanceUnit, type GameDate } from '../src/core/c
 import { calledText, mercyLead, simulateGame, type GameResult, type TeamProfile } from '../src/core/matchSim';
 import { createOpponentRoster } from '../src/core/opponents';
 import { Rng } from '../src/core/rng';
-import { createCustomSchool, DEFAULT_NEW_UNIFORM, PREFECTURES, schoolsOf, type SchoolEntry } from '../src/core/schools';
+import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM, PREFECTURES, schoolsOf, type SchoolEntry } from '../src/core/schools';
 import { battingAverage, squadOf, tournamentRecords } from '../src/core/tournamentSim';
 import { buildLineup } from '../src/core/lineup';
 import { createCupFixture } from '../src/game/cupMatch';
-import { cupInProgress, currentCup, currentKoshien, currentQualifier, drawDate, matchToday, nationalKoshien, nextOfficial, otherQualifier, roundDates, summerAreas } from '../src/game/qualifier';
+import { cupInProgress, currentCup, currentKoshien, currentQualifier, drawDate, homeArea, homeDays, matchToday, nationalKoshien, nextOfficial, otherQualifier, roundDates, schoolEvents, summerAreas } from '../src/game/qualifier';
+import { answerOffer } from '../src/game/national';
 import { advanceGame, createNewGame, finishOfficialMatch, game, loadSave, setGame, type GameState } from '../src/game/state';
 import { gameResultOf } from '../src/match/book';
 import { createLiveMatch, stepPitch } from '../src/match/engine';
@@ -82,10 +83,10 @@ describe('夏の地方大会の日程', () => {
     expect(areas).toHaveLength(49);
     for (const a of areas) {
       const rounds = Math.ceil(Math.log2(a.schools.length));
-      const days = roundDates(rounds, 2026, a.prefecture);
+      const days = roundDates(rounds, 2026, a.id);
       const keys = days.map(dateKey);
-      expect(dateKey(drawDate(2026, a.prefecture)) < keys[0]).toBe(true);
-      expect(keys[0]).toBe(a.prefecture === '沖縄県' ? '2026-06-14' : '2026-07-13');
+      expect(dateKey(drawDate(2026, a.id)) < keys[0]).toBe(true);
+      expect(keys[0]).toBe({ 沖縄県: '2026-06-14', '北海道/南北海道': '2026-06-20', '北海道/北北海道': '2026-06-25' }[a.id] ?? '2026-07-13');
       for (let i = 1; i < days.length; i++) expect(keys[i] > dateKey(addDays(days[i - 1], 1))).toBe(true);
       expect(keys.at(-1)! < '2026-08-05').toBe(true);
     }
@@ -126,6 +127,55 @@ describe('夏の地方大会の日程', () => {
     expect(stops).toContain('2026-06-05');
     expect(stops).not.toContain('2026-06-25');
     expect(dateKey(currentQualifier(game())!.dates[0])).toBe('2026-06-14');
+  });
+
+  it('北海道は、南が6月20日、北が6月25日に開幕し、3回戦は7月に入ってから行う', () => {
+    for (const [district, draw, days] of [
+      ['南北海道', '2026-06-10', ['06-20', '06-27', '07-08', '07-11', '07-14', '07-19', '07-21']],
+      ['北北海道', '2026-06-11', ['06-25', '06-27', '07-07', '07-10', '07-13', '07-18', '07-20']],
+    ] as const) {
+      start(schoolsOf('北海道').find((s) => s.district === district)!);
+      const stops = toMatch();
+      expect(stops).toContain(draw);
+      expect(schoolEvents(game()).filter((e) => e.kind === 'DRAW_CEREMONY').map((e) => `2026-${String(e.month).padStart(2, '0')}-${String(e.day).padStart(2, '0')}`)).toEqual([draw]);
+      expect(currentQualifier(game())!.dates.map(dateKey)).toEqual(days.map((d) => `2026-${d}`));
+      expect(matchToday(game())!.cup.kind).toBe('SUMMER');
+    }
+  });
+
+  it('北海道の前のセーブは、7月13日に開幕する日程のまま続き、翌年から新しい日程になる', () => {
+    const school = schoolsOf('北海道').find((s) => s.district === '南北海道')!;
+    // 抽選が済んでいるセーブ
+    start(school);
+    toMatch();
+    const s = game();
+    delete s.qualifier!.v;
+    s.date = { year: 2026, month: 7, day: 1 };
+    expect(currentQualifier(s)!.dates.map(dateKey)[0]).toBe('2026-07-13');
+    expect(matchToday(s)).toBeNull();
+    // 今の開幕の日は過ぎたが、前の抽選の日はまだのセーブ
+    start(school);
+    const t = game();
+    t.date = { year: 2026, month: 6, day: 23 };
+    delete t.qualifier;
+    const stops = toMatch();
+    expect(stops).toContain('2026-06-25');
+    expect(currentQualifier(t)!.dates.map(dateKey)[0]).toBe('2026-07-13');
+    expect(dateKey(drawDate(2027, homeDays({ ...t, date: { year: 2027, month: 4, day: 10 } })))).toBe('2027-06-10');
+  });
+
+  it('新規高校は、選んだ地区の大会に出る', () => {
+    for (const [pref, area, label] of [['東京都', '西東京', '西東京大会'], ['東京都', '東東京', '東東京大会'], ['北海道', '旭川', '北北海道大会'], ['北海道', '函館', '南北海道大会']]) {
+      const s = createCustomSchool('青空', pref, true, DEFAULT_NEW_UNIFORM, area);
+      expect(s.area).toBe(area);
+      expect(homeArea(s).label).toBe(label);
+      expect(homeArea(s).schools).toContain(s);
+    }
+    // どの県にも選べる地区があり、地区ごとに出る大会が1つに決まる
+    for (const p of PREFECTURES) {
+      expect(areasOf(p.name).length).toBeGreaterThan(1);
+      for (const a of areasOf(p.name)) expect(new Set(schoolsOf(p.name).filter((s) => s.area === a).map((s) => s.district)).size).toBe(1);
+    }
   });
 
   it('北海道と東京は地区ごとの大会に、自分で作った高校は地元の大会に出る', () => {
@@ -187,8 +237,10 @@ describe('勝ち上がりと敗退', () => {
     expect(cup.next).toBeNull();
     expect(cup.sim.bracket.matches.at(-1)![0].winner!.id).toBe(TOTTORI[0].id);
     expect(game().log.some((l) => l.includes('夏の甲子園への出場'))).toBe(true);
-    // 決勝のあとは、甲子園の抽選会まで止まらない
-    expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 5, stopReason: 'SCHOOL_EVENT', stopEvent: { kind: 'KOSHIEN_DRAW' } });
+    // 決勝のあとは、3日後に商店街の寄付が届き、その次は甲子園の抽選会で止まる
+    expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 3, stopReason: 'HAPPENING' });
+    expect(game().happen!.waiting.some((c) => c.id === 'GIFT_KOSHIEN_ENTRY')).toBe(true);
+    expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 2, stopReason: 'SCHOOL_EVENT', stopEvent: { kind: 'KOSHIEN_DRAW' } });
   });
 
   it('県予選で優勝すると、8月2日の抽選で甲子園に出て、49代表と決勝まで戦える', () => {
@@ -236,6 +288,9 @@ describe('勝ち上がりと敗退', () => {
     setGame(null);
     store.set(SAVE, raw);
     expect(currentCup(game())!.path).toEqual(path);
+    // 翌日に来る日本代表監督の依頼は断る（返事をするまで日程は進まない）
+    advanceGame('DAY');
+    expect(answerOffer(game(), false)).toBe(true);
     // 9月の引退や翌年の大会には影響しない
     advanceUntil(() => game().date.month === 9);
     advanceUntil(() => game().date.year === 2027 && game().date.month === 7);

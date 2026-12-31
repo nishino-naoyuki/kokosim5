@@ -38,6 +38,7 @@ function createDummyRoster(teamPrefix: string): Player[] {
       form: 60,
       guts: 70,
       bunt: 70,
+      lead: 50,
     },
     fatigue: 0,
     injury: null,

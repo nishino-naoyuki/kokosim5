@@ -17,6 +17,12 @@ export const DAY_MS = 86_400_000;
 /** 万全のときに投げられる球数の目安。これを超えると、球の力が急に落ちる */
 export const pitchLimit = (p: Pick<Player, 'abilities'>): number => 70 + p.abilities.stamina * 0.8;
 
+/**
+ * 疲れによる球の力の落ち方。left は残りの体力（0〜1）。4分の1を切るまでは落ちず、そこから使い切るまでに 12 落ちる。
+ * 自校の試合（match/engine.ts）も、他校どうしの試合（matchSim.ts）も、これを使う
+ */
+export const tiredDrop = (left: number): number => Math.max(0, 0.25 - left) * 48;
+
 /** 目安いっぱいまで投げた試合の直後に残る疲れ */
 const FULL_GAME = 0.85;
 const MAX_TIRED = 0.9;
@@ -68,6 +74,49 @@ export function chooseStarter(pitchers: readonly Player[], tired: TiredMap, { ed
   const save = last || edge < EASY_EDGE ? 0 : Math.min(12, edge);
   const score = (p: Player) => freshness(p, tired, last ? 28 : 45) - (p === ace ? save : 0);
   return pitchers.reduce<Player | undefined>((a, b) => (a && score(a) >= score(b) ? a : b), undefined);
+}
+
+/** 残りの体力がこの割合を切ったら、代えることを考える */
+const SPENT = 0.22;
+const TOO_MANY_PITCHES = 125;
+/** 同じ回にこれだけ取られたら代える */
+const BIG_INNING = 4;
+/** 1人の投手がこれだけ取られたら代える */
+const TOO_MANY_RUNS = 6;
+/** 接戦の終盤に、今の投手よりこれだけ力の残っている控えがいれば出す（休ませていたエースを、勝負どころで使う） */
+const CLOSER = { inning: 7, behind: -2, ahead: 3, gain: 6 } as const;
+
+export interface MoundNow {
+  player: Player;
+  /** この試合で投げた球数 */
+  pitches: number;
+  /** 残りの体力（0〜1） */
+  left: number;
+  runs: number;
+  runsThisInning: number;
+  /** 先発のまま投げているか */
+  starter: boolean;
+  /** 球数制限に届いた。必ず代える */
+  capped?: boolean;
+}
+
+/**
+ * 相手校の監督が、投手を代えるか。代えるなら、次に投げる投手を返す。
+ * 自校の試合の相手も、他校どうしの試合も、同じ考え方で決める。
+ */
+export function chooseReliever(now: MoundNow, free: () => readonly Player[], tired: TiredMap, game: { inning: number; lead: number; restAhead?: boolean }): Player | null {
+  const spent = now.left < SPENT || now.pitches >= TOO_MANY_PITCHES;
+  const hit = now.runs >= TOO_MANY_RUNS || (now.runs >= BIG_INNING && now.runsThisInning >= BIG_INNING);
+  // 大会の途中で大差がついたら、次の試合のために先発を下げる
+  const rest = Boolean(game.restAhead) && now.starter && canRestStarter(game.inning, game.lead, now.pitches);
+  const close = game.inning >= CLOSER.inning && game.lead >= CLOSER.behind && game.lead <= CLOSER.ahead;
+  if (!spent && !hit && !rest && !close && !now.capped) return null;
+  const next = free().reduce<Player | null>((a, b) => (a && freshness(a, tired) >= freshness(b, tired) ? a : b), null);
+  if (!next || now.capped) return next;
+  const gain = freshness(next, tired) - overall(now.player);
+  if (rest || (close && gain + tiredDrop(now.left) >= CLOSER.gain)) return next;
+  // 疲れた投手より、はっきり落ちる控えしかいなければ続投させる
+  return (spent && gain >= -25) || (hit && gain >= -18) ? next : null;
 }
 
 /** スタメンの投手だけを入れ替える */

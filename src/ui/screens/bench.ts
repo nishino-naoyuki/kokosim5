@@ -32,7 +32,7 @@ export function openBench(): void {
 }
 
 function card(p: Player): string {
-  return `${faceImg(p, { size: 30, uniform: game().school.uniform })}<span class="bn-name"><b>${esc(p.name.family)}</b><small>${POS_JA[p.position]}<span class="${p.grade === 3 ? 'g3' : ''}">${p.grade}年</span>${p.injury ? '<i class="bn-hurt">けが</i>' : condIcon(p.condition)}</small></span>`;
+  return `${faceImg(p, { size: 30, uniform: game().school.uniform })}<span class="bn-name"><b>${esc(p.name.family)}</b><small>${POS_JA[p.position]}<span class="${p.grade === 3 ? 'g3' : ''}">${p.grade}年</span>${p.injury ? `<i class="bn-hurt">${p.injury.kind === 'COLD' ? '風邪' : p.injury.kind === 'STUDY' ? '補習' : 'けが'}</i>` : condIcon(p.condition)}</small></span>`;
 }
 
 export function renderBench(): string {
@@ -108,7 +108,7 @@ registerActions({
     openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="bn-ask">
       <h2>この${need}人で決めますか？</h2>
       ${left.length ? `<p>ベンチに入れない3年生：<b>${left.map((p) => `${esc(p.name.family)} ${esc(p.name.given)}`).join('、')}</b></p>` : s.roster.some((p) => p.grade === 3) ? '<p>3年生は、全員がベンチに入ります。</p>' : ''}
-      ${hurt.length ? `<p class="warn">けがをしている選手：${hurt.map((p) => esc(p.name.family)).join('、')}</p>` : ''}
+      ${hurt.length ? `<p class="warn">けがや風邪で休んでいる選手：${hurt.map((p) => esc(p.name.family)).join('、')}</p>` : ''}
       <p>公式戦に出られるのは、この${need}人だけです。${summer ? '夏の背番号を受け取った選手は、調子が最高になり、度胸も上がります。' : ''}</p>
       <div><button class="btn" data-act="close-modal">選び直す</button><button class="btn gold" data-act="bench-decide">${summer ? '背番号を渡す ▶' : '決定 ▶'}</button></div>
     </div></div>`);

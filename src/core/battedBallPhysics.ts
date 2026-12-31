@@ -1,4 +1,6 @@
 import {
+  backWallNear,
+  backWallRadius,
   computeStadiumBoundaryMetrics,
   fenceDistance,
   fenceHeightAt,
@@ -123,6 +125,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
   let firstWallOrStandTimeSec = Infinity;
   const isFoulDirection = Math.abs(input.sprayAngleDeg) > 45.0;
   const metrics = computeStadiumBoundaryMetrics(input.stadium);
+  // 後ろの壁として判定する範囲。円い壁は、側壁との角を少し重ねる
+  const backEndS = metrics.sideWallStartS + (metrics.back ? 0 : 1);
 
   let enteredOutfieldStands = false;
   let enteredFoulStands = false;
@@ -297,20 +301,21 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
         !enteredFoulStands &&
         !enteredBackstopStands &&
         z > -2.0 &&
-        sLine < metrics.sideWallStartS + 1.0 &&
-        radialDist >= metrics.backstopRadius
+        sLine < backEndS &&
+        radialDist >= backWallRadius(metrics, x, z)
       ) {
+        const wallR = backWallRadius(metrics, x, z);
         const alpha = Math.max(
           0,
-          Math.min(1, (metrics.backstopRadius - prevRadial) / Math.max(1e-4, radialDist - prevRadial))
+          Math.min(1, (wallR - prevRadial) / Math.max(1e-4, radialDist - prevRadial))
         );
         const yAtBs = prevY + (y - prevY) * alpha;
         const bsTotalH = metrics.backstopWallHeight + metrics.backstopNetHeight;
         if (yAtBs > bsTotalH) {
           enteredBackstopStands = true;
         } else {
-          const nx = x / radialDist;
-          const nz = z / radialDist;
+          const near = backWallNear(metrics, x, z);
+          const { nx, nz } = near;
           const dotOut = vx * nx + vz * nz;
           if (yAtBs > metrics.backstopWallHeight) {
             // バックネット金網直撃：網目で減衰し真下へ落下
@@ -331,8 +336,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
             vz *= 0.55;
             vy *= 0.50;
           }
-          x = nx * (metrics.backstopRadius - 0.18);
-          z = nz * (metrics.backstopRadius - 0.18);
+          x = near.x - nx * 0.18;
+          z = near.z - nz * 0.18;
           y = Math.max(BALL_RADIUS, yAtBs);
           wallBouncedOnce = true;
         }
@@ -362,7 +367,7 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           const depthP = Math.max(0, pFoul - foulWallAt(metrics, signX, sLine));
           standFloorY = 1.45 + Math.min(26.0, depthP) * 0.65;
         } else if (enteredBackstopStands) {
-          const depthBs = Math.max(0, radialDist - metrics.backstopRadius);
+          const depthBs = Math.max(0, radialDist - backWallRadius(metrics, x, z));
           standFloorY = 3.5 + Math.min(30.0, depthBs) * (3.6 / 4.4);
         }
 
@@ -480,9 +485,9 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
       }
 
       // 3) 転がり中のバックネット壁反射
-      if (z > -2.0 && sLine < metrics.sideWallStartS + 1.0 && radialDist >= metrics.backstopRadius) {
-        const nx = x / radialDist;
-        const nz = z / radialDist;
+      if (z > -2.0 && sLine < backEndS && radialDist >= backWallRadius(metrics, x, z)) {
+        const near = backWallNear(metrics, x, z);
+        const { nx, nz } = near;
         const dotOut = vx * nx + vz * nz;
         if (dotOut > 0) {
           vx -= 1.40 * dotOut * nx;
@@ -490,8 +495,8 @@ export function simulateBattedBall(input: BattedBallSimInput): BattedBallSimResu
           vx *= 0.55;
           vz *= 0.55;
         }
-        x = nx * (metrics.backstopRadius - 0.16);
-        z = nz * (metrics.backstopRadius - 0.16);
+        x = near.x - nx * 0.16;
+        z = near.z - nz * 0.16;
       }
     }
 

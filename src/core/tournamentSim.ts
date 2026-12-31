@@ -19,6 +19,8 @@ export interface TournamentWorld {
   schoolYear: number;
   /** 秋と春の選抜は、3年生が抜けたあとの名簿で戦う。省くと夏（3学年） */
   term?: Term;
+  /** 相手校の部員が、今年度に伸びた回数（opponents.ts の monthsOf）。大会の間は、開幕した月のまま変えない */
+  months?: number;
   /** 同じ大会の予選と本戦で、名簿を使い回すときの控え */
   squads?: Map<string, TournamentSquad>;
   /** 投手の登板の記録。同じ大会の予選と本戦で、疲れを引き継ぐ */
@@ -31,14 +33,14 @@ export function squadOf(w: TournamentWorld, s: SchoolEntry): TournamentSquad {
   if (w.mine?.schoolId === s.id) return w.mine;
   const known = w.squads?.get(s.id);
   if (known) return known;
-  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term);
+  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term, undefined, w.months);
   const squad = { roster, starters: buildDhLineup(roster) };
   w.squads?.set(s.id, squad);
   return squad;
 }
 
 /** 大会ごとの出来を能力に加えて、試合の計算に渡す形にする。安定度が低い学校ほど、出来の差が大きい */
-function profileOf(s: SchoolEntry, { roster, starters }: TournamentSquad, rng: Rng): TeamProfile {
+export function profileOf(s: Pick<SchoolEntry, 'id' | 'name' | 'steadiness'>, { roster, starters }: TournamentSquad, rng: Rng, relievers = 4): TeamProfile {
   const form = rng.normal(0, (7 - s.steadiness) * 0.25);
   const today = (p: Player): Player => {
     const abilities = createAbilities(0);
@@ -50,8 +52,9 @@ function profileOf(s: SchoolEntry, { roster, starters }: TournamentSquad, rng: R
   const batters = battersOf(starters);
   const lineup = batters.map((l) => men.get(l.playerId)!);
   const ace = men.get(starters.find((l) => l.pos === 'P')!.playerId)!;
-  const relief = roster.filter((p) => p.position === 'P' && p.id !== ace.id && !p.injury).sort((a, b) => overall(b) - overall(a)).slice(0, 4);
-  return { id: s.id, name: s.name, lineup, pitchers: [ace, ...relief.map(today)], ...(hasDh(starters) ? { dh: batters.findIndex((l) => l.pos === 'DH') } : {}) };
+  const catcher = men.get(starters.find((l) => l.pos === 'C')?.playerId ?? '');
+  const relief = roster.filter((p) => p.position === 'P' && p.id !== ace.id && !p.injury).sort((a, b) => overall(b) - overall(a)).slice(0, relievers);
+  return { id: s.id, name: s.name, lineup, pitchers: [ace, ...relief.map(today)], ...(catcher ? { catcher } : {}), ...(hasDh(starters) ? { dh: batters.findIndex((l) => l.pos === 'DH') } : {}) };
 }
 
 /** 今日の先発を決めて、試合に出す形にする。指名打者のいないチームでは、先発は打順にも入る */
@@ -74,6 +77,8 @@ export interface SimTournament {
   played: number;
   /** 投手の登板の記録（選手ID → 日と球数）。日程のある大会だけ */
   mound?: Map<string, Outing[]>;
+  /** 名簿を作ったときの、今年度に伸びた回数 */
+  months?: number;
 }
 
 /** 実際に戦った自校の試合。相手は学校IDで覚えておく */
@@ -89,6 +94,8 @@ export interface PlayOptions {
   own?: { schoolId: string; games: ReadonlyMap<string, OwnGame> };
   /** コールドゲームのある大会。決勝だけは9回まで行う */
   mercy?: boolean;
+  /** 甲子園球場で行う大会（夏の全国大会と春の選抜）。広いので、本塁打が出にくい */
+  koshien?: boolean;
   /** 各回の日（1970年からの日数）。渡すと、投手の疲れが次の試合に残る */
   days?: readonly number[];
 }
@@ -141,7 +148,7 @@ export function playBracket(bracket: Bracket, schools: readonly SchoolEntry[], s
         const rival = byId.get(fought.opponentId);
         if (rival && m[side]!.id !== rival.id) m[side] = { id: rival.id, name: rival.name };
       }
-      const g = fought?.game ?? simulateGame(ready(m.a.id, m.b.id, m.round), ready(m.b.id, m.a.id, m.round), rng.fork(`game/${matchKey(m)}`), opt.mercy && (bracket.league || m.round < bracket.rounds - 1));
+      const g = fought?.game ?? simulateGame(ready(m.a.id, m.b.id, m.round), ready(m.b.id, m.a.id, m.round), rng.fork(`game/${matchKey(m)}`), opt.mercy && (bracket.league || m.round < bracket.rounds - 1), opt.koshien);
       results.set(matchKey(m), g);
       for (const [id, line] of mound ? [...g.boxA.pit, ...g.boxB.pit] : []) {
         const list = mound!.get(id);
@@ -158,12 +165,12 @@ export function playBracket(bracket: Bracket, schools: readonly SchoolEntry[], s
       n.b = round[i * 2 + 1].winner;
     });
   }
-  return { bracket, results, squads, played, mound };
+  return { bracket, results, squads, played, mound, months: world.months };
 }
 
 /** 組み合わせから優勝まで、一度に行う */
-export const simulateTournament = (schools: readonly SchoolEntry[], seed: string, world: TournamentWorld, seeds = 8, total?: (s: SchoolEntry) => number, mercy = false): SimTournament =>
-  playBracket(drawBracket(schools, seed, seeds, total), schools, seed, world, { mercy });
+export const simulateTournament = (schools: readonly SchoolEntry[], seed: string, world: TournamentWorld, seeds = 8, total?: (s: SchoolEntry) => number, mercy = false, koshien = false): SimTournament =>
+  playBracket(drawBracket(schools, seed, seeds, total), schools, seed, world, { mercy, koshien });
 
 export interface PlayerRecord {
   bat: BatLine;

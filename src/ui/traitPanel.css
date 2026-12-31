@@ -1,0 +1,25 @@
+/* 特性のパネル。見た目は32pxで、押せる範囲は上下に広げて44pxにする */
+.tc-list { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: 6px 0; }
+.tc-none { font-size: var(--fs-dense); font-weight: 700; color: #475569; }
+.tc { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px 0 4px; border: 2px solid; border-radius: 8px; font-family: inherit; font-size: var(--fs-body); font-weight: 800; line-height: 1; white-space: nowrap; }
+button.tc { cursor: pointer; box-shadow: 0 2px 0 rgba(15, 23, 42, .22); } button.tc::after { content: ''; position: absolute; inset: -8px -4px; } button.tc:active { transform: translateY(1px); box-shadow: none; }
+.tc b { font-size: inherit !important; color: inherit !important; } .tc u { text-decoration: none; font-size: 12px; }
+.tc.plus { border-color: #1d4ed8; background: #eff6ff; color: #1e3a8a; } .tc.plus u { color: #1d4ed8; }
+.tc.minus { border-style: dashed; border-color: #b91c1c; background: #fff1f2; color: #991b1b; } .tc.minus u { color: #b91c1c; }
+.tc.rare { border-color: #b45309; background: linear-gradient(180deg, #fff7d6, #fcd34d); color: #713f12; } .tc.rare u { color: #b45309; }
+.tc-roles { display: inline-flex; gap: 2px; font-style: normal; } .tc-roles > i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; color: #fff; font-style: normal; font-size: 13px; font-weight: 900; }
+.tc-BAT { background: #c2410c; } .tc-PIT { background: #be123c; border-radius: 50% !important; } .tc-CAT { background: #6d28d9; border-radius: 5px 5px 11px 11px !important; } .tc-RUN { background: #15803d; transform: skewX(-10deg); } .tc-LIFE { background: #475569; border-radius: 11px 11px 5px 5px !important; }
+.tc.mini { min-height: 18px; gap: 2px; padding: 0 3px 0 1px; border-width: 1px; border-radius: 5px; font-size: 12px; } .tc.mini .tc-roles > i { width: 15px; height: 15px; font-size: 10px; } .tc.mini u { font-size: 9px; } .tc.mini + .tc.mini { margin-left: 3px; }
+.tc.big { min-height: 40px; padding: 0 12px 0 6px; font-size: 20px; } .tc.big .tc-roles > i { width: 28px; height: 28px; font-size: 16px; }
+
+.tc-back { position: absolute; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 8px; background: rgba(8, 15, 35, .55); }
+.tc-pop { width: min(460px, 100%); max-height: 100%; overflow: auto; padding: 14px 16px; border-top: 8px solid #1d4ed8; border-radius: 14px; background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .45); color: var(--text); } .tc-pop.minus { border-top: 8px dashed #b91c1c; }
+.tc-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; } .tc-top em { font-style: normal; font-size: var(--fs-body); font-weight: 800; color: #475569; }
+.tc-pop dl { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px 10px; margin: 12px 0; font-size: var(--fs-ui); line-height: 1.5; } .tc-pop dt { font-weight: 800; color: #475569; } .tc-pop dd { margin: 0; font-weight: 700; }
+.tc-x { width: 100%; min-height: 44px; border: 0; border-radius: 9px; background: var(--navy); color: #fff; font: inherit; font-size: var(--fs-ui); font-weight: 800; cursor: pointer; }
+
+/* 球種ごとの制球とキレ */
+.pk { width: 100%; border-collapse: collapse; font-size: var(--fs-body); } .pk th, .pk td { height: 27px; padding: 0 6px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+.pk thead th { height: 21px; font-size: var(--fs-note); color: #475569; } .pk tbody th { font-weight: 800; color: var(--navy); } .pk tbody th small { margin-left: 5px; font-size: var(--fs-note); color: #b45309; }
+.pk td { width: 34%; } .pk td > span { display: grid; grid-template-columns: 50px minmax(20px, 1fr); align-items: center; gap: 6px; } .pk td .bar { height: 9px; border-radius: 99px; background: #e2e8f0; overflow: hidden; } .pk td .bar i { display: block; height: 100%; background: #2563eb; } .pk td:last-child .bar i { background: #db2777; }
+.bd-info .pk th, .bd-info .pk td { height: 21px; }

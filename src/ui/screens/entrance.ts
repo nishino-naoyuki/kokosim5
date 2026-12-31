@@ -1,7 +1,8 @@
 import { pitchVelocity } from '../../core/abilities';
 import { paceOf } from '../../core/potential';
 import { SCOUT_TABLE } from '../../core/newcomers';
-import { pitchTypesOf } from '../../match/engine';
+import { pitchTable } from '../pitchTable';
+import { traitPanel } from '../traitPanel';
 import { game, overall, touch } from '../../game/state';
 import { go, registerActions, requestRender, schoolFull } from '../core';
 import { HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, promise, rankOverall, stars } from '../format';
@@ -13,7 +14,7 @@ import { abilityBar } from './players';
 function scoutComment(fresh: Player[]): string {
   const monster = fresh.find((p) => p.monster);
   if (monster) {
-    return `「監督、とんでもない子が来ました…！${esc(monster.name.family)}${esc(monster.name.given)}は10年に1人の逸材、いや、それ以上かもしれません」`;
+    return `「監督、とんでもない子が来ました…！${esc(monster.name.family)}${esc(monster.name.given)}は5年に1人の逸材、いや、それ以上かもしれません」`;
   }
   const pitchers = fresh.filter((p) => p.position === 'P').sort((a, b) => pitchVelocity(b.abilities.arm, b.abilities.form, b.traits) - pitchVelocity(a.abilities.arm, a.abilities.form, a.traits));
   const hitters = fresh.filter((p) => p.position !== 'P').sort((a, b) => b.abilities.power + b.abilities.contact - (a.abilities.power + a.abilities.contact));
@@ -38,14 +39,15 @@ function detail(p: Player): string {
   const st = stars(p);
   const bars: [string, AbilityKey][] = p.position === 'P'
     ? [['コントロール', 'control'], ['変化球', 'breaking'], ['スタミナ', 'stamina']]
-    : [['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
+    : [...(p.position === 'C' ? [['リード', 'lead']] as [string, AbilityKey][] : []), ['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
   return `<div class="pd-top ${tone(p)}">${faceImg(p, { size: 62, uniform: s.school.uniform })}
       <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b><span>#${s.jersey[p.id]}・${POS_LONG[p.position]}・${HAND(p)}</span><br><span>${esc(juniorTeam(p, s.school.prefecture))} 出身</span></div>
       <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>
     <div class="cer-info pane-scroll">
-      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div><div class="pd-line"><b>持ち球</b> ${pitchTypesOf(p).map((t) => `<span class="badge navy">${t}</span>`).join(' ')}</div>` : ''}
+      ${p.traits.length ? traitPanel(p) : ''}
+      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div>${pitchTable(p)}` : ''}
       ${bars.map(([l, k]) => abilityBar(l, a[k], '', p.potential?.[k])).join('')}
-      <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> <span class="badge pink">成長 ${paceOf(p).label}</span> <span class="cer-pr">将来性 ${promise(p)}</span> ${p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ')}</div>
+      <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> <span class="badge pink">成長 ${paceOf(p).label}</span> <span class="cer-pr">将来性 ${promise(p)}</span></div>
       <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
     </div>`;
 }

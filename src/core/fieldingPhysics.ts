@@ -15,6 +15,7 @@ import {
   type ChaseRead, type Hands,
 } from './fielderRead';
 import type { Rng } from './rng';
+import type { LaunchTrait } from './traits';
 import type { BatSide, Handedness, Player } from './types';
 import type { DefenseShift, LiveTeam, OffenseTactic, PitchOutcome, TrackingStats } from '../match/types';
 import {
@@ -155,6 +156,14 @@ export function calcThrowFlightTimeSec(distMeters: number, throwSpeedMps: number
   const extraTime = (Math.exp(kDrag * extraD) - 1) / (kDrag * v0);
   const longHopLoss = d > 52.0 ? Math.min(0.55, (d - 52.0) * 0.012) : 0.0;
   return baseTime + extraTime + longHopLoss;
+}
+
+/** 球が1m進むごとに、空気抵抗で速さが落ちる割合（硬球、100〜130km/h） */
+const AIR_DRAG_PER_M = 0.0055;
+/** 中継をはさまない本塁への遠投の飛行時間 (s)。投げた時から空気抵抗で遅くなり、本塁の手前で弾んだ分も遅れる */
+export function longThrowSec(distM: number, speedMps: number): number {
+  const air = (Math.exp(AIR_DRAG_PER_M * distM) - 1) / (AIR_DRAG_PER_M * speedMps);
+  return Math.max(calcThrowFlightTimeSec(distM, speedMps), air + (distM > 52 ? 0.12 : 0));
 }
 
 export interface ThrowScatterResult {
@@ -322,8 +331,8 @@ export function planOutfieldReturnThrow(opts: {
   const aim = (a: FielderFullAttributes): number => (opts.tagHome ? homeThrowAim(a) : a.control);
 
   const ofMetrics = calcFielderThrowMetrics(ofAttrs);
-  // 背走・クッション処理後の反転送球では体勢が不十分なため送球初速・ノーバウンド飛距離が約12%低下
-  const postureFactor = isDeepChase ? 0.88 : 1.0;
+  // 背走・クッション処理の後は、体を立て直す時間（pickupAndTurnSec）を掛けてから投げるので、球の速さはほとんど落ちない
+  const postureFactor = isDeepChase ? 0.98 : 1.0;
   const effOfSpeedMps = ofMetrics.throwSpeedMps * postureFactor;
   const effRelayThresholdM = ofMetrics.relayThresholdDistM * (isDeepChase ? 0.86 : 1.0);
 
@@ -341,7 +350,7 @@ export function planOutfieldReturnThrow(opts: {
 
   if (!useRelay) {
     // 浅い単打等での直接返球（それでも外野手のノーバウンド限界を超えればワンバウンドで届く）
-    const leg1FlightSec = Math.max(0.36, calcThrowFlightTimeSec(totalDist, effOfSpeedMps));
+    const leg1FlightSec = Math.max(0.36, opts.tagHome && totalDist > 38 ? longThrowSec(totalDist, effOfSpeedMps) : calcThrowFlightTimeSec(totalDist, effOfSpeedMps));
     const sc1 = sampleThrowScatter({
       distMeters: totalDist,
       control: aim(ofAttrs),
@@ -382,7 +391,8 @@ export function planOutfieldReturnThrow(opts: {
   const distRelayFromBase = clamp(
     totalDist - idealFirstThrowM,
     16.5,
-    Math.min(42.0, totalDist * 0.62),
+    // 深い当たりでは、中継の人が2つの送球をほぼ同じ長さに分ける所まで出る
+    Math.min(Math.max(42.0, totalDist * 0.48), totalDist * 0.62),
   );
   const leg1Dist = Math.max(8.0, totalDist - distRelayFromBase);
   const leg2Dist = distRelayFromBase;
@@ -498,10 +508,11 @@ export function computeDefenseAlignmentPositions(
   const leftLen = spec.leftFoulLine ?? spec.foulLine;
   const rightLen = spec.rightFoulLine ?? spec.foulLine;
 
-  let pos1B: [number, number, number] = [17.6, 0.02, -22.2];
+  // 一・三塁手は、線から約4m内側、ベースの3〜4m後ろ（線際の強いゴロは抜ける）
+  let pos1B: [number, number, number] = [19.1, 0.02, -24.7];
   let pos2B: [number, number, number] = [10.0, 0.02, -35.0];
   let posSS: [number, number, number] = [-10.0, 0.02, -35.0];
-  let pos3B: [number, number, number] = [-17.2, 0.02, -21.2];
+  let pos3B: [number, number, number] = [-19.1, 0.02, -24.7];
 
   let outDepthScale = 1.0;
   if (shift === 'FORWARD') {
@@ -510,6 +521,11 @@ export function computeDefenseAlignmentPositions(
     posSS = [-7.8, 0.02, -25.8];
     pos3B = [-15.2, 0.02, -16.4];
     outDepthScale = 0.94;
+  } else if (shift === 'HALFWAY') {
+    pos2B = [8.0, 0.02, -31.8];
+    posSS = [-8.0, 0.02, -31.8];
+    // 一塁走者を、ベースのそばで押さえる
+    pos1B = [17.6, 0.02, -22.2];
   } else if (shift === 'DOUBLE_PLAY') {
     pos1B = [17.4, 0.02, -21.0];
     pos2B = [7.5, 0.02, -30.6];
@@ -621,6 +637,10 @@ export interface BattedBallLaunchSampleInput {
   pitchSpeedKmh: number;
   zone: TrackingStats['pitchZone'];
   tactic: OffenseTactic;
+  /** 打者と投手の特性による、打球の出方の違い */
+  trait?: LaunchTrait;
+  /** コースの甘さの、ふつうとの差（-0.3〜+0.7）。真ん中に近いほど、芯でとらえやすい */
+  heart?: number;
   rng: Rng;
 }
 
@@ -638,6 +658,23 @@ function resolveEffectiveBatHand(bats: BatSide | undefined, pitcherThrows: Hande
 
 /** 打球の速さ全体の倍率。得点と本塁打の数を、高校野球の実際に近づける */
 const EXIT_SPEED_SCALE = 0.96;
+/** 打球の方向の散らばり（三角分布の片側、度）。引っ張り・センター・逆方向が、おおよそ4割弱・4割強・2割になる広さ */
+const SPRAY_SPREAD_DEG = 64;
+/** 飛球の打球の速さ。2024年からの飛びにくいバットでの、甲子園の本塁打の数（1試合0.15〜0.29本）に近い当たりにする */
+const FLY_SPEED_SCALE = 0.955;
+/**
+ * 打者の力の差が打球に出る分。ミート・長打力が BATTED_MID を1上回るごとに、ライナーの割合が増え、凡フライの割合が減り、
+ * ゴロとライナーが速くなる (km/h)。これが小さいと、強い学校どうしは守備と投手の力だけが勝って、点が入らない
+ */
+const BATTED_MID = 55;
+const LINER_BY_CONTACT = 0.0025;
+/** 甘い球ほど、ライナーが増え、芯に近い所で当たる */
+const LINER_BY_HEART = 0.1;
+/** 特性「アーティスト」の、25〜30度でとらえた飛球の速さの倍率 */
+const ARCH_SPEED = 1.025;
+const SWEET_BY_HEART = 0.22;
+const POPUP_BY_CONTACT = 0.0012;
+const SPEED_BY_POWER = 0.06;
 
 /**
  * 打者のミート・パワー・利き腕・作戦と投手の球威・コースから、
@@ -647,7 +684,7 @@ const EXIT_SPEED_SCALE = 0.96;
 export function samplePhysicalBattedBallLaunch(
   input: BattedBallLaunchSampleInput,
 ): BattedBallLaunchParams {
-  const { batter, pitcherThrows, pitcherStuff, zone, tactic, rng } = input;
+  const { batter, pitcherThrows, pitcherStuff, zone, tactic, trait, heart = 0, rng } = input;
   const power = clamp(batter.abilities.power ?? 50, 0, 100);
   const contact = clamp(batter.abilities.contact ?? 50, 0, 100);
   const bats: Handedness = resolveEffectiveBatHand(batter.bats, pitcherThrows);
@@ -668,20 +705,20 @@ export function samplePhysicalBattedBallLaunch(
   const isHighZone = zone === 'HIGH_IN' || zone === 'HIGH_OUT';
 
   // 打球タイプ比率（高校野球実測分布：ゴロ ~47%、ライナー ~20%、外野フライ ~24%、ポップフライ ~9%）
-  const pPopup = clamp(0.095 - skillEdge * 0.16 + (isHighZone ? 0.025 : 0), 0.04, 0.16);
+  const pPopup = clamp(0.095 - (contact - BATTED_MID) * POPUP_BY_CONTACT - skillEdge * 0.16 + (isHighZone ? 0.025 : 0), 0.04, 0.16);
   const pGround = clamp(
     0.475 - (tactic === 'POWER' ? 0.10 : 0) + (tactic === 'CONTACT' ? 0.04 : 0) + (isLowZone ? 0.06 : 0) - skillEdge * 0.10,
     0.30,
     0.62,
   );
-  const pLiner = clamp(0.195 + skillEdge * 0.22 + (tactic === 'CONTACT' ? 0.03 : 0), 0.12, 0.29);
+  const pLiner = clamp(0.195 + (contact - BATTED_MID) * LINER_BY_CONTACT + skillEdge * 0.22 + heart * LINER_BY_HEART + (tactic === 'CONTACT' ? 0.03 : 0), 0.1, 0.36);
 
   const uType = rng.next();
   let launchAngleDeg: number;
   let exitVelocityKmh: number;
 
   // 芯へのミート度 (0..1)：2つの乱数の最大値寄りで芯当たりを表現
-  const rawSweet = (rng.next() + rng.next()) * 0.5 + skillEdge * 0.45;
+  const rawSweet = (rng.next() + rng.next()) * 0.5 + skillEdge * 0.45 + heart * SWEET_BY_HEART;
   const sweetSpot = clamp(rawSweet, 0.05, 1.0);
 
   if (uType < pPopup) {
@@ -693,24 +730,28 @@ export function samplePhysicalBattedBallLaunch(
     launchAngleDeg = rng.float(-12.5, 8.8);
     const minG = 85 + power * 0.16;
     const maxG = 128 + power * 0.44 + (tactic === 'POWER' ? 6 : 0);
-    exitVelocityKmh = minG + sweetSpot * (maxG - minG) + rng.float(-5, 6);
+    exitVelocityKmh = minG + sweetSpot * (maxG - minG) + (power - BATTED_MID) * SPEED_BY_POWER + rng.float(-5, 6);
   } else if (uType < pPopup + pGround + pLiner) {
     // ライナー（ポテンヒットになる柔らかいライナー〜外野の間を破る鋭いライナー）
     launchAngleDeg = rng.float(8.8, 21.5);
     const minL = 103 + power * 0.20;
     const maxL = 133 + power * 0.45 + (tactic === 'POWER' ? 6 : 0);
-    exitVelocityKmh = minL + sweetSpot * (maxL - minL) + rng.float(-5, 7);
+    exitVelocityKmh = minL + sweetSpot * (maxL - minL) + (power - BATTED_MID) * SPEED_BY_POWER + rng.float(-5, 7);
   } else {
     // 外野フライ・大飛球
     launchAngleDeg = rng.float(21.5, 39.0);
+    // アーティストは、ちょうどよい角度でとらえるので、その分だけ速い
+    const arched = Boolean(trait?.arch) && rng.chance(trait!.arch);
+    if (arched) launchAngleDeg = rng.float(25, 30);
     const minF = 104 + power * 0.20;
-    const maxF = 128 + power * 0.49 + (tactic === 'POWER' ? 7 : 0);
-    exitVelocityKmh = minF + sweetSpot * (maxF - minF) + rng.float(-5, 8);
+    const maxF = 134 + power * 0.40 + (tactic === 'POWER' ? 7 : 0);
+    exitVelocityKmh = FLY_SPEED_SCALE * (minF + sweetSpot * (maxF - minF) + rng.float(-5, 8)) * (arched ? ARCH_SPEED : 1);
   }
 
   // スプレー角（-43.5°..+43.5°：引っ張り・センター返し・流し打ちの連続分布）
+  // ゴロは引っ張った打球に多く、飛球は振り遅れた逆方向にも多い
   const pullSign = bats === 'L' ? 1 : -1;
-  let meanSpray = pullSign * 4.5;
+  let meanSpray = pullSign * (launchAngleDeg < 8.8 ? 16 : launchAngleDeg < 21.5 ? 8 : 0);
   if (tactic === 'OPPOSITE') {
     meanSpray = -pullSign * 14.0;
   } else if (tactic === 'POWER') {
@@ -721,12 +762,13 @@ export function samplePhysicalBattedBallLaunch(
     meanSpray += pullSign * 6.5;
   }
 
-  // 三角分布（中央厚め）と一様分布（ライン際への鋭い打球）の混合で全方向へ自然に散らす
-  const spread = rng.chance(0.30)
-    ? rng.float(-43.2, 43.2)
-    : meanSpray + (rng.next() + rng.next() - 1.0) * 39.0;
-  const sprayAngleDeg = clamp(spread, -43.5, 43.5);
+  if (trait) meanSpray += pullSign * trait.pullDeg;
 
+  // 線の外へ出る分はファウルなので、フェアの範囲に入るまで引き直す（線の上に固めない）
+  let sprayAngleDeg = Infinity;
+  while (Math.abs(sprayAngleDeg) > 44.2) sprayAngleDeg = meanSpray + (rng.next() + rng.next() - 1.0) * SPRAY_SPREAD_DEG;
+
+  if (trait) exitVelocityKmh *= trait.speed * (sprayAngleDeg * pullSign < -8 ? trait.oppoSpeed : 1);
   return {
     exitVelocityKmh: Math.round(clamp(exitVelocityKmh * EXIT_SPEED_SCALE, 38, 182)),
     launchAngleDeg: Number(launchAngleDeg.toFixed(1)),
@@ -752,21 +794,49 @@ export interface ResolvePhysicalBattedBallInput {
   /** 投球と同時にスタートを切った一塁走者が、打った時までに稼いだ時間 (s) */
   b1HeadStartSec?: number;
   isBuntPlay?: boolean;
+  /** ファウルになる打球。地面に着く前に捕れるかだけを調べる（resolveFoulFly から使う） */
+  foul?: boolean;
   /** 早くから構えを見せた送りバントで、一・三塁手が前へ詰めている */
   buntRush?: boolean;
   /** 打者走者の走り出しが、ふつうの打撃より遅れる分 (s)。送りバントは、転がしてから走る */
   batterDelaySec?: number;
   /** 打者の判断力。長打で次の塁を狙うときの、見込みの確かさ */
   batterJudgment?: number;
+  /** 一塁走者が二塁に着く時刻。ballSec は送球が二塁に届く時刻（省くと、走力だけの目安になる） */
+  b1ArriveSec?: (play: InfieldPlay, ballSec: number) => number;
+  /** 内野ゴロを捕った野手の投げ先（省くと、封殺できそうなら二塁、でなければ一塁） */
+  chooseThrow?: (options: InfieldThrowOptions) => 1 | 2 | 4;
   rng?: Rng;
+}
+
+/** 捕られた内野ゴロ（投げる前に分かっていること） */
+export type InfieldPlay = Pick<PhysicalPlayResolution, 'sim' | 'primaryFielderRole' | 'trajectoryType' | 'interceptTimeSec' | 'interceptPos' | 'firstBaseArrivalSec' | 'hasInfieldThrow'>;
+
+/** 塁ごとに、送球が乱れなければ球が届く時刻 */
+export interface InfieldThrowOptions {
+  play: InfieldPlay;
+  /** 捕ってから、手を離れるまで */
+  transferSec: number;
+  firstSec: number;
+  secondSec?: number;
+  /** 二塁を経由して、一塁へ届く時刻 */
+  relaySec?: number;
+  b1ArriveSec?: number;
 }
 
 /** 塁で捕ってから、走者にタッチするまで（外野からの返球） */
 const RELAY_TAG_SEC = 0.12;
+/**
+ * 外野手が捕ってから投げるまで。内野手の持ち替え（transferSec）に掛ける。前へ出て捕っても、助走を付けて投げるので内野手より短くはならない。
+ * 飛球は、落ちる所へ先に入り、勢いを付けながら捕れる
+ */
+const OUTFIELD_EXCHANGE = { hit: 1.0, fly: 0.92 } as const;
+/** 外野手が捕ってから投げるまで (s)。助走のステップは、守備がうまくても縮まらない。transferSec は内野と共通の持ち替えの速さ */
+export const outfieldExchangeSec = (transferSec: number, kind: 'hit' | 'fly'): number => (0.55 + 0.45 * transferSec) * OUTFIELD_EXCHANGE[kind];
 /** 二塁まで行くのは、返球よりこれだけ早く着けると見たとき (s) */
 const SECOND_MARGIN_SEC = 0;
-/** 長打で三塁まで行くのは、返球よりこれだけ早く着けるときだけ。三塁でのアウトは割に合わない (s) */
-const THIRD_MARGIN_SEC = 1.1;
+/** 長打で三塁まで行くのは、返球よりこれだけ早く着けると見たときだけ。返球が先と分かれば、三塁コーチが止める (s) */
+const THIRD_MARGIN_SEC = 0.2;
 
 /** これより早く来る打球は、投手がとっさに手を出すだけになる (s) */
 const PITCHER_COMEBACK_SEC = 1.1;
@@ -807,6 +877,10 @@ export interface PhysicalPlayResolution {
   firstCover?: 'P' | '2B';
   /** 送球先が一塁でないとき */
   throwBase?: 2 | 3 | 4;
+  /** 二塁か本塁でアウトを取りにいったあと、一塁へ転送した球 */
+  relayThrow?: NonNullable<TrackingStats['relayThrow']>;
+  /** 一塁走者を二塁で封殺し、打者は一塁に生きた */
+  forcedAtSecond?: boolean;
   throwScatter?: {
     sideM: number;
     vertM: number;
@@ -850,6 +924,25 @@ export const pitcherReflexReachM = (attrs: Pick<FielderFullAttributes, 'reaction
 /** 投手が、体の近くへ来た速い打球を捕れる確率。強い打球ほど、足元を抜けたり、はじいたりする */
 export const pitcherCatchProb = (exitVelocityKmh: number, attrs: Pick<FielderFullAttributes, 'reaction' | 'fielding'>): number =>
   clamp(1.0 - Math.max(0, exitVelocityKmh - 98) * 0.0115 + (0.5 * attrs.reaction + 0.5 * attrs.fielding - 50) * 0.003, 0.1, 0.98);
+
+/** 捕手がマスクを外し、上がった球を見つけるまで (s)。後ろへ上がった球は、振り向く分も要る。判断のよい捕手ほど早い */
+export const catcherTurnSec = (attrs: Pick<FielderFullAttributes, 'judgment'>, ballZ: number): number =>
+  (ballZ > 1.2 ? 0.75 : 0.5) - clamp(attrs.judgment, 0, 100) * 0.0025;
+
+/**
+ * ファウルの飛球を、地面や壁・客席に着く前に野手が捕れるか。捕れなければ（落とした球も）null で、ただのファウルになる。
+ * 追いつけるかは、フェアの飛球と同じく、足・反応・打球の滞空時間と、球場のファウルグラウンドの広さで決まる
+ */
+export function resolveFoulFly(input: ResolvePhysicalBattedBallInput): PhysicalPlayResolution | null {
+  if (input.launchAngleDeg < 7.5) return null;
+  const play = resolvePhysicalBattedBall({ ...input, foul: true });
+  if (play.inPlayOutcome !== 'FLYOUT' && play.inPlayOutcome !== 'LINEOUT') return null;
+  const label = ROLE_JP_LABEL[play.primaryFielderRole];
+  return {
+    ...play,
+    description: play.dived ? `${label}が飛びついてファウルフライをキャッチ！ファインプレー！` : `${label}が追いついて、ファウルフライを捕球。`,
+  };
+}
 
 /**
  * 打球物理シミュレーションと9野手の反応・加速・走力・捕球リーチ・送球速度から、
@@ -1053,6 +1146,7 @@ export function resolvePhysicalBattedBall(
           arriveSec = chaseSec(role, runDist, profile);
         } else {
           arriveSec = role === 'P' ? pitcherArriveSec(dist) : solveSprintTimeForDistance(runDist, profile);
+          if (role === 'C' && input.foul) arriveSec += catcherTurnSec(attrs, clamped.z);
         }
 
         if (arriveSec <= s.t) {
@@ -1177,6 +1271,8 @@ export function resolvePhysicalBattedBall(
       };
     }
   }
+
+  if (input.foul) return deflectedOff(aerialCutoffSec, sim.firstImpactPos);
 
   // =========================================================================
   // 3. 内野ゴロ・バウンド球の内野手インターセプト判定（P / C / 1B / 2B / 3B / SS 全員対象）
@@ -1380,101 +1476,94 @@ export function resolvePhysicalBattedBall(
     const firstCover = role === '1B' ? pickFirstBaseCover((r) => alignPos[r], getAttrs) : undefined;
     const firstReadySec = firstCover?.readySec ?? coverReadySec('1B', alignPos['1B'], getAttrs('1B'), 1);
 
-    // 併殺打（ダブルプレー）物理成立判定（一塁走者あり・無死または一死）
-    if (
-      !input.isBuntPlay &&
-      input.bases.b1 &&
-      input.outs < 2 &&
-      role !== 'C' &&
-      Math.hypot(pos.x - b2X, pos.z - b2Z) <= 27.0
-    ) {
+    const play = {
+      sim, primaryFielderRole: role, trajectoryType: 'GROUNDER' as const, interceptTimeSec: tCatch, interceptPos: pos, firstBaseArrivalSec,
+      hasInfieldThrow: true, isSacFlyCandidate: false, dived: groundDive,
+    };
+    const flight1BSec = Math.max(0.30, calcThrowFlightTimeSec(Math.hypot(pos.x - b1X, pos.z - b1Z), throwSpeedMps));
+    const second = !input.isBuntPlay && input.bases.b1 && input.outs < 2 && role !== 'C' && Math.hypot(pos.x - b2X, pos.z - b2Z) <= 32
+      ? planSecondThrow() : null;
+    /** 二塁へ投げて、そこから一塁へ転送するときの見込み（送球の乱れは、まだ分からない） */
+    function planSecondThrow() {
       const pivotRole: DefenseRole = role === 'SS' || role === '3B' ? '2B' : 'SS';
       const pivotAttrs = getAttrs(pivotRole);
-      const pivotMetrics = calcFielderThrowMetrics(pivotAttrs);
-      const pivotThrowSpeed = pivotMetrics.throwSpeedMps;
-      const dist1 = Math.hypot(pos.x - b2X, pos.z - b2Z);
-      const throw1Sec = calcThrowFlightTimeSec(dist1, throwSpeedMps);
+      const pivot = calcFielderThrowMetrics(pivotAttrs);
+      const distM = Math.hypot(pos.x - b2X, pos.z - b2Z);
+      const flightSec = Math.max(0.3, calcThrowFlightTimeSec(distM, throwSpeedMps));
+      // 二塁へは、近いほど小さい動きで（すぐ近くなら下手投げのトスで）早く放せる。
+      // ただし、二塁から離れるほうへ走って捕ったら、体の向きを変える分だけ遅れる。受ける野手が塁に入るのは待つ
+      const quick = 0.62 + 0.22 * clamp((distM - 6) / 12, 0, 1);
+      const [mx, mz] = [pos.x - from.x, pos.z - from.z];
+      const away = Math.max(0, -(mx * (b2X - pos.x) + mz * (b2Z - pos.z)) / Math.max(1, distM));
+      const reachSec = Math.max(tCatch + transferSec * quick + 0.25 * Math.min(1, away / 6) + flightSec, coverReadySec(pivotRole, alignPos[pivotRole], pivotAttrs, 2));
+      const relayFlightSec = calcThrowFlightTimeSec(BASE_DISTANCE, pivot.throwSpeedMps);
+      return { pivotRole, pivotAttrs, pivot, distM, flightSec, reachSec, relayFlightSec, relayEndSec: Math.max(reachSec + pivot.relayTurnSec + relayFlightSec, firstReadySec) };
+    }
+    const reachFirstSec = Math.max(tCatch + transferSec + flight1BSec, firstReadySec);
+    const b1ArriveSec = (ballSec: number): number => input.b1ArriveSec?.(play, ballSec)
+      ?? solveSprintTimeForDistance(25.2, buildRunnerSprintProfile(input.b1RunnerSpeed ?? 55, 55, 55, 'R')) - (input.b1HeadStartSec ?? 0);
+    const target = input.isBuntPlay || role === 'C' ? 1 : input.chooseThrow
+      ? input.chooseThrow({ play, transferSec, firstSec: reachFirstSec, secondSec: second?.reachSec, relaySec: second?.relayEndSec, b1ArriveSec: second ? b1ArriveSec(second.reachSec) : undefined })
+      : second && second.reachSec + 0.05 < b1ArriveSec(second.reachSec) ? 2 : 1;
+
+    if (target === 4) {
+      // 本塁への送球とその結果は、三塁走者の動きと合わせて試合エンジンが決める
+      return { ...play, inPlayOutcome: 'GROUNDOUT', isDoublePlay: false, throwBase: 4, description: `${ROLE_JP_LABEL[role]}ゴロ、バックホーム！` };
+    }
+
+    // 二塁へ投げる。封殺できるか、そこから一塁へ転送して打者もアウトにできるかは、投げたあとの時刻で決まる
+    if (target === 2 && second) {
+      const { pivotRole, pivotAttrs, pivot } = second;
       const scatter1 = sampleThrowScatter({
-        distMeters: dist1,
-        control: attrs.control,
-        guts: attrs.guts,
-        arm: attrs.arm,
-        pressureLevel: clamp(basePressure + 0.18, 0, 1),
-        receiverFielding: pivotAttrs.fielding,
-        rng: input.rng,
+        distMeters: second.distM, control: attrs.control, guts: attrs.guts, arm: attrs.arm,
+        pressureLevel: clamp(basePressure + 0.18, 0, 1), receiverFielding: pivotAttrs.fielding, rng: input.rng,
       });
-
+      const thrown = {
+        ...play,
+        isDoublePlay: false,
+        throwBase: 2 as const,
+        throwReleaseSec: second.reachSec - second.flightSec,
+        throwEndSec: second.reachSec + scatter1.receiveDelaySec,
+        throwScatter: { sideM: scatter1.sideM, vertM: scatter1.vertM, isOneHop: scatter1.isOneHop, isWildError: scatter1.isWildError, receiveDelaySec: scatter1.receiveDelaySec },
+      };
+      const who = ROLE_JP_LABEL[role];
       if (scatter1.isWildError) {
-        return {
-          sim,
-          inPlayOutcome: 'ERROR',
-          trajectoryType: 'GROUNDER',
-          primaryFielderRole: role,
-          interceptTimeSec: tCatch,
-          interceptPos: pos,
-          hasInfieldThrow: true,
-          isDoublePlay: false,
-          isSacFlyCandidate: false,
-        dived: groundDive,
-          firstBaseArrivalSec,
-          throwReleaseSec: tCatch + transferSec * 0.84,
-          throwEndSec: tCatch + transferSec * 0.84 + Math.max(0.3, throw1Sec),
-          throwBase: 2,
-          throwScatter: {
-            sideM: scatter1.sideM,
-            vertM: scatter1.vertM,
-            isOneHop: scatter1.isOneHop,
-            isWildError: true,
-          },
-          description: `${ROLE_JP_LABEL[role]}が併殺を狙って二塁へ焦って悪送球！記録は送球エラー！`,
-        };
+        return { ...thrown, inPlayOutcome: 'ERROR', throwEndSec: second.reachSec, description: `${who}が併殺を狙って二塁へ焦って悪送球！記録は送球エラー！` };
       }
-
-      const throw2Sec = calcThrowFlightTimeSec(BASE_DISTANCE, pivotThrowSpeed);
-      const firstAttrs = getAttrs('1B');
+      const ballAt2BSec = thrown.throwEndSec;
+      const forcedOut = ballAt2BSec < b1ArriveSec(ballAt2BSec);
+      const relayReachSec = Math.max(ballAt2BSec + pivot.relayTurnSec + second.relayFlightSec, firstReadySec);
+      // 打者がもう一塁に着くころなら、転送しない
+      if (relayReachSec > firstBaseArrivalSec + 0.12) {
+        return forcedOut
+          ? { ...thrown, inPlayOutcome: 'GROUNDOUT', forcedAtSecond: true, description: `${who}ゴロ、二塁へ送球して一塁走者をフォースアウト！一塁への転送は間に合わない！` }
+          : { ...thrown, inPlayOutcome: 'FIELDERS_CHOICE', description: `${who}が二塁へ送球するも、一塁走者の足が勝ってセーフ！記録は野選！` };
+      }
+      const receiver: DefenseRole = firstCover?.role ?? '1B';
       const scatter2 = sampleThrowScatter({
-        distMeters: BASE_DISTANCE,
-        control: pivotAttrs.control,
-        guts: pivotAttrs.guts,
-        arm: pivotAttrs.arm,
-        pressureLevel: clamp(basePressure + 0.25, 0, 1),
-        receiverFielding: firstAttrs.fielding,
-        rng: input.rng,
+        distMeters: BASE_DISTANCE, control: pivotAttrs.control, guts: pivotAttrs.guts, arm: pivotAttrs.arm,
+        pressureLevel: clamp(basePressure + 0.25, 0, 1), receiverFielding: getAttrs(receiver).fielding, rng: input.rng,
       });
-
-      const r1Profile = buildRunnerSprintProfile(input.b1RunnerSpeed ?? 55, 55, 55, 'R');
-      const r1To2BSec = solveSprintTimeForDistance(25.2, r1Profile) - (input.b1HeadStartSec ?? 0);
-      const reach2BSec = Math.max(tCatch + transferSec * 0.84 + throw1Sec, coverReadySec(pivotRole, alignPos[pivotRole], pivotAttrs, 2));
-      const ballAt2BSec = reach2BSec + scatter1.receiveDelaySec;
-      const dpEndSec = Math.max(ballAt2BSec + pivotMetrics.relayTurnSec + throw2Sec, firstReadySec) + scatter2.receiveDelaySec;
-
-      if (ballAt2BSec < r1To2BSec && !scatter2.isWildError && dpEndSec < firstBaseArrivalSec) {
-        const dpNums = `${ROLE_SCORE_NUM[role]}-${ROLE_SCORE_NUM[pivotRole]}-${firstCover ? ROLE_SCORE_NUM[firstCover.role] : 3}`;
+      const relayThrow = {
+        from: 2 as const, thrower: pivotRole, receiver, releaseSec: relayReachSec - second.relayFlightSec, flightSec: second.relayFlightSec,
+        scatter: { sideM: scatter2.sideM, vertM: scatter2.vertM, isOneHop: scatter2.isOneHop, isWildError: scatter2.isWildError, receiveDelaySec: scatter2.receiveDelaySec },
+      };
+      const relayed = { ...thrown, relayThrow, firstCover: firstCover?.role };
+      const endSec = relayReachSec + scatter2.receiveDelaySec;
+      const batterOut = !scatter2.isWildError && endSec < firstBaseArrivalSec;
+      const code = `${ROLE_SCORE_NUM[role]}-${ROLE_SCORE_NUM[pivotRole]}-${ROLE_SCORE_NUM[receiver]}`;
+      if (forcedOut && batterOut) {
+        return { ...relayed, inPlayOutcome: 'DOUBLE_PLAY', isDoublePlay: true, throwEndSec: endSec, description: `${who}ゴロ！素早く${code}と渡ってダブルプレー成立！` };
+      }
+      if (forcedOut) {
         return {
-          sim,
-          inPlayOutcome: 'DOUBLE_PLAY',
-          trajectoryType: 'GROUNDER',
-          primaryFielderRole: role,
-          interceptTimeSec: tCatch,
-          interceptPos: pos,
-          hasInfieldThrow: true,
-          isDoublePlay: true,
-          isSacFlyCandidate: false,
-        dived: groundDive,
-          firstBaseArrivalSec,
-          throwEndSec: dpEndSec,
-          throwReleaseSec: reach2BSec - throw1Sec,
-          firstCover: firstCover?.role,
-          throwScatter: {
-            sideM: scatter2.sideM,
-            vertM: scatter2.vertM,
-            isOneHop: scatter2.isOneHop,
-            isWildError: false,
-            receiveDelaySec: scatter2.receiveDelaySec,
-          },
-          description: `${ROLE_JP_LABEL[role]}ゴロ！素早く${dpNums}と渡ってダブルプレー成立！`,
+          ...relayed, inPlayOutcome: 'GROUNDOUT', forcedAtSecond: true,
+          description: `${who}ゴロ、二塁フォースアウト！${scatter2.isWildError ? '併殺を狙った一塁への転送は悪送球に！' : '一塁への転送は、打者の足が勝ってセーフ！'}`,
         };
       }
+      return batterOut
+        ? { ...relayed, inPlayOutcome: 'GROUNDOUT', throwEndSec: endSec, description: `${who}ゴロ、二塁はセーフ！すかさず一塁へ転送して打者をアウト！` }
+        : { ...relayed, inPlayOutcome: 'FIELDERS_CHOICE', description: `${who}が二塁へ送球するも、一塁走者の足が勝ってセーフ！記録は野選！` };
     }
 
     // 一塁送球タイム＆送球ブレ（コントロール×冷静さ）判定
@@ -1482,8 +1571,8 @@ export function resolvePhysicalBattedBall(
     const receiverRole: DefenseRole = firstCover?.role ?? '1B';
     const receiverAttrs = getAttrs(receiverRole);
 
-    const flight1B = Math.max(0.30, calcThrowFlightTimeSec(distTo1B, throwSpeedMps));
-    const reach1BSec = Math.max(tCatch + transferSec + flight1B, firstReadySec);
+    const flight1B = flight1BSec;
+    const reach1BSec = reachFirstSec;
     // 一塁手は、自分で踏んで楽に間に合うか、投げるより早いなら、投げずに塁へ走る
     const self = role === '1B' ? selfTouchFirst({ x: alignPos['1B'][0], z: alignPos['1B'][2] }, pos, attrs) : undefined;
     const is1BUnassisted =
@@ -1644,6 +1733,11 @@ export function resolvePhysicalBattedBall(
     pos: { x: number; y: number; z: number };
   } | null = null;
 
+  /**
+   * 後ろへ抜けて落ちた球は、見上げずに前を向いて追えるので、飛球を追うときより速く走れる。その分、余計に進める距離 (m)。
+   * 前へ出て捕る球は、捕る前に勢いを落とすので速くならない
+   */
+  const groundGainM = (profile: { vMax: number }, t: number): number => Math.max(0, t - Math.max(1.2, sim.firstImpactTimeSec)) * profile.vMax * (0.98 / 0.895 - 1);
   const minOutfieldCheckT = Math.max(0.95, sim.firstImpactTimeSec > 0 ? sim.firstImpactTimeSec : 0.95);
 
   for (const s of sim.samples) {
@@ -1662,7 +1756,7 @@ export function resolvePhysicalBattedBall(
       const fell = beaten[role];
       const arriveSec = fell
         ? fell.t + 0.75 + solveSprintTimeForDistance(Math.max(0, Math.hypot(clamped.x - fell.x, clamped.z - fell.z) - gloveReach), profile)
-        : chaseSec(role, Math.max(0, dist - gloveReach), profile);
+        : chaseSec(role, Math.max(0, dist - gloveReach - (Math.hypot(clamped.x, clamped.z) > Math.hypot(fPos[0], fPos[2]) + 3 ? groundGainM(profile, s.t) : 0)), profile);
       if (arriveSec <= s.t) {
         bestRetrieve = {
           role,
@@ -1735,10 +1829,10 @@ export function resolvePhysicalBattedBall(
   // 定位置以深へ背走した打球のみ isDeepChase とし、前進チャージ単打では素早く返球できるようにする
   // （中継リレーのターン時間は planOutfieldReturnThrow 側で既に厳密加算されているため二重計上しない）
   const isDeepChase = retRadius >= ofStartRadius - 1.5;
-  const chasingAwayPenalty = retRadius > ofStartRadius + 3.0 ? 0.36 : 0.0;
-  const lateralChasePenalty = isDeepChase ? Math.min(0.42, ofRunDist * 0.018) : 0.0;
+  const chasingAwayPenalty = retRadius > ofStartRadius + 3.0 ? 0.25 : 0.0;
+  const lateralChasePenalty = isDeepChase ? Math.min(0.2, ofRunDist * 0.01) : 0.0;
   const pickupAndTurnSec =
-    (isDeepChase ? ofMetrics.transferSec : ofMetrics.transferSec * 0.62) +
+    outfieldExchangeSec(ofMetrics.transferSec, 'hit') +
     chasingAwayPenalty +
     lateralChasePenalty;
 
@@ -1792,7 +1886,7 @@ export function resolvePhysicalBattedBall(
   const read = input.rng ? input.rng.float(-misread, misread) : 0;
 
   let hitKind: '1B' | '2B' | '3B' = '1B';
-  if (runnerTo3BSec < at3B.expect - THIRD_MARGIN_SEC + read && (sim.hitFenceWall || retRadius >= 80)) {
+  if (runnerTo3BSec < at3B.expect + Math.min(0, read - THIRD_MARGIN_SEC) && (sim.hitFenceWall || retRadius >= 80)) {
     hitKind = '3B';
   } else if (runnerTo2BSec < at2B.expect - SECOND_MARGIN_SEC + read) {
     // フェンス直撃でも、返球が先に二塁へ着くなら打者は一塁で止まる

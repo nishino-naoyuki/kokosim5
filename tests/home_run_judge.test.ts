@@ -60,7 +60,7 @@ describe('本塁打の判定', () => {
       id: `${id}${i}`, name: { family: id, given: `${i}` }, grade: 2, position, throws: 'R', bats: 'R', personality: 'COOL', growthType: 'NORMAL', faceSeed: `${id}${i}`,
       abilities: {
         power: 70, contact: 90, eye: 60, speed: 50, accel: 50, fielding: 20, arm: 50, reaction: 20, judgment: 20,
-        control: 60, stamina: 70, breaking: 20, form: 50, guts: 50, bunt: 50,
+        control: 60, stamina: 70, breaking: 20, form: 50, guts: 50, bunt: 50, lead: 50,
       },
       fatigue: 0, injury: null, traits: [], condition: 0,
     }));

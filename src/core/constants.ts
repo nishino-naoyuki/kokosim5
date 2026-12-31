@@ -33,7 +33,7 @@ export const BASE_GROWTH = 0.06;
 export const MENU_TARGETS: Record<TrainingMenu, { main: AbilityKey[]; sub: AbilityKey[] }> = {
   BATTING: { main: ['power', 'contact', 'eye'], sub: ['judgment', 'bunt'] },
   BUNT: { main: ['bunt'], sub: ['guts', 'judgment'] },
-  INFIELD: { main: ['fielding', 'reaction', 'judgment', 'control'], sub: ['arm'] },
+  INFIELD: { main: ['fielding', 'reaction', 'judgment', 'control'], sub: ['arm', 'lead'] },
   OUTFIELD: { main: ['speed', 'accel', 'arm'], sub: ['judgment', 'reaction'] },
   PITCHING: { main: ['arm', 'form', 'control', 'breaking'], sub: ['stamina', 'guts'] },
   PHYSICAL: { main: ['guts', 'stamina'], sub: ['power', 'arm', 'speed'] },

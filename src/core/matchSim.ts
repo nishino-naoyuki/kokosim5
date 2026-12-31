@@ -1,7 +1,10 @@
-import { pitchVelocity } from './abilities';
+import { velocityScore } from './abilities';
 import { overall } from './lineup';
+import { gameStage, mercyLeadOf, STANDARD_RULES, type MatchRules } from './matchRules';
 import { clamp, type Rng } from './rng';
-import { canRestStarter, freshness, pitchLimit, type TiredMap } from './pitcherRest';
+import { leadOf, mixOf, USUAL_LEAD } from './pitchCall';
+import { batterUp, pitcherUp, quickSec, simUp, stealStartSec, type AtBat } from './traits';
+import { chooseReliever, pitchLimit, tiredDrop, type TiredMap } from './pitcherRest';
 import type { Player } from './types';
 
 /**
@@ -19,10 +22,16 @@ export interface TeamProfile {
   dh?: number;
   /** 投手（先発→救援の順） */
   pitchers: Player[];
+  /** 捕手。省くと、打順の中から捕手を探す */
+  catcher?: Player;
   /** 前の試合の疲れが残っている投手（選手ID → 0〜0.9） */
   tired?: TiredMap;
   /** このあとも試合があるので、大差のときは先発を早めに下げる */
   restAhead?: boolean;
+  /** 今日投げられる球数（選手ID → 球数）。球数制限のある大会だけ */
+  allowed?: Readonly<Record<string, number>>;
+  /** 球数制限で投げられる投手が1人もいなくなったときだけ投げる、控えの野手 */
+  emergency?: readonly Player[];
 }
 
 /** 打者の成績。1試合分にも、大会の合計にも使う */
@@ -63,6 +72,8 @@ export interface TeamBox {
   turns?: string[];
   /** 計算した試合の得点。bat と同じ並び */
   runs?: number[];
+  /** 計算した試合の盗塁。bat と同じ並び */
+  steals?: number[];
   /** 計算した試合で、対戦した打者の数。pit と同じ並び */
   faced?: number[];
 }
@@ -111,11 +122,6 @@ export function buildTeamProfile(id: string, name: string, roster: readonly Play
   return { id, name, lineup: order.length ? order : lineup, pitchers };
 }
 
-/** 球速を 0〜100 の指標へ（110km/h→0, 160km/h→100） */
-function velocityScore(kmh: number): number {
-  return clamp(((kmh - 110) / 50) * 100, 0, 100);
-}
-
 interface PitcherState {
   player: Player;
   /** 投げた球数。前の試合の疲れが残っていれば、その分から始まる */
@@ -126,66 +132,73 @@ interface PitcherState {
 
 const onMound = (player: Player, team: TeamProfile): PitcherState => ({ player, pitches: (team.tired?.[player.id] ?? 0) * pitchLimit(player), line: { ...emptyPit(), games: 1 }, faced: 0 });
 
-/** 投手の能力は、同じくらいの学校の打者よりこれだけ低い（newcomers.ts の POSITION_BIAS）。互角のときの割合が変わらないように足す */
-const PITCHER_STUFF_LIFT = 4.5;
-const PITCHER_CONTROL_LIFT = 4;
-
-function effectiveStuff(ps: PitcherState): number {
-  const p = ps.player;
-  const stuff = velocityScore(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits)) * 0.35 + p.abilities.breaking * 0.3 + p.abilities.control * 0.35;
-  const limit = pitchLimit(p);
-  const over = Math.max(0, ps.pitches - limit * 0.75);
-  const fatiguePenalty = (over / (limit * 0.25)) * 20;
-  const conditionBonus = p.condition * 1.2;
-  const intimidation = 0;
-  return stuff + PITCHER_STUFF_LIFT - fatiguePenalty + conditionBonus + intimidation;
-}
+/** 残りの体力（0〜1） */
+const leftOf = (ps: PitcherState): number => Math.max(0, 1 - ps.pitches / pitchLimit(ps.player));
 
 type PaOutcome = 'K' | 'BB' | 'OUT' | 'ERR' | '1B' | '2B' | 'HR' | 'SAC' | 'SAC_FAIL';
 
+/** 守りについた9人の平均。50 との差を 10 で割った値 */
+interface Defense {
+  fielding: number;
+  speed: number;
+  arm: number;
+  catcher: Player | undefined;
+}
+
+const unit = (v: number): number => (v - 50) / 10;
+const chanceOf = (x: number): number => 1 / (1 + Math.exp(-x));
+const NO_UP = { contact: 0, power: 0, eye: 0, control: 0, breaking: 0, homer: 0, hit: 0 };
+/** 捕手のリードが10高いごとに、緩急と構える所で球が打ちにくくなる分（球の力。エンジンの試合で測ったもの） */
+const LEAD_READ = 0.02;
+
 /**
- * 能力の差の効き方。画面の試合（match/engine.ts）と同じ力の差なら、同じくらい強い側が勝つように合わせる。
- * 同じ能力どうしのときの割合は変わらない
+ * 1打席の結果。打者と投手、1人ずつの能力だけで決まり、チームの戦力の数字は使わない。
+ *
+ * 式の係数は、自校の試合の計算（match/engine.ts。1球ごとの投球・スイング・打球の物理）を、いろいろな強さの学校で
+ * 2,340試合・約18万打席行い、その打席の結果にロジスティック回帰で合わせたもの（2026-12-31。半分は甲子園球場、半分は各地の球場。特性は外して測った）。
+ * 凡退には、捕られたファウルフライも入る。koshien は甲子園球場での試合で、広いので本塁打が減り、二・三塁打が増える。
+ * だから、同じ投手と打者なら、自校の試合でも他校どうしの試合でも、同じくらいの割合で三振や安打になる。
+ * エンジンの打撃の計算を変えたときは、係数も取り直す（tests/sim_matches_engine.test.ts が、ずれを見つける）。
  */
-const GAP_WEIGHT = 1.75;
-/** 差がとても大きいときは、効き方が頭打ちになる。弱い学校が勝つ余地を残す */
-const GAP_LIMIT = 26;
-const widen = (gap: number): number => GAP_LIMIT * Math.tanh((gap * GAP_WEIGHT) / GAP_LIMIT);
-/** 能力がどれも50の打者と投手の、hit と stuff の差、stuff とミートの差。ここでは割合が変わらない */
-const EVEN_HIT = 17;
-const EVEN_K = -7;
-
-function plateAppearance(
-  batter: Player,
-  pitcher: PitcherState,
-  defenseFielding: number,
-  intimidation: { pitcher: number; batter: number },
-  rng: Rng,
-): { outcome: PaOutcome; pitches: number } {
+function plateAppearance(batter: Player, pitcher: PitcherState, defense: Defense, runnerOnFirst: boolean, koshien: boolean, scene: AtBat, rng: Rng): { outcome: PaOutcome; pitches: number } {
   const a = batter.abilities;
-  const stuff = effectiveStuff(pitcher) + intimidation.pitcher;
-  const hit = a.contact + a.power * 0.2 + intimidation.batter + batter.condition * 1.2;
+  const thrower = pitcher.player;
+  const lead = leadOf(defense.catcher);
+  // 球種ごとの制球とキレを、捕手が要求する割合で平均したもの。エンジンと同じく、能力の値の代わりに使う
+  const q = mixOf(thrower, lead);
+  const special = batter.traits.length || thrower.traits.length || defense.catcher?.traits.length;
+  const [bu, pu, su] = special ? [batterUp(batter, thrower, scene), pitcherUp(thrower, batter, defense.catcher, scene), simUp(batter, thrower)] : [NO_UP, NO_UP, NO_UP];
+  /** 緩急と構える所の分。球種を選ぶ分は mixOf に入っている */
+  const read = (lead - USUAL_LEAD) / 10;
+  const left = leftOf(pitcher);
+  const tired = 1 - left;
+  const contact = unit(a.contact + bu.contact + su.contact);
+  const power = unit(a.power + bu.power);
+  const eye = unit(a.eye + bu.eye);
+  const speed = unit(a.speed);
+  const control = unit(q.control + pu.control);
+  /** 球の力。エンジンの pitcherStuff と同じ */
+  const stuff = unit((q.breaking + pu.breaking + su.breaking) * 0.5 + velocityScore(thrower) * 0.35 + (q.control + pu.control) * 0.15 - tiredDrop(left)) + read * LEAD_READ;
 
-  const edge = widen(hit - stuff - EVEN_HIT) + EVEN_HIT;
-  const pBB = clamp(0.085 + widen(a.eye - pitcher.player.abilities.control - PITCHER_CONTROL_LIFT) * 0.002, 0.025, 0.2);
-  const pK = clamp(0.18 + (widen(stuff - a.contact - EVEN_K) + EVEN_K) * 0.0045, 0.05, 0.43);
-  const r = rng.next();
-  const pitches = Math.round(rng.float(2.4, 4.4));
-  if (r < pBB) return { outcome: 'BB', pitches: pitches + 1 };
-  if (r < pBB + pK) return { outcome: 'K', pitches: pitches + 1 };
+  // 四球・死球
+  const walk = -2.82 + 0.267 * eye - 0.28 * control + 0.083 * contact + 0.006 * stuff + 1.382 * tired - 0.03 * control ** 2 - 0.011 * eye ** 2 + 0.012 * eye * control;
+  if (rng.chance(chanceOf(walk))) return { outcome: 'BB', pitches: Math.round(rng.float(4.3, 8.3)) };
 
-  // インプレー
-  const pHitInPlay = clamp(0.29 + edge * 0.0032 + (a.speed - 50) * 0.0006, 0.13, 0.48);
-  if (!rng.chance(pHitInPlay)) {
-    const pErr = clamp(0.045 + (55 - defenseFielding) * 0.0015, 0.012, 0.11);
-    return { outcome: rng.chance(pErr) ? 'ERR' : 'OUT', pitches };
+  const strikeout = -1.655 - 0.4 * contact + 0.596 * stuff - 0.108 * eye + 0.016 * control + 0.14 * tired - 0.04 * contact ** 2 - 0.031 * stuff ** 2 + 0.054 * contact * stuff;
+  if (rng.chance(chanceOf(strikeout))) return { outcome: 'K', pitches: Math.round(rng.float(3, 6.4)) };
+
+  // 前に飛んだ打球
+  const pitches = Math.round(rng.float(1, 5.7));
+  const homer = -6.782 + 0.882 * power - 0.002 * contact - 0.068 * stuff - 0.054 * power ** 2 - (koshien ? 0.5 : 0) + su.homer;
+  if (rng.chance(chanceOf(homer))) return { outcome: 'HR', pitches };
+  const hit = -0.891 + 0.098 * contact + 0.062 * power - 0.029 * stuff + 0.02 * speed - 0.075 * defense.fielding - 0.107 * defense.speed - 0.048 * defense.arm + 0.005 * power ** 2 - 0.001 * contact ** 2 + (runnerOnFirst ? 0.063 : 0) + (koshien ? 0.035 : 0) + su.hit;
+  if (rng.chance(chanceOf(hit))) {
+    // 三塁打は、二塁打に含める
+    const long = -1.802 + 0.251 * power + 0.001 * contact - 0.01 * stuff + 0.036 * speed - 0.065 * defense.speed - 0.109 * defense.arm + (koshien ? 0.147 : 0);
+    return { outcome: rng.chance(chanceOf(long)) ? '2B' : '1B', pitches };
   }
-  const pHR = clamp(0.035 + (a.power - 50) * 0.0017 + edge * 0.0006, 0.004, 0.2);
-  const p2B = clamp(0.2 + (a.power - 50) * 0.0012 + (a.speed - 50) * 0.0008, 0.1, 0.34);
-  const t = rng.next();
-  if (t < pHR) return { outcome: 'HR', pitches };
-  if (t < pHR + p2B) return { outcome: '2B', pitches };
-  return { outcome: '1B', pitches };
+  const error = -2.747 - 0.064 * defense.fielding + 0.013 * speed - 0.037 * defense.arm - 0.109 * defense.speed;
+  return { outcome: rng.chance(chanceOf(error)) ? 'ERR' : 'OUT', pitches };
 }
 
 /** 送りバントをするか、決まるか。無死で走者一塁（二塁）、点差が開いていないときに、中軸のほかの打者がする */
@@ -214,14 +227,40 @@ interface Bases {
   b3: Runner | null;
 }
 
-/** 走者を進塁させ、還った走者を返す */
+/** 盗塁の成功率が、1秒あたりに変わる量（エンジンの盗塁を、スタートの時刻だけ変えて測ったもの） */
+const STEAL_PER_SEC = 3;
+
+/** 打席の途中の、盗塁と暴投・捕逸。起きる割合は、エンジンの試合で数えたもの */
+function betweenPitches(bases: Bases, defense: Defense, pitcher: Player, rng: Rng): { scored: Runner[]; stole: Runner | null; caught: boolean } {
+  const { b1, b2, b3 } = bases;
+  const none = { scored: [], stole: null, caught: false };
+  if (!b1 && !b2 && !b3) return none;
+  if (rng.chance(0.05)) {
+    // 球が逸れて、みんなが1つずつ進む
+    [bases.b1, bases.b2, bases.b3] = [null, b1, b2];
+    return { ...none, scored: b3 ? [b3] : [] };
+  }
+  if (!b1 || b2) return none;
+  const speed = b1.player.abilities.speed - 50;
+  if (!rng.chance(clamp(0.13 + speed * 0.004, 0.02, 0.35) * (b3 ? 0.35 : 1))) return none;
+  bases.b1 = null;
+  // スタートと、投手が放すまでの早さ
+  const jump = (quickSec(pitcher) - stealStartSec(b1.player)) * STEAL_PER_SEC;
+  if (!rng.chance(clamp(0.8 + speed * 0.005 - defense.arm * 0.03 + jump, 0.3, 0.97))) return { ...none, caught: true };
+  bases.b2 = b1;
+  return { ...none, stole: b1 };
+}
+
+/** 走者を進塁させ、還った走者を返す。進む割合は、エンジンの試合で数えたもの */
 function advance(
   bases: Bases,
   outcome: PaOutcome,
   batter: Runner,
   outs: number,
+  fielding: number,
   rng: Rng,
-): { scored: Runner[]; extraOuts: number } {
+): { scored: Runner[]; extraOuts: number; sacFly: boolean } {
+  let sacFly = false;
   const scored: Runner[] = [];
   const home = (r: Runner | null) => {
     if (r) scored.push(r);
@@ -240,7 +279,7 @@ function advance(
       bases.b3 = null;
       bases.b2 = batter;
       if (b1) {
-        if (rng.chance(clamp(0.4 + (speedOf(b1) - 50) * 0.006, 0.15, 0.85))) home(b1);
+        if (rng.chance(clamp(0.5 + (speedOf(b1) - 50) * 0.006, 0.15, 0.9))) home(b1);
         else bases.b3 = b1;
       }
       bases.b1 = null;
@@ -253,7 +292,7 @@ function advance(
       bases.b3 = null;
       bases.b2 = null;
       if (b2) {
-        if (rng.chance(clamp(0.6 + (speedOf(b2) - 50) * 0.006, 0.3, 0.9))) home(b2);
+        if (rng.chance(clamp([0.48, 0.61, 0.77][outs] + (speedOf(b2) - 50) * 0.006, 0.2, 0.95))) home(b2);
         else bases.b3 = b2;
       }
       if (b1) {
@@ -263,34 +302,55 @@ function advance(
       bases.b1 = batter;
       break;
     }
-    case 'BB':
     case 'ERR': {
-      // フォース進塁（失策は1つ余分に進む走者あり）
+      const { b1, b2 } = bases;
+      home(bases.b3);
+      bases.b1 = bases.b2 = bases.b3 = null;
+      if (b2) {
+        if (rng.chance(b1 ? 0.45 : 0.54)) home(b2);
+        else bases.b3 = b2;
+      }
+      if (b1) {
+        if (!bases.b3 && rng.chance(0.35)) bases.b3 = b1;
+        else bases.b2 = b1;
+      }
+      if (!bases.b2 && rng.chance(0.22)) bases.b2 = batter;
+      else bases.b1 = batter;
+      break;
+    }
+    case 'BB': {
+      // 押し出される走者だけが進む
       if (bases.b1 && bases.b2) home(bases.b3);
       if (bases.b1 && bases.b2) bases.b3 = bases.b2;
       if (bases.b1) bases.b2 = bases.b1;
       bases.b1 = batter;
-      if (outcome === 'ERR' && bases.b3 === null && bases.b2 && rng.chance(0.3)) {
-        bases.b3 = bases.b2;
-        bases.b2 = null;
-      }
       break;
     }
     case 'OUT': {
       if (outs < 2) {
         // 併殺
-        if (bases.b1 && rng.chance(0.12)) {
+        if (bases.b1 && rng.chance(chanceOf(-1.71 - 0.375 * unit(speedOf(batter)) + 0.582 * fielding))) {
           extraOuts = 1;
           bases.b1 = null;
           break;
         }
-        // 犠牲フライ・進塁打
-        if (bases.b3 && rng.chance(0.32)) {
+        // 犠牲フライと、ゴロの間の得点
+        if (bases.b3 && rng.chance(0.463)) {
           home(bases.b3);
           bases.b3 = null;
-        } else if (bases.b2 && !bases.b3 && rng.chance(0.15)) {
+          sacFly = rng.chance(0.55);
+          if (sacFly) break;
+        }
+        const pushed = Boolean(bases.b1);
+        if (bases.b2 && !bases.b3 && rng.chance(pushed ? 0.55 : 0.37)) {
+          // 進塁打。一塁走者がいれば、その走者が二塁で封殺され、打者が一塁に残る
           bases.b3 = bases.b2;
           bases.b2 = null;
+          if (pushed) bases.b1 = batter;
+        } else if (bases.b1 && !bases.b2) {
+          const r = rng.next();
+          if (r < 0.42) bases.b1 = batter;
+          else if (r < 0.51) [bases.b1, bases.b2] = [null, bases.b1];
         }
       }
       break;
@@ -310,23 +370,24 @@ function advance(
     case 'K':
       break;
   }
-  return { scored, extraOuts };
+  return { scored, extraOuts, sacFly };
 }
 
 const MAX_INNINGS = 30;
 /** タイブレーク開始回（無死一・二塁） */
-export const TIEBREAK_INNING = 10;
+export const TIEBREAK_INNING = STANDARD_RULES.tiebreak;
 
 /** コールドゲームになる点差。5・6回は10点、7・8回は7点。それより前はならない */
-export const mercyLead = (inning: number): number => (inning >= 7 ? 7 : inning >= 5 ? 10 : Infinity);
+export const mercyLead = (inning: number): number => mercyLeadOf(STANDARD_RULES, inning);
 
-/** 「5回コールド」。9回まで行った試合は空 */
-export const calledText = (innings: number): string => (innings < 9 ? `${innings}回コールド` : '');
+/** 「5回コールド」。最後の回（ふつうは9回）まで行った試合は空 */
+export const calledText = (innings: number, full = STANDARD_RULES.innings): string => (innings < full ? `${innings}回コールド` : '');
 
 /**
  * 1試合（9回、同点ならタイブレーク）をシミュレートする。teamA が先攻。mercy を渡すとコールドゲームがある。
+ * koshien は、甲子園球場での試合（本塁打の出にくさが違う）。rules を渡すと、7回制など、ほかの規則で行う。
  */
-export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, mercy = false): GameResult {
+export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, mercy = false, koshien = false, rules: MatchRules = STANDARD_RULES): GameResult {
   const lineScoreA: number[] = [];
   const lineScoreB: number[] = [];
   let hitsA = 0;
@@ -340,33 +401,32 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
 
   const batA = teamA.lineup.map((): BatLine => ({ ...emptyBat(), games: 1 }));
   const batB = teamB.lineup.map((): BatLine => ({ ...emptyBat(), games: 1 }));
-  const logA = teamA.lineup.map(() => ({ turns: [] as string[], runs: 0 }));
-  const logB = teamB.lineup.map(() => ({ turns: [] as string[], runs: 0 }));
+  const logA = teamA.lineup.map(() => ({ turns: [] as string[], runs: 0, steals: 0 }));
+  const logB = teamB.lineup.map(() => ({ turns: [] as string[], runs: 0, steals: 0 }));
   /** 最後に勝ち越したときの、両校の投手。勝ち投手と負け投手になる */
   let decision: { winner: PitcherState; loser: PitcherState } | null = null;
 
   // 指名打者は守らず、代わりに投手が守る
-  const defenseOf = (t: TeamProfile) =>
-    t.lineup.reduce((s, p, i) => s + (i === t.dh ? t.pitchers[0] : p).abilities.fielding, 0) / Math.max(1, t.lineup.length);
+  const defenseOf = (t: TeamProfile): Defense => {
+    const mean = (k: 'fielding' | 'speed' | 'arm') => unit(t.lineup.reduce((s, p, i) => s + (i === t.dh ? t.pitchers[0] : p).abilities[k], 0) / Math.max(1, t.lineup.length));
+    return { fielding: mean('fielding'), speed: mean('speed'), arm: mean('arm'), catcher: t.catcher ?? t.lineup.find((p) => p.position === 'C') };
+  };
   const defA = defenseOf(teamA);
   const defB = defenseOf(teamB);
 
-  const intimidationOf = (batting: TeamProfile, pitching: PitcherState) => ({
-    pitcher: pitching.player.traits.includes('マウンドの威圧感') ? 10 : 0,
-    batter: batting.lineup.some((p) => p.traits.includes('スラッガーの威圧感')) ? 3 : 0,
-  });
-
-  const nextPitcher = (team: TeamProfile, stack: PitcherState[], lead: number) => {
+  const nextPitcher = (team: TeamProfile, stack: PitcherState[], lead: number, runsThisInning: number) => {
     const cur = stack[stack.length - 1];
-    const rest = team.restAhead && stack.length === 1 && canRestStarter(inning, lead, cur.line.pitches);
-    if (rest || cur.pitches > pitchLimit(cur.player)) {
-      const used = new Set(stack.map((s) => s.player.id));
-      const free = team.pitchers.filter((p) => !used.has(p.id));
-      // 疲れの残る投手がいれば、それを差し引いて選ぶ
-      const { tired } = team;
-      const next = tired ? free.reduce<Player | undefined>((a, b) => (a && freshness(a, tired) >= freshness(b, tired) ? a : b), undefined) : free[0];
-      if (next) stack.push(onMound(next, team));
-    }
+    const capped = cur.line.pitches >= (team.allowed?.[cur.player.id] ?? Infinity);
+    const unused = (men: readonly Player[]) => men.filter((p) => !stack.some((s) => s.player.id === p.id) && (team.allowed?.[p.id] ?? 1) > 0);
+    const free = () => {
+      const arms = unused(team.pitchers);
+      return arms.length || !capped ? arms : unused(team.emergency ?? []);
+    };
+    const next = chooseReliever(
+      { player: cur.player, pitches: cur.line.pitches, left: leftOf(cur), runs: cur.line.r, runsThisInning, starter: stack.length === 1, capped },
+      free, team.tired ?? {}, { inning: gameStage(inning, rules), lead, restAhead: team.restAhead },
+    );
+    if (next) stack.push(onMound(next, team));
     return stack[stack.length - 1];
   };
 
@@ -382,12 +442,12 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
     lines: BatLine[],
     log: typeof logA,
     lead: number,
-    defense: number,
+    defense: Defense,
     idx: number,
     walkOffCheck?: (runsInHalf: number) => boolean,
   ) => {
     const bases: Bases = { b1: null, b2: null, b3: null };
-    if (inning >= TIEBREAK_INNING) {
+    if (inning >= rules.tiebreak) {
       // タイブレーク：無死一・二塁。先頭打者の1つ前の打者が一塁、2つ前の打者が二塁の走者になる（打順は前の回から続ける）
       const n = batting.lineup.length;
       const placed = (i: number): Runner => ({ player: batting.lineup[(idx + n - i) % n], pitcher: pitStack[pitStack.length - 1], earned: false });
@@ -398,28 +458,41 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
     let runs = 0;
     let hits = 0;
     let errors = 0;
-    while (outs < 3) {
-      const pitcher = nextPitcher(pitching, pitStack, -(lead + runs));
-      const slot = idx % batting.lineup.length;
-      const batter = batting.lineup[slot];
-      idx++;
-      const pa = sacrifice(batter, slot, bases, outs, lead + runs, inning, rng) ?? plateAppearance(batter, pitcher, defense, intimidationOf(batting, pitcher), rng);
-      pitcher.pitches += pa.pitches;
-      const { outcome } = pa;
-      const adv = advance(bases, outcome, { player: batter, pitcher, earned: outcome !== 'ERR' }, outs, rng);
-      const isHit = outcome === '1B' || outcome === '2B' || outcome === 'HR';
-      // 失策がなければ終わっていた回の失点は、自責点にしない
-      const inningAlive = outs + errors < 3;
-      for (const r of adv.scored) {
+    const score = (scored: readonly Runner[], earned: boolean) => {
+      for (const r of scored) {
         runs++;
         r.pitcher.line.r++;
         log[batting.lineup.indexOf(r.player)].runs++;
-        if (r.earned && inningAlive && outcome !== 'ERR') r.pitcher.line.er++;
+        if (r.earned && earned) r.pitcher.line.er++;
         if (lead + runs === 1) decision = { winner: ownStack[ownStack.length - 1], loser: r.pitcher };
         else if (lead + runs === 0) decision = null;
       }
+    };
+    while (outs < 3) {
+      const pitcher = nextPitcher(pitching, pitStack, -(lead + runs), runs);
+      const slot = idx % batting.lineup.length;
+      const batter = batting.lineup[slot];
+      const loose = betweenPitches(bases, defense, pitcher.player, rng);
+      if (loose.stole) log[batting.lineup.indexOf(loose.stole.player)].steals++;
+      score(loose.scored, outs + errors < 3);
+      if (loose.caught) {
+        outs++;
+        pitcher.line.outs++;
+      }
+      // 3つ目のアウトなら、この打者は次の回の先頭になる
+      if (outs >= 3 || (loose.scored.length && walkOffCheck?.(runs))) break;
+      idx++;
+      const pa = sacrifice(batter, slot, bases, outs, lead + runs, gameStage(inning, rules), rng) ?? plateAppearance(batter, pitcher, defense, Boolean(bases.b1), koshien, {
+        scoring: Boolean(bases.b2 || bases.b3), loaded: Boolean(bases.b1 && bases.b2 && bases.b3), lead: lead + runs, pinchHit: false, thrown: pitcher.line.pitches,
+      }, rng);
+      pitcher.pitches += pa.pitches;
+      const { outcome } = pa;
+      const adv = advance(bases, outcome, { player: batter, pitcher, earned: outcome !== 'ERR' }, outs, defense.fielding, rng);
+      const isHit = outcome === '1B' || outcome === '2B' || outcome === 'HR';
+      // 失策がなければ終わっていた回の失点は、自責点にしない
+      score(adv.scored, outs + errors < 3 && outcome !== 'ERR');
       const madeOuts = outcome === 'K' || outcome === 'OUT' || outcome === 'SAC' || outcome === 'SAC_FAIL' ? 1 + adv.extraOuts : 0;
-      const isSacrifice = outcome === 'SAC' || (outcome === 'OUT' && adv.scored.length > 0);
+      const isSacrifice = outcome === 'SAC' || adv.sacFly;
 
       const [b, p] = [lines[slot], pitcher.line];
       b.pa++;
@@ -457,7 +530,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
   };
 
   while (inning <= MAX_INNINGS) {
-    const limit = mercy ? mercyLead(inning) : Infinity;
+    const limit = mercy ? mercyLeadOf(rules, inning) : Infinity;
     const top = playHalf(teamA, teamB, pitB, pitA, batA, logA, scoreA - scoreB, defB, idxA);
     idxA = top.idx;
     scoreA += top.runs;
@@ -466,7 +539,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
     lineScoreA.push(top.runs);
 
     // 9回以降、後攻がリードなら裏は行わない。コールドの点差がついたときも同じ
-    if ((inning >= 9 && scoreB > scoreA) || scoreB - scoreA >= limit) {
+    if ((inning >= rules.innings && scoreB > scoreA) || scoreB - scoreA >= limit) {
       lineScoreB.push(-1); // 'X'（裏の攻撃なし）
       break;
     }
@@ -480,7 +553,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
       scoreB - scoreA,
       defA,
       idxB,
-      (runsInHalf) => (inning >= 9 && scoreB + runsInHalf > scoreA) || scoreB + runsInHalf - scoreA >= limit,
+      (runsInHalf) => (inning >= rules.innings && scoreB + runsInHalf > scoreA) || scoreB + runsInHalf - scoreA >= limit,
     );
     idxB = bot.idx;
     scoreB += bot.runs;
@@ -488,7 +561,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
     errorsA += bot.errors;
     lineScoreB.push(bot.runs);
 
-    if ((inning >= 9 && scoreA !== scoreB) || Math.abs(scoreA - scoreB) >= limit) break;
+    if ((inning >= rules.innings && scoreA !== scoreB) || Math.abs(scoreA - scoreB) >= limit) break;
     inning++;
   }
 
@@ -497,12 +570,13 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
   else if (scoreB > scoreA) winnerId = teamB.id;
   else winnerId = rng.chance(0.5) ? teamA.id : teamB.id; // 30回でも決着しない極稀なケース
 
-  creditDecision(decision, winnerId === teamA.id ? pitA : pitB);
+  creditDecision(decision, winnerId === teamA.id ? pitA : pitB, starterOutsFor(rules, lineScoreA.length));
   const box = (team: TeamProfile, bat: BatLine[], log: typeof logA, pit: PitcherState[]): TeamBox => ({
     bat: team.lineup.map((p, i) => [p.id, bat[i]]),
     pit: pit.map((p) => [p.player.id, p.line]),
     turns: log.map((l) => l.turns.join(';')),
     runs: log.map((l) => l.runs),
+    steals: log.map((l) => l.steals),
     faced: pit.map((p) => p.faced),
   });
 
@@ -522,12 +596,15 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
   };
 }
 
-/** 勝ち投手と負け投手。先発が5回を投げ切らずに勝ったときは、一番長く投げた救援に勝ちをつける */
-export function creditDecision<T extends { line: PitLine }>(decision: { winner: T; loser: T } | null, winners: readonly T[]): void {
+/** 先発が勝ち投手になるのに要るアウト。国際大会では、コールドで短くなった試合だけ1回分少ない */
+export const starterOutsFor = (r: MatchRules, innings: number): number => (r.innings < STANDARD_RULES.innings && innings < r.innings ? r.starterOuts - 3 : r.starterOuts);
+
+/** 勝ち投手と負け投手。先発が5回（starterOuts）を投げ切らずに勝ったときは、一番長く投げた救援に勝ちをつける */
+export function creditDecision<T extends { line: PitLine }>(decision: { winner: T; loser: T } | null, winners: readonly T[], starterOuts = STANDARD_RULES.starterOuts): void {
   if (!decision) return;
   const [starter, ...relief] = winners;
   const winner =
-    decision.winner === starter && starter.line.outs < 15 && relief.length
+    decision.winner === starter && starter.line.outs < starterOuts && relief.length
       ? relief.reduce((a, b) => (b.line.outs > a.line.outs ? b : a))
       : decision.winner;
   winner.line.win = 1;

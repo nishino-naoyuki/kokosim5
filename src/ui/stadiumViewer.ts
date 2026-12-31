@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Match3DScene } from '../render/match3d';
 import { getAllStadiumCatalog, type StadiumCatalogEntry } from '../render/stadium';
-import { dragTour, findStadiums, panTour, startTour, TOUR_VIEWS, tourPlacement, tourPrefecture, zoomTour, type TourState, type TourView } from '../render/stadiumTour';
+import { dragTour, findStadiums, panTour, startTour, tourPlacement, tourPrefecture, tourViewsOf, zoomTour, type TourState, type TourView } from '../render/stadiumTour';
 import type { CameraPlacement } from '../render/cameraViews';
 import { esc } from './format';
 
@@ -76,7 +76,7 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
     </div>
     <div class="sv-bottom">
       <div class="sv-text"><span class="sv-note"></span><span class="sv-hint">左ドラッグで見回す・右ドラッグで視点を動かす（2本指でも可）・Ctrl＋右ドラッグの上下で前後に動く・－＋で大きさ・見る場所を押し直すと元の視点</span></div>
-      <div class="sv-views">${TOUR_VIEWS.map((v) => `<button type="button" data-view="${v.id}">${v.label}</button>`).join('')}</div>
+      <div class="sv-views"></div>
       <button type="button" data-sv="turn">自動で回る</button>
       <button type="button" data-sv="out" title="縮小">－</button>
       <button type="button" data-sv="in" title="拡大">＋</button>
@@ -122,6 +122,7 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
   // 打ち終わったら、席の数に収めた人数に直す
   crowdCount.addEventListener('blur', () => showCrowd());
 
+  let shownViews = '';
   const refresh = () => {
     const s = spec();
     select.value = String(index);
@@ -131,6 +132,8 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
     const note = root.querySelector<HTMLElement>('.sv-note')!;
     note.textContent = s.note ?? '';
     note.hidden = !s.note;
+    const views = tourViewsOf(s).map((v) => `<button type="button" data-view="${v.id}">${esc(v.label)}</button>`).join('');
+    if (views !== shownViews) root.querySelector('.sv-views')!.innerHTML = shownViews = views;
     root.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
     const turn = root.querySelector<HTMLButtonElement>('[data-sv=turn]')!;
     turn.classList.toggle('on', turning && state.view === 'AIR');
@@ -138,7 +141,7 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
   };
   const setView = (view: TourView) => {
     state = startTour(spec(), view, aspect());
-    turning = view === 'AIR';
+    turning = state.view === 'AIR';
     refresh();
   };
   const setIndex = (i: number) => {

@@ -95,7 +95,8 @@ describe('物理主導インプレー打球＆全9野手捕球判定エンジン
     expect(lineOuts / N).toBeGreaterThan(0.015); // 長く測ると約2%
     expect(groundOuts / N).toBeGreaterThan(0.15);
     expect(piercedWithDive / N).toBeGreaterThan(0.02);
-    expect(homeRuns / N).toBeGreaterThan(0.003);
+    // 甲子園の本塁打は、打球の約0.2%（1試合0.15〜0.29本の実際に合わせた）
+    expect(homeRuns / N).toBeGreaterThan(0.0005);
   });
 
   it('一塁線ゴロで1B・マウンド前バントでP/Cが正しく捕球担当になり、捕球役がベースカバーに上書きされない', () => {

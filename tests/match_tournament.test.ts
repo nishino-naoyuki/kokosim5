@@ -78,18 +78,18 @@ describe('simulateGame（他校試合のイニング単位シミュレーショ�
   });
 
   it('戦力が高いチームのほうが勝つが、弱いチームもたまに勝つ（作為的フラグなしでジャイアントキリング）', () => {
-    const strong = teamOfLevel('S', 70);
-    const weak = teamOfLevel('W', 45);
-    let strongWins = 0;
-    // 強い側の勝率は約.993。500試合では、弱い側の勝ちが3つほどしかなく、偶然で外れる
-    const N = 4000;
-    for (let i = 0; i < N; i++) {
-      const r = simulateGame(strong, weak, new Rng(`gk${i}`));
-      if (r.winnerId === 'S') strongWins++;
-    }
-    const rate = strongWins / N;
-    expect(rate).toBeGreaterThan(0.65);
-    expect(rate).toBeLessThan(0.995);
+    const rate = (strong: number, weak: number, n: number) => {
+      const [s, w] = [teamOfLevel('S', strong), teamOfLevel('W', weak)];
+      let wins = 0;
+      for (let i = 0; i < n; i++) if (simulateGame(s, w, new Rng(`gk${i}`)).winnerId === 'S') wins++;
+      return wins / n;
+    };
+    // 自校の試合の計算（match/engine.ts）で同じ差の相手と100試合したときの勝率は、6の差で .79、10の差で .97、25の差で 1.00
+    expect(rate(58, 52, 1500)).toBeGreaterThan(0.68);
+    expect(rate(58, 52, 1500)).toBeLessThan(0.9);
+    expect(rate(62, 52, 1500)).toBeGreaterThan(0.86);
+    expect(rate(62, 52, 1500)).toBeLessThan(0.985);
+    expect(rate(70, 45, 500)).toBeGreaterThan(0.98);
   });
 
   it('先攻・後攻の有利不利は小さい', () => {

@@ -24,13 +24,25 @@ const PAGE_TEAMS = 20;
 
 export function bracketPages(b: Bracket): BracketPage[] {
   if (b.size <= PAGE_ROWS || b.slots.filter(Boolean).length <= PAGE_TEAMS) return [{ key: 'ALL', label: '全体', baseRound: 0, first: 0, count: b.size }];
-  const block = b.size >= 128 ? 16 : 8;
+  // 途中で抽選をやり直す大会は、そのブロックより大きく区切らない
+  const unit = b.redraw ? b.size / b.redraw.labels.length : b.size;
+  const block = Math.min(unit, b.size >= 128 ? 16 : 8);
   const blocks = b.size / block;
   const top = Math.max(8, blocks); // 校数の少ない大会でも、全体図には8強から出す
   const pages: BracketPage[] = [{ key: 'ALL', label: '全体', baseRound: Math.log2(b.size / top), first: 0, count: top }];
-  for (let i = 0; i < blocks; i++) pages.push({ key: String.fromCharCode(65 + i), label: String.fromCharCode(65 + i), baseRound: 0, first: i * block, count: block });
-  return pages;
+  const parts = unit / block;
+  const name = (i: number) => (b.redraw ? `${b.redraw.labels[Math.floor(i / parts)]}${parts > 1 ? (i % parts) + 1 : ''}` : String.fromCharCode(65 + i));
+  const cut = Array.from({ length: blocks }, (_, i): BracketPage => ({ key: name(i), label: name(i), baseRound: 0, first: i * block, count: block }));
+  // ブロックの名前の順に並べる。並び順どおりに出すと、抽選の前に当たる相手が分かってしまう
+  if (b.redraw) cut.sort((x, y) => (x.key < y.key ? -1 : 1));
+  return [...pages, ...cut];
 }
+
+/** すべての試合が終わった回の数 */
+const roundsDone = (b: Bracket): number => {
+  const at = b.matches.findIndex((round) => round.some((m) => !m.winner && (m.a || m.b)));
+  return at < 0 ? b.rounds : at;
+};
 
 /** 学校がいるブロックのページ */
 export function pageOfTeam(b: Bracket, teamId: string): string {
@@ -85,7 +97,10 @@ export function bracketPageSvg(o: BracketViewOptions): string {
   const page = bracketPages(b).find((p) => p.key === o.pageKey) ?? bracketPages(b)[0];
   const isTop = page.key === 'ALL';
   const champ = champion(b);
-  const blocks = bracketPages(b).length - 1;
+  const pages = bracketPages(b);
+  const done = roundsDone(b);
+  /** この回から先は、まだ抽選していない */
+  const hidden = (isTop && b.redraw?.from.find((r) => done < r)) || Infinity;
 
   /** 左端に並ぶ学校。空き枠は詰めるので、校数の少ないブロックほど文字の間隔が広くなる */
   const slotTeam = (i: number): TournamentTeam | null => {
@@ -98,6 +113,11 @@ export function bracketPageSvg(o: BracketViewOptions): string {
     const team = slotTeam(i);
     if (page.baseRound === 0 && !team) continue;
     rows.push({ slot: i, team });
+  }
+  if (isTop && b.redraw && done < b.redraw.from[0]) {
+    const { labels } = b.redraw;
+    const label = (r: { slot: number }) => labels[Math.floor((r.slot * labels.length) / page.count)];
+    rows.sort((x, y) => (label(x) === label(y) ? x.slot - y.slot : label(x) < label(y) ? -1 : 1));
   }
   const minH = Math.max(MIN_H, Math.round(o.height ?? MIN_H));
   const step = Math.max(34, Math.min(o.height ? 60 : 46, (minH - TOP) / rows.length));
@@ -123,6 +143,7 @@ export function bracketPageSvg(o: BracketViewOptions): string {
   for (let r = 0; r < rounds; r++) {
     const round = page.baseRound + r;
     const offset = page.first / 2 ** (r + 1);
+    if (round >= hidden) break;
     const next: typeof pos = [];
     for (let k = 0; k < pos.length / 2; k++) {
       const [p, q] = [pos[k * 2], pos[k * 2 + 1]];
@@ -151,24 +172,27 @@ export function bracketPageSvg(o: BracketViewOptions): string {
     }
     pos = next;
   }
-  const end = pos[0]!;
+  const waiting = hidden < page.baseRound + rounds;
+  const end = waiting ? { x: W - PRIZE.w - 1, y: H / 2 } : pos[0]!;
+  if (waiting) for (const p of pos) if (p) (p.won ? (p.won.id === o.mineId ? mine : win) : base).push(`M${p.x} ${p.y}h${Math.min(24, colW / 2)}`);
   const last = page.baseRound + rounds - 1;
   const out = isTop ? champ : b.matches[last][page.first / 2 ** rounds].winner;
   const prizeY = Math.max(TOP, Math.min(H - PRIZE.h - 1, end.y - PRIZE.h / 2));
-  (out ? (out.id === o.mineId ? mine : win) : base).push(`M${end.x} ${end.y}H${W - PRIZE.w - 1}`);
+  if (!waiting) (out ? (out.id === o.mineId ? mine : win) : base).push(`M${end.x} ${end.y}H${W - PRIZE.w - 1}`);
 
   const teamRow = ({ slot, team }: (typeof rows)[number]) => {
     const y = rowY.get(slot)!;
     const h = Math.min(32, step - 3);
     const name = team ? o.label(team) : '未定';
     const sub = team ? (o.sub?.(team) ?? '') : '';
-    const blockKey = isTop && page.baseRound > 0 ? String.fromCharCode(65 + Math.floor((slot * blocks) / page.count)) : '';
+    const from = (slot * b.size) / page.count;
+    const blockKey = isTop && page.baseRound > 0 ? pages.find((p) => p.key !== 'ALL' && from >= p.first && from < p.first + p.count)!.key : '';
     const tag = blockKey || (team?.seed ? String(team.seed) : '');
-    const x = tag ? 24 : 6;
+    const x = tag ? (tag.length > 1 ? 40 : 24) : 6;
     const room = NAME_W - x - (sub ? sub.length * CHAR + 6 : 4);
     const wide = name.length * CHAR > room;
     return `<g class="${team?.id === o.mineId ? 'mine' : team?.seed ? 'seed' : ''} ${blockKey ? 'rb-open' : ''}" ${blockKey ? `data-act="bk-page" data-page="${blockKey}"` : ''}>
-      <rect x="1" y="${y - h / 2}" width="${NAME_W - 1}" height="${h}" rx="4" class="rb-team"/>${tag ? `<text x="11" y="${y + 6}" class="rb-tag">${tag}</text>` : ''}
+      <rect x="1" y="${y - h / 2}" width="${NAME_W - 1}" height="${h}" rx="4" class="rb-team"/>${tag ? `<text x="${tag.length > 1 ? 20 : 11}" y="${y + 6}" class="rb-tag">${tag}</text>` : ''}
       <text x="${x}" y="${y + 6}" class="rb-nm" ${wide ? `textLength="${room}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(name)}</text>${sub ? `<text x="${NAME_W - 3}" y="${y + 6}" class="rb-sub">${esc(sub)}</text>` : ''}</g>`;
   };
 
@@ -178,6 +202,7 @@ export function bracketPageSvg(o: BracketViewOptions): string {
     ${Array.from({ length: rounds }, (_, r) => `<text x="${colX(r)}" y="16" class="rb-round">${roundName(b, page.baseRound + r, true, o.stage)}</text>`).join('')}
     <path d="${base.join('')}" class="rb-lose"/><path d="${win.join('')}" class="rb-win"/><path d="${mine.join('')}" class="rb-mine"/>
     ${rows.map(teamRow).join('')}
+    ${waiting ? `<text x="${(Math.max(...pos.map((p) => p?.x ?? 0)) + 30 + W - PRIZE.w) / 2}" y="${H / 2 + 6}" class="rb-wait">${roundName(b, hidden)}は、これから抽選</text>` : ''}
     <g class="${out?.id === o.mineId ? 'mine' : ''}" transform="translate(${W - PRIZE.w - 1} ${prizeY})"><rect width="${PRIZE.w}" height="${PRIZE.h}" rx="7" class="rb-prize"/>
       <text x="${PRIZE.w / 2}" y="19" class="rb-name">${isTop ? esc(o.prize) : 'ブロック勝者'}</text><text x="${PRIZE.w / 2}" y="39" class="rb-champ" ${fit(outName, PRIZE.w - 8)}>${esc(outName)}</text></g>
     ${nodes.join('')}

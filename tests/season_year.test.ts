@@ -9,6 +9,7 @@ import { benchOf } from '../src/game/bench';
 import { drawShowOf, openingShowOf } from '../src/game/ceremony';
 import { createCupFixture } from '../src/game/cupMatch';
 import { currentCup, currentQualifier, matchToday } from '../src/game/qualifier';
+import { answerOffer } from '../src/game/national';
 import { pruneSeason, runCup } from '../src/game/season';
 import { advanceGame, createNewGame, finishOfficialMatch, game, loadSave, setGame } from '../src/game/state';
 
@@ -63,13 +64,18 @@ function play(win: boolean): Game {
     return { kind: cup.kind, date: match.date, name: match.name };
   }
 }
+/** 日程を進める。甲子園で優勝して来る日本代表監督の依頼は、断る（返事をするまで進まない） */
+function step(): void {
+  answerOffer(game(), false);
+  advanceGame('MONTH');
+}
 /** end の日まで進める。勝ち負けは win が決める */
 function season(end: string, win: (kind: string) => boolean): Game[] {
   const out: Game[] = [];
   while (dateKey(game().date) < end) {
     const due = matchToday(game());
     if (due) out.push(play(win(due.cup.kind)));
-    else advanceGame('MONTH');
+    else step();
   }
   return out;
 }
@@ -107,7 +113,7 @@ it('近畿の3位校は出場校決定戦を戦い、勝てば近畿大会、負
     while (dateKey(game().date) < '2026-10-01') {
       const due = matchToday(game());
       if (due) names.push(play(due.match.name !== '準決勝').name);
-      else advanceGame('MONTH');
+      else step();
     }
     expect(names.slice(-2)).toEqual(['準決勝', '3位決定戦']);
     const rest = season('2026-10-25', (k) => k === 'AUTUMN_AREA' && win);
@@ -122,7 +128,7 @@ it('予選で負けても敗者復活から県大会へ、リーグ戦は負け�
   const akita: Game[] = [];
   let lost = false;
   while (dateKey(game().date) < '2026-10-01') {
-    if (!matchToday(game())) { advanceGame('MONTH'); continue; }
+    if (!matchToday(game())) { step(); continue; }
     const final = matchToday(game())!.match.name.includes('ブロック決勝');
     akita.push(play(!final));
     lost ||= final;

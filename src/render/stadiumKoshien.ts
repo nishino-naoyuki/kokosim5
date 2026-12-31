@@ -1,11 +1,10 @@
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { canvasTexture, Mesher, seeded, type P3 } from './meshKit';
-import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, foulWallNormal, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallLength, computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, foulWallNormal, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 import type { ScoreboardData, ScoreboardPainter } from './stadiumParts';
 import type { StadiumLook } from './stadiumLookKit';
-import { beyondStand, type WallSegment } from './stadiumScenery';
-import { lightSpots } from './stadiumLights';
+import { towerSpots, type WallSegment } from './stadiumScenery';
 import { KOSHIEN_SCREEN as SCREEN, backStandY, outEnds, outlineRadius, outStandY, outSurfaceY, ringPoint, sideStandY } from './standShape';
 import { dugoutOf, lineToField } from './openingPlan';
 import { SignSheet, type SignStyle } from './signSheet';
@@ -335,7 +334,7 @@ const REACH = 55;
 
 function infieldOf(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLook): Infield {
   const len = { L: bm.leftSideWallEndS - bm.sideWallStartS, R: bm.rightSideWallEndS - bm.sideWallStartS };
-  const arc = 2 * Math.acos(0) * 0 + 2 * (bm.backstopRadius + 8) * backHalf(bm, 8);
+  const arc = bm.back ? backWallLength(bm) + 16 * bm.backstopHalfArc : 2 * (bm.backstopRadius + 8) * backHalf(bm, 8);
   const total = arc + REACH * 2;
   const pick = (t: number): ['LEFT' | 'RIGHT' | 'BACK', number] => {
     const s = t * total;
@@ -644,10 +643,7 @@ function addTowers(g: THREE.Group, m: Mesher, signs: SignSheet, spec: StadiumSpe
     }
   });
   const mat = new THREE.MeshBasicMaterial({ map: lamps, alphaTest: 0.35, side: THREE.DoubleSide });
-  for (const [deg, dist] of lightSpots(look.lights!)) {
-    const r = Math.max(dist, beyondStand(spec, bm, look, deg, 2.5));
-    const a = (deg * Math.PI) / 180;
-    const [x, z] = [r * Math.sin(a), -r * Math.cos(a)];
+  for (const { x, z, deg } of towerSpots(spec, bm, look)) {
     const yaw = Math.atan2(-x, -30 - z);
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     const at = (lx: number, y: number, lz = 0): P3 => [x + lx * c + lz * s, y, z - lx * s + lz * c];

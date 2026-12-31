@@ -8,7 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 import type { UniformPattern } from '../core/types';
 import { sockBands, type SockType } from '../core/socks';
-import { bands, linesOf, type StripeKind } from '../core/uniformLines';
+import { bands, linesOf, type StripeKind, type UniformKit } from '../core/uniformLines';
 export type { UniformPattern };
 
 export const CEL_SKIN = '#efbb92';
@@ -410,11 +410,11 @@ export function createCelCrownGeometry(r: number, height: number, radial = 32): 
   return createCelLoft(rings, radial, 0, true);
 }
 
-/** つば。左右へ下がりながら前へ伸びる。原点は帽子のふちの高さ */
+/** つば。付け根は帽子のふちに沿い、前へ伸びた分だけ左右が下がる。両端は細くなって、ふちに消える。原点は帽子のふちの高さ */
 export function createCelVisorGeometry(r: number, length: number, drop = 0.018): THREE.BufferGeometry {
   const A = 20;
   const T = 6;
-  const half = Math.PI * 0.43;
+  const half = Math.PI * 0.4;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -423,10 +423,11 @@ export function createCelVisorGeometry(r: number, length: number, drop = 0.018):
       for (let i = 0; i <= A; i++) {
         const a = -half + (i / A) * half * 2;
         const t = j / T;
-        const reach = length * Math.pow(Math.max(0, Math.cos((a / half) * Math.PI * 0.5)), 0.6);
-        const x = Math.sin(a) * 0.93 * r * (1 + 0.04 * t);
-        const z = Math.cos(a) * 1.04 * r + reach * t;
-        const y = -drop * Math.pow(Math.sin(a) / Math.sin(half), 2) * (0.5 + t) - 0.2 * reach * t + side * 0.0035;
+        const reach = length * Math.pow(Math.max(0, Math.cos((a / half) * Math.PI * 0.5)), 0.72);
+        const out = reach / length;
+        const x = Math.sin(a) * (0.94 + 0.12 * out * t) * r;
+        const z = Math.cos(a) * 1.05 * r + reach * t;
+        const y = -drop * 2.2 * Math.pow(Math.sin(a) / Math.sin(half), 2) * Math.sqrt(out) * t - 0.2 * reach * t + side * 0.0035 * (0.35 + 0.65 * Math.sqrt(out));
         pos.push(x, y, z);
         uv.push(i / A, t);
       }
@@ -815,13 +816,13 @@ function vertical(ctx: CanvasRenderingContext2D, x: number, w: number, y0: numbe
 }
 
 /** 縦じまの布。fine と wide は、細いしま・太いしまの本数と幅 */
-function stripeCloth(ctx: CanvasRenderingContext2D, kind: StripeKind, color: string, w: number, h: number, fine: number, fineW: number, wide: number, wideW: number) {
+function stripeCloth(ctx: CanvasRenderingContext2D, kind: StripeKind, color: string, w: number, h: number, fine: number, fineW: number, wide: number, wideW: number, twin = color) {
   if (kind === 'PIN') pinstripes(ctx, color, w, h, fine, fineW);
   if (kind === 'WIDE') pinstripes(ctx, color, w, h, wide, wideW);
   if (kind === 'PAIR') {
     // 2本1組。組と組の間は、組の中の間の約4倍
     const n = Math.round(wide * 1.1);
-    for (let i = 0; i < n; i++) for (const s of [-1, 1]) vertical(ctx, ((i + 0.5) * w) / n + s * fineW * 1.5, fineW, 0, h, color);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) vertical(ctx, ((i + 0.5) * w) / n + s * fineW * (twin === color ? 1.5 : 0.65), fineW, 0, h, s < 0 ? color : twin);
   }
   if (kind === 'SHADOW') {
     // 織り方の違いで見える、地の色より少し濃い帯
@@ -847,11 +848,13 @@ export function createJerseyTorsoTexture(
     ctx.fillStyle = shirtHex;
     ctx.fillRect(0, 0, 512, 512);
     const l = linesOf(pattern);
-    stripeCloth(ctx, l.stripe, lineHex, 512, 512, 26, 2.1, 16, 5);
+    stripeCloth(ctx, l.stripe, lineHex, 512, 512, 26, 2.1, 16, 5, l.kit?.twin || undefined);
+    if (l.kit?.sash) paintSash(ctx, l.kit.sash, mirrored ? -1 : 1);
+    const edgeHex = l.kit?.edge ?? lineHex;
     // 首から肩の頂点を通って袖へ続く線と、わきの下からすそへ下りる線（x=128と384が肩とわき）
     for (const x of [128, 384]) {
       for (const b of bands(l.shoulder, lineHex, l.trim, 7, 30, 6)) vertical(ctx, x + b.at, b.w, 0, 150, b.color);
-      for (const b of bands(l.side, lineHex, l.trim, 6, 24, 5)) vertical(ctx, x + b.at, b.w, 170, 512, b.color);
+      for (const b of bands(l.side, lineHex, l.trim, 6, l.kit ? 84 : 24, 5)) vertical(ctx, x + b.at, b.w, 170, 512, b.color);
     }
     // 袖の付け根の縫い目に沿う線
     if (l.arm !== '0') {
@@ -915,7 +918,7 @@ export function createJerseyTorsoTexture(
     }
     // 襟ぐり
     const [thin, mid] = l.collar === '1' ? [11, 17.5] : [7, 20];
-    for (const b of bands(l.collar, lineHex, l.trim, thin, 24, 6)) {
+    for (const b of bands(l.collar, edgeHex, l.trim, thin, 24, 6)) {
       ctx.fillStyle = b.color;
       ctx.fillRect(0, mid + (l.collar === '3' ? 6 : 0) + b.at - b.w / 2, 512, b.w);
     }
@@ -932,7 +935,8 @@ export function createJerseyTorsoTexture(
     }
 
     // 背番号：白布に濃い数字（体に貼ったとき正しい形になるよう、横を縮めて描く）
-    if (jerseyNumber > 0) {
+    if (l.kit) paintKitLetters(ctx, l.kit, jerseyNumber, mirrored ? -numberAspect : numberAspect);
+    else if (jerseyNumber > 0) {
       ctx.save();
       ctx.translate(256, 222);
       ctx.scale(mirrored ? -numberAspect : numberAspect, 1);
@@ -951,6 +955,85 @@ export function createJerseyTorsoTexture(
   });
 }
 
+/** 代表の胸の文字・胸番号・背番号。布を付けず、ふちのある文字を直に描く。sx は横の縮め方（裏返して貼るときは負） */
+function paintKitLetters(ctx: CanvasRenderingContext2D, kit: UniformKit, no: number, sx: number) {
+  const font = (size: number, slant: boolean) => `${slant ? 'italic ' : ''}900 ${size}px ${slant ? '' : 'Rockwell, "Roboto Slab", '}Georgia, serif`;
+  const letter = (text: string, x: number, y: number, size: number, turn: number, ink: string, rim: string, slant = false) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.font = font(size, slant);
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = size * 0.21;
+    ctx.strokeText(text, 0, 0);
+    ctx.strokeStyle = ctx.fillStyle = ink;
+    ctx.lineWidth = size * 0.05;
+    ctx.strokeText(text, 0, 0);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  };
+  /** 決めた幅に収まる文字の大きさ */
+  const fit = (text: string, size: number, slant: boolean) => {
+    ctx.font = font(size, slant);
+    return size * Math.min(1, 292 / ctx.measureText(text).width);
+  };
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  // 胸は絵の左右の端にまたがるので、両方に描く
+  for (const x of [0, 512]) {
+    ctx.save();
+    ctx.translate(x, 0);
+    // 文字が、正面から見て脇へ回りこまない幅にする
+    ctx.scale(Math.sign(sx) * Math.min(0.46, Math.abs(sx)), 1);
+    if (kit.font === 'S') letter(kit.chest, 0, 158, fit(kit.chest, 92, true), -0.1, kit.ink, kit.rim, true);
+    else if (kit.font === 'L') letter(kit.chest, 84, 150, 84, 0, kit.ink, kit.rim, true);
+    else {
+      const size = fit(kit.chest, 76, false);
+      ctx.font = font(size, false);
+      const all = ctx.measureText(kit.chest).width;
+      let at = -all / 2;
+      for (const ch of kit.chest) {
+        const w = ctx.measureText(ch).width;
+        const k = (at + w / 2) / 60;
+        letter(ch, at + w / 2, 146 + 5 * k * k, size, k * 0.1, kit.ink, kit.rim);
+        ctx.font = font(size, false);
+        at += w;
+      }
+    }
+    if (no > 0) letter(String(no), kit.font === 'L' ? -84 : 84, 244, 70, 0, kit.num, kit.numRim);
+    ctx.restore();
+  }
+  ctx.translate(256, 222);
+  ctx.scale(sx, 1);
+  if (no > 0) letter(String(no), 0, 0, no > 9 ? 172 : 190, 0, kit.num, kit.numRim);
+  ctx.restore();
+}
+
+/** 選手の右肩と左の脇腹に入る、ぼかした帯。dir は、裏返して貼るとき -1 */
+function paintSash(ctx: CanvasRenderingContext2D, color: string, dir: number) {
+  for (const x of [0, 512]) {
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.scale(dir, 1);
+    ctx.fillStyle = ctx.shadowColor = color;
+    ctx.shadowBlur = 26;
+    ctx.beginPath();
+    ctx.moveTo(-128, 0);
+    ctx.lineTo(-58, 0);
+    ctx.quadraticCurveTo(-76, 62, -128, 104);
+    ctx.closePath();
+    ctx.moveTo(128, 236);
+    ctx.quadraticCurveTo(106, 390, 26, 512);
+    ctx.lineTo(74, 512);
+    ctx.quadraticCurveTo(118, 440, 128, 372);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 /** 半袖。上が肩、下が袖口 */
 export function createSleeveTexture(shirtHex: string, lineHex: string, pattern: UniformPattern): THREE.CanvasTexture {
   return paint(256, 256, 1, (ctx) => {
@@ -966,7 +1049,7 @@ function paintSleeve(ctx: CanvasRenderingContext2D, lineHex: string, pattern: Un
   const l = linesOf(pattern);
   ctx.save();
   ctx.translate(0, y0);
-  stripeCloth(ctx, l.stripe, lineHex, 256, y1 - y0, 10, 2.6, 6, 6);
+  stripeCloth(ctx, l.stripe, lineHex, 256, y1 - y0, 10, 2.6, 6, 6, l.kit?.twin || undefined);
   ctx.restore();
   for (const x of [64, 192]) for (const b of bands(l.shoulder, lineHex, l.trim, 8, 32, 7)) vertical(ctx, x + b.at, b.w, y0, y1, b.color);
   for (const x of [20, 148]) {
@@ -975,7 +1058,7 @@ function paintSleeve(ctx: CanvasRenderingContext2D, lineHex: string, pattern: Un
   }
   // 袖口の線。t は肩0〜袖口1
   const [thin, mid] = l.sleeve === '1' ? [0.07, 0.895] : l.sleeve === '3' ? [0.05, 0.81] : [0.05, l.sleeve === 'T' ? 0.845 : 0.84];
-  for (const s of bands(l.sleeve, lineHex, l.trim, thin, 0.17, 0.06)) {
+  for (const s of bands(l.sleeve, l.kit?.edge ?? lineHex, l.trim, thin, 0.17, 0.06)) {
     const [a, b] = [Y(mid + s.at - s.w / 2), Y(mid + s.at + s.w / 2)];
     ctx.fillStyle = s.color;
     ctx.fillRect(0, Math.min(a, b), 256, Math.abs(b - a));
@@ -1000,7 +1083,7 @@ export function createArmTexture(shirtHex: string, lineHex: string, underHex: st
 
 function paintPants(ctx: CanvasRenderingContext2D, lineHex: string, pattern: UniformPattern, h: number, sides: number[]) {
   const l = linesOf(pattern);
-  stripeCloth(ctx, l.stripe, lineHex, 256, h, 12, 2.4, 8, 5.5);
+  stripeCloth(ctx, l.stripe, lineHex, 256, h, 12, 2.4, 8, 5.5, l.kit?.twin || undefined);
   for (const u of sides) {
     for (const b of bands(l.pants, lineHex, l.trim, l.pants === '1' ? 7 : 6, 20, 5)) {
       vertical(ctx, u * 256 + b.at, b.w, 0, h, b.color);

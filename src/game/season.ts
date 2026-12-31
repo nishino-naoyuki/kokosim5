@@ -1,6 +1,6 @@
 import { onSchoolEdit } from '../core/schoolEdits';
-import { addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
-import { drawApart, drawLateSeeds, drawTwoDistricts, leagueOf, leagueTable, standings, type Entrant } from '../core/cupDraw';
+import { START_YEAR, addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
+import { drawApart, drawLateSeeds, drawTwoDistricts, drawZones, leagueOf, leagueTable, redrawBlocks, separateZones, standings, type Entrant } from '../core/cupDraw';
 import type { Term } from '../core/opponents';
 import { schoolYearOf } from '../core/opponents';
 import type { Outing } from '../core/pitcherRest';
@@ -8,9 +8,12 @@ import { Rng } from '../core/rng';
 import { findSchool, PREFECTURES, schoolsOf, type SchoolEntry } from '../core/schools';
 import { bracketOf, champion, generateBracket, nextPowerOfTwo, roundLabel, type Bracket, type TournamentTeam } from '../core/tournament';
 import { playBracket, type OwnGame, type SimTournament, type TournamentSquad } from '../core/tournamentSim';
-import { autumnDates, autumnRegion, berths, CUP_FORMATS, hostOf, jinguDates, KINKI_DECIDER, REGION_NAMES, regionPrefs, REGIONS, sameWeekday, springRegion, type AutumnFormat, type Region } from '../data/cupFormats';
+import { autumnDates, autumnRegion, AUTUMN_BEFORE_ZONES, berths, CUP_FORMATS, hostOf, jinguDates, KINKI_DECIDER, REGION_NAMES, regionPrefs, REGIONS, sameWeekday, springRegion, type AutumnFormat, type Region } from '../data/cupFormats';
+import { AUTUMN_ZONES, SUMMER_ZONES, zoneOf } from '../data/cupZones';
 import { ownSquad, pack, pathOf, summerAreas, summerOf, unpack, type Qualifier, type OwnMatch } from './qualifier';
+import { cupMonths } from './cupMonths';
 import { moundDays } from './mound';
+import { ownNote, type OwnNote } from './ownNote';
 import type { GameState } from './state';
 import { seasonStrength } from './strength';
 
@@ -32,8 +35,10 @@ export interface SeasonCupState {
   year: number;
   /** 日程の版。省かれていれば、秋の地区大会が全国で同じ日に行われていたころのセーブなので、その日程のまま続ける */
   v?: 2;
+  /** 予選の方式の版。省かれていれば、予選に地区割りがなかったころのセーブなので、前の方式のまま続ける */
+  format?: 2;
   /** 段階 → 自校のいる組の番号・枠・終わった試合 */
-  stages: Partial<Record<StageId, { group: number; slots: string[]; league?: true; games: Record<string, OwnGame> }>>;
+  stages: Partial<Record<StageId, { group: number; slots: string[]; league?: true; games: Record<string, OwnGame>; /** 組み合わせが決まった日の自校（大会ガイド用） */ note?: OwnNote }>>;
 }
 
 export interface SeasonState {
@@ -46,7 +51,7 @@ export interface SeasonState {
   senbatsu?: { year: number; ids: string[]; own: boolean };
 }
 
-export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince'>;
+export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince'>;
 
 // ---------------------------------------------------------------------------
 // 日程
@@ -127,8 +132,8 @@ export function seasonTitle(kind: SeasonKind, area: string): string {
   return area === '北海道' ? `${s}北海道大会 支部予選` : area === '東京都' && s === '秋季' ? '秋季東京都大会 一次予選' : `${s}${area}大会`;
 }
 export const isNational = (kind: string): boolean => kind === 'KOSHIEN' || kind === 'JINGU' || kind === 'SENBATSU';
-/** 大会の回数。明治神宮大会は2026年が第57回、選抜は2026年が第98回 */
-export const seasonNumber = (kind: SeasonKind, year: number): number | null => (kind === 'JINGU' ? year - 1969 : kind === 'SENBATSU' ? year + 1 - 1928 : null);
+/** 大会の回数。ゲームを始めた年度の明治神宮大会と、その翌春の選抜が第1回。year は年度 */
+export const seasonNumber = (kind: SeasonKind, year: number): number | null => (kind === 'JINGU' || kind === 'SENBATSU' ? year - START_YEAR + 1 : null);
 
 const termFor = (kind: SeasonKind): Term => (kind.startsWith('SPRING') ? 'SUMMER' : 'AUTUMN');
 const homeOf = (w: SeasonWorld, kind: SeasonKind): string => {
@@ -170,7 +175,8 @@ export function topsOf(w: SeasonWorld, kind: TopKind, area: string, year: number
   return top;
 }
 const homeRegion = (kind: SeasonKind, pref: string): Region => (kind === 'SPRING' ? springRegion(pref) : autumnRegion(pref));
-const isPreOnly = (kind: SeasonKind, area: string): boolean => (kind === 'AUTUMN' ? !!CUP_FORMATS[area]?.autumn.preOnly : kind === 'SPRING' && area === '北海道');
+/** 予選だけで県の大会が終わるか（本大会にあたるものは、地区大会） */
+export const isPreOnly = (kind: SeasonKind, area: string): boolean => (kind === 'AUTUMN' ? !!CUP_FORMATS[area]?.autumn.preOnly : kind === 'SPRING' && area === '北海道');
 /** 開幕の日 */
 export const openDay = (kind: SeasonKind, year: number, area = '', old = false): GameDate => datesOf(kind, year, area, old)?.days[0] ?? CALENDAR[kind](year).open;
 
@@ -196,24 +202,56 @@ const teamsWithSeeds = (list: readonly SchoolEntry[], seeds: number): Tournament
   return list.map((s, i) => team(s, i < n ? i + 1 : undefined));
 };
 
-/** 夏のシード。春の上位が、夏の県大会のシードになる。春季大会を行っていない年は null（戦力の順で決める） */
-export function drawSummer(w: SeasonWorld, prefecture: string, schools: readonly SchoolEntry[], year: number, seed: string): Bracket | null {
-  const tops = springHeld(w, year) ? topsOf(w, 'SPRING', prefecture, year) : null;
-  if (!tops) return null;
-  const { seeds, from, apart } = CUP_FORMATS[prefecture].summer;
+/**
+ * 夏の組み合わせ。春の上位が、夏の県大会のシードになる。春季大会を行っていない年は、戦力の順で決める。
+ * 地区の中で戦う回や、途中の抽選のやり直しなど、県ごとの方式は CUP_FORMATS の summer に書く
+ */
+export function drawSummer(w: SeasonWorld, prefecture: string, schools: readonly SchoolEntry[], year: number, seed: string): Bracket {
+  const tops = (springHeld(w, year) && topsOf(w, 'SPRING', prefecture, year)) || [];
+  const f = CUP_FORMATS[prefecture].summer;
   const list = ranked(w, schools, tops, year, 'SUMMER');
-  // 東京と北海道は、春の上位校を2つの大会に分ける
-  const n = Math.min(summerAreas(prefecture).length > 1 ? tops.slice(0, seeds).filter((id) => schools.some((s) => s.id === id)).length : seeds, Math.floor(list.length / 4));
+  const areas = summerAreas(prefecture).length;
+  // 東京は、春の上位校を2つの大会に分ける
+  const own = areas < 2 ? f.seeds : tops.length ? tops.slice(0, f.seeds).filter((id) => schools.some((s) => s.id === id)).length : f.seeds / areas;
+  const n = Math.min(own, Math.floor(list.length / 4));
   const rng = new Rng(seed).fork('draw');
-  if (apart) {
+  const teams = list.map((s) => team(s));
+  const table = SUMMER_ZONES[prefecture];
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const zone = (t: TournamentTeam) => zoneOf(table, byId.get(t.id)!);
+
+  if (f.apart) {
     // 自分で作った高校など、地区の分からない学校は、あとの地区に入れる
     const first = PREFECTURES.find((p) => p.name === prefecture)!.districts[0];
     const side = (yes: boolean) => list.filter((s) => (s.district === first) === yes).map((s) => team(s));
     const drawn = drawTwoDistricts(side(true), side(false), rng.fork('apart'));
     if (drawn) return drawn;
   }
-  return (from && drawLateSeeds(list.map((s) => team(s)), n, from, rng)) || generateBracket(teamsWithSeeds(list, n), rng);
+  if (f.zones && !wholeDraw(prefecture, year)) {
+    const { rounds, pods } = f.zones;
+    const drawn = drawZones(teams, zone, Object.entries(pods), rounds, n, !!f.redraw || !n, rng.fork('zones'));
+    if (drawn) {
+      // ブロックの名前は、表の並びと関係なく付ける。並び順だと、抽選の前に次の相手が分かってしまう
+      const names = new Map(Object.keys(pods).map((z) => [z, rng.shuffle(drawn.zones.filter((x) => x === z).map((_, i) => groupName(i)))]));
+      const labels = drawn.zones.map((z) => `${z}${names.get(z)!.pop()}`);
+      return { ...drawn.bracket, zoned: { rounds }, ...(f.redraw ? { redraw: { from: redrawRounds(drawn.bracket, f.redraw), labels } } : {}) };
+    }
+  }
+  const late = f.from && (!f.fromIn || schools.some((s) => s.district === f.fromIn));
+  const base = (late && drawLateSeeds(teams, n, f.from!, rng)) || generateBracket(teamsWithSeeds(list, f.second ? n + f.second : n), rng);
+  if (f.redraw) {
+    const { bracket, order } = redrawBlocks(base, f.redraw[0], prefecture === '兵庫県', rng.fork('redraw'));
+    return { ...bracket, redraw: { from: redrawRounds(bracket, f.redraw), labels: order.map(groupName) } };
+  }
+  return f.avoid ? separateZones(base, zone, f.avoid, rng.fork('avoid')) : base;
 }
+/** その年は、県を地区に分けずに抽選するか（新潟は3年に1度） */
+export const wholeDraw = (prefecture: string, year: number): boolean => {
+  const every = CUP_FORMATS[prefecture].summer.zones?.wholeEvery;
+  return !!every && (year - 2026) % every === 0;
+};
+/** 残りの校数で書いた回を、0始まりの回に直す */
+const redrawRounds = (b: Bracket, left: readonly number[]): number[] => left.map((n) => b.rounds - Math.log2(n));
 
 /** 重い計算の控え。古いものから捨てる */
 const runs = new Map<string, CupRun>();
@@ -248,7 +286,7 @@ interface Draw {
 }
 
 function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, mine: SeasonCupState | undefined): CupRun | null {
-  const world = { worldSeed: w.worldSeed, schoolYear: year, term: termFor(kind), squads: new Map<string, TournamentSquad>(), mound: new Map<string, Outing[]>() };
+  const world = { worldSeed: w.worldSeed, schoolYear: year, term: termFor(kind), months: cupMonths(w, openDay(kind, year, area, !!mine && !mine.v)), squads: new Map<string, TournamentSquad>(), mound: new Map<string, Outing[]>() };
   const seedOf = (stage: string, group: number) => `cup/${w.worldSeed}/${year}/${kind}/${area}/${stage}/${group}`;
   const run: CupRun = { kind, area, year, title: seasonTitle(kind, area), stages: [], plan: [], done: false, order: [] };
 
@@ -266,6 +304,7 @@ function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, min
         rounds: days.filter((x) => reached(w.date, x)).length,
         days: moundDays(w, days),
         mercy: kind !== 'SENBATSU',
+        koshien: kind === 'SENBATSU',
         // 自校がいる組は、実際に戦った結果だけを使う
         own: own ? { schoolId: w.school.id, games: new Map(Object.entries(own.games)) } : undefined,
       });
@@ -287,23 +326,24 @@ function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, min
     const joined = !!mine;
     let pool = schoolsOf(area).filter((s) => s.id !== w.school.id);
     if (area === w.school.prefecture && joined) pool = [...pool, w.school];
-    const f: AutumnFormat = !spring ? CUP_FORMATS[area].autumn
-      : area === '北海道' ? CUP_FORMATS[area].autumn
+    const now = (mine && !mine.format && AUTUMN_BEFORE_ZONES[area]) || CUP_FORMATS[area].autumn;
+    const f: AutumnFormat = !spring || area === '北海道' ? now
       : { type: 'ALL', seeds: CUP_FORMATS[area].summer.seeds >= 16 ? 16 : 8, ok: false, note: '' };
     // 夏の上位は秋の、秋の上位は翌年の春のシードになる
     const tops = spring ? topsOf(w, 'AUTUMN', area, year - 1) ?? [] : summerTops(w, area, year);
     const list = ranked(w, pool, tops, year, world.term);
     const exempt = list.slice(0, f.exempt ?? 0);
     const rest = f.type === 'ALL' ? [] : splitGroups(list.slice(exempt.length), f, area, rng.fork('pre'));
-    const mainSize = f.preOnly ? 0 : f.type === 'BLOCK' ? exempt.length + f.blocks! + (f.revive ?? 0) : f.type === 'LEAGUE' ? exempt.length + f.blocks! * 2 : pool.length;
-    const preRounds = Math.max(0, ...rest.map((g) => (f.type === 'LEAGUE' ? g.length - 1 + (g.length % 2) : Math.log2(nextPowerOfTwo(g.length)))));
+    const take = f.take ?? 2;
+    const mainSize = f.preOnly ? 0 : f.type === 'BLOCK' ? exempt.length + f.blocks! + (f.revive ?? 0) : f.type === 'LEAGUE' ? exempt.length + f.blocks! * take + (f.revive ?? 0) : pool.length;
+    const preRounds = Math.max(0, ...rest.map(({ list: g }) => (f.type === 'LEAGUE' ? g.length - 1 + (g.length % 2) : Math.log2(nextPowerOfTwo(g.length)))));
     const mainRounds = mainSize ? Math.log2(nextPowerOfTwo(mainSize)) : 0;
     const days = matchDays(kind, year, preRounds + (f.revive ? 1 : 0) + mainRounds);
     const need = Math.max(berths(area, year, spring), 0);
     // 3校以上が地区大会に出る県と、3位に出場校決定戦がある県は、3位決定戦を行う
     const third = !f.preOnly && (need >= 3 || (!spring && KINKI_DECIDER.includes(area)));
     if (preRounds) run.plan.push({ id: 'PRE', label: f.type === 'SEEDING' ? 'シード決定戦' : '予選', dates: days.slice(0, preRounds) });
-    if (f.revive) run.plan.push({ id: 'REV', label: '敗者復活戦', dates: days.slice(preRounds, preRounds + 1) });
+    if (f.revive) run.plan.push({ id: 'REV', label: f.take === 1 ? '代表決定戦' : '敗者復活戦', dates: days.slice(preRounds, preRounds + 1) });
     if (mainRounds) run.plan.push({ id: 'MAIN', label: preRounds ? '県大会'.replace('県', /[都府]$/.test(area) ? area.slice(-1) : '県') : '本戦', dates: days.slice(-mainRounds) });
     if (third) run.plan.push({ id: 'THIRD', label: '3位決定戦', dates: days.slice(-1) });
 
@@ -311,12 +351,12 @@ function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, min
     let seeds = f.seeds;
     if (rest.length) {
       const league = f.type === 'LEAGUE';
-      const pre = play('PRE', rest.map((g, i) => ({
-        label: `${groupName(i)}${league ? '組' : 'ブロック'}`, schools: g,
+      const pre = play('PRE', rest.map(({ zone, name, list: g }, i) => ({
+        label: `${zone && `${zone} `}${name}${league ? '組' : 'ブロック'}`, schools: g,
         bracket: league ? leagueOf(g.map((s) => team(s))) : generateBracket(g.map((s, k) => team(s, k === 0 && g.length > 2 ? 1 : undefined)), rng.fork(`pre/${i}`)),
       })));
       if (!pre.done) return run;
-      const winners = resolve(pre.groups.flatMap((g) => (league ? leagueTable(g.sim).slice(0, 2).map((r) => r.team.id) : [champion(g.sim.bracket)!.id])));
+      const winners = resolve(pre.groups.flatMap((g) => (league ? leagueTable(g.sim).slice(0, take).map((r) => r.team.id) : [champion(g.sim.bracket)!.id])));
       const place = new Map(list.map((s, i) => [s.id, i]));
       winners.sort((a, b) => place.get(a.id)! - place.get(b.id)!);
       if (f.preOnly) {
@@ -326,12 +366,13 @@ function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, min
       }
       let revived: SchoolEntry[] = [];
       if (f.revive) {
-        // 各ブロックで勝ち残った順に、2校ずつの組を作る
-        const losers = pre.groups.map((g) => standings(g.sim.bracket).slice(1).map((t) => t.id));
-        const line = Array.from({ length: Math.max(...losers.map((l) => l.length)) }, (_, i) => losers.flatMap((l) => l[i] ?? [])).flat().slice(0, f.revive * 2);
-        const n = f.revive;
-        const pairs = Array.from({ length: n }, (_, i) => resolve([line[i], line[2 * n - 1 - i]].filter(Boolean)));
-        const rev = play('REV', pairs.map((p, i) => ({ label: `第${i + 1}代表決定戦`, schools: p, bracket: bracketOf([team(p[0]), p[1] ? team(p[1]) : null]) })));
+        // 地区ごとに、各ブロックで勝ち残った順（リーグ戦は順位の順）に、2校ずつの組を作る
+        const pairs = Object.entries(f.zones ?? { '': [0, f.revive] as const }).flatMap(([zone, [, n]]) => {
+          const losers = pre.groups.filter((_, i) => rest[i].zone === zone).map((g) => (league ? leagueTable(g.sim).slice(take).map((r) => r.team.id) : standings(g.sim.bracket).slice(1).map((t) => t.id)));
+          const line = Array.from({ length: Math.max(...losers.map((l) => l.length)) }, (_, i) => losers.flatMap((l) => l[i] ?? [])).flat().slice(0, n * 2);
+          return Array.from({ length: n }, (_, i) => ({ label: `${zone && `${zone} `}第${i + 1}代表決定戦`, schools: resolve([line[i], line[2 * n - 1 - i]].filter(Boolean)) })).filter((p) => p.schools.length);
+        });
+        const rev = play('REV', pairs.map(({ label, schools: p }) => ({ label, schools: p, bracket: bracketOf([team(p[0]), p[1] ? team(p[1]) : null]) })));
         if (!rev.done) return run;
         revived = resolve(rev.groups.map((g) => champion(g.sim.bracket)!.id));
       }
@@ -424,17 +465,30 @@ function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, min
 
 const groupName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
 
+interface PreGroup {
+  /** 予選の地区。地区に分かれない県では '' */
+  zone: string;
+  name: string;
+  list: SchoolEntry[];
+}
+
 /** 予選の組分け。上位校を各組の頭に置き、残りは抽選で、数がそろうように分ける */
-function splitGroups(list: readonly SchoolEntry[], f: AutumnFormat, area: string, rng: Rng): SchoolEntry[][] {
+function splitGroups(list: readonly SchoolEntry[], f: AutumnFormat, area: string, rng: Rng): PreGroup[] {
+  const cut = (part: readonly SchoolEntry[], n: number, r: Rng): SchoolEntry[][] => {
+    const groups = part.slice(0, n).map((s) => [s]);
+    const order = r.shuffle(groups.map((_, i) => i));
+    r.shuffle(part.slice(n)).forEach((s, i) => groups[order[i % n]].push(s));
+    return groups;
+  };
+  if (f.zones) {
+    const table = AUTUMN_ZONES[area];
+    return Object.entries(f.zones).flatMap(([zone, [n]]) => cut(list.filter((s) => zoneOf(table, s) === zone), n, rng.fork(zone)).map((l, i) => ({ zone, name: groupName(i), list: l })));
+  }
   if (f.split) {
     const { districts } = PREFECTURES.find((p) => p.name === area)!;
-    return districts.flatMap((d, i) => splitGroups(list.filter((s) => s.district === d), { ...f, blocks: f.split![i], split: undefined }, area, rng.fork(d)));
+    return districts.flatMap((d, i) => cut(list.filter((s) => s.district === d), f.split![i], rng.fork(d))).map((l, i) => ({ zone: '', name: groupName(i), list: l }));
   }
-  const n = f.blocks!;
-  const groups = list.slice(0, n).map((s) => [s]);
-  const order = rng.shuffle(groups.map((_, i) => i));
-  rng.shuffle(list.slice(n)).forEach((s, i) => groups[order[i % n]].push(s));
-  return groups;
+  return cut(list, f.blocks!, rng).map((l, i) => ({ zone: '', name: groupName(i), list: l }));
 }
 
 // ---------------------------------------------------------------------------
@@ -527,7 +581,7 @@ export function ensureSeason(w: SeasonWorld): void {
       // 前の版のセーブで、新しい日程ではもう開幕している地区の学校は、前の日程で出る
       const late = !reached(openDay(kind, year, homeOf(w, kind)), w.date);
       if ((late && (!datesOf(kind, year, homeOf(w, kind)) || !reached(CALENDAR[kind](year).open, w.date))) || !canEnter(w, kind, year)) continue;
-      season.cups[kind] = { year, stages: {}, ...(late ? {} : { v: 2 as const }) };
+      season.cups[kind] = { year, stages: {}, ...(late ? {} : { v: 2 as const }), format: 2 };
     }
     const state = season.cups[kind]!;
     for (const stage of runCup(w, kind, homeOf(w, kind), year)?.stages ?? []) {
@@ -536,7 +590,7 @@ export function ensureSeason(w: SeasonWorld): void {
       if (group < 0) continue;
       const g = stage.groups[group];
       const { bracket } = g.sim;
-      state.stages[stage.id] = { group, slots: bracket.slots.map((t) => pack(t, t ? g.school(t.id) : undefined)), ...(bracket.league ? { league: true as const } : {}), games: {} };
+      state.stages[stage.id] = { group, slots: bracket.slots.map((t) => pack(t, t ? g.school(t.id) : undefined)), ...(bracket.league ? { league: true as const } : {}), games: {}, note: ownNote(w) };
     }
   }
 }
@@ -623,7 +677,7 @@ export function ownSeasonCup(w: SeasonWorld, kind: SeasonKind): Qualifier | null
     const done = last.s.done;
     if (last.s.id !== 'PRE') return last.status === 'CHAMPION' && last.s.id !== 'THIRD';
     if (CUP_FORMATS[area]?.autumn.type === 'SEEDING') return true;
-    if (last.g.sim.bracket.league) return leagueTable(last.g.sim).slice(0, 2).some((r) => r.team.id === me);
+    if (last.g.sim.bracket.league) return leagueTable(last.g.sim).slice(0, 2).some((r) => r.team.id === me) && (!done || upcoming!.id !== 'REV' || !reached(w.date, upcoming!.dates[0]));
     if (last.status === 'CHAMPION') return true;
     return upcoming!.id === 'REV' && !(done && !reviveChance());
   }
@@ -650,7 +704,7 @@ export function ownSeasonCup(w: SeasonWorld, kind: SeasonKind): Qualifier | null
     earlier: paths.filter((p) => p !== shown).flatMap((p) => p.path),
     news,
     upcoming: status === 'WAIT' && upcoming ? { label: upcoming.label, date: upcoming.dates[0] } : undefined,
-    count: league ? `上位2校が県大会へ（残り${left}試合）` : stage.id === 'THIRD' ? (up3() ? `勝てば${region}へ` : '3位をかけた一戦') : undefined,
+    count: league ? `${run.plan.some((p) => p.id === 'REV') ? '1位が県大会へ、2位は代表決定戦へ' : '上位2校が県大会へ'}（残り${left}試合）` : stage.id === 'THIRD' ? (up3() ? `勝てば${region}へ` : '3位をかけた一戦') : undefined,
   };
   function up3(): boolean {
     return berths(pref, year, spring) === 3 || (kind === 'AUTUMN' && KINKI_DECIDER.includes(pref));

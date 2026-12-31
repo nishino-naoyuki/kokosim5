@@ -1,4 +1,5 @@
 import type { BatterGrief } from '../match/strikeoutScene';
+import { createCapMark } from './capMark';
 import { PlayerHead } from './playerHead';
 import type { UniformPattern } from '../core/types';
 import * as THREE from 'three';
@@ -758,6 +759,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const crownGeo = createCelCrownGeometry(HEAD_R * 1.13, 0.122);
   const visorGeo = createCelVisorGeometry(HEAD_R * 1.13, 0.056, 0.012);
   helmetGroup.add(createCelMesh(crownGeo, helmetMat), createCelMesh(visorGeo, helmetMat));
+  const capMark = createCapMark(HEAD_R * 1.13, 0.122);
+  capMark.set(curUniformPattern);
+  helmetGroup.add(capMark.mesh());
   headGroup.add(helmetGroup);
 
   // 高校野球の規定どおり両耳を覆う耳当て（後頭部までつながる）
@@ -1557,6 +1561,25 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         footR: [-0.75 * e, 0], footL: [0.5 * e, 1.1 * e],
       });
     }
+    if (m.posture === 'HEAD_SLIDE') {
+      // 頭からの滑り込み：前へ低く踏み切り、両手を伸ばして胸から着く。脚は後ろへ流れる
+      const p = Math.max(0, Math.min(1, m.slideP ?? 1));
+      const ease = (a: number, b: number) => { const u = Math.max(0, Math.min(1, (p - a) / (b - a))); return u * u * (3 - 2 * u); };
+      const e = ease(0, 0.5);
+      const low = ease(0.12, 0.8);
+      const py = 0.8 - 0.62 * low;
+      const lean = 0.6 + 0.82 * e;
+      const [sy, sz] = [py + 0.46 * Math.cos(lean), 0.46 * Math.sin(lean)];
+      const kick = Math.sin(Math.min(1, p / 0.85) * Math.PI);
+      const hand = (x: number, up: number): Vec3Arr => [x, Math.max(0.09, sy + 0.1 * (1 - low) - 0.14 * low + up), sz + 0.22 + 0.3 * e];
+      return buildPosture({
+        pelvis: [0, py, 0], lean, pelvisPitch: 0.5 + 0.85 * e, headPitch: 0.1 + 0.3 * e - 0.1 * low, headYaw: 0,
+        ankleR: [-0.13, 0.1 + 0.42 * e * (1 - low) + 0.2 * kick, -0.5 - 0.3 * e], kneeR: [-0.2, -1, 0.1],
+        ankleL: [0.15, 0.1 + 0.3 * e * (1 - low) + 0.1 * kick, -0.42 - 0.38 * e], kneeL: [0.3, -1, 0.1],
+        wristR: hand(-0.17, 0), wristL: hand(0.19, 0.03 * (1 - low)), elbowR: [-0.7, 0.1, 0.2], elbowL: [0.7, 0.1, 0.2],
+        footR: [0.7 + 0.7 * e, -0.1], footL: [0.7 + 0.7 * e, 0.1],
+      });
+    }
     if (m.posture === 'LEAD' || m.posture === 'SHUFFLE') {
       // 膝を曲げて手を前に垂らす。横歩きの足は footwork が運ぶ
       const swing = m.posture === 'SHUFFLE' ? Math.sin(m.cycleRad) : 0;
@@ -1758,7 +1781,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     }
     if (m.posture !== lastPosture) {
       // 打ち終わりから走り出すときは長めに、滑り込みは素早くつなぐ
-      blendSec = !isRunningPose ? 0.34 : m.posture === 'SLIDE' ? 0.12 : 0.24;
+      blendSec = !isRunningPose ? 0.34 : lastPosture === 'HEAD_SLIDE' ? 0.65 : m.posture === 'SLIDE' || m.posture === 'HEAD_SLIDE' ? 0.12 : 0.24;
       blendFrom = captureBodyPose();
       blendFromYaw = prevGroupYaw;
       blendT = 0;
@@ -1774,7 +1797,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         const from = rotateBodyPose(blendFrom, blendFromYaw - rootGroup.rotation.y);
         // 足は先に新しい運びへ移す（つなぎの間に滑って見えないように）
         const f = Math.min(1, blendT * 2.5);
-        if (!m.skipBody) writeBodyPose(mixBodyPose(from, target, e, m.posture === 'SLIDE' ? e : f * f * (3 - 2 * f)));
+        if (!m.skipBody) writeBodyPose(mixBodyPose(from, target, e, m.posture === 'SLIDE' || m.posture === 'HEAD_SLIDE' ? e : f * f * (3 - 2 * f)));
         prevGroupYaw = rootGroup.rotation.y;
         return;
       }
@@ -1924,6 +1947,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     if (opts.accentColor !== undefined) curAccentColor = opts.accentColor;
     if (opts.jerseyNumber !== undefined) curJerseyNumber = opts.jerseyNumber;
     if (opts.uniformPattern !== undefined) curUniformPattern = opts.uniformPattern;
+    capMark.set(curUniformPattern);
     if ('helmetColor' in opts) curHelmetColor = opts.helmetColor;
     if ('socksColor' in opts) curSocksColor = opts.socksColor;
     if ('socksLine' in opts) curSocksLine = opts.socksLine;
@@ -2048,6 +2072,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       impactFX.dispose();
 
       helmetMat.dispose();
+      capMark.dispose();
       underMat.dispose();
       pantsMat.dispose();
       armMat.dispose();

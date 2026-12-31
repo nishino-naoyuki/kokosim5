@@ -1,5 +1,6 @@
 import type { PlayerFace } from './playerHead';
 import * as THREE from 'three';
+import type { Vec3Like } from './broadcastCamera';
 import type { CameraPlacement } from './cameraViews';
 import { createFielderAssetPool, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
 import type { PlayerStyleOptions, UmpirePose } from './matchPlayers';
@@ -40,6 +41,13 @@ export interface OpeningSceneOptions extends OpeningHooks {
 /** 球場を上空から見せる秒数。挨拶を省くとき（高速）は短くする */
 export const SPLASH_SEC = 7;
 export const SPLASH_SHORT_SEC = 3.5;
+/** 見どころのある球場で、初めに見どころを映す秒数と、そこから上空の眺めへ移る秒数。上空を見せる時間が減らないよう、紹介を2秒延ばす */
+const FEATURE_SEC = 3.5;
+const FEATURE_GLIDE_SEC = 2;
+const FEATURE_EXTRA_SEC = 2;
+
+export const splashSec = (spec: StadiumSpec, ceremony: boolean): number =>
+  ceremony ? SPLASH_SEC + (spec.feature ? FEATURE_EXTRA_SEC : 0) : SPLASH_SHORT_SEC;
 
 const ease = (v: number): number => {
   const c = Math.max(0, Math.min(1, v));
@@ -59,7 +67,20 @@ export function splashPlacement(spec: StadiumSpec, sec: number, aspect: number):
   const dist = s.dist * (1 - 0.018 * sec);
   const p = tourPlacement(spec, { ...s, yaw: s.yaw - 0.3 + sec * 0.075, dist }, aspect);
   // 画面の下に校名の帯が重なるので、球場を上に寄せて写す
-  return { ...p, lookAt: { ...p.lookAt, y: p.lookAt.y - dist * 0.11 } };
+  const air = { ...p, lookAt: { ...p.lookAt, y: p.lookAt.y - dist * 0.11 } };
+  const w = ease((sec - FEATURE_SEC) / FEATURE_GLIDE_SEC);
+  if (!spec.feature || w >= 1) return air;
+  // 見どころへゆっくり寄ってから、向きを変えながら上空へ引く
+  const f = tourPlacement(spec, startTour(spec, 'FEATURE', aspect), aspect);
+  const between = (a: Vec3Like, b: Vec3Like): Vec3Like => ({ x: mix(a.x, b.x, w), y: mix(a.y, b.y, w), z: mix(a.z, b.z, w) });
+  const aimAt = (q: CameraPlacement): Vec3Like => {
+    const v = { x: q.lookAt.x - q.pos.x, y: q.lookAt.y - q.pos.y, z: q.lookAt.z - q.pos.z };
+    const len = Math.hypot(v.x, v.y, v.z);
+    return { x: v.x / len, y: v.y / len, z: v.z / len };
+  };
+  const pos = between(f.pos, air.pos);
+  const dir = between(aimAt(f), aimAt(air));
+  return { pos, lookAt: { x: pos.x + dir.x * 100, y: pos.y + dir.y * 100, z: pos.z + dir.z * 100 }, fov: mix(f.fov * (1 - 0.02 * Math.min(sec, FEATURE_SEC)), air.fov, w) };
 }
 
 /** 挨拶の場面のカメラ。自校のベンチ → 相手のベンチ → 整列 → 守備位置へ散る場面 */
@@ -129,7 +150,7 @@ export class OpeningScene {
     this.sec += dtSec;
     if (this.phase === 'SPLASH') {
       this.aim(splashPlacement(this.o.spec, this.sec, this.o.aspect()));
-      if (this.sec >= (this.o.ceremony ? SPLASH_SEC : SPLASH_SHORT_SEC)) this.next();
+      if (this.sec >= splashSec(this.o.spec, this.o.ceremony)) this.next();
       return;
     }
     if (this.sec >= this.plan.endSec) {

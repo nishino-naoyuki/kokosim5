@@ -20,11 +20,24 @@ export const CHEER_SCENES: Record<string, { name: string; bottom: boolean; diff:
   self1b: { name: '一塁手が自分で踏む', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === 'GROUNDOUT' && o.tracking.selfTouchLeaveSec !== undefined },
   cover1b: { name: '一塁カバーへ送球', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === 'GROUNDOUT' && o.tracking.selfTouchLeaveSec === undefined && Boolean(o.tracking.firstCover) },
   dp: { name: '併殺打', bottom: false, diff: 2, on: [1], want: (o) => o.inPlayOutcome === 'DOUBLE_PLAY' },
-  homeOut: { name: 'バックホームでアウト', bottom: false, diff: 0, on: [2], outs: 1, want: (o) => o.inPlayOutcome === '1B' && o.outsAdded > 0 },
-  homeSafe: { name: 'バックホームもセーフ', bottom: false, diff: 0, on: [2], outs: 2, want: (o) => o.inPlayOutcome === '1B' && Boolean(o.tracking.homeThrow) && o.runsScored === 1 && !o.tracking.loose },
+  homeOut: { name: 'バックホームでアウト', bottom: false, diff: 0, on: [2], outs: 1, want: (o) => o.inPlayOutcome === '1B' && ranTo(o, 2, 4, true) },
+  homeSafe: { name: 'バックホームもセーフ', bottom: false, diff: 0, on: [2], outs: 2, want: (o) => o.inPlayOutcome === '1B' && Boolean(o.tracking.homeThrow) && !o.tracking.homeThrow?.base && o.runsScored === 1 && !o.tracking.loose },
   homeInfield: { name: '内野ゴロで本塁アウト', bottom: false, diff: 0, on: [3], want: (o) => o.tracking.throwBase === 4 && o.outsAdded > 0 },
   homeChoice: { name: '本塁送球も野選', bottom: false, diff: 0, on: [3], want: (o) => o.inPlayOutcome === 'FIELDERS_CHOICE' },
   tagUpOut: { name: 'タッチアップを刺す', bottom: false, diff: 0, on: [3], outs: 0, want: (o) => o.inPlayOutcome === 'FLYOUT' && o.outsAdded === 2 },
+  toThird: { name: '単打で一塁から三塁へ', bottom: false, diff: 0, on: [1], want: (o) => o.inPlayOutcome === '1B' && ranTo(o, 1, 3) && !o.tracking.loose },
+  toThirdClose: { name: '一塁から三塁へ、返球と勝負', bottom: false, diff: 0, on: [1], tries: 20000, want: (o) => o.inPlayOutcome === '1B' && ranTo(o, 1, 3) && o.tracking.homeThrow?.base === 3 && !o.tracking.loose },
+  toThirdOut: { name: '三塁を狙ってタッチアウト', bottom: false, diff: 0, on: [1], tries: 20000, want: (o) => o.inPlayOutcome === '1B' && ranTo(o, 1, 3, true) },
+  tagThird: { name: '二塁走者のタッチアップ', bottom: false, diff: 0, on: [2], outs: 0, want: (o) => o.inPlayOutcome === 'FLYOUT' && ranTo(o, 2, 3) && !o.tracking.homeThrow },
+  tagThirdClose: { name: '二塁走者のタッチアップ、返球と勝負', bottom: false, diff: 0, on: [2], outs: 0, want: (o) => o.inPlayOutcome === 'FLYOUT' && ranTo(o, 2, 3) && Boolean(o.tracking.homeThrow) },
+  tagBoth: { name: '二・三塁走者がそろってタッチアップ', bottom: false, diff: 0, on: [2, 3], outs: 0, want: (o) => o.inPlayOutcome === 'SAC_FLY' && ranTo(o, 2, 3) },
+  secondHome: { name: '単打で二塁から生還', bottom: false, diff: 0, on: [2], outs: 1, want: (o) => o.inPlayOutcome === '1B' && ranTo(o, 2, 4) && !o.tracking.homeThrow },
+  doubleHome: { name: '二塁打で一塁から生還', bottom: false, diff: 0, on: [1], outs: 2, tries: 20000, want: (o) => o.inPlayOutcome === '2B' && ranTo(o, 1, 4) && !o.tracking.groundRule },
+  doubleThird: { name: '二塁打、一塁走者は三塁で止まる', bottom: false, diff: 0, on: [1], outs: 0, tries: 20000, want: (o) => o.inPlayOutcome === '2B' && ranTo(o, 1, 3) && !o.tracking.groundRule && o.tracking.trajectoryType === 'FLY' },
+  force: { name: '二塁封殺、一塁は間に合わず', bottom: false, diff: 2, on: [1], want: (o) => o.inPlayOutcome === 'GROUNDOUT' && ranTo(o, 1, 2, true) && Boolean(o.tracking.relayThrow) && !o.tracking.loose },
+  homeDp: { name: '満塁、本塁から一塁への併殺', bottom: false, diff: 0, on: [1, 2, 3], outs: 0, want: (o) => o.inPlayOutcome === 'DOUBLE_PLAY' && o.tracking.throwBase === 4 },
+  dpRun: { name: '一・三塁、1点を与えて併殺', bottom: false, diff: -5, on: [1, 3], outs: 0, want: (o) => o.inPlayOutcome === 'DOUBLE_PLAY' && o.runsScored === 1 },
+  giveRun: { name: '大差で、本塁へ投げず一塁へ', bottom: false, diff: -5, on: [3], want: (o) => o.inPlayOutcome === 'GROUNDOUT' && o.runsScored === 1 && o.tracking.throwBase === undefined && /SS|2B/.test(o.tracking.primaryFielderRole ?? '') },
   comeback: { name: 'ピッチャー強襲', bottom: false, diff: 2, on: [1], want: (o) => Boolean(o.tracking.deflected) && o.tracking.primaryFielderRole === 'P' },
   overhead: { name: '外野手が読み違えて頭上を越す', bottom: false, diff: 2, on: [1], want: (o) => /^[23]B$/.test(o.inPlayOutcome ?? '') && (o.tracking.chase?.falseM ?? 0) > 1.2 },
   gap: { name: '左中間・右中間を破る', bottom: false, diff: 2, on: [1], want: (o) => /^[23]B$/.test(o.inPlayOutcome ?? '') && (o.tracking.launchAngleDeg ?? 0) > 10 && Math.abs(Math.abs(o.tracking.sprayAngleDeg ?? 0) - 13) < 4 },
@@ -34,7 +47,7 @@ export const CHEER_SCENES: Record<string, { name: string; bottom: boolean; diff:
   ifMiss: { name: '内野手が飛びつくも抜ける', bottom: false, diff: 2, on: [], want: (o) => o.tracking.diveSec !== undefined && /B$|SS/.test(o.tracking.diveFielderRole ?? '') },
   ifDeflect: { name: '内野手が強い打球をはじく', bottom: false, diff: 2, on: [], want: (o) => Boolean(o.tracking.deflected) && o.tracking.primaryFielderRole !== 'P' },
   runCatch: { name: '走りながら捕るライナー・飛球', bottom: false, diff: 2, on: [], want: (o) => /^(LINEOUT|FLYOUT)$/.test(o.inPlayOutcome ?? '') && !o.tracking.dived && (o.tracking.launchAngleDeg ?? 90) < 20 },
-  homeWide: { name: '本塁への返球がそれる', bottom: false, diff: 0, on: [2], outs: 1, want: (o) => { const p = o.tracking.homeThrow?.plan; const s = p?.leg2Scatter ?? p?.leg1Scatter; return Boolean(s) && !s!.isWildError && Math.abs(s!.sideM) > 1.6; } },
+  homeWide: { name: '本塁への返球がそれる', bottom: false, diff: 0, on: [2], outs: 1, want: (o) => { const p = o.tracking.homeThrow?.base ? undefined : o.tracking.homeThrow?.plan; const s = p?.leg2Scatter ?? p?.leg1Scatter; return Boolean(s) && !s!.isWildError && Math.abs(s!.sideM) > 1.6; } },
   fullCount: { name: '二死3-2でスタート', bottom: false, diff: 2, on: [1], outs: 2, balls: 3, strikes: 2, want: (o) => /^[12]B$/.test(o.inPlayOutcome ?? '') },
   fullFoul: { name: '3-2のスタートでファウル', bottom: false, diff: 2, on: [1], outs: 2, balls: 3, strikes: 2, want: (o) => o.ballResult === 'FOUL' },
   strikeDp: { name: '三振ゲッツー', bottom: false, diff: 2, on: [1], outs: 0, balls: 3, strikes: 2, want: (o) => Boolean(o.tracking.steal) && o.outsAdded === 2 },
@@ -43,10 +56,21 @@ export const CHEER_SCENES: Record<string, { name: string; bottom: boolean; diff:
   infieldRbiSpill: { name: '内野手がはじいて生還', bottom: false, diff: 0, on: [3], want: (o) => o.inPlayOutcome === '1B' && o.runsScored === 1 && !o.tracking.hasInfieldThrow && /^(P|[123]B|SS)$/.test(o.tracking.primaryFielderRole ?? '') },
   single: { name: '単打', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === '1B' },
   grounder: { name: '内野ゴロ', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === 'GROUNDOUT' },
+  headOut: { name: '9回二死、一塁へヘッドスライディング（アウト）', bottom: true, diff: -1, on: [], outs: 2, want: (o) => o.inPlayOutcome === 'GROUNDOUT' && Boolean(o.tracking.headSlide) },
+  headSafe: { name: '9回二死、一塁へヘッドスライディング（セーフ）', bottom: true, diff: -1, on: [], outs: 2, tries: 20000, want: (o) => o.inPlayOutcome === '1B' && Boolean(o.tracking.headSlide) },
   fly: { name: '外野フライ', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === 'FLYOUT' },
   foul: { name: 'ファウル', bottom: false, diff: 2, on: [], want: (o) => o.ballResult === 'FOUL' },
+  foulC: { name: 'ファウルフライ（捕手）', bottom: false, diff: 2, on: [], want: (o) => Boolean(o.tracking.foulFly) && o.tracking.primaryFielderRole === 'C' },
+  foul1b: { name: 'ファウルフライ（一塁手）', bottom: false, diff: 2, on: [], want: (o) => Boolean(o.tracking.foulFly) && o.tracking.primaryFielderRole === '1B' },
+  foul3b: { name: 'ファウルフライ（三塁手）', bottom: false, diff: 2, on: [], want: (o) => Boolean(o.tracking.foulFly) && o.tracking.primaryFielderRole === '3B' },
+  foulOf: { name: 'ファウルフライ（外野手）', bottom: false, diff: 2, on: [1], tries: 20000, want: (o) => Boolean(o.tracking.foulFly) && /F$/.test(o.tracking.primaryFielderRole ?? '') },
   double: { name: '二塁打', bottom: false, diff: 2, on: [], want: (o) => o.inPlayOutcome === '2B' },
 };
+
+/** from の走者が、to の塁へ進んだ（out なら、そこでアウトになった） */
+function ranTo(o: PitchOutcome, from: number, to: number, out = false): boolean {
+  return Boolean(o.tracking.runnerMoves?.some((r) => r.from === from && r.to === to && r.out === out));
+}
 
 /** 試合の写しの上で、欲しい結果が出るまで投げる。base は投げる前、m は投げた後 */
 export function makeCheerScene(match: LiveMatchState, id: string, seed: string) {

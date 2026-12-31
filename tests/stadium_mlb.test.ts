@@ -18,7 +18,7 @@ const catalog = getAllStadiumCatalog();
 const PUBLISHED: Record<string, [number, number]> = {
   cam: [333, 318], fen: [310, 302], nyy: [318, 314], tb: [315, 322], tor: [328, 328],
   cws: [330, 335], cle: [325, 325], det: [342, 330], kc: [330, 330], min: [339, 328],
-  hou: [315, 326], laa: [347, 350], ath: [330, 325], sea: [331, 326], tex: [329, 326],
+  hou: [315, 326], laa: [330, 330], ath: [330, 325], sea: [331, 326], tex: [329, 326],
   atl: [335, 325], mia: [344, 335], nym: [335, 330], phi: [329, 330], was: [337, 335],
   wri: [355, 353], cin: [328, 325], mil: [342, 345], pit: [325, 320], stl: [336, 335],
   ari: [330, 334], col: [347, 350], lad: [330, 330], sd: [336, 322], ora: [339, 309],
@@ -132,7 +132,8 @@ describe('大リーグの球場', () => {
       expect(look.plan!.stands.length, p.id).toBeGreaterThan(3);
       expect(look.plan!.stands.reduce((sum, st) => sum + st.to - st.from, 0), p.id).toBeGreaterThan(360);
       expect(p.build, p.id).toBeTypeOf('function');
-      expect(groundProfileOf(p.spec), p.id).toBe(p.ground);
+      // ファウルグラウンドだけは、写真で測った値（groundPro.ts）に置きかわる
+      expect({ ...groundProfileOf(p.spec), foul: 0 }, p.id).toEqual({ ...p.ground, foul: 0 });
       expect(p.marks.every(([, t]) => /^\d{3}$/.test(t)), p.id).toBe(true);
     }
   });

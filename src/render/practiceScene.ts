@@ -6,7 +6,8 @@ import type { Player, TrainingMenu, UniformDesign } from '../core/types';
 import { buildBaseballField, disposeObjectGroup } from './match3d';
 import { buildSky } from './stadiumParts';
 import { PRACTICE_STADIUMS } from './stadium';
-import { SCHOOL_LEAVES, schoolNetMaterial } from './schoolGround';
+import { SCHOOL_HOUSE, SCHOOL_LEAVES, schoolNetMaterial } from './schoolGround';
+import { buildCampGround, buildMealTable, lodgeFront, moveSteam } from './campScene';
 import { Mesher, NET_TILE_M } from './meshKit';
 import { calcHumanRunCadenceRadPerSec, createFielderAssetPool, THROW_RELEASE_P, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
 import { create3DBatterRig, type AnimatedBatter3D } from './batterRig';
@@ -35,7 +36,11 @@ export interface PracticeInput {
   season: Season;
   /** 買った道具・設備の id */
   owned: readonly string[];
+  /** 合宿の間。校舎の代わりに合宿所が見え、道具の代わりに食堂と宿を映す */
+  camp?: boolean;
 }
+/** 合宿の間だけ見られる所（item: の後ろに付ける） */
+export const CAMP_VIEWS = { camp_meal: { icon: '🍚', label: '食事', note: 'たくさん食べるのも、合宿の大事な練習です' }, camp_lodge: { icon: '🏠', label: '合宿所', note: '練習が終わったら、ここへ帰ります' } } as const;
 
 interface Tag { player: Player; at: (out: THREE.Vector3) => void }
 /** height は、見ている所で画面の縦に入る長さ（m） */
@@ -69,8 +74,37 @@ function arc(out: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, u: number, 
   out.y += 4 * peak * u * (1 - u);
 }
 
+/** 季節の光の色。画面の上・途中（at の高さ。上が0）・下 */
+const TINTS: Record<Season, { top: number; mid: number; bottom: number; at: number } | null> = {
+  spring: { top: 0xffe9f1, mid: 0xfff4f8, bottom: 0xffffff, at: 0.5 },
+  summer: null,
+  autumn: { top: 0xffc489, mid: 0xffe3bf, bottom: 0xffd9a8, at: 0.6 },
+  winter: { top: 0xcfdaea, mid: 0xdbe4f0, bottom: 0xe6edf6, at: 0.5 },
+};
+
+/**
+ * 季節の光。描き終わった絵の全体に色を掛ける。
+ * CSS の mix-blend-mode で3Dの上に重ねると、スマホで画面がちらつくことがあるので、3Dの中で掛ける
+ */
+function buildTint(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { top: { value: new THREE.Vector3() }, mid: { value: new THREE.Vector3() }, bottom: { value: new THREE.Vector3() }, at: { value: 0.5 } },
+    vertexShader: 'varying float down; void main() { down = 0.5 - position.y * 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform float at; varying float down; void main() { gl_FragColor = vec4(down < at ? mix(top, mid, down / at) : mix(mid, bottom, (down - at) / (1.0 - at)), 1.0); }',
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.SrcColorFactor,
+  }));
+  mesh.renderOrder = 1000;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 const keyOf = (input: PracticeInput): string =>
-  JSON.stringify([input.season, input.uniform, input.owned, [...input.groups].map(([m, l]) => [m, l.map((p) => [p.id, p.position, input.jersey[p.id], p.forms])])]);
+  JSON.stringify([input.season, !!input.camp, input.uniform, input.owned, [...input.groups].map(([m, l]) => [m, l.map((p) => [p.id, p.position, input.jersey[p.id], p.forms])])]);
 
 /** 画面の描き直しと操作に、順番を譲る */
 const breath = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
@@ -81,6 +115,9 @@ export class PracticeScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(24, 2.4, 0.5, 900);
   private field: THREE.Group | null = null;
+  /** 合宿所の景色と、その季節 */
+  private campGround: THREE.Group | null = null;
+  private campSeason: Season | null = null;
   private pool: FielderAssetPool | null = null;
   private disposers: (() => void)[] = [];
   private stations = new Map<TrainingMenu, Station>();
@@ -98,6 +135,7 @@ export class PracticeScene {
   private outlines: THREE.Object3D[] = [];
   private quality = 1;
   private slow = 0;
+  private readonly tint = buildTint();
   private flakes: THREE.Points | null = null;
   private flakeFall = 0;
   private flakeSize = 0;
@@ -131,7 +169,7 @@ export class PracticeScene {
     const sun = new THREE.DirectionalLight(0xfff7e8, 2.5);
     sun.position.set(-20, 52, -26);
     this.scene.add(sun, new THREE.HemisphereLight(0x90caf9, 0x4a3f36, 1.25), new THREE.AmbientLight(0xffffff, 0.45));
-    this.scene.add(this.facilities);
+    this.scene.add(this.facilities, this.tint);
   }
 
   // -------------------------------------------------------------------------
@@ -190,6 +228,8 @@ export class PracticeScene {
         this.scene.add(sky, this.field);
         if (await stopped()) return;
       }
+      this.dressCamp(input);
+      if (await stopped()) return;
       for (const step of this.build(input)) {
         step();
         if (await stopped()) return;
@@ -362,12 +402,15 @@ export class PracticeScene {
   private cut = true;
   private moveCamera(dt: number): void {
     const st: { shot: Shot; track?: Station['track'] } | null = this.item() ?? (this.focus ? this.stations.get(this.focus as TrainingMenu)! : null);
-    const shot: Shot = st?.shot ?? { pos: [6, 6.4, 30], look: [-4, 3.2, -52], height: 25, sway: 7 };
+    // 見渡す所では、カメラを止める。遠くの線は1画素より細く、少しでも動かすと点いたり消えたりしてちらつく
+    const shot: Shot = st?.shot ?? { pos: [6, 6.4, 30], look: [-4, 3.2, -52], height: 25, sway: 0 };
+    // 見渡す所は近くに物がないので、写し始める距離を遠くして、奥行きの精度が粗いスマホでも遠くの重なりが崩れないようにする
+    this.camera.near = st ? 0.5 : 4;
     const t = this.clock - this.focusAt;
     const sway = Math.sin(t * 0.18) * (shot.sway ?? 1);
     this.camera.position.set(shot.pos[0] + sway * 0.35, shot.pos[1], shot.pos[2]);
     this.want.set(shot.look[0] + sway, shot.look[1], shot.look[2]);
-    let height = shot.height * (this.item() ? 1.12 : 1) * (1 - 0.07 * ease(t / HOLD_SEC));
+    let height = shot.height * (this.item() ? 1.12 : 1) * (st ? 1 - 0.07 * ease(t / HOLD_SEC) : 0.965);
     if (st?.track) height = st.track(this.camera.position, this.want, this.clock);
     // 切り替えた直後だけすぐ合わせ、あとはカメラマンのように遅れて追う
     const k = this.cut ? 1 : 1 - Math.exp(-dt * 3.2);
@@ -421,6 +464,57 @@ export class PracticeScene {
     this.pool = null;
   }
 
+  /** 校舎と合宿所を入れ替える */
+  private dressCamp(input: PracticeInput): void {
+    const house = this.field!.getObjectByName(SCHOOL_HOUSE);
+    if (house) house.visible = !input.camp;
+    if (this.campGround && (!input.camp || this.campSeason !== input.season)) {
+      this.scene.remove(this.campGround);
+      disposeObjectGroup(this.campGround);
+      this.campGround = null;
+    }
+    if (!input.camp || this.campGround) return;
+    this.campSeason = input.season;
+    this.campGround = buildCampGround(PRACTICE_STADIUMS.schoolGround.center, input.season === 'winter');
+    this.scene.add(this.campGround);
+  }
+
+  /** 合宿所の食事と、宿の全景 */
+  private buildCampItems(jersey: Record<string, number>): void {
+    const front = lodgeFront(PRACTICE_STADIUMS.schoolGround.center);
+    const MEAL_X = -8;
+    const root = new THREE.Group();
+    root.position.set(MEAL_X, 0, front + 9);
+    this.scene.add(root);
+    root.updateMatrixWorld(true);
+    const table = this.prop(root, buildMealTable(this.season === 'winter'));
+    const at = (x: number, y: number, z: number): [number, number, number] => [x + MEAL_X, y, z + front + 9];
+    const view: ItemView & { root: THREE.Group } = { root, tags: [], shot: { pos: at(-3.4, 2.3, 7.4), look: at(0.5, 1.35, -0.4), height: 4.2, sway: 0.4 } };
+    this.items.set('camp_meal', view);
+    const all = [...this.groups.values()].flat().filter((p) => !p.injury);
+    const men = [...all].sort((a, b) => Number(this.busy.has(a.id)) - Number(this.busy.has(b.id))).slice(0, 6).map((p, i) => {
+      const f = this.fielder(root, p, jersey);
+      const back = i < 4;
+      takeOffGlove(f.bones);
+      f.group.position.set(back ? [-1.6, -0.55, 0.55, 1.6][i] : [-1.6, 1.6][i - 4], 0, back ? -0.95 : 0.95);
+      f.group.rotation.y = back ? 0 : Math.PI;
+      view.tags.push({ player: p, at: (out) => { f.bones.headBone.getWorldPosition(out); out.y += 0.42; } });
+      return { f, off: i * 0.9 };
+    });
+    view.update = (t) => {
+      moveSteam(table, t);
+      for (const { f, off } of men) {
+        const c = (t + off) % 3.4;
+        // はしを口へ運び、かんで、となりと話す
+        const up = ease(c / 0.6) * (1 - ease((c - 1.2) / 0.6));
+        f.setMotion({ mode: 'RELAX', cycleRad: 0 });
+        poseBody(f.bones, { lean: 0.02, spine: 0.16 - 0.06 * up, head: 0.12 - 0.12 * up, turn: (1 - up) * Math.sin(t * 0.6 + off * 3) * 0.4, hip: -1.44, open: 0.14, knee: 1.5, ankle: 0, r: [-0.62 - 0.3 * up, -0.3 * up, 0.12, -1.0 - 1.15 * up], l: [-0.72, 0, 0.1, -1.15] });
+      }
+    };
+    root.visible = false;
+    this.items.set('camp_lodge', { tags: [], shot: { pos: [-28, 5, front + 19.5], look: [-8, 5.4, front], height: 17, sway: 0.8 } });
+  }
+
   /** 部員と道具を置く手順。1つずつ順に行う */
   private *build(input: PracticeInput): Generator<() => void> {
     this.clearActors();
@@ -448,7 +542,7 @@ export class PracticeScene {
         st.tags.forEach((t) => this.busy.add(t.player.id));
       };
     }
-    yield () => this.buildItems(style, input.jersey);
+    yield () => (input.camp ? this.buildCampItems(input.jersey) : this.buildItems(style, input.jersey));
     for (const root of [...[...this.stations.values()].map((s) => s.root), this.facilities]) root.traverse((o) => {
       const m = (o as THREE.Mesh).material;
       if (m && !Array.isArray(m) && m.side === THREE.BackSide) this.outlines.push(o);
@@ -1199,6 +1293,13 @@ export class PracticeScene {
         leaves.setColorAt(i, c);
       }
       if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+    }
+    const tint = TINTS[season];
+    this.tint.visible = tint !== null;
+    if (tint) {
+      const u = this.tint.material.uniforms;
+      for (const k of ['top', 'mid', 'bottom'] as const) u[k].value.set((tint[k] >> 16) / 255, ((tint[k] >> 8) & 255) / 255, (tint[k] & 255) / 255);
+      u.at.value = tint.at;
     }
     this.clearFlakes();
     const look = { spring: [0xffc9d8, 0.1, 0.5], summer: null, autumn: [0xe08a34, 0.12, 0.6], winter: [0xffffff, 0.07, 0.8] }[season];

@@ -1,4 +1,5 @@
 import { facePartsFromSeed } from '../core/faceParts';
+import { linesOf, type UniformPattern } from '../core/uniformLines';
 import type { Personality, Position, UniformDesign } from '../core/types';
 import { composeFace, loadFaceSheets, PORTRAIT_SIZE, type Headwear } from '../render/facePortrait';
 
@@ -12,9 +13,13 @@ export interface FaceOwner {
   personality?: Personality;
 }
 
+interface Styled {
+  style?: UniformPattern;
+}
 export interface FaceLook {
+  /** 学校のユニフォームか、試合のチーム（柄は、その中の uniform にある） */
   size: number;
-  uniform?: Pick<UniformDesign, 'capColor' | 'shirtColor' | 'underShirtColor' | 'helmetColor'>;
+  uniform?: Pick<UniformDesign, 'capColor' | 'capBrimColor' | 'shirtColor' | 'underShirtColor' | 'helmetColor'> & Styled & { uniform?: Styled };
   headwear?: Headwear;
   insignia?: string;
 }
@@ -23,9 +28,12 @@ interface Job {
   owner: FaceOwner;
   headwear: Headwear;
   cap: string;
+  brim: string;
   shirt: string;
   under: string;
   insignia: string;
+  /** 代表の帽子のマークの [色, ふち] */
+  ink?: readonly [string, string];
   /** 'FACE' は顔のまわりだけ、'BUST' は肩まで、'HEAD' は服なしの頭だけ */
   crop: Crop;
 }
@@ -49,7 +57,7 @@ let running = false;
 
 function draw(sheets: Awaited<ReturnType<typeof loadFaceSheets>>, j: Job): string {
   const face = composeFace(sheets, facePartsFromSeed(j.owner.faceSeed, j.owner), {
-    headwear: j.headwear, capColor: j.cap, shirtColor: j.shirt, underColor: j.under, insignia: j.insignia, headOnly: j.crop === 'HEAD',
+    headwear: j.headwear, capColor: j.cap, brimColor: j.brim, shirtColor: j.shirt, underColor: j.under, insignia: j.insignia, insigniaColor: j.ink?.[0], insigniaRim: j.ink?.[1], headOnly: j.crop === 'HEAD',
   });
   const [x, y, side] = FACE_CROP[j.crop];
   const canvas = document.createElement('canvas');
@@ -66,7 +74,7 @@ function remember(key: string, url: string): void {
 }
 
 const keyOf = (job: Job): string =>
-  [job.owner.faceSeed, job.owner.position, job.owner.personality, job.headwear, job.cap, job.shirt, job.under, job.insignia, job.crop].join('|');
+  [job.owner.faceSeed, job.owner.position, job.owner.personality, job.headwear, job.cap, job.brim, job.shirt, job.under, job.insignia, job.ink, job.crop].join('|');
 
 async function run(): Promise<void> {
   if (running) return;
@@ -110,13 +118,17 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 
 function jobOf(owner: FaceOwner, look: Omit<FaceLook, 'size'>, crop: Crop): Job {
   const { uniform: u, headwear = 'CAP', insignia = '' } = look;
+  const style = u?.style ?? u?.uniform?.style;
+  const kit = style && linesOf(style).kit;
   return {
     owner: { faceSeed: owner.faceSeed, position: owner.position, personality: owner.personality },
     headwear,
     cap: (headwear === 'HELMET' ? u?.helmetColor : undefined) ?? u?.capColor ?? '#1e3a8a',
+    brim: u?.capBrimColor ?? u?.capColor ?? '#1e3a8a',
     shirt: u?.shirtColor ?? '#f8fafc',
     under: u?.underShirtColor ?? '#1e3a8a',
-    insignia,
+    insignia: kit ? kit.cap : insignia,
+    ink: kit ? [kit.capColor, kit.capRim] : undefined,
     crop,
   };
 }

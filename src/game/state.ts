@@ -1,10 +1,10 @@
 import { Rng } from '../core/rng';
 import { FACILITY_ITEMS } from '../core/facilities';
-import { addDays, advanceCalendar, ADVANCE_DAYS, dateKey, isSunday, toUtc, type AdvanceResult, type AdvanceUnit, type FixedEvent, type GameDate } from '../core/calendar';
+import { START_YEAR, addDays, advanceCalendar, ADVANCE_DAYS, dateKey, fixedEventOn, isSunday, toUtc, type AdvanceResult, type AdvanceUnit, type FixedEvent, type GameDate } from '../core/calendar';
 import { ABILITY_KEYS, type AbilityKey, type Grade, type Player, type TrainingMenu } from '../core/types';
 import { abilityRank } from '../core/abilities';
 import type { MenuId, Practice } from '../core/drills';
-import { learnablePitches, type BreakingPitch } from '../core/pitchTypes';
+import { learnablePitches, pitchTypesOf, type BreakingPitch } from '../core/pitchTypes';
 import { recordGrowth } from './growth';
 import { defaultPlan, menuOn, pitcherWeekOf, plannedWeek, type PlanMode, type TeamTheme, type TrainingPlan } from '../core/weekPlan';
 import { givePotential } from '../core/potential';
@@ -18,13 +18,24 @@ import type { QuotaState } from '../core/calendar';
 import { processTrainingDay } from '../core/training';
 import { buildLineup, overall, POS_ALL, type LineupSlot } from '../core/lineup';
 import { startOf } from './strength';
+import { upgradePlayers } from './upgradePlayers';
 import type { GameResult } from '../core/matchSim';
 import { keepChampion, keepSeasonChampions, type PlayedMatch, type SummerChampion } from './history';
 import { keepKoshienFields, type KoshienField } from './koshien';
+import { keepKoshienWins, type CupWins } from './koshienWins';
 import { nextCondition } from '../core/condition';
 import { benchDue, benchEvent, cupKey, type BenchState } from './bench';
+import { farewellEvent } from './farewell';
+import type { Alumnus } from './alumni';
+import { CAMP_HARD, campInjuries, campMenu, campOn, summerCampEvent, type CampState } from './camp';
+import { beforeAdvance, boostOn, ensureHappen, fireById, happenOn } from './happenings/engine';
+import type { HappenState } from './happenings/types';
+import { awayWithNational, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
+import { nationText } from './nationalText';
+import { addFilm, filmSeen, retireKey, type FilmState } from './films';
+import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
-import { awaitsKoshien, currentCup, drawKoshien, drawQualifier, ensureQualifier, koshienDrawDate, matchToday, officialMatchDates, recordOfficialMatch, schoolEvents, type QualifierState } from './qualifier';
+import { awaitsKoshien, currentCup, drawKoshien, drawQualifier, ensureQualifier, koshienDrawDate, matchToday, officialMatchDates, recordOfficialMatch, schoolEvents, type Qualifier, type QualifierState } from './qualifier';
 
 export { overall, type LineupSlot };
 
@@ -75,21 +86,44 @@ export interface GameState {
   champions?: SummerChampion[];
   /** 夏の甲子園と春の選抜の出場校（game/koshien.ts）。出場回数は、ここから数える */
   koshienFields?: KoshienField[];
+  /** 夏の甲子園と春の選抜の、大会ごとの学校別の勝ち数（game/koshienWins.ts）。勝利数ランキングは、ここから数える */
+  koshienWins?: CupWins[];
+  /** 日本代表の監督の依頼と、今年のU-18の国際大会（game/national.ts） */
+  national?: NationalState;
+  /** アジア大会・世界大会の成績（古い順） */
+  nationalPast?: NationalResult[];
+  /** 代表の見え方のときだけある（保存しない）。いま戦っている大会と、元の学校のゲーム */
+  cupOf?: () => Qualifier | null;
+  club?: GameState;
   /** ゲーム開始年（年度計算用） */
   startYear: number;
   /** 公式戦のベンチ入り20人（game/bench.ts） */
   bench?: BenchState;
+  /** 行事と試合の前後の映像の、流す順番と、見終えたしるし（game/films.ts） */
+  films?: FilmState;
+  /** 日程の中で起きるできごと（game/happenings/） */
+  happen?: HappenState;
+  /** 行っている合宿（game/camp.ts） */
+  camp?: CampState;
+  /** 卒業生の控え（game/alumni.ts） */
+  alumni?: Alumnus[];
   /** この日より後に開幕する大会から、投手の疲れを数える。初めから数えているゲームには付かない */
   /** ベンチ入りを決めるよう知らせた大会 */
   benchAsked?: string;
   moundSince?: string;
   /** 投手の疲れを数える版で始めた（読み込んだ）しるし */
   pitchCount?: boolean;
+  /** この日までに開幕した大会は、相手校の部員が毎月伸びる前の数え方のまま終わらせる。初めから伸びているゲームには付かない */
+  growthSince?: string;
+  /** 相手校の部員が毎月伸びる版で始めた（読み込んだ）しるし */
+  monthlyGrowth?: boolean;
+  /** 部員に、生まれつきの特性を付け終えたしるし（game/upgradePlayers.ts） */
+  traitsGiven?: boolean;
 }
 
 const SAVE_KEY = 'kokosim5.save.v1';
 
-export const FRESHMEN_YEAR_START = 2026;
+export const FRESHMEN_YEAR_START = START_YEAR;
 
 export function autoMenu(p: Player, index: number): TrainingMenu {
   switch (p.position) {
@@ -127,7 +161,11 @@ export function ensureTraining(s: GameState): TrainingPlan {
 }
 
 /** その部員が、その日（省くと今日）に行う練習 */
-export const menuFor = (s: GameState, p: Player, d: GameDate = s.date): Practice => menuOn(ensureTraining(s), p, s.assignments[p.id] ?? 'REST', d);
+/** その日に行う練習。合宿の間は、合宿の特別メニューになる */
+export function menuFor(s: GameState, p: Player, d: GameDate = s.date): Practice {
+  const camp = campOn(s, d);
+  return camp ? campMenu(camp, p, d) : menuOn(ensureTraining(s), p, s.assignments[p.id] ?? 'REST', d);
+}
 
 /** 3年生が引退して、新チームになる。引退した3年生は、卒業式まで名前だけ残す */
 function retireSeniors(s: GameState): Player[] {
@@ -154,16 +192,15 @@ export function monsterNews(s: Pick<GameState, 'worldSeed' | 'school' | 'roster'
   const p = at && (mine ? s.roster : createOpponentRoster(s.worldSeed, at, entryYear)).find((x) => x.grade === 1 && x.monster);
   if (!p) return null;
   const who = mine ? 'なんと、うちの高校' : `${at.prefecture}の${nameOf(at.name)}`;
-  return `10年に1人の怪物${m.kind === 'PITCHER' ? '投手' : '打者'}「${p.name.family}${p.name.given}」が、${who}に入学しました！`;
+  return `5年に1人の怪物${m.kind === 'PITCHER' ? '投手' : '打者'}「${p.name.family}${p.name.given}」が、${who}に入学しました！`;
 }
 
 /** 新しいゲームの種。これで、全国の選手と毎年の新入生が決まる */
 export const newWorldSeed = (): string => `w${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
-export function startingFunds(school: SchoolEntry): number {
-  if (school.id === 'custom') return DIFFICULTIES[school.difficulty ?? 'NORMAL'].funds;
-  return 1_500_000 + Math.round(school.reputation * 40_000 / 10_000) * 10_000;
-}
+/** 始めるときの部費。実在の高校はどこも50万円、自分で作った高校は難易度で決まる */
+export const startingFunds = (school: SchoolEntry): number =>
+  (school.id === 'custom' ? DIFFICULTIES[school.difficulty ?? 'NORMAL'].funds : 500_000);
 
 export function createNewGame(picked: SchoolEntry, managerName: string, worldSeed = newWorldSeed()): GameState {
   // 監督就任の画面で見せた戦力と同じになるように、最初の部員も相手校と同じ名簿から始める
@@ -194,9 +231,12 @@ export function createNewGame(picked: SchoolEntry, managerName: string, worldSee
     log: [...(news ? [`📰 ${FRESHMEN_YEAR_START}年4月8日 ${news}`] : []), `${FRESHMEN_YEAR_START}年4月8日 ${school.name}高校の監督に就任しました。`],
     startYear: FRESHMEN_YEAR_START,
     pitchCount: true,
+    monthlyGrowth: true,
+    traitsGiven: true,
     season: startSeason({ year: FRESHMEN_YEAR_START, month: 4, day: 8 }),
   };
   recordGrowth(s);
+  ensureHappen(s);
   return s;
 }
 
@@ -213,7 +253,7 @@ export function upgradeSchool(old: SchoolEntry): SchoolEntry {
   if (found) return { ...found, uniform };
   const each = Math.max(1, Math.min(20, Math.round(old.baseRating / 4.8)));
   const powers = { batting: each, defense: each, pitching: each, running: each };
-  return { ...createCustomSchool(old.name, old.prefecture, old.isPublic, uniform, old.note), ...old, id: 'custom', powers, total: each * 4, uniform };
+  return { ...createCustomSchool(old.name, old.prefecture, old.isPublic, uniform, old.area ?? ''), ...old, id: 'custom', powers, total: each * 4, uniform };
 }
 
 export function loadSave(): GameState | null {
@@ -228,10 +268,14 @@ export function loadSave(): GameState | null {
       const now = s.school.id === 'custom' ? undefined : findSchool(s.school.id) ?? schoolsOf(s.school.prefecture).find((x) => originalOf(x).name === s.school.name);
       if (now) s.school = { ...now, uniform: s.school.uniform };
     }
+    // 新規高校に「モットー」があったころのセーブから、その文を消す
+    if (s.school.id === 'custom') s.school.note = '';
     // 読みがなを付ける前のセーブに、読みを足す
     for (const p of [...s.roster, ...(s.lastGraduates ?? [])]) p.name.kana ??= readingOf(p.name, s.school.prefecture);
     // バントの能力ができる前のセーブに、ミートと足から決めた値を足す
     for (const p of [...s.roster, ...(s.lastGraduates ?? [])]) p.abilities.bunt ??= buntTalent(p.abilities, new Rng(`${s.worldSeed}/bunt/${p.id}`));
+    // 特性と捕手のリードができる前のセーブ。リードの限界を決める前に行う
+    upgradePlayers(s);
     // 能力の限界と成長の速さができる前のセーブ
     for (const p of s.roster) givePotential(p, s.worldSeed);
     // 3年生が3月まで残っていたころのセーブは、9月を過ぎていれば引退させる
@@ -240,6 +284,10 @@ export function loadSave(): GameState | null {
     if (!s.pitchCount) {
       s.moundSince = dateKey(s.date);
       s.pitchCount = true;
+    }
+    if (!s.monthlyGrowth) {
+      s.growthSince = dateKey(s.date);
+      s.monthlyGrowth = true;
     }
     return s;
   } catch {
@@ -253,21 +301,44 @@ export function hasSave(): boolean {
 
 /** 確認用のゲーム（?debug=）で動かしている間は true。本当のセーブには書かない */
 let trial = false;
+export const isTrial = (): boolean => trial;
 
 /** 確認用に、その場かぎりのゲームを始める。セーブデータは読まず、書きも消しもしない */
 export function startTrialGame(s: GameState): void {
   trial = true;
+  setSuspendStore(null);
   current = s;
 }
 
 export function setGame(s: GameState | null): void {
   current = s;
   if (s) persist();
-  else if (!trial) localStorage.removeItem(SAVE_KEY);
+  else if (!trial) {
+    localStorage.removeItem(SAVE_KEY);
+    dropSuspended();
+  }
   emit();
 }
 
+/** オーダーと試合の画面で、学校の代わりに日本代表を見せているか */
+let asNational = false;
+export const isNationalView = (): boolean => asNational;
+/** 日本代表の見え方に切り替える（on を false にすると戻す）。代表の監督でなければ何もしない */
+export function setNationalView(on: boolean): boolean {
+  asNational = false;
+  if (!on) return true;
+  const s = game();
+  if (!nationalView(s)) return false;
+  setNationalCondition(s);
+  return (asNational = true);
+}
+
 export function game(): GameState {
+  return (asNational && current && nationalView(current)) || clubGame();
+}
+
+/** 学校のゲーム。日本代表の見え方のときも、元のゲームを返す */
+export function clubGame(): GameState {
   if (!current) {
     current = loadSave();
     if (!current) throw new Error('ゲームが開始されていません');
@@ -346,9 +417,15 @@ export function payMonthly(s: GameState, notices: string[]): void {
   }
 }
 
+/** 代表の、次の試合の日 */
+function nationalDates(s: GameState): string[] {
+  const next = s.national?.status === 'PICKED' ? nationalCup(s)?.next : null;
+  return next ? [dateKey(next.date)] : [];
+}
+
 /** 練習メニューを使って日程を進める。単位か日数で指定する。固定イベント到達時はロールオーバー処理も行う。 */
 export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
-  const s = game();
+  const s = clubGame();
   ensureQualifier(s);
   ensureSeason(s);
   // 甲子園の抽選を行わない版で8月2日を過ぎたセーブも、開幕に間に合えば出場する
@@ -357,10 +434,15 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
     persist();
   }
   // 公式戦の当日は、戦い終えるまで進めない
-  if (matchToday(s)) {
+  if (matchToday(s) || nationalToday(s) || nationalHold(s)) {
     return { result: { date: s.date, daysAdvanced: 0, stopReason: 'OFFICIAL_MATCH' }, lines: [], injuries: [], rankUps: [], notices: [], learned: [] };
   }
+  // 練習試合を中断している間は、その日のまま止める
+  if (suspendedInfo(s)) {
+    return { result: { date: s.date, daysAdvanced: 0, stopReason: 'PRACTICE_MATCH' }, lines: [], injuries: [], rankUps: [], notices: [], learned: [] };
+  }
   rechargeQuota(s.quota, Date.now());
+  beforeAdvance(s);
   const ranksBefore = new Map(s.roster.map((p) => [p.id, ABILITY_KEYS.map((k) => abilityRank(p.abilities[k]))]));
   const lines: string[] = [];
   const injuries: AdvanceReport['injuries'] = [];
@@ -368,13 +450,19 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   const learned: string[] = [];
   const rng = new Rng(`${s.worldSeed}/train/${dateKey(s.date)}/${unit}/${s.log.length}`);
 
+  const matchDays = new Set([...officialMatchDates(s), ...nationalDates(s)]);
+  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...(nationalBusy(s) ? [] : benchEvent(s))];
   const result = advanceCalendar(s.date, typeof unit === 'number' ? unit : ADVANCE_DAYS[unit], s.quota, {
-    officialMatchDates: officialMatchDates(s),
+    officialMatchDates: matchDays,
     practiceMatchDates: new Set(),
-    events: [...schoolEvents(s), ...benchEvent(s)],
+    events,
     onDay: (d) => {
-      const menus = new Map(s.roster.map((p) => [p.id, menuFor(s, p, d)]));
-      const rep = processTrainingDay(s.roster, menus, { isSunday: isSunday(d), facilities: s.facilities, month: d.month }, rng.fork(dateKey(d)));
+      const menus = new Map(s.roster.map((p): [string, Practice] => [p.id, awayWithNational(s, p.id, d) ? 'REST' : menuFor(s, p, d)]));
+      const camp = campOn(s, d);
+      const boost = boostOn(s, d);
+      if (camp) for (const k of ABILITY_KEYS) boost[k] = (boost[k] ?? 1) * CAMP_HARD[camp.load].rate;
+      const rep = processTrainingDay(s.roster, menus, { isSunday: isSunday(d) && !camp, facilities: s.facilities, month: d.month, boost, fatigueGain: camp ? CAMP_HARD[camp.load].tired : 1 }, rng.fork(dateKey(d)));
+      if (camp) rep.injuries.push(...campInjuries(camp, s.roster, menus, new Rng(`${s.worldSeed}/camp/${dateKey(d)}`)));
       for (const inj of rep.injuries) {
         const p = s.roster.find((x) => x.id === inj.playerId);
         if (!p) continue;
@@ -394,14 +482,17 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
         payMonthly(s, notices);
         recordGrowth(s, next);
       }
-      return { majorInjury: rep.safetyStop };
+      const key = dateKey(next);
+      const busy = matchDays.has(key) || matchDays.has(dateKey(addDays(next, 1))) || !!fixedEventOn(next, events);
+      return { majorInjury: rep.safetyStop, pause: happenOn(s, next, busy) };
     },
   });
 
-  // 加速は隠しの能力なので知らせない
+  // 加速は隠しの能力、リードは捕手だけの能力なので、ほかは知らせない
+  const catchers = new Set(s.roster.filter((p) => p.position === 'C').map((p) => p.id));
   const rankUps = s.roster.flatMap((p) => ABILITY_KEYS.flatMap((ability, i): RankUp[] => {
     const rank = abilityRank(p.abilities[ability]);
-    return ability === 'accel' || rank === ranksBefore.get(p.id)![i] ? [] : [{ name: p.name.family, ability, rank }];
+    return ability === 'accel' || (ability === 'lead' && !catchers.has(p.id)) || rank === ranksBefore.get(p.id)![i] ? [] : [{ name: p.name.family, ability, rank }];
   }));
 
   s.date = result.date;
@@ -410,7 +501,11 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   ensureSeason(s);
   keepKoshienFields(s);
   const summer = keepChampion(s);
+  keepKoshienWins(s);
   if (summer) pushLog(s, `🏆 ${summer.year}年 夏の甲子園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
+
+  const abroad = ensureNational(s);
+  if (abroad) pushLog(s, nationText(abroad));
 
   for (const c of keepSeasonChampions(s)) pushLog(s, `🏆 ${c.cup === 'JINGU' ? `${c.year}年 明治神宮大会` : `${c.year}年 春のセンバツ`}は、${c.winner}（${c.winnerFrom}）が優勝しました`);
 
@@ -420,6 +515,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
     SCHOOL_EVENT: `🏫 学校行事「${event?.label ?? ''}」のため停止`,
     QUOTA_EMPTY: '⏳ 進行可能日数が尽きたため停止（チケットで回復できます）',
     MAJOR_INJURY: '🚑 重大なケガ人が出たため停止',
+    HAPPENING: '📖 できごとが起きたため停止',
   };
   if (result.stopReason) lines.push(`🛑 ${stopText[result.stopReason]}`);
   pushLog(s, `${dateKey(s.date)} ${result.daysAdvanced}日進行${result.stopReason ? '（' + stopText[result.stopReason] + '）' : ''}`);
@@ -433,9 +529,11 @@ export function finishOfficialMatch(result: GameResult): boolean {
   const due = matchToday(s);
   if (!due || !recordOfficialMatch(s, result)) return false;
   const { kind, title, status, news } = currentCup(s)!;
+  const done = s.club && ensureNational(s.club);
+  if (done) pushLog(s, nationText(done));
   const score = `${result.scoreB}-${result.scoreA}`;
   pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${result.scoreB > result.scoreA ? '○' : '●'} ${score} ${due.match.opponent.name}`);
-  if (status === 'CHAMPION') pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲子園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
+  if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲子園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
   touch();
   return true;
@@ -446,14 +544,22 @@ function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void
   if (ev.kind === 'BENCH_SELECTION') {
     const cup = benchDue(s);
     if (cup) s.benchAsked = cupKey(cup);
+  } else if (ev.kind === 'SUMMER_CAMP' || ev.kind === 'WINTER_CAMP') {
+    if (!nationalBusy(s)) fireById(s, ev.kind === 'SUMMER_CAMP' ? 'CAMP_SUMMER' : 'CAMP_WINTER', s.date);
+  } else if (ev.kind === 'SPORTS_FESTIVAL') {
+    fireById(s, 'SPORTS_DAY', s.date);
   } else if (ev.kind === 'DRAW_CEREMONY') {
     s.qualifier = drawQualifier(s);
   } else if (ev.kind === 'KOSHIEN_DRAW') {
     s.koshien = drawKoshien(s);
   } else if (ev.kind === 'SENBATSU_SELECTION') {
     if (selectSenbatsu(s)) pushLog(s, '🌸 春のセンバツの出場校に選ばれました！！');
+  } else if (ev.kind === 'FAREWELL') {
+    addFilm(s, { kind: 'RETIRE', key: retireKey(s.date.year) });
   } else if (ev.kind === 'RETIREMENT') {
     const seniors = retireSeniors(s);
+    // 8月のうちに引退式をできなかったときは、ここで行う
+    if (seniors.length && !filmSeen(s, retireKey(s.date.year))) addFilm(s, { kind: 'RETIRE', key: retireKey(s.date.year) });
     if (seniors.length) lines.push(`🌻 3年生${seniors.length}名が引退しました。新チームは${s.roster.length}名です。`);
   } else if (ev.kind === 'GRADUATION') {
     retireSeniors(s);
@@ -563,6 +669,14 @@ export function setLearning(id: string, type: BreakingPitch): void {
   const p = game().roster.find((x) => x.id === id);
   if (!p || !learnablePitches(p).includes(type) || p.learning?.type === type) return;
   p.learning = { type, progress: (p.learning?.progress ?? 0) / 2 };
+  touch();
+}
+
+/** 「変化球練習」でみがく球種を選ぶ。今までに伸びた分は、球種ごとに残る */
+export function setPolish(id: string, type: BreakingPitch): void {
+  const p = game().roster.find((x) => x.id === id);
+  if (!p || !pitchTypesOf(p).includes(type)) return;
+  p.polishing = type;
   touch();
 }
 

@@ -17,14 +17,14 @@ export interface RunClip {
   heading?: number;
 }
 
-export type RunClipId = 'STEAL' | 'FIRST' | 'SINGLE' | 'DOUBLE' | 'HR' | 'TAG' | 'RETURN' | 'SPRINT' | 'RUN' | 'JOG' | 'SHUFFLE' | 'LEAD' | 'STAND';
+export type RunClipId = 'STEAL' | 'FIRST' | 'HEAD' | 'SINGLE' | 'DOUBLE' | 'HR' | 'TAG' | 'RETURN' | 'SPRINT' | 'RUN' | 'JOG' | 'SHUFFLE' | 'LEAD' | 'STAND';
 export const RUN_CLIP_NAMES: Record<RunClipId, string> = {
-  STEAL: '盗塁（リード→走る→滑り込み）', FIRST: '一塁を駆け抜ける', SINGLE: '単打（一塁を回って戻る）', DOUBLE: '二塁打（一塁を回って二塁へ）',
+  STEAL: '盗塁（リード→走る→滑り込み）', FIRST: '一塁を駆け抜ける', HEAD: '一塁へ頭から滑り込む', SINGLE: '単打（一塁を回って戻る）', DOUBLE: '二塁打（一塁を回って二塁へ）',
   HR: '本塁打（流して一周）', TAG: 'タッチアップ（三塁から本塁）', RETURN: '少し出て塁に戻る',
   SPRINT: '全力疾走（同じ速さ）', RUN: '流して走る', JOG: 'ゆっくり走る', SHUFFLE: '横歩き', LEAD: 'リードの構え', STAND: '塁上で待つ',
 };
 export const POSTURE_NAMES: Record<RunnerPosture, string> = {
-  LEAD: 'リード', SHUFFLE: '横歩き', RUN: '走る', SLIDE: '滑り込み', STAND: '立つ', TAG_UP: 'タッチアップの構え', BATTING: '振り抜き', CHEER: '喜ぶ',
+  LEAD: 'リード', SHUFFLE: '横歩き', RUN: '走る', SLIDE: '滑り込み', HEAD_SLIDE: '頭からの滑り込み', STAND: '立つ', TAG_UP: 'タッチアップの構え', BATTING: '振り抜き', CHEER: '喜ぶ',
 };
 
 const MOUND: P2 = { x: 0, z: -18.44 };
@@ -55,6 +55,10 @@ export function runClip(id: RunClipId, ability: number, bats: 'R' | 'L'): RunCli
     }
     case 'FIRST': {
       const tl = planBatterRunner({ ...ctx, outcome: 'GROUNDOUT', hasInfieldThrow: true }, { from: 0, to: 1, out: false, ...can });
+      return clip(tl, tl.arriveSec + 2.4, { fromBox: true });
+    }
+    case 'HEAD': {
+      const tl = planBatterRunner({ ...ctx, outcome: 'GROUNDOUT', hasInfieldThrow: true, headFirst: true }, { from: 0, to: 1, out: true, ...can });
       return clip(tl, tl.arriveSec + 2.4, { fromBox: true });
     }
     case 'SINGLE': {

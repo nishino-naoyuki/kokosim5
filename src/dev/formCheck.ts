@@ -105,7 +105,7 @@ function runningClip(): Clip {
     g.rotation.y = dt <= 0 ? want : g.rotation.y + turn(want, g.rotation.y) * (1 - Math.exp(-dt * (s.posture === 'RUN' ? 14 : 9)));
     cycle += s.posture === 'RUN' ? calcHumanRunCadenceRadPerSec(s.speedMps) * dt : s.posture === 'SHUFFLE' ? s.speedMps * 3.2 * dt : 2 * dt;
     r.setRunnerMotion({
-      posture: s.posture, cycleRad: cycle, speedMps: s.speedMps, slideP: s.slideP || (s.posture === 'SLIDE' ? 1 : 0),
+      posture: s.posture, cycleRad: cycle, speedMps: s.speedMps, slideP: s.slideP || (s.posture === 'SLIDE' || s.posture === 'HEAD_SLIDE' ? 1 : 0),
       headYaw: turn(Math.atan2(clip.watch.x - s.x, clip.watch.z - s.z), g.rotation.y), dtSec: dt, skipBody,
     });
   }
@@ -255,7 +255,7 @@ function choose(): void {
   clip.pick(item, hands(), Number($<HTMLSelectElement>('ability').value));
   const at = clip.items.findIndex(([id]) => id === item);
   mark('list', (b) => b === $('list').children[at]);
-  $('hands-label').hidden = kind === 'running' && !['FIRST', 'SINGLE', 'DOUBLE', 'HR'].includes(item);
+  $('hands-label').hidden = kind === 'running' && !['FIRST', 'HEAD', 'SINGLE', 'DOUBLE', 'HR'].includes(item);
   scrub.max = String(Math.round(clip.totalMs()));
   ms = 0;
   look();

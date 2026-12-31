@@ -1,4 +1,6 @@
 /** デバッグ用ポータル（/debug.html）に並べる、確認用のページと場面の一覧 */
+import { NATIONS } from '../data/nations';
+import { HAPPENINGS } from '../game/happenings/list';
 import { CHEER_SCENES } from '../ui/cheerScenes';
 
 export interface DebugPage { name: string; url: string; note?: string }
@@ -9,11 +11,48 @@ const each = (list: Record<string, string>, url: (id: string) => string): DebugP
 
 const scenes = Object.entries(CHEER_SCENES);
 /** 点の入る・入らないにかかわらず、球の行方で見たい場面 */
-const PLAYS = ['homeOut', 'homeSafe', 'homeInfield', 'tagUpOut', 'double', 'triple', 'single', 'grounder', 'fly', 'foul', 'dp'];
+const PLAYS = ['homeOut', 'homeSafe', 'homeInfield', 'tagUpOut', 'double', 'triple', 'single', 'grounder', 'headOut', 'headSafe', 'fly', 'foul', 'foulC', 'foul1b', 'foul3b', 'foulOf', 'dp'];
 /** 守備の追い方・飛びつき・はじき・それた返球 */
 const DEFENSE = ['overhead', 'gap', 'runCatch', 'ofDive', 'ofMiss', 'ifDive', 'ifMiss', 'ifDeflect', 'homeWide'];
 
+/** 日程の中で起きるできごと。それぞれ、起きた日のメイン画面から始まる */
+const HAPPEN_PAGES: DebugPage[] = HAPPENINGS.map((h) => ({ name: `${h.icon} ${h.title}`, url: `/?debug=happening&id=${h.id}`, note: h.choices ? '選ぶもの' : h.stop ? '止まるもの' : '小さなできごと' }));
+
 export const DEBUG_GROUPS: DebugGroup[] = [
+  {
+    title: '合宿', note: 'メイン画面が合宿所になる。きつさは load=LIGHT・NORMAL・HARD、特別メニューは course=RUN・BAT・DEF・ALL',
+    pages: [
+      { name: '夏の合宿（2日目）', url: '/?debug=happening&camp=SUMMER' },
+      { name: '冬の合宿（2日目）', url: '/?debug=happening&camp=WINTER&course=RUN&load=HARD' },
+    ],
+  },
+  {
+    title: 'できごと', note: 'seed= を変えると、出る部員と言葉が変わる。choice= を付けると、選んだあとの結果から見られる',
+    pages: [...HAPPEN_PAGES, { name: '小さなできごとのまとめ', url: '/?debug=happening&id=TIRE,STARS,YAKIIMO' }],
+  },
+  {
+    title: '特性・球種・リード', note: '/?debug= のページには、traits=記号,記号・lead=数・sharp=数・control=数 を足せる（自校の部員だけ）',
+    pages: [
+      { name: '数字で比べる', url: '/trait-lab.html', note: '特性・キレ・リードを変えて、試合と同じ計算で打席をくり返す' },
+      { name: 'リード90の捕手', url: '/trait-lab.html?lead=90&n=6000', note: '球種の割合と被打率' },
+      { name: 'リード20の捕手', url: '/trait-lab.html?lead=20&n=6000' },
+      { name: 'キレ85の投手', url: '/trait-lab.html?sharp=85' },
+      { name: 'プルヒッター', url: '/trait-lab.html?bat=PULL', note: '引っ張りの割合' },
+      { name: '重い球', url: '/trait-lab.html?pit=HEAVY', note: '打球の速さ' },
+      { name: '立ち上がり×', url: '/trait-lab.html?pit=OPENING_DOWN&scene=FRESH' },
+      { name: '選手一覧（全部の特性）', url: '/?debug=screen&traits=ALL#/players', note: 'パネルを押すと説明' },
+      { name: '練習指示（みがく球種・配球）', url: '/?debug=screen&sharp=66&control=62#/training', note: '「⚾ 球種」のタブ' },
+      { name: '練習試合（自校の投手が全員、ピンチ×・重い球）', url: '/?debug=match&traits=JAM_DOWN,HEAVY' },
+      { name: '練習試合（リード90・キレ85）', url: '/?debug=match&lead=90&sharp=85' },
+    ],
+  },
+  {
+    title: '打球・投球のテスト', note: '数値を入れて、試合と同じ計算で1球を試す',
+    pages: [
+      { name: '打球', url: '/ball-lab.html?mode=bat', note: '初速・方向・仰角' },
+      { name: '投球', url: '/ball-lab.html?mode=pitch', note: '投げ方・左右・球種・能力' },
+    ],
+  },
   {
     title: '判定の文字（実際の投球・打球から）', note: '1球投げて、その判定になった瞬間に文字が出る',
     pages: each({
@@ -99,6 +138,18 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     ],
   },
   {
+    title: '試合の中断と再開', note: 'タイムの「保存して中断」から、メイン画面の「試合の続きから」へ。開いたまま読み込み直しても、続きから始められる',
+    pages: [
+      { name: 'タイトルの「つづきから」でたずねる', url: '/?debug=suspend&title=1', note: '「はい」で試合の途中から、「いいえ」で試合前から' },
+      { name: '練習試合を中断した所から', url: '/?debug=suspend' },
+      { name: '公式戦を中断した所から', url: '/?debug=suspend&official=1' },
+      { name: '練習試合の中断を作り直す', url: '/?debug=suspend&reset=1' },
+      { name: '公式戦の中断を作り直す', url: '/?debug=suspend&official=1&reset=1' },
+      { name: '中断データが壊れているとき', url: '/?debug=suspend&broken=1', note: '知らせを出し、その試合だけを捨てる' },
+      { name: '中断データの版が古いとき', url: '/?debug=suspend&old=1' },
+    ],
+  },
+  {
     title: '文字だけを見る', note: '投球画面の上に、文字だけを出す',
     pages: [
       ...each({ STRIKEOUT: '三振', WALK: '四球', DEADBALL: '死球', STRIKE: 'ストライク', BALL: 'ボール', FOUL: 'ファウル', OUT: 'アウト', SAFE: 'セーフ' }, (id) => `/?debug=test-callout&kind=${id}`),
@@ -116,8 +167,12 @@ export const DEBUG_GROUPS: DebugGroup[] = [
         'trigger-demo-double': '左中間の二塁打', 'trigger-demo-double-right': '右中間の二塁打', 'trigger-demo-dp': '併殺打', 'trigger-demo-final-out': '最後のアウト',
       }, (id) => `/?debug=${id}`),
       { name: 'ハーフスイング（止めた）', url: '/?debug=trigger-demo-check-swing&swung=0' },
-      { name: 'ハーフスイング（塁審に聞く・振っていない）', url: '/?debug=trigger-demo-check-swing&swung=0&ask=1' },
-      { name: 'ハーフスイング（塁審に聞く・空振り）', url: '/?debug=trigger-demo-check-swing&swung=1&ask=1' },
+      { name: 'ハーフスイング（右打者・一塁塁審・振っていない）', url: '/?debug=trigger-demo-check-swing&swung=0&ask=1' },
+      { name: 'ハーフスイング（右打者・一塁塁審・振った）', url: '/?debug=trigger-demo-check-swing&swung=1&ask=1' },
+      { name: 'ハーフスイング（左打者・三塁塁審・振っていない）', url: '/?debug=trigger-demo-check-swing&swung=0&ask=1&side=L' },
+      { name: 'ハーフスイング（左打者・三塁塁審・振った）', url: '/?debug=trigger-demo-check-swing&swung=1&ask=1&side=L' },
+      { name: 'ハーフスイングで三振（試合の計算から）', url: '/?debug=test-tactic&want=appeal&swung=1&strikes=2' },
+      { name: 'ハーフスイングを止めて四球（試合の計算から）', url: '/?debug=test-tactic&want=appeal&swung=0&balls=3&side=L' },
       { name: 'エンタイトル二塁打', url: '/?debug=test-tactic&bases=1&want=ground', note: '弾んでフェンスを越える打球' },
       { name: '打球の数値を決めて打つ', url: '/?debug=panel&tab=PHYSICS_LAB', note: '速度・角度・方向' },
     ],
@@ -154,6 +209,18 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     ],
   },
   {
+    title: '大会ガイド', note: 'どの大会も、組み合わせが決まったあとの日から開く。上の選択で、ほかの県や大会にも切り替えられる',
+    pages: each({
+      '2026-05-02&guide=SPRING': '春季県大会（自校の県）', '2026-05-25&guide=SPRING_AREA': '春季地区大会',
+      '2026-07-14&guide=SUMMER': '夏の県大会（自校の県）', '2026-07-14&guide=SUMMER&area=大阪府&page=BLOCK': '夏の県大会（大阪・ブロックごとの展望）', '2026-07-14&guide=SUMMER&area=佐賀県&page=MEN': '夏の県大会（佐賀・注目選手）',
+      '2026-08-02&guide=KOSHIEN': '夏の甲子園（全体展望）', '2026-08-02&guide=KOSHIEN&page=BIG': '夏の甲子園（特集 投手BIG3）', '2027-08-02&seed=l&guide=KOSHIEN&page=BIG': '夏の甲子園（特集 BIG4）', '2026-08-02&guide=KOSHIEN&page=BLOCK': '夏の甲子園（ブロックごとの展望）', '2026-08-02&guide=KOSHIEN&page=MEN': '夏の甲子園（注目選手）', '2026-08-02&guide=KOSHIEN&page=SCHOOLS': '夏の甲子園（各校紹介）',
+      '2026-10-10&guide=AUTUMN&area=千葉県&stage=PRE': '秋季県大会の予選（千葉）', '2026-10-10&guide=AUTUMN&area=千葉県&stage=MAIN': '秋季県大会（千葉）', '2026-11-05&guide=AUTUMN_AREA&area=九州': '秋季地区大会（九州）',
+      '2026-11-28&guide=JINGU': '明治神宮大会（全体展望）', '2026-11-28&guide=JINGU&page=BLOCK': '明治神宮大会（ブロックごとの展望）', '2026-11-28&guide=JINGU&page=MEN': '明治神宮大会（注目選手）',
+      '2027-03-20&guide=SENBATSU': '春のセンバツ（全体展望）', '2027-03-20&guide=SENBATSU&page=BLOCK': '春のセンバツ（ブロックごとの展望）', '2027-03-20&guide=SENBATSU&page=MEN': '春のセンバツ（注目選手）', '2027-03-20&guide=SENBATSU&page=SCHOOLS': '春のセンバツ（各校紹介）',
+      '2026-09-10&guide=SENBATSU': '公開前の表示（ほかに読める記事がある）', '2026-04-10&guide=SPRING': '公開前の表示（まだ1つも記事がない）',
+    }, (id) => `/?debug=screen&date=${id.replace(/area=([^&]+)/, (_, a: string) => `area=${encodeURIComponent(a)}`)}#/records`),
+  },
+  {
     title: '伝令',
     pages: each({ OFFENSE: '攻撃の伝令（打者のところへ）', DEFENSE: '守備の伝令（マウンドへ）', 'OFFENSE&foe=1': '相手校の攻撃の伝令', 'DEFENSE&foe=1': '相手校の守備の伝令' }, (id) => `/?debug=test-messenger&kind=${id}`),
   },
@@ -176,6 +243,27 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: '球場ビューの「試合をする」', url: '/?debug=friendly&name=ドジャー#/match', note: '両校のオーダーから。選手は毎回ちがう' },
       { name: '投手能力で9回を試す', url: '/?debug=panel&tab=SIMULATION', note: '球速・成績の試算' },
     ],
+  },
+  {
+    title: '日本代表：アジア大会・世界大会', note: '大会の形式と、監督の依頼から結果まで。セーブは変わらない',
+    pages: [
+      { name: '監督の依頼', url: '/?debug=national&stage=OFFER' },
+      { name: '代表20人の選考', url: '/?debug=national&stage=PICK' },
+      ...(['2026', '2027'] as const).flatMap((year) => {
+        const [cup, mid, end] = year === '2026' ? ['アジア大会', '8-31', '9-2'] : ['世界大会', '9-1', '9-4'];
+        const at = (rest: string) => `/?debug=national&year=${year}&${rest}`;
+        return [
+          { name: `${cup}の決まり`, url: at('tab=RULES') },
+          { name: `${cup}の日程（開幕前）`, url: at('tab=GAMES') },
+          { name: `${cup}の途中（今日は試合）`, url: at(`day=${mid}&tab=TABLE`), note: '順位表。「試合へ」で戦える' },
+          { name: `${cup}の結果`, url: at(`day=${end}&tab=TABLE&cpu=1`), note: '別の監督の年。最終順位まで' },
+        ];
+      }),
+    ],
+  },
+  {
+    title: '外国の代表との練習試合', note: '自動で選んだ日本代表で、試合を通しで行う',
+    pages: NATIONS.filter((n) => n.code !== 'JPN').map((n) => ({ name: n.name, url: `/?debug=nation&code=${n.code}`, note: n.edge > 0 ? '日本より強い' : n.edge > -1 ? '日本と互角' : n.edge > -5 ? '日本よりやや弱い' : '日本より弱い' })),
   },
   {
     title: 'フォーム',
@@ -201,6 +289,13 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     title: '式典',
     pages: [
       ...each({ draw: '抽選会', opening: '開会式', number: '背番号渡し' }, (id) => `/ceremony-view.html?scene=${id}`),
+      ...each({ SHOULDER: '肩を組む', CLAP: '手拍子', CAPS: '帽子を中央へ', GROUND: '低く構える' }, (id) => `/ceremony-view.html?scene=huddle&pattern=${id}`).map((p) => ({ ...p, name: `試合前の円陣（${p.name}）` })),
+      { name: 'ヒーローインタビュー（打者）', url: '/ceremony-view.html?scene=interview' },
+      { name: 'ヒーローインタビュー（投手）', url: '/ceremony-view.html?scene=interview&hero=pit' },
+      { name: '優勝インタビュー（決勝・屋外）', url: '/ceremony-view.html?scene=interview&final=1' },
+      { name: '甲子園の砂を集める', url: '/ceremony-view.html?scene=sand' },
+      { name: '3年生の引退式', url: '/ceremony-view.html?scene=retire' },
+      { name: '入学式（新入生の紹介）', url: '/ceremony-view.html?scene=freshmen' },
       { name: '開会式（自校が選手宣誓）', url: '/ceremony-view.html?scene=opening&own=1' },
     ],
   },

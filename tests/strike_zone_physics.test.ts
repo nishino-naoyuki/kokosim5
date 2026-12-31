@@ -33,6 +33,7 @@ function makeRoster(prefix: string, pitcherControl: number, allBase = 50): Playe
       form: allBase,
       guts: allBase,
       bunt: allBase,
+      lead: 50,
     },
     fatigue: 0,
     injury: null,
@@ -63,7 +64,8 @@ function simulateGamesForControl(pitcherControl: number, numGames: number, seedP
         name: 'チームA',
         prefecture: '福岡県',
         isPlayerTeam: true,
-        roster: makeRoster('A', pitcherControl, 50),
+        // 球種の得意・不得意は選手の番号で決まるので、試合ごとに別の選手にして、ならす
+        roster: makeRoster(`A${g}`, pitcherControl, 50),
         uniform: { capColor: '#1e3a8a', shirtColor: '#fff', pantsColor: '#fff', underShirtColor: '#1e3a8a' },
       },
       teamB: {
@@ -71,7 +73,7 @@ function simulateGamesForControl(pitcherControl: number, numGames: number, seedP
         name: 'チームB',
         prefecture: '福岡県',
         isPlayerTeam: false,
-        roster: makeRoster('B', pitcherControl, 50),
+        roster: makeRoster(`B${g}`, pitcherControl, 50),
         uniform: { capColor: '#dc2626', shirtColor: '#fff', pantsColor: '#fff', underShirtColor: '#dc2626' },
       },
     });

@@ -6,6 +6,8 @@ import type { StatRow } from '../game/playerStats';
 import { registerActions } from './core';
 import { condIcon, stamBar } from './condIcon';
 import { faceImg } from './faceImg';
+import { pitchTable } from './pitchTable';
+import { traitPanel } from './traitPanel';
 import { backNo, esc, HAND, POS_JA, POS_LONG, rank } from './format';
 import { avgText, eraText, inningsText } from './statTable';
 
@@ -22,6 +24,8 @@ export const BAT_ROWS: Row[] = [
   ['バント', (p) => rank(p.abilities.bunt)],
   ['度胸', (p) => rank(p.abilities.guts)],
 ];
+/** 捕手だけに出す行 */
+export const LEAD_ROW: Row = ['リード', (p) => rank(p.abilities.lead)];
 export const PITCH_ROWS: Row[] = [
   ['球速', (p) => `<b>${Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits))}</b>km/h`],
   ['制球', (p) => rank(p.abilities.control)],
@@ -56,6 +60,8 @@ export interface PanelOptions {
   pos: Position;
   uniform: UniformDesign;
   stats: readonly StatRow[];
+  /** 成績の説明（どの大会の分か、なければその理由） */
+  statNote?: string;
   /** 投手の残り体力（%） */
   /** 顔の横に出す背番号 */
   jersey?: number;
@@ -76,7 +82,7 @@ registerActions({
 const tabBtn = (v: typeof shown, label: string): string => `<button data-act="pp-tab" data-v="${v}" class="${v === shown ? 'on' : ''}">${label}</button>`;
 
 /** 選手1人の、顔・調子・能力・成績 */
-export function playerPanel({ player: p, tag, pos, uniform, stats, jersey, stamina, today }: PanelOptions): string {
+export function playerPanel({ player: p, tag, pos, uniform, stats, statNote, jersey, stamina, today }: PanelOptions): string {
   const fit = aptitude(p, pos);
   const color = { '◎': '#15803d', '○': '#0f766e', '△': '#b45309', '×': '#dc2626' }[fit];
   const pitcher = p.position === 'P';
@@ -87,9 +93,8 @@ export function playerPanel({ player: p, tag, pos, uniform, stats, jersey, stami
     </div>
     ${stamina === undefined ? '' : `<div class="ps-stam"><span>残り体力</span>${stamBar(stamina)}</div>`}
     <div class="tabset pp-tabs">${tabBtn('ab', '能力')}${tabBtn('st', '成績')}</div>
-    <div class="pp-ab">${abilityGrid(p, pitcher ? [...PITCH_ROWS, ...BAT_ROWS] : BAT_ROWS)}
+    <div class="pp-ab">${traitPanel(p, '特性なし')}${abilityGrid(p, pitcher ? [...PITCH_ROWS, ...BAT_ROWS] : p.position === 'C' || pos === 'C' ? [LEAD_ROW, ...BAT_ROWS] : BAT_ROWS)}${pitcher ? pitchTable(p) : ''}
     <div class="bd-more"><span>守備: <b style="color:${color}">${POS_LONG[pos]} ${fit}</b></span>
-      <span>守れる位置: ${POS_JA[p.position]}◎ ${subPositions(p)}</span>
-      <span>特性: ${p.traits.length ? p.traits.map((t) => `<span class="badge gold">★${esc(t)}</span>`).join(' ') : 'なし'}</span></div></div>
-    <div class="pp-st">${today ?? ''}${statTables(stats, pitcher)}</div></div>`;
+      <span>守れる位置: ${POS_JA[p.position]}◎ ${subPositions(p)}</span></div></div>
+    <div class="pp-st">${today ?? ''}${statTables(stats, pitcher)}${statNote ? `<p class="pp-note">${esc(statNote)}</p>` : ''}</div></div>`;
 }

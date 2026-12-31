@@ -1,10 +1,12 @@
 import type { ChaseRead } from '../core/fielderRead';
 import type { PrevPitch } from './batting';
 import type { TeamUniform } from '../core/types';
+import type { MatchRules } from '../core/matchRules';
 import type { TiredMap } from '../core/pitcherRest';
 import type { Player } from '../core/types';
 import type { StadiumSpec } from '../render/stadium';
 import type { PitchingBook } from './book';
+import type { CheckSwing } from './checkSwing';
 
 /**
  * 攻撃時作戦コマンド（match_system_specification.md 3.1章）
@@ -38,6 +40,7 @@ export type ThirdRunnerOrder =
 export type DefenseShift =
   | 'NORMAL' // 定位置（通常）
   | 'FORWARD' // 前進守備（本塁生還阻止）
+  | 'HALFWAY' // 中間守備（定位置の指示でも、併殺を狙える場面では二遊間がここまで寄る。engine.ts の shiftNow）
   | 'DOUBLE_PLAY' // 併殺シフト（ゲッツー重視）
   | 'DEEP_OUTFIELD' // 外野長打警戒（頭上越え阻止）
   | 'BUNT_DEFENSE'; // バント警戒（バント・スクイズ阻止）
@@ -84,7 +87,7 @@ export interface RunnerMove {
   /** 投球と同時にスタートを切った（フルカウント・エンドラン・スクイズ） */
   early?: boolean;
   /** 三塁走者が、投球に合わせて踏み出していた */
-  jump?: 'GROUND_GO' | 'GAMBLE' | 'BUNT' | 'LEAD';
+  jump?: 'GROUND_GO' | 'GAMBLE' | 'BUNT' | 'LEAD' | 'LEAD1';
   /** ゴロで残っていた二塁走者が、野手の一塁への送球を見て走り出した時刻 */
   goSec?: number;
   /** それまで待っていた、塁からの距離 (m) */
@@ -164,6 +167,8 @@ export interface TrackingStats {
   launchAngleDeg?: number; // 打球角度（度）
   sprayAngleDeg?: number; // 打球水平方向角（度：負=左翼側、正=右翼側）
   trajectoryType?: 'GROUNDER' | 'LINER' | 'FLY' | 'POPOUT' | 'HOMERUN';
+  /** 捕られたファウルフライ */
+  foulFly?: boolean;
   hitDistanceMeters?: number; // 飛距離（m）
   /** 物理捕球解決メタデータ（試合エンジンと3D描画を完全一致させる） */
   primaryFielderRole?: string;
@@ -174,22 +179,33 @@ export interface TrackingStats {
   throwEndSec?: number;
   /** 打者走者が一塁に着く時刻（インパクトからの秒）。判定に使った値 */
   firstBaseArrivalSec?: number;
+  /** 打者走者が、一塁へ頭から滑り込む（見た目だけで、判定には使わない） */
+  headSlide?: boolean;
   /** 捕球した野手がボールを手から放す時刻（インパクトからの秒） */
   throwReleaseSec?: number;
   /** プレー開始時のアウトカウント */
   outsBefore?: number;
   /** このプレーでの全走者の動き。塁上に残った走者も from===to で含む */
   runnerMoves?: RunnerMove[];
-  /** 外野からのバックホーム（外野手が捕ってから放すまでの秒と、その後の中継計画） */
-  homeThrow?: { transferSec: number; plan: NonNullable<TrackingStats['outfieldRelay']> };
-  /** ハーフスイング。swung は振ったと判定されたか、appeal は塁審に聞いたか */
-  checkSwing?: { swung: boolean; appeal: boolean };
+  /** 外野からのバックホーム（外野手が捕ってから放すまでの秒と、その後の中継計画）。base があれば、本塁ではなくその塁へ投げた */
+  homeThrow?: { transferSec: number; plan: NonNullable<TrackingStats['outfieldRelay']>; base?: 2 | 3 };
+  /** ハーフスイング。バットが止まった所と、その判定（match/checkSwing.ts） */
+  checkSwing?: CheckSwing;
   /** バントの打球か */
   isBunt?: boolean;
   /** こぼれ球（起きた順） */
   loose?: LooseBall[];
   /** 内野手の送球先が一塁でないとき（併殺を狙った二塁への悪送球＝2、バックホーム＝4、バントで先の走者を狙った塁） */
   throwBase?: 2 | 3 | 4;
+  /** 二塁（または本塁）で受けた野手が、打者もアウトにしようと一塁へ転送した球。throwScatter は1つ目の送球のもの */
+  relayThrow?: {
+    from: 2 | 4;
+    thrower: string;
+    receiver: string;
+    releaseSec: number;
+    flightSec: number;
+    scatter: NonNullable<TrackingStats['throwScatter']>;
+  };
   /** 飛び出した走者が、捕ったライナーを塁へ投げられて戻れなかった */
   doubledOff?: { base: 1 | 3; releaseSec: number; flightSec: number };
   /** 弾んでフェンスを越えた、エンタイトル二塁打 */
@@ -206,6 +222,8 @@ export interface TrackingStats {
   buntJump?: (1 | 2)[];
   /** 二塁走者が、投球に合わせてリードを広げていた */
   secondLead?: boolean;
+  /** 一塁走者が、投球に合わせてリードを広げていた */
+  firstLead?: boolean;
   /** 送りバントの構えを見て、投球の間に一・三塁手が前へ詰めた */
   buntRush?: boolean;
   /** 一塁手が捕って自分で一塁を踏むとき、塁へ走り出す時刻 */
@@ -335,6 +353,8 @@ export interface LiveTeam {
   messengerTargetId: string | null;
   /** 投手に代打を出したので、守りに就く前に、次の投手を監督が決める（自校だけ） */
   needsPitcher?: boolean;
+  /** 今日投げられる球数（選手ID → 球数）。球数制限のある大会だけ */
+  allowed?: Readonly<Record<string, number>>;
   /** 相手校が最後に伝令を送った回（回×2＋裏なら1） */
   messengerHalf?: number;
 }
@@ -402,7 +422,10 @@ export interface LiveMatchState {
   bases: LiveBases;
   offenseTactic: OffenseTactic;
   thirdRunner: ThirdRunnerOrder;
+  /** 自校が守るときの指示。いま実際に敷いている隊形は shiftNow（engine.ts）で見る */
   defenseShift: DefenseShift;
+  /** 相手校が守るときの隊形（cpuTactics.ts が1球ごとに決める） */
+  cpuShift?: DefenseShift;
   /** 盗塁警戒（自校が守るとき）。相手校が守るときは cpuAlert を見る */
   defenseAlert: boolean;
   /** 相手校のバッテリーが、盗塁を警戒している。画面には出さない（直球や外す球の多さから読み取ってもらう） */
@@ -416,6 +439,8 @@ export interface LiveMatchState {
   isGameOver: boolean;
   /** 点差がつくとコールドゲームになる試合 */
   mercyRule: boolean;
+  /** 7回制などの規則。省くと、高校野球の規則（core/matchRules.ts） */
+  rules?: MatchRules;
   winnerTeamId: string | null;
   boxScoreA: Record<string, BatterBoxScore>;
   boxScoreB: Record<string, BatterBoxScore>;

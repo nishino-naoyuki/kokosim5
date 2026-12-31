@@ -1,6 +1,6 @@
 import { createAbilities } from './abilities';
 import { clamp, Rng } from './rng';
-import { ABILITY_KEYS, type Grade, type Player } from './types';
+import { ABILITY_KEYS, type AbilityKey, type Grade, type Player } from './types';
 
 /**
  * 自校の部員の、能力の限界（ポテンシャル）と成長の速さ。どちらも選手ごとに決まっていて、卒業まで変わらない。
@@ -38,15 +38,22 @@ const LIMIT_MAX = 99;
 
 /** 限界と成長の速さを決める。もう決まっている選手は変えない。同じ選手とゲームの種からは、いつも同じになる */
 export function givePotential(p: Player, worldSeed: string | number): void {
-  if (p.potential) return;
+  if (p.potential) {
+    // リードができる前のセーブの部員
+    p.potential.lead ??= Math.round(Math.min(LIMIT_MAX, p.abilities.lead + usualRoom(p.abilities.lead) * ROOM_LEFT[p.grade]));
+    return;
+  }
   const rng = new Rng(`${worldSeed}/potential/${p.id}`);
   // 1人ずつの大きさ。小さい選手は早く頭打ちになり、大きい選手は大化けする
   const size = p.monster ? 1.5 : clamp(rng.normal(p.personality === 'GENIUS' ? 1.2 : 1, 0.24), 0.45, 1.7);
   const potential = createAbilities(0);
-  for (const k of ABILITY_KEYS) {
-    const room = Math.max(2, usualRoom(p.abilities[k]) * size + rng.normal(0, 4)) * ROOM_LEFT[p.grade];
+  const limit = (k: AbilityKey, luck: number) => {
+    const room = Math.max(2, usualRoom(p.abilities[k]) * size + luck) * ROOM_LEFT[p.grade];
     potential[k] = Math.round(Math.max(p.abilities[k], Math.min(LIMIT_MAX, p.abilities[k] + room)));
-  }
+  };
+  // リードはあとから足した能力なので、ほかの限界や成長の速さが変わらないように、別の乱数で決める
+  for (const k of ABILITY_KEYS) if (k !== 'lead') limit(k, rng.normal(0, 4));
   p.potential = potential;
   p.pace = rng.weighted(PACES.map((x, i) => [i, x.weight] as const));
+  limit('lead', rng.fork('lead').normal(0, 4));
 }

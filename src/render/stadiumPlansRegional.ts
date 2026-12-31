@@ -34,6 +34,11 @@ const GRASS = 0x5f9148;
 /** 枯れ芝。まぶしく見えないように、共通の色より暗くする */
 const DRY = 0x8f8b58;
 const WHITE = 0xe4e6e3;
+/** 長野の2階席。柱で支え、下は回廊 */
+const UPPER: StandExtra = { d0: 19, y0: 11, slope: 0.56, fascia: 0xc6c4be, open: true, skirt: 4.5, pillar: 0xb3b1ab };
+/** はるか夢球場のネット裏。下の4分の1が青、上が赤 */
+const PEAK: StandExtra = { slope: 0.5, steps: 8, open: true, fascia: 0xe6e8e8, pillar: 0xe6e8e8 };
+const APPLE = [0x4a7fb8, 0xc04b54, 0xc04b54, 0xc04b54];
 
 export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
   // --- 1周目：北海道・東北 ---
@@ -50,10 +55,12 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
   弘前市運動公園はるか夢球場: {
     ground: 0x7d8c66,
     plan: { stands: [
-      // ネット裏と一・三塁側の3つに分かれた席
-      seat(161, 199, 21, [0x6f86a8, 0x8093b0], { slope: 0.5 }), seat(114, 156, [13, 17], [0x7f93ad, 0x9aa6b0]), seat(204, 246, [17, 13], [0x7f93ad, 0x9aa6b0]),
-      turf(84, 112, 7), turf(248, 274, 7), ...berm(-84, 82, 22, { slope: 0.16 }),
-    ], roofs: [cover(160, 200, 15, 42, 19, 0x9c4a42, { frame: 0x5e3a36, post: 8, crown: 2 }), cover(141, 155, 12, 20, 15, 0x9c4a42, { frame: 0x5e3a36, post: 6 }), cover(205, 219, 12, 20, 15, 0x9c4a42, { frame: 0x5e3a36, post: 6 })] },
+      // ネット裏は、岩木山をかたどった三角形。真後ろがいちばん奥深く高い。下段が青、上段が赤。白い鉄骨で支え、足もとはれんが
+      seat(158, 180, [12, 44], APPLE, PEAK), seat(180, 202, [44, 12], APPLE, PEAK),
+      // 一・三塁側は、本塁寄りから青、赤い小さな区画、灰青
+      seat(144, 153, 12, 0x5b86b4), seat(136, 144, [14, 18], 0xbf4a50), seat(112, 136, 13, [0x7f93ad, 0x9aa6b0]), seat(207, 216, 12, 0x5b86b4), seat(216, 224, [18, 14], 0xbf4a50), seat(224, 248, 13, [0x7f93ad, 0x9aa6b0]),
+      turf(84, 110, 7), turf(250, 276, 7), ...berm(-84, 82, 22, { slope: 0.16 }),
+    ], walls: [{ from: 159, to: 180, d: [10, 40], y1: 8.5, color: 0x8a5446, facade: 'BRICK' }, { from: 180, to: 201, d: [40, 10], y1: 8.5, color: 0x8a5446, facade: 'BRICK' }] },
     board: { back: 19, y: 8, h: 9 },
     scenery: [{ k: 'ROAD', pts: [[-108, 40], [-82, 122], [0, 158], [82, 122], [112, 40]], w: 8, kind: 'PLAZA', color: 0xc9a48e }, { k: 'BIG_TREES', from: -80, to: 80, dist: 44, n: 26, r: 3.4 }, { k: 'ROAD', pts: [[-150, -60], [-60, -130]], w: 70, kind: 'FIELD', color: 0x4d7a58 }],
   },
@@ -64,8 +71,6 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
       seat(164, 197, [21, 21], [C.beige, 0xd4c8ae]), seat(100, 152, [11, 13], [0x5fa081, 0x4f9074], { bench: true, slope: 0.4 }), seat(207, 258, [14, 12], [0x5fa081, 0x4f9074], { bench: true, slope: 0.4 }),
       ...berm(-85, 80, [18, 13], {}, [-14, 14]), turf(82, 98, 11), turf(260, 273, 11),
     ] },
-    // 右中間の塔は、ライトの観客席の目の前になるので、実物より4°だけ中堅へ寄せる
-    lights: { at: [[-66, 83], [-27, 124], [21, 114], [66, 83]] },
     board: { back: 13, y: 6.5, h: 7.5 }, facade: 'PANEL',
     scenery: [{ k: 'ROAD', pts: [[128, 60], [96, -90]], w: 70, kind: 'TRACK', color: 0xa8644f }, { k: 'ROAD', pts: [[-110, -70], [-70, -190]], w: 74, kind: 'TRACK', color: 0xa8644f }, { k: 'TOWN', r: 420, yaw: 20, near: 158, skip: [[60, 260]] }],
   },
@@ -129,6 +134,16 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     board: { back: 11, y: 5.5, h: 8, width: 36, deg: 10, foot: { w: 34, color: 0x2a4f3f } },
     scenery: [{ k: 'WOODS', from: -80, to: 84, near: 8 }, { k: 'WOODS', from: -70, to: 80, near: 26 }, { k: 'ROAD', pts: [[-50, -92], [60, -92]], w: 26, kind: 'PLAZA', color: 0xb9b3a6 }],
   },
+  ヨーク開成山スタジアム: {
+    ground: 0x74806a, wall: 0xd3cec1, facade: 'PANEL', roof: undefined, sideSeats: undefined,
+    plan: { stands: [
+      // 2010年に建て直したスタンド。1階は濃い緑の席がポールまで続き、ネット裏だけ、扇のように反り上がった2階席がのる
+      seat(82, 142, [13, 17], [0x3d5f52, 0x4a6e60]), seat(142, 218, 17, [0x3d5f52, 0x4a6e60]), seat(218, 278, [17, 13], [0x3d5f52, 0x4a6e60]),
+      seat(161, 199, 32, 0x5c7d70, { d0: 16, y0: 14, slope: 0.52, steps: 8, stripe: 0x4a4744, fascia: 0xe6e7e3, open: true, skirt: 7, pillar: 0xe6e7e3 }),
+      ...berm(-80, 80, 9),
+    ], roofs: [cover(136, 224, 10, 19, 12.6, 0xe8e9e5, { frame: 0xc3bfb4, post: 8 })] },
+    scenery: [{ k: 'WOODS', from: -30, to: 85, near: 10 }, { k: 'WOODS', from: 150, to: 215, near: 46 }],
+  },
   福島県営あづま球場: {
     ground: 0x5f7552, facade: 'RIBS', wall: 0xb5b0a4,
     plan: { stands: [
@@ -143,8 +158,8 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x7f8766, wall: 0x70757c, facade: 'RIBS',
     plan: { stands: [
       // 朱色の長椅子が一・三塁側に長く続き、大屋根の下だけ水色の個席
-      seat(84, 140, [13, 23], [0xd2704f, 0xc96649], { bench: true }), seat(140, 156, 28, [0xd2704f, 0x9fb9c8]), seat(156, 204, 29, [0x5a93b4, 0x86b5c9]), seat(204, 220, 28, [0xd2704f, 0x9fb9c8]), seat(220, 266, [23, 13], [0xd2704f, 0xc96649], { bench: true }),
-      ...berm(-86, 82, 17, {}, [-20, 6]),
+      seat(84, 140, [13, 23], [0xd2704f, 0xc96649], { bench: true }), seat(140, 156, 28, [0xd2704f, 0x9fb9c8]), seat(156, 204, 29, [0x5a93b4, 0x86b5c9]), seat(204, 220, 28, [0xd2704f, 0x9fb9c8]), seat(220, 276, [23, 13], [0xd2704f, 0xc96649], { bench: true }),
+      ...berm(-84, 82, 17, {}, [-20, 6]),
     ], roofs: [cover(131, 218, 13, 32, 19, 0xd9dcdd, { frame: 0x6e6660, post: 13, crown: 2 })] },
     lights: { style: 'FAN' },
     board: { color: 0x202c3c, back: 6, y: 7, h: 7, width: 27, deg: -5.4, foot: { w: 27, color: 0x2a5da0 } },
@@ -201,6 +216,16 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ] },
     board: { back: 4, y: 7.5, h: 7.5, width: 33, deg: 1.3, foot: { w: 24, color: 0x2f5a44 } },
     scenery: [{ k: 'BUILDING', deg: 34, dist: 26, w: 118, d: 16, h: 11, color: 0xd99b7d, plain: true }, { k: 'WOODS', from: -100, to: 0, near: 8 }, { k: 'WOODS', from: 80, to: 180, near: 10 }, { k: 'BUILDING', deg: -140, dist: 26, w: 60, d: 30, h: 9, color: 0xc4d2d6 }],
+  },
+  川越初雁球場: {
+    ground: 0x6a7758, wall: C.concrete, facade: 'PANEL',
+    plan: { stands: [
+      // 航空写真で、三塁側はポールまで続き、一塁側は途中で終わって木立になる。どちらも奥行きは8mほど
+      seat(163, 194, 10, [0xa9bac6, 0xb4c1ca], { bench: true }), seat(114, 163, 8, [0xa9bac6, 0xb4c1ca], { bench: true }), seat(194, 277, 8.5, [0xa9bac6, 0xb4c1ca], { bench: true }),
+      ...berm(-81, 84, 6), turf(84, 112, 6),
+    ] },
+    // 左翼の後ろから中堅の奥へ新河岸川が流れ、右翼から一塁側は城跡の木立
+    scenery: [{ k: 'ROAD', pts: [[-112, 30], [-78, 94], [-30, 140], [34, 186], [75, 214]], w: 8, kind: 'RIVER' }, { k: 'WOODS', from: 15, to: 175, near: 4 }, { k: 'WOODS', from: 40, to: 130, near: 20 }, { k: 'WOODS', from: -60, to: 15, near: 3 }],
   },
   上尾市民球場: {
     ground: 0x65745a, wall: 0xc4c6c4,
@@ -291,10 +316,11 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
   長野オリンピックスタジアム: {
     ground: 0x7f8a66, wall: 0xb5afa8, facade: 'RIBS',
     plan: { stands: [
-      // 桜の花びらをかたどった高い外壁いっぱいまで席がある。両翼ともポールの先まで続く
-      seat(76, 142, [31, 38], [0xc9c4d0, 0xbdb8c6]), seat(142, 218, 39, [0xe9e8e6, 0xc9c4d0, 0xbdb8c6]), seat(218, 279, [38, 34], [0xc9c4d0, 0xbdb8c6]),
+      // 2階建て。1階はネット裏から内野が白、外野寄りが薄紫。2階は両翼ともポールの先まで続き、外側を桜の花びらの形の板が囲む
+      seat(76, 128, [15, 17], [0xc9c4d0, 0xbdb8c6], { slope: 0.4 }), seat(128, 232, 17, [0xe9e8e6, 0xdfdedd], { slope: 0.4 }), seat(232, 279, [17, 15], [0xc9c4d0, 0xbdb8c6], { slope: 0.4 }),
+      seat(76, 142, [31, 38], 0xbdb8c6, UPPER), seat(142, 218, 38, 0xbdb8c6, UPPER), seat(218, 279, [38, 34], 0xbdb8c6, UPPER),
       ...berm(-79, 74, 25, { slope: 0.22 }, [-24, 18]),
-    ] },
+    ], petals: { from: 78, to: 278, n: 14, d0: 33, d1: 41.5, y0: 7.5, y1: 26, color: 0xb3b1ab, towers: 33 } },
     board: { back: 26.5, y: 12, h: 8, width: 46, deg: -3.3, foot: { w: 27, color: 0x3a5a4a } },
     scenery: [{ k: 'ROAD', pts: [[-90, -110], [90, -110]], w: 60, kind: 'PLAZA', color: 0xb5b4b0 }, { k: 'WOODS', from: -60, to: 60, near: 12 }],
   },
@@ -318,11 +344,27 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ] },
     scenery: [{ k: 'WOODS', from: -80, to: 30, near: 24 }, { k: 'BIG_TREES', from: 30, to: 130, dist: 14, n: 16, r: 3.2 }, { k: 'ROAD', pts: [[-60, -178], [-60, -110]], w: 84, kind: 'TRACK', color: 0xa8644f }, { k: 'ROAD', pts: [[10, 220], [90, 220]], w: 60, kind: 'LOT' }],
   },
+  島田球場: {
+    ground: 0x7c866c, sideSeats: undefined,
+    plan: { stands: [
+      // ネット裏は薄い緑の席、一・三塁側は青い長椅子。ポールの手前で終わり、その先は細い芝の土手
+      seat(152, 208, 18, [0x8fc4ac, 0x9dccb6]), seat(103, 152, [16, 18], [0x5f86b4, 0x7f9fc4], { bench: true }), seat(208, 257, [18, 16], [0x5f86b4, 0x7f9fc4], { bench: true }),
+      ...berm(-82, 82, 12), turf(84, 101, 12), turf(259, 276, 12),
+    ] },
+  },
+  小牧市民球場: {
+    ground: 0x7b7c74, sideSeats: undefined,
+    plan: { stands: [
+      // 同じ奥行きのU字形のスタンドがポールまで続く。ネット裏は橙色、一塁側は水色の長椅子、三塁側は灰色
+      seat(150, 210, 18, [0xc4694a, 0xcd7a58]), seat(85, 150, [19, 19], [0x8fbccb, 0x9cc5d2], { bench: true }), seat(210, 275, [19, 19], [0xa3a8ab, 0xafb3b5], { bench: true }),
+      ...berm(-83, 83, 13),
+    ] },
+  },
   石川県立野球場: {
     ground: 0x6f7864, wall: 0xaaa9a3, facade: 'RIBS',
     plan: { stands: [
       // 折れ線の形のスタンド。ネット裏は水色、その両わきは薄い赤茶、外野寄りは青
-      seat(162, 200, 17, [0x86bac4, 0x86bac4]), seat(125, 162, 17, [0xc4a69a, 0xb99a8e], { bench: true }), seat(96, 125, [12, 17], [0x6f97c0, 0x7ea3c8], { bench: true }), seat(200, 237, 17, [0xc4a69a, 0xb99a8e], { bench: true }), seat(237, 268, [17, 12], [0x6f97c0, 0x7ea3c8], { bench: true }),
+      seat(162, 200, 17, [0x86bac4, 0x86bac4]), seat(125, 162, 17, [0xc4a69a, 0xb99a8e], { bench: true }), seat(92, 125, [12, 17], [0x6f97c0, 0x7ea3c8], { bench: true }), seat(200, 237, 17, [0xc4a69a, 0xb99a8e], { bench: true }), seat(237, 268, [17, 12], [0x6f97c0, 0x7ea3c8], { bench: true }),
       seat(-86, -16, 10, [0x8f8c88], { bench: true, slope: 0.3 }), turf(-16, 14, 7, { crowd: 0 }), seat(14, 86, 10, [0x8f8c88], { bench: true, slope: 0.3 }),
     ] },
     board: { back: 8, y: 6.5, h: 8, width: 31, deg: -1.5 },
@@ -393,7 +435,7 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x7a7a6a, wall: 0xb9b2a2, facade: 'RIBS',
     plan: { stands: [
       // 青緑の席が半円の外壁いっぱいまで広がり、外周の上だけ白い屋根がかぶさる。ネット裏の中央は橙色
-      seat(84, 140, [15, 30], [0x3f9f9c, 0x5fb4b0]), seat(140, 169, [30, 23], [0x3f9f9c, 0x5fb4b0]), seat(169, 191, 23, [0xd98a4f, 0x5fb4b0]), seat(191, 220, [23, 30], [0x3f9f9c, 0x5fb4b0]), seat(220, 262, [30, 26], [0x3f9f9c, 0x5fb4b0]),
+      seat(84, 140, [15, 30], [0x3f9f9c, 0x5fb4b0]), seat(140, 169, [30, 23], [0x3f9f9c, 0x5fb4b0]), seat(169, 191, 23, [0xd98a4f, 0x5fb4b0]), seat(191, 220, [23, 30], [0x3f9f9c, 0x5fb4b0]), seat(220, 276, [30, 15], [0x3f9f9c, 0x5fb4b0]),
       seat(-84, -27, 18, [0xcfcdc4], { bench: true, slope: 0.34 }), turf(-27, 1, 8, { crowd: 0 }), seat(1, 82, 18, [0xcfcdc4], { bench: true, slope: 0.34 }),
     ], roofs: [
       cover(138, 180, [20, 13], [32.5, 25.5], 19, 0xe9ebea, { frame: 0xb9b2a2, post: 13 }), cover(180, 224, [13, 20], [25.5, 32.5], 19, 0xe9ebea, { frame: 0xb9b2a2, post: 13 }),
@@ -417,7 +459,7 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x7a7e78, wall: 0xcfcdc6,
     plan: { stands: [
       // 低く細いスタンドが、外野までほぼ一周する
-      seat(158, 202, 15, [0x9fc0cf, 0xb9c3c6]), seat(98, 155, [11, 13], [0xe0dccf, 0xd3cfc2], { bench: true, slope: 0.4 }), seat(205, 270, [13, 11], [0xe0dccf, 0xd3cfc2], { bench: true, slope: 0.4 }),
+      seat(158, 202, 15, [0x9fc0cf, 0xb9c3c6]), seat(90, 155, [11, 13], [0xe0dccf, 0xd3cfc2], { bench: true, slope: 0.4 }), seat(205, 270, [13, 11], [0xe0dccf, 0xd3cfc2], { bench: true, slope: 0.4 }),
       seat(-86, -13, 11, [0x9a9b9a], { bench: true, slope: 0.32 }), turf(-13, 14, 8, { crowd: 0 }), seat(14, 86, 11, [0x9a9b9a], { bench: true, slope: 0.32 }),
     ] },
     lights: { color: 0x8fbfa8 },
@@ -439,8 +481,8 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x74806a, wall: 0x7d858b, facade: 'RIBS',
     plan: { stands: [
       // 三塁側は白っぽい水色、一塁側は青みの強い水色。ネット裏を折れ板の白い屋根がおおう
-      seat(152, 207, 28, [0x4f7f78, 0x9fbfcb, 0x9fbfcb]), seat(97, 150, [20, 26], [0x86b6cf, 0x9fc6d8]), seat(209, 268, [25, 17], [0xcfe0e8, 0xb9d3df]),
-      ...berm(-85, 84, 9.5, { slope: 0.2 }, [-8, 18]), turf(86, 95, 11),
+      seat(152, 207, 28, [0x4f7f78, 0x9fbfcb, 0x9fbfcb]), seat(92, 150, [20, 26], [0x86b6cf, 0x9fc6d8]), seat(209, 268, [25, 17], [0xcfe0e8, 0xb9d3df]),
+      ...berm(-85, 84, 9.5, { slope: 0.2 }, [-8, 18]), turf(86, 92, 11), turf(268, 274, 11),
     ], roofs: [[153, 162], [162, 171], [171, 180], [180, 189], [189, 198], [198, 207]].map(([a, b]) => cover(a, b, 8, 30, 18.4, 0xe4e7e6, { frame: 0x9aa1a6, post: 13, crown: 2.2 })) },
     board: { back: 11, y: 7, h: 8, width: 27, deg: 3, foot: { w: 22, color: 0x23292b } },
     scenery: [{ k: 'WATER', from: 60, to: 150, near: 120 }, { k: 'WOODS', from: 120, to: 240, near: 8 }, { k: 'ROAD', pts: [[-110, 190], [-90, 100]], w: 60, kind: 'SAND', color: 0xcfc9b8 }, { k: 'BUILDING', deg: -10, dist: 120, w: 60, h: 18, color: 0xc9cac6 }],
@@ -507,7 +549,7 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x6b7560, wall: 0xd6d5cf,
     plan: { stands: [
       // 座席はネット裏が中心で、内野の外野寄りから外野まで芝の土手が続く
-      seat(158, 206, 21, [0x5f86b0, 0x86a3bd]), seat(134, 158, [18, 21], [0x5f86b0, 0x86a3bd]), seat(206, 236, [21, 14], [0x5f86b0, 0x86a3bd]),
+      seat(158, 206, 21, [0x9a7350, 0xa98360], { bench: true }), seat(134, 158, [18, 21], [0x5f86b0, 0x86a3bd]), seat(206, 236, [21, 14], [0x5f86b0, 0x86a3bd]),
       turf(84, 132, 14), turf(238, 275, 13), ...berm(-83, 82, 14, {}, [-16, 10]),
     ], roofs: [cover(159, 206, 8, 23, 16, 0xcdd2d0, { frame: 0x4a4f55, post: 10, crown: 1.6 })] },
     board: { back: 15, y: 7, h: 8, width: 27, deg: -4 },
@@ -599,11 +641,14 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x7f8c66, wall: 0xb5b8b4,
     plan: { stands: [
       // 緑の席が両ポールまで続く。外野は芝の土手の上に、コンクリートの通路と席が輪になる
-      seat(84, 150, [14, 22], [0x7fa890, 0x8fb39c]), seat(150, 210, 20, [0x4f8a63, 0x7fa890]), seat(210, 277, [22, 14], [0x7fa890, 0x8fb39c]),
-      ...berm(-81, 82, 12.8, {}, [-14, 12]), seat(-81, -14, 17.4, [0x4f8a63], { d0: 12.8, y0: 5.8, bench: true, slope: 0.4 }), seat(12, 82, 17.4, [0x4f8a63], { d0: 12.8, y0: 5.8, bench: true, slope: 0.4 }),
+      // ポール寄りは、壁のすぐ外に芝の区画があり、席はその後ろへ下がる
+      seat(114, 150, [20, 22], [0x7fa890, 0x8fb39c]), seat(150, 210, 20, [0x4f8a63, 0x7fa890]), seat(210, 246, [22, 20], [0x7fa890, 0x8fb39c]),
+      turf(83, 114, [5, 8.5], { crowd: 0, slope: 0.04 }), turf(246, 277, [8.5, 5], { crowd: 0, slope: 0.04 }),
+      seat(83, 114, [15, 20], [0x7fa890, 0x8fb39c], { d0: [5, 8.5], y0: 5.6 }), seat(246, 277, [20, 15], [0x7fa890, 0x8fb39c], { d0: [8.5, 5], y0: 5.6 }),
+      ...berm(-82, 82, 12.8, {}, [-13, 13]), seat(-82, -13, 17.4, [0x4f8a63], { d0: 12.8, y0: 5.8, bench: true, slope: 0.4 }), seat(13, 82, 17.4, [0x4f8a63], { d0: 12.8, y0: 5.8, bench: true, slope: 0.4 }),
     ] },
     lights: { style: 'TWIN' },
-    board: { back: 18, y: 7.5, h: 8, width: 26, deg: -0.5 },
+    board: { back: 18, y: 7.5, h: 8, width: 26, deg: 0 },
     scenery: [{ k: 'WOODS', from: -100, to: 100, near: 16 }, { k: 'WOODS', from: -80, to: 80, near: 32 }, { k: 'ROAD', pts: [[104, 40], [98, -20], [60, -78]], w: 14 }, { k: 'ROAD', pts: [[-20, -84], [20, -84]], w: 20, kind: 'PLAZA', color: 0xb5b3aa }],
   },
   山口マツダ西京きずなスタジアム: {
@@ -660,7 +705,7 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x6b7868,
     plan: { stands: [
       // ネット裏と三塁側に低い席があるだけ。外野の外はすぐ広場
-      seat(160, 204, 14, [0x7fb3cc, 0x9fb9c4]), seat(122, 158, [9, 11], [0x9fa9a4], { bench: true, slope: 0.4 }), seat(206, 250, [11, 9], [0x9fa9a4], { bench: true, slope: 0.4 }),
+      seat(160, 204, 14, [0x7fb3cc, 0x9fb9c4]), seat(111, 158, [9, 11], [0x9fa9a4], { bench: true, slope: 0.4 }), seat(206, 249, [11, 9], [0x9fa9a4], { bench: true, slope: 0.4 }),
     ], roofs: [cover(168, 196, 7, 15.5, 14, 0xdde1e2, { frame: 0x8f979b, post: 8, crown: 1.2 })] },
     board: { back: 6, y: 5, h: 7, width: 20 },
     scenery: [{ k: 'ROAD', pts: [[-108, 10], [-70, -70]], w: 46, kind: 'LOT' }, { k: 'ROAD', pts: [[-70, 160], [70, 160]], w: 44, kind: 'FIELD', color: 0x6f8f5c }, { k: 'BIG_TREES', from: -80, to: 80, dist: 20, n: 20, r: 3 }],
@@ -679,12 +724,21 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x7d8078,
     plan: { stands: [
       // 若草色のスタンドの両わきに、橙色の区画が1つずつ
-      seat(158, 230, [20, 17], [0x9fc3b0, 0x8fb5a2]), seat(135, 156, [15, 18], [0xd09a74, 0xc48c66]), seat(232, 252, [15, 12], [0xd09a74, 0xc48c66]), seat(100, 133, [9, 13], [0xa9c4b5], { bench: true, slope: 0.4 }),
+      seat(158, 230, [20, 17], [0x9fc3b0, 0x8fb5a2]), seat(135, 156, [15, 18], [0xd09a74, 0xc48c66]), seat(232, 252, [15, 12], [0xd09a74, 0xc48c66]), seat(108, 133, [9, 13], [0xa9c4b5], { bench: true, slope: 0.4 }),
     ] },
     scenery: [{ k: 'HILL', deg: -16, dist: 90, r: 74, h: 34, color: 0x55773f, trees: true }, { k: 'HILL', deg: 18, dist: 96, r: 80, h: 32, color: 0x55773f, trees: true }, { k: 'BUILDING', deg: 13, dist: 40, w: 16, h: 15, color: 0xe6e6e0 }, { k: 'NET', from: -60, to: 60, h: 14, color: 0x6fa3a8 }, { k: 'ROAD', pts: [[20, 152], [42, 245]], w: 40, kind: 'FIELD', color: 0x5f8a54 }, { k: 'ROAD', pts: [[-100, 132], [-34, 168]], w: 58, kind: 'FIELD', color: 0xaa9e84 }],
   },
+  三次きんさいスタジアム: {
+    ground: 0x7d8a64, wall: 0xa9a59b, facade: 'RIBS', roof: undefined, sideSeats: undefined,
+    plan: { stands: [
+      // ネット裏は緑の席で、後ろに本部棟と3枚の平らな屋根。両わきは青い席がポールまで続く。芝生席は右翼側のほうが広い
+      seat(155, 205, 19, [0x3f8a6c, 0x4c9a7b]), seat(84, 155, [18, 19], [0x6fa0d0, 0x7cabd8]), seat(205, 276, [19, 18], [0x6fa0d0, 0x7cabd8]),
+      ...berm(-82, 82, [15, 24]),
+    ], roofs: [cover(162, 198, 7, 25, 15.5, 0xd9dcdb, { frame: 0x8b9090, post: 9 }), cover(144, 161.4, 7, 21, 14.3, 0xd9dcdb, { frame: 0x8b9090, post: 8 }), cover(198.6, 216, 7, 21, 14.3, 0xd9dcdb, { frame: 0x8b9090, post: 8 })],
+    walls: [{ from: 161, to: 199, d: 19.4, y1: 14, color: 0x9a9b98 }] },
+  },
   北九州市民球場: {
-    ground: 0x74786e,
+    ground: 0x74786e, wall: 0xc2cbcf, facade: 'BLOCK',
     plan: { stands: [
       // 外野まで一周する古い大きなスタンド。ネット裏は橙色と灰色、ポールぎわに緑の区画
       seat(84, 97, [14, 20], [0x5fa58a, 0x559a80]), seat(97, 138, [20, 31], [0x8c8f93, 0x9a9da0]), seat(138, 222, 33, [0xc0705a, 0x9a9da0, 0x8c8f93]), seat(222, 263, [31, 20], [0x8c8f93, 0x9a9da0]), seat(263, 276, [20, 14], [0x5fa58a, 0x559a80]),
@@ -713,6 +767,39 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     board: { back: 21.5, y: 9, h: 8, width: 26 },
     scenery: [{ k: 'WOODS', from: -80, to: 80, near: 12 }, { k: 'ROAD', pts: [[-50, -106], [60, -106]], w: 34, kind: 'PLAZA', color: 0x8f8b86 }, { k: 'BIG_TREES', from: 100, to: 150, dist: 14, n: 14, r: 3.6 }],
   },
+  唐津市野球場: {
+    ground: 0x7d8276, wall: 0xc9ccca, facade: 'PANEL',
+    plan: {
+      // 奥行きは、測り直した壁から。客席は本塁の後ろからダグアウトの端（ライン沿い27m）までで、その先は低い手すりと細い芝
+      onWall: true,
+      stands: [
+        seat(146.6, 163, [13, 14.5], [0x4d72c4, 0x4d72c4, 0x8f979d, 0x4d72c4], { bench: true, endWall: 0xd3d6d6 }),
+        seat(163, 197, [15.5, 15.5], [0x3f8fc6, 0x3f8fc6]),
+        seat(197, 213.4, [14.5, 13], [0x4d72c4, 0x4d72c4, 0x8f979d, 0x4d72c4], { bench: true, endWall: 0xd3d6d6 }),
+        ...berm(-84, 84, 7, { slope: 0.12 }, [-10, 10]), turf(84, 108, 4, { slope: 0.1, crowd: 0 }), turf(252, 276, 4, { slope: 0.1, crowd: 0 }),
+      ],
+      // 白い膜の大屋根。骨組みは紺の鉄骨、柱は太いコンクリート
+      roofs: [cover(167.3, 192.7, 4.2, 16.8, 13.4, 0xe9ecec, { frame: 0x2f4d8e, ribs: 0.95, post: 6 })],
+    },
+    scenery: [
+      // 両側の、屋根つきの投球練習場（壁の外）
+      { k: 'BUILDING', deg: -68, dist: 0, r: 58, w: 7, d: 12, h: 3, color: 0xcdd6d3, plain: true, turn: -23 },
+      { k: 'BUILDING', deg: 68, dist: 0, r: 58, w: 7, d: 12, h: 3, color: 0xcdd6d3, plain: true, turn: 23 },
+      { k: 'NET', from: 62, to: 118, h: 20, color: 0x5d7f70 }, { k: 'NET', from: -118, to: -62, h: 20, color: 0x5d7f70 },
+      // 三塁側に文化体育館、その奥に松浦川。本塁の後ろに陸上競技場の青い走路
+      { k: 'BUILDING', deg: -94, dist: 0, r: 110, w: 58, d: 54, h: 15, color: 0xa9c9bd, top: 'HIP', turn: 45 },
+      { k: 'BUILDING', deg: -79, dist: 0, r: 158, w: 38, d: 36, h: 12, color: 0xa9c9bd, top: 'HIP', turn: 30 },
+      { k: 'ROAD', pts: [[-225, 40], [-165, -80], [-120, -190]], w: 62, kind: 'RIVER' },
+      { k: 'ROAD', pts: [[10, -104], [84, -168]], w: 58, kind: 'FIELD', color: 0x7f9a63 },
+      { k: 'ROAD', pts: [[120, -146], [40, -77], [10, -65], [-20, -71], [-37, -93], [-34, -120], [30, -200]], w: 11, kind: 'TRACK', color: 0x5f86bd },
+      { k: 'ROAD', pts: [[-120, 62], [-88, 108]], w: 38, kind: 'LOT' }, { k: 'ROAD', pts: [[56, -34], [88, 4]], w: 30, kind: 'LOT' },
+      { k: 'ROAD', pts: [[80, 14], [112, 54]], w: 32, kind: 'FIELD', color: 0xb9a68c },
+      { k: 'ROAD', pts: [[-60, 206], [-20, 176], [168, 36], [230, -40]], w: 12 },
+      { k: 'BIG_TREES', from: -16, to: 17, dist: 13, n: 16, r: 3.8 }, { k: 'BIG_TREES', from: 62, to: 78, dist: 14, n: 7, r: 3.6 },
+      { k: 'TOWN', r: 420, yaw: 37, near: 150, skip: [[-180, -55], [130, 180]] },
+      { k: 'HILL', deg: -4, dist: 360, r: 210, h: 82, color: 0x5f7d5a, trees: false }, { k: 'HILL', deg: 22, dist: 380, r: 190, h: 66, color: 0x64825f, trees: false },
+    ],
+  },
   鳥栖市民球場: {
     ground: 0x7d8172,
     plan: { stands: [
@@ -728,7 +815,7 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     plan: { stands: [
       // ネット裏は水色、一・三塁側は薄い紅色
       seat(141, 213, 17, [0x8fb3cc, 0x9fc0d4]), seat(93, 139, [10, 14], [0xc9a59f, 0xbd9891], { bench: true }), seat(215, 264, [16, 14], [0xc98c80, 0xbd8074], { bench: true }),
-      ...berm(-85, 85, 8, { slope: 0.2 }, [-12, 12]), turf(266, 273, 9),
+      ...berm(-85, 85, 8, { slope: 0.2 }, [-12, 12]), turf(87, 94, 9), turf(266, 273, 9),
     ] },
     board: { back: 10, y: 5.5, h: 7, width: 22 },
     scenery: [{ k: 'ROAD', pts: [[-20, 188], [60, 178]], w: 42, kind: 'PLAZA', color: 0x86b4bd }, { k: 'ROAD', pts: [[-110, 142], [-56, 180]], w: 40, kind: 'LOT' }, { k: 'WOODS', from: 110, to: 170, near: 12 }, { k: 'BIG_TREES', from: -80, to: 90, dist: 12, n: 26, r: 3 }, { k: 'ROAD', pts: [[-130, 20], [-70, -100]], w: 16 }],
@@ -737,9 +824,11 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ground: 0x6c7558,
     plan: { stands: [
       // 白みのある若草色のネット裏に大屋根、その両わきは青、外野寄りは赤茶色
-      seat(154, 206, 29, [0x9fc4b0, 0x8fb5a2]), seat(121, 152, [24, 22], [0x5f86b8, 0x6f94c0]), seat(208, 238, [22, 24], [0x5f86b8, 0x6f94c0]), seat(83, 119, [13, 24], [0xc9907f, 0xbd8472], { bench: true }), seat(240, 277, [24, 15], [0xc9907f, 0xbd8472], { bench: true }),
+      seat(154, 206, 29, [0x5fa98a, 0x6db596]), seat(121, 152, [24, 22], [0x5f86b8, 0x6f94c0]), seat(208, 238, [22, 24], [0x5f86b8, 0x6f94c0]), seat(83, 119, [13, 24], [0xc9907f, 0xbd8472], { bench: true }), seat(240, 277, [24, 15], [0xc9907f, 0xbd8472], { bench: true }),
       ...berm(-81, 81, 16, {}, [-4, 28]),
-    ], roofs: [cover(156, 204, 12, 31, 19, 0xc4d4da, { frame: 0x7d9aa0, post: 14, crown: 2.6 })] },
+    ], roofs: [cover(156, 204, 12, 31, 19, 0xc4d4da, { frame: 0xa8975a, post: 14, crown: 2.6 })] },
+    // 国の天然記念物の大クスノキ7本。位置は航空写真で測った。左中間の2本は芝生席の中に立ち、枝が席の上にかぶさる。正面の広場にも大木が1本ある（写真）
+    scenery: [...([[-7, 14.5, 11.5], [-15, 16.5, 13], [-11, 40, 12], [-1, 29, 12], [4, 42, 13], [15, 40, 13], [22, 43, 12]] as const).map(([deg, dist, r]) => ({ k: 'BIG_TREES' as const, from: deg, to: deg, dist, n: 1, r, tall: 1.12 })), { k: 'WOODS', from: -100, to: 100 }, { k: 'BIG_TREES', from: 168, to: 172, dist: 46, n: 1, r: 9 }],
     board: { back: 17.5, deg: 9.5, y: 6.5, h: 9 },
   },
   県南運動公園野球場: {
@@ -791,6 +880,16 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     ], roofs: [cover(152, 222, 13, 25, 17.5, 0xdde1e0, { frame: 0xb9bcbc, post: 12, crown: 2.6 })] },
     board: { back: 18.5, y: 8, h: 8, width: 28 },
   },
+  オロナミンC球場: {
+    wall: 0x33507f, facade: 'BLOCK', roof: undefined, tier: undefined, sideSeats: undefined,
+    plan: { stands: [
+      // 2023年からの改築で内野が2層になった。席の色は改築前のまま（新しい席の色は確かめられていない）
+      seat(84, 140, [15, 19], [0x47805c, 0x528c67]), seat(140, 220, 20, [0xc8774f, 0xc8774f]), seat(220, 276, [19, 15], [0x47805c, 0x528c67]),
+      seat(98, 262, 30, 0x528c67, { d0: 17.5, y0: 12.5, slope: 0.54, fascia: 0xdcdedb, open: true, skirt: 11, pillar: 0xc9cbc8 }),
+      ...berm(-82, 82, 12),
+    // 阿波おどりの編み笠が連なる形の屋根。ネット裏の2階席の上だけ（枚数と色は推定）
+    ], roofs: Array.from({ length: 8 }, (_, i) => cover(140 + i * 10, 150 + i * 10, 18, 33, 24, 0xe2dfd4, { frame: 0x9d9a90, post: 18, crown: 2.4 })) },
+  },
   平和リース球場: {
     ground: 0x6b665c, wall: 0xa9a498, facade: 'RIBS',
     plan: { stands: [
@@ -798,6 +897,8 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
       seat(160, 200, 28, [0xc0745c, 0x9aa5a2]), seat(121, 160, [33, 30], [0x7f9f94, 0x93aba2, 0x93aba2]), seat(200, 239, [30, 33], [0x7f9f94, 0x93aba2, 0x93aba2]), seat(89, 119, [25, 32], [0xb5705c, 0xa9654f], { bench: true }), seat(241, 271, [32, 25], [0xb5705c, 0xa9654f], { bench: true }),
       ...berm(-84, 84, 8.4, {}, [-12, 26]), seat(-84, -12, 15.4, [0x9ea6a6], { d0: 8.4, y0: 5, bench: true, slope: 0.4 }), seat(26, 84, 15.4, [0x9ea6a6], { d0: 8.4, y0: 5, bench: true, slope: 0.4 }),
     ] },
+    // 三塁側の後ろに、噴煙を上げる桜島が見える。方角と見える大きさは、地図の位置と標高から計算した
+    scenery: [{ k: 'VOLCANO', deg: -101, dist: 130, r: 190, h: 46 }],
   },
   鴨池市民球場: {
     ground: 0x66695a,
@@ -830,3 +931,28 @@ export const REGIONAL_PLANS: Record<string, RegionalPlan> = {
     scenery: [{ k: 'ROAD', pts: [[-60, -98], [60, -98]], w: 34, kind: 'PLAZA', color: 0xa9a7a2 }, { k: 'ROAD', pts: [[126, 60], [118, -60]], w: 46, kind: 'LOT' }],
   },
 };
+
+/** 航空写真で、ネット裏と一・三塁側の間に通路のすき間が見える球場。すき間の幅（度） */
+const REAL_AISLES: Record<string, number> = { 弘前市運動公園はるか夢球場: 2, さきがけ八橋球場: 2 };
+/** これより狭い空きは、つながっている客席を図面で分けて書いただけのもの（度） */
+const SEAM_DEG = 6.5;
+/** ポールのまわりの空きは、これより広ければ、実際に客席が切れている所（度） */
+const POLE_SEAM_DEG = 3;
+
+/** となり合う区画の間の空きをなくして、ひと続きの客席にする。空きが残ると、スタンドに切れ込みが見える */
+function joinSections(stands: PlanStand[], aisle: number): void {
+  const around = (d: number) => ((d % 360) + 360) % 360;
+  for (const a of stands) for (const b of stands) {
+    if (a === b || typeof a.d0 !== 'number' || a.d0 !== b.d0) continue;
+    const gap = around(b.from - a.to);
+    if (gap < 0.01 || gap > SEAM_DEG) continue;
+    const mid = around(a.to + gap / 2);
+    const nearPole = Math.min(Math.abs(mid - 82), Math.abs(mid - 278)) < 14;
+    if (nearPole && gap > POLE_SEAM_DEG) continue;
+    if (stands.some((c) => c !== a && c !== b && c.d0 === a.d0 && around(mid - c.from) < c.to - c.from)) continue;
+    const keep = !nearPole && gap > 3 ? Math.min(aisle, gap) : 0;
+    a.to += (gap - keep) / 2;
+    b.from -= (gap - keep) / 2;
+  }
+}
+for (const [name, p] of Object.entries(REGIONAL_PLANS)) if (p.plan) joinSections(p.plan.stands, REAL_AISLES[name] ?? 0);

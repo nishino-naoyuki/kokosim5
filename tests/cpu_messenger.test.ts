@@ -12,10 +12,10 @@ import { PRACTICE_STADIUMS } from '../src/render/stadium';
 
 const uniform = { capColor: '#000', shirtColor: '#fff', pantsColor: '#fff', underShirtColor: '#000' };
 const schools = schoolsOf('福岡県');
-function newMatch(i: number, mine: 'A' | 'B' | null = null): LiveMatchState {
+function newMatch(i: number, mine: 'A' | 'B' | null = null, world = 'msg'): LiveMatchState {
   const team = (k: number, isPlayerTeam: boolean) => {
     const s = schools[k % schools.length];
-    const roster = createOpponentRoster('msg', s, 2026, 'SUMMER' as never);
+    const roster = createOpponentRoster(world, s, 2026, 'SUMMER' as never);
     return { id: s.id, name: s.name, prefecture: s.prefecture, isPlayerTeam, uniform, roster, starters: buildLineup(roster) };
   };
   return createLiveMatch({ matchId: `m${i}`, tournamentTitle: 't', roundName: 'r', stadium: PRACTICE_STADIUMS.practiceA, teamA: team(i * 2, mine === 'A'), teamB: team(i * 2 + 1, mine === 'B') });
@@ -74,8 +74,9 @@ describe('変化球の見きわめと緩急', () => {
 
   it('追い込まれると、低めのボールになる変化球に4割前後 手が出る。その前は半分ほど', () => {
     const n = { two: [0, 0], early: [0, 0] };
-    for (let g = 0; g < 60; g++) {
-      const m = newMatch(g);
+    // 1万球あまりの実測は37%。60試合では種によって35〜39%に揺れるので、選手を替えながら180試合を数える
+    for (let g = 0; g < 180; g++) {
+      const m = newMatch(g, null, `msg${Math.floor(g / 60)}`);
       const rng = new Rng(`chase-${g}`);
       for (let i = 0; i < 1500 && !m.isGameOver; i++) {
         const c = n[m.strikes === 2 ? 'two' : 'early'];
@@ -90,7 +91,7 @@ describe('変化球の見きわめと緩急', () => {
     expect(two).toBeGreaterThan(0.36);
     expect(two).toBeLessThan(0.48);
     expect(early).toBeLessThan(two * 0.7);
-  });
+  }, 60_000);
 
   it('球速の差とコースの差が大きいほど差が大きく、同じ球が続くと小さい。初球は影響なし', () => {
     const fast = { speedKmh: 142, plateX: -0.2, plateZ: 1 };

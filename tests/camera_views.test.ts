@@ -59,8 +59,8 @@ describe('試合画面の視点', () => {
         expect(s, spec.name).toBeGreaterThan(d.s0);
         // 開く扉には重ならない
         expect(s, spec.name).toBeLessThan(d.gateS - 1.2);
-        expect(p, spec.name).toBeGreaterThan(d.wall);
-        expect(p, spec.name).toBeLessThan(d.wall + 2.8);
+        expect(p, spec.name).toBeGreaterThan(d.wallAt(s));
+        expect(p, spec.name).toBeLessThan(d.wallAt(s) + 2.8);
       }
       for (const p of [[0, 1, 0.5], [0, 1.5, -18.44]] as [number, number, number][]) {
         const q = project({ pos, lookAt: { x: 0, y: 1.2, z: -8 }, fov: 44 }, 16 / 9, p);

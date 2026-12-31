@@ -2,6 +2,8 @@ import { toUtc } from '../core/calendar';
 import { conditionOn } from '../core/condition';
 import { gameName, swapHead } from '../core/schoolNames';
 import { createOpponentRoster, seasonOf } from '../core/opponents';
+import { rankAtLeast } from '../core/schoolPower';
+import type { MatchRules } from '../core/matchRules';
 import { powerRank, schoolsOf, type SchoolEntry } from '../core/schools';
 import type { PlayerRecord } from '../core/tournamentSim';
 import type { Player } from '../core/types';
@@ -39,6 +41,10 @@ export interface Fixture {
   records?: ReadonlyMap<string, PlayerRecord>;
   /** 点差がつくとコールドゲームになる試合（地方大会の準決勝までと、練習試合） */
   mercyRule?: boolean;
+  /** 7回制などの規則。省くと、高校野球の規則 */
+  rules?: MatchRules;
+  /** 球数制限のある大会で、今日投げられる球数（選手ID → 球数）。両チームの投手が入る */
+  allowed?: Readonly<Record<string, number>>;
   /** 客の入り（全席のうち埋まる割合）。省くと、その球場のふだんの入り */
   crowd?: number;
   /** 全国大会（夏の甲子園・センバツ・明治神宮）の試合 */
@@ -61,8 +67,8 @@ export const onTheDay = (w: World, roster: readonly Player[]): Player[] =>
   roster.map((p) => ({ ...p, condition: conditionOn(w.worldSeed, p.id, Math.round(toUtc(w.date) / DAY_MS)) }));
 
 export function createFixture(w: World, opponent: SchoolEntry, stadium: StadiumSpec, billing: MatchBilling = { kind: 'PRACTICE' }, records?: Fixture['records']): Fixture {
-  const { schoolYear, term } = seasonOf(w.date);
-  const roster = onTheDay(w, createOpponentRoster(w.worldSeed, opponent, schoolYear, term));
+  const { schoolYear, term, months } = seasonOf(w.date);
+  const roster = onTheDay(w, createOpponentRoster(w.worldSeed, opponent, schoolYear, term, undefined, months));
   return { key: fixtureKey(w, opponent.id), billing, opponent, roster, starters: buildDhLineup(roster), jersey: assignJerseys(roster), stadium, records, mercyRule: billing.kind === 'PRACTICE', crowd: billing.kind === 'PRACTICE' && stadium.kind !== 'PRACTICE' ? PRACTICE_FILL : undefined };
 }
 
@@ -81,7 +87,7 @@ export type TotalOf = (s: SchoolEntry) => number;
 const dataTotal: TotalOf = (s) => s.total;
 
 export const inGroup = (s: SchoolEntry, g: OpponentGroup, total = dataTotal): boolean =>
-  g === 'PRIVATE' ? !s.isPublic : g === 'PUBLIC' ? s.isPublic : g === 'ELITE' ? 'SAB'.includes(powerRank(total(s))) : true;
+  g === 'PRIVATE' ? !s.isPublic : g === 'PUBLIC' ? s.isPublic : g === 'ELITE' ? rankAtLeast(powerRank(total(s)), 'B') : true;
 
 export function filterOpponents(
   list: SchoolEntry[], selfTotal: number, opt: { group: OpponentGroup; sort: OpponentSort; query: string }, total = dataTotal,

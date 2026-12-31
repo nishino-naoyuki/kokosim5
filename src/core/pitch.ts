@@ -178,6 +178,8 @@ export interface PitchLocationSampleInput {
   pitcherThrows: 'R' | 'L';
   /** 一様乱数関数 [0, 1) */
   rand: () => number;
+  /** 捕手が構える所を直す。x は外角を正とした左右 */
+  mitt?: (aim: { x: number; z: number }) => { x: number; z: number };
 }
 
 export interface PitchLocationSampleResult {
@@ -276,6 +278,12 @@ export function samplePitchLocation(input: PitchLocationSampleInput): PitchLocat
         aimZ = 0.78 + (r1 - 0.75) * 0.60;
       }
     }
+  }
+
+  if (input.mitt) {
+    const at = input.mitt({ x: aimX * outSign, z: aimZ });
+    aimX = at.x * outSign;
+    aimZ = at.z;
   }
 
   // 2. 投手の制球力(control)・スタミナ・調子・球種による着弾ブレ（標準偏差 m）

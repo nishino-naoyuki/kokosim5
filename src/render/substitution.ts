@@ -15,6 +15,20 @@ export interface SubShot { id: SubShotId; sec: number; in?: SubMan; out?: SubMan
 const lengthOf = (p: GroundPoint[]): number => p.slice(1).reduce((sum, b, i) => sum + Math.hypot(b.x - p[i].x, b.z - p[i].z), 0) || 1e-3;
 const RAMP_SEC = 0.35;
 
+/** 1コマで進める時間の上限（実際の秒） */
+const MAX_STEP_SEC = 0.2;
+/** 場面の時計。画面が隠れたり描画が詰まったりした間は進めず、続きから見せる（歩く途中を飛ばさない） */
+export function sceneClock(rate: number): (nowMs: number) => { t: number; dt: number } {
+  let prev: number | null = null;
+  let t = 0;
+  return (nowMs) => {
+    const dt = prev === null ? 0 : Math.max(0, Math.min(MAX_STEP_SEC, (nowMs - prev) / 1000)) * rate;
+    prev = nowMs;
+    t += dt;
+    return { t, dt: Math.min(0.1, Math.max(1e-3, dt)) };
+  };
+}
+
 /** path を歩き終えるまでの秒 */
 export const travelSec = (path: GroundPoint[], mps: number): number => lengthOf(path) / mps + RAMP_SEC;
 

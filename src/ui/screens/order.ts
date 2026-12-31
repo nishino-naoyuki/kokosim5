@@ -123,7 +123,7 @@ export function renderOrder(): string {
       'order',
       null,
       lineupScreen(`<button class="btn" data-act="sub-screen" data-open="1">🏟️ 守備・自動</button>
-        ${benchOf(s) || benchDue(s) ? '<button class="btn" data-act="bench-open">🔢 背番号</button>' : ''}
+        ${s.club ? '<button class="btn" data-act="go" data-to="national">🌏 大会へ</button>' : benchOf(s) || benchDue(s) ? '<button class="btn" data-act="bench-open">🔢 背番号</button>' : ''}
         <button class="btn gold" data-act="ord-save">💾 保存</button>`),
     );
   }

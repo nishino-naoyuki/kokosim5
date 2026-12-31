@@ -1,4 +1,5 @@
 /** 高校の詳細。資料室の一覧・ランキング・甲子園の出場校で、校名を押すと出る */
+import { dateKey } from '../core/calendar';
 import { buildLineup } from '../core/lineup';
 import { createOpponentRoster, seasonOf } from '../core/opponents';
 import { POWER_LABELS } from '../core/schoolPower';
@@ -6,12 +7,13 @@ import { allSchools, findSchool, type SchoolEntry } from '../core/schools';
 import { yearsOf } from '../game/koshien';
 import { currentLineup } from '../game/lineup';
 import { assignJerseys, game } from '../game/state';
+import { ownStatNote, ownStatRows, rivalStats } from '../game/playerStats';
 import { strengthOf } from '../game/strength';
 import { openModal, registerActions, schoolFull, schoolName } from './core';
 import { esc } from './format';
 import { autoNumberColor } from './uniformEditor';
 import { uniformFigureSvg } from './uniformSvg';
-import { openTeamPopup } from './teamPopup';
+import { afterCounting, openTeamPopup } from './teamPopup';
 
 export const schoolById = (id: string): SchoolEntry | undefined => (id === game().school.id ? game().school : findSchool(id));
 /** 「福岡県・北部・公立」。地区の分からない学校は、地区を出さない */
@@ -49,21 +51,31 @@ export function openSchoolPopup(id: string): void {
   </div></div>`);
 }
 
-/** 部員の一覧。相手校は、その学校と対戦するときと同じ名簿 */
-function openMen(id: string): void {
+/** 部員の一覧。相手校は、その学校と対戦するときと同じ名簿。playerId を渡すと、その部員を選んで開く */
+export function openMen(id: string, playerId?: string): void {
   const s = schoolById(id);
   if (!s) return;
   const w = game();
   const mine = id === w.school.id;
-  const { schoolYear, term } = seasonOf(w.date);
-  const roster = mine ? w.roster : createOpponentRoster(w.worldSeed, s, schoolYear, term);
+  if (mine) showMen(s, playerId);
+  else afterCounting(`${w.worldSeed}/${id}/${dateKey(w.date)}`, () => showMen(s, playerId));
+}
+
+function showMen(s: SchoolEntry, playerId?: string): void {
+  const w = game();
+  const { id } = s;
+  const mine = id === w.school.id;
+  const { schoolYear, term, months } = seasonOf(w.date);
+  const roster = mine ? w.roster : createOpponentRoster(w.worldSeed, s, schoolYear, term, undefined, months);
   const slots = mine ? currentLineup() : buildLineup(roster);
   const jersey = mine ? w.jersey : assignJerseys(roster);
+  const rival = mine ? null : rivalStats(w, s);
   openTeamPopup({
-    name: s.name, prefecture: s.prefecture, uniform: s.uniform, jersey: (x) => jersey[x], stats: () => [], back: id,
+    name: s.name, prefecture: s.prefecture, uniform: s.uniform, jersey: (x) => jersey[x], back: id,
+    stats: (p) => rival?.rows(p.id) ?? ownStatRows(w, p.id), statNote: (p) => rival?.note(p) ?? ownStatNote(w, p.id),
     lineup: slots.map((l) => ({ player: roster.find((p) => p.id === l.playerId)!, pos: l.pos })),
     bench: roster.filter((p) => !slots.some((l) => l.playerId === p.id)),
-  });
+  }, playerId);
 }
 
 registerActions({

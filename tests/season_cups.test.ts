@@ -28,10 +28,11 @@ describe('都道府県の方式のデータ', () => {
       expect(src.length, p).toBeGreaterThan(0);
       for (const u of src) expect(u, p).toMatch(/^https?:\/\//);
       expect(f.note, p).not.toBe('');
-      expect(summer.seeds, p).toBeGreaterThan(0);
+      // 北海道の夏は、シードがあるか確かめられていない
+      if (p !== '北海道') expect(summer.seeds, p).toBeGreaterThan(0);
       if (f.type === 'ALL') continue;
       const pre = n - (f.exempt ?? 0);
-      expect(f.blocks! * (f.type === 'LEAGUE' ? 2 : 1), p).toBeLessThanOrEqual(pre);
+      expect(f.blocks! * (f.type === 'LEAGUE' ? f.take ?? 2 : 1), p).toBeLessThanOrEqual(pre);
       if (f.type === 'BLOCK') expect(f.blocks! + 2 * (f.revive ?? 0), `${p} 敗者復活の相手が足りる`).toBeLessThanOrEqual(pre);
       if (f.split) expect(f.split.reduce((a, b) => a + b), p).toBe(f.blocks);
     }
@@ -153,7 +154,7 @@ describe('秋の県予選', () => {
       const count = (id: string) => stage(r, id)?.groups.reduce((n, g) => n + ids(g.sim.bracket).length, 0) ?? 0;
       const all = schoolsOf(p).length - (p === '鳥取県' ? 1 : 0);
       expect(count('PRE'), p).toBe(f.type === 'ALL' ? 0 : all - (f.exempt ?? 0));
-      expect(count('MAIN'), p).toBe(f.preOnly ? 0 : f.type === 'BLOCK' ? (f.exempt ?? 0) + f.blocks! + (f.revive ?? 0) : f.type === 'LEAGUE' ? (f.exempt ?? 0) + f.blocks! * 2 : all);
+      expect(count('MAIN'), p).toBe(f.preOnly ? 0 : f.type === 'BLOCK' ? (f.exempt ?? 0) + f.blocks! + (f.revive ?? 0) : f.type === 'LEAGUE' ? (f.exempt ?? 0) + f.blocks! * (f.take ?? 2) + (f.revive ?? 0) : all);
       expect(stage(r, 'REV')?.groups.length ?? 0, p).toBe(f.revive ?? 0);
       // 日程：3位決定戦は決勝と同じ日。ほかは前の試合から中1日以上
       const days = r.plan.filter((x) => x.id !== 'THIRD').flatMap((x) => x.dates);
@@ -177,14 +178,14 @@ describe('秋の県予選', () => {
     }
   });
 
-  it('岡山と神奈川はリーグ戦の上位2校、鳥取や栃木は予選に負けても県大会に出る', () => {
+  it('神奈川はリーグ戦の上位2校、岡山は1位と代表決定戦を勝った2位、鳥取や栃木は予選に負けても県大会に出る', () => {
     for (const p of ['岡山県', '神奈川県']) {
       const r = runs.get(p)!;
       const main = ids(stage(r, 'MAIN')!.groups[0].sim.bracket);
       for (const g of stage(r, 'PRE')!.groups) {
         expect(g.sim.bracket.league).toBe(true);
         const table = leagueTable(g.sim);
-        expect(table.map((t) => main.includes(t.team.id))).toEqual(table.map((_, i) => i < 2));
+        expect(table.map((t) => main.includes(t.team.id))).toEqual(table.map((t, i) => i < 1 || (p === '神奈川県' ? i < 2 : stage(r, 'REV')!.groups.some((x) => champion(x.sim.bracket)!.id === t.team.id))));
       }
     }
     for (const p of ['鳥取県', '栃木県']) {
@@ -240,14 +241,14 @@ describe('大会のつながり', () => {
     for (const r of [0, 1, 2]) for (const m of b.matches[r]) if (m.a && m.b) expect(north.has(m.a.id)).toBe(north.has(m.b.id));
   });
 
-  it('愛知と東京の夏は、春の上位校が3回戦から出る。ほかの県にはいない', () => {
+  it('愛知と東東京の夏は、春の上位校が3回戦から出る。ほかの県にはいない', () => {
     for (const p of ['愛知県', '東京都', '新潟県']) {
       const tops = topsOf(w, 'SPRING', p, 2026)!.slice(0, CUP_FORMATS[p].summer.seeds);
       const late = summerAreas(p).flatMap((a) => {
         const b = summerOf(w, a, 2026)!.bracket;
         return ids(b).filter((id) => firstGame(b, id) >= 2);
       });
-      expect(late.sort(), p).toEqual(p === '新潟県' ? [] : [...tops].sort());
+      expect(late.sort(), p).toEqual(p === '新潟県' ? [] : tops.filter((id) => p === '愛知県' || schoolsOf(p).find((s) => s.id === id)!.district === '東東京').sort());
     }
   });
 

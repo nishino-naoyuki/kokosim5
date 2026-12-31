@@ -1,6 +1,7 @@
 import { keepExtra, newExtra, type ExtraBook } from './extraBook';
 import { paNote } from './paNote';
-import { creditDecision, emptyBat, emptyPit, type BatLine, type GameResult, type PitLine, type TeamBox } from '../core/matchSim';
+import { creditDecision, starterOutsFor, emptyBat, emptyPit, type BatLine, type GameResult, type PitLine, type TeamBox } from '../core/matchSim';
+import { rulesOf } from '../core/matchRules';
 import type { Play } from './highlights';
 import type { BatterBoxScore, LiveBases, LiveMatchState, LiveTeam, PitchOutcome } from './types';
 
@@ -133,7 +134,7 @@ export function keepBook(m: LiveMatchState, play: () => PitchOutcome): PitchOutc
     for (const id of book.runners.keys()) if (!on.includes(id)) book.runners.delete(id);
     for (const id of on) if (!book.runners.has(id)) book.runners.set(id, { pitcher, earned: !byError });
   }
-  if (m.isGameOver) creditDecision(book.decision, m.winnerTeamId === m.teamA.id ? book.A : book.B);
+  if (m.isGameOver) creditDecision(book.decision, m.winnerTeamId === m.teamA.id ? book.A : book.B, starterOutsFor(rulesOf(m), m.lineScoreA.length));
   return out;
 }
 

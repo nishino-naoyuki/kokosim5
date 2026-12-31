@@ -10,6 +10,8 @@
 import * as THREE from 'three';
 import { calcBroadcastZoomFov, type BroadcastShotTarget, type Vec3Like } from './broadcastCamera';
 import { computeStadiumBoundaryMetrics, foulWallAt, type StadiumSpec } from './stadium';
+import { towerSpots, towersInWay } from './stadiumScenery';
+import { getStadiumLook } from './stadiumLook';
 import { standFloorAt } from './standShape';
 
 export type TvCutKind =
@@ -45,6 +47,8 @@ export interface TvCut { from: number; kind: TvCutKind }
 
 export interface TvPlay {
   isFoul: boolean;
+  /** 捕られたファウルフライ */
+  foulFly?: boolean;
   isHR: boolean;
   /** 打者走者が塁に生きたか */
   batterSafe: boolean;
@@ -57,6 +61,8 @@ export interface TvPlay {
   throwSec: { from: number; to: number } | null;
   /** 本塁への送球が手を離れる・届く時刻 */
   homeThrow: { t0: number; t1: number } | null;
+  /** 本塁で受けた捕手が、一塁へ転送した時刻 */
+  relaySec?: number;
   /** 走者が本塁を踏む時刻（早い順） */
   scoreSecs: number[];
   /** 打者走者が止まる時刻 */
@@ -146,9 +152,13 @@ export function tvSight(scene: THREE.Object3D): TvSight {
   };
 }
 
-/** 中継カメラの置き場所。スタンドのある所に置き、奥行きのない球場では手前の高い台に置く。柱や屋根にふさがれない席を選ぶ */
+/** 中継カメラの置き場所。スタンドのある所に置き、奥行きのない球場では手前の高い台に置く。柱や屋根、照明塔にふさがれない席を選ぶ */
 export function tvRigs(spec: StadiumSpec, see?: TvSight): TvRigs {
   const bm = computeStadiumBoundaryMetrics(spec);
+  const look = getStadiumLook(spec);
+  const towers = look ? towerSpots(spec, bm, look) : [];
+  /** 照明塔が前に立つか。細い柱は、見えるかどうかの点の間をすり抜けることがあるので、別に調べる */
+  const free = (eye: Vec3Like) => towersInWay(spec, towers, eye).length === 0;
   const seat = (s: number, deepest: number, sign: -1 | 1 = 1): Vec3Like => {
     const wall = foulWallAt(bm, sign, s);
     const beside = (off: number) => { const p = besideFirstLine(s, off); return { x: sign * p.x, z: p.z }; };
@@ -160,11 +170,10 @@ export function tvRigs(spec: StadiumSpec, see?: TvSight): TvRigs {
     return { ...beside(wall + 9), y: 9.5 };
   };
   const best = (seats: [number, number][], spots: readonly Vec3Like[], sign: -1 | 1 = 1): Vec3Like => {
-    let top = { at: seat(...seats[0], sign), n: -1 };
-    if (!see) return top.at;
+    let top = { at: seat(...seats[0], sign), n: -99 };
     for (const [s, d] of seats) {
       const at = seat(s, d, sign);
-      const n = see(at, spots);
+      const n = (see ? see(at, spots) : spots.length) - (free(at) ? 0 : spots.length);
       if (n > top.n) top = { at, n };
       if (n === spots.length) break;
     }
@@ -243,6 +252,7 @@ export function planTvCuts(p: TvPlay): TvCut[] {
       add(p.interceptSec - 0.3, 'FOLLOW');
     }
     add(p.infield ? p.interceptSec : release - 0.12, 'BACKHOME');
+    if (p.relaySec !== undefined) add(p.relaySec, 'FIRST');
     if (p.scoreSecs.length > 0) {
       const at = Math.max(p.resolveSec, p.homeThrow.t1) + 1.5;
       add(at, 'CELEBRATE');
@@ -325,7 +335,9 @@ function follow(p: TvPlay, l: TvLive, rigs: TvRigs): BroadcastShotTarget {
     const up = Math.max(0, ball.y - 1) * (1 - ease((u - 0.72) / 0.28));
     focus.y = 0.9 + up * 0.34;
     const height = Math.max(lerp(p.infield ? 24 : 31, p.infield ? 13 : 10.5, close), up * 1.45);
-    return frame('TV_MAIN', rigs.main, focus, height, 7, 4);
+    // 一塁側へ切れるファウルフライは、手前の席に隠れるので、向かいの三塁側から撮る
+    const across = p.foulFly && p.hrLandPos.x > 6;
+    return frame(across ? 'TV_ACROSS' : 'TV_MAIN', across ? rigs.across : rigs.main, focus, height, 7, 4);
   }
   // 送球 → 塁
   const leg = l.leg ?? { t0: p.throwSec.from, t1: p.throwSec.to, goal: ball };

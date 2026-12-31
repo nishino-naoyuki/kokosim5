@@ -1,5 +1,6 @@
 import { ABILITY_KEYS, type Abilities } from './types';
 import { clamp } from './rng';
+import { speedBonus } from './traits';
 
 export function createAbilities(value = 0): Abilities {
   const a = {} as Abilities;
@@ -16,14 +17,17 @@ export const velocityAbility = (arm: number, form: number): number => 0.55 * arm
  * - 両方0 ➔ 100 km/h
  * - 両方50 ➔ 125 km/h（高校生標準）
  * - 両方100 ➔ 165 km/h（歴代最高峰）
- * 特性『怪童』は +5km/h。
+ * 特性『怪物投手』は +5km/h。
  */
 export function pitchVelocity(arm: number, form: number, traits: readonly string[] = []): number {
   const x = clamp(velocityAbility(arm, form) / 100, 0, 1.2);
   const base = 100 + 35 * x + 30 * (x * x);
-  const bonus = traits.includes('怪童') ? 5 : 0;
-  return clamp(base + bonus, 90, 175);
+  return clamp(base + speedBonus(traits), 90, 175);
 }
+
+/** 球の速さの、打ちにくさのもと。特性で速くなった分（1km/h が能力1.07ほど）も入れる */
+export const velocityScore = (p: { abilities: Pick<Abilities, 'arm' | 'form'>; traits: readonly string[] }): number =>
+  clamp(velocityAbility(p.abilities.arm, p.abilities.form), 0, 100) + speedBonus(p.traits) * 1.07;
 
 type RankFloor<R extends string> = readonly (readonly [R, number])[];
 /** 画面には四捨五入した数字を出すので、評価もその数字で決める */

@@ -353,7 +353,7 @@ export const PLANS: Record<string, Partial<StadiumLook>> = {
         { from: 22, to: 80, d: { r: 103.5, z: -52 }, y: 22.4, h: 4.4, colors: [0xdfe3e4, 0xb5534b, 0xe6e2d4, 0x3f6fa8, 0xd9a24a] },
       ],
     },
-    board: { shape: 'WIDE', color: C_BLACK, lineups: 0x22272c, width: 48, back: 21, y: 14, h: 11.5, foot: { w: 34, color: 0x1f3a30 } },
+    board: { shape: 'WIDE', color: C_BLACK, lineups: 0x22272c, width: 48, back: 21, y: 14.5, h: 11.5, foot: { w: 34, color: 0x1f3a30 } },
     scenery: [{ k: 'DOME', color: 0xece9e0, style: 'MEMBRANE', fit: { r: 110, z: -52, y: 27, h: 33 } }],
   },
   'バンテリンドーム ナゴヤ': {
@@ -423,9 +423,10 @@ export const PLANS: Record<string, Partial<StadiumLook>> = {
       stands: [
         { from: 86, to: 274, d0: 0, d1: 23, slope: 0.34, colors: [0x33507c, 0x3f5f8e] },
         { from: 90, to: 270, d0: 23.5, d1: 40, y0: 12.6, slope: 0.52, colors: [0x6a7076], fascia: 0xdadddb },
-        { from: -82, to: -15, d0: 0, d1: 25, slope: 0.24, colors: [0x7f868c] },
+        // 外野は、県産のスギで作った長椅子
+        { from: -82, to: -15, d0: 0, d1: 25, slope: 0.24, colors: [0xa08d70], bench: true },
         { from: -15, to: 15, d0: 0, d1: 25, slope: 0.24, colors: [0x1a2a3f], dark: true },
-        { from: 15, to: 82, d0: 0, d1: 25, slope: 0.24, colors: [0x7f868c] },
+        { from: 15, to: 82, d0: 0, d1: 25, slope: 0.24, colors: [0xa08d70], bench: true },
       ],
       roofs: [{ from: 94, to: 266, d0: 24, d1: 43, y0: 27.5, y1: 26, color: 0xf3f5f5, frame: 0xaab0b3, lamps: true, post: 20 }],
     },
@@ -528,7 +529,8 @@ export const PLANS: Record<string, Partial<StadiumLook>> = {
       ],
       roofs: [{ from: 96, to: 264, d0: 26, d1: 42, y0: 28, y1: 26.5, color: 0xe3e7e8, frame: 0x99a1a5, lamps: true, post: 21 }],
     },
-    lights: { count: 2, style: 'POLE', color: 0x4a4f54, h: 38, panel: [10, 5.5], at: [[-22, 150], [22, 150]] },
+    // 鉄塔は外野に4基（松山市の資料と観戦記。外側の2基の位置は推定）
+    lights: { count: 4, style: 'POLE', color: 0x4a4f54, h: 38, panel: [10, 5.5], at: [[-16, 150], [16, 150], [-39, 136], [39, 136]] },
     board: { shape: 'WIDE', color: 0x20262c, lineups: 0x26303c, width: 38, back: 22, y: 12, h: 7, foot: { w: 24, color: 0x4a5058 } },
     scenery: [
       { k: 'ROAD', pts: [[-150, 200], [120, 200]], w: 70, kind: 'LOT' }, { k: 'ROAD', pts: [[-430, 255], [430, 262]], w: 12 }, { k: 'ROAD', pts: [[-430, 330], [430, 342]], w: 78, kind: 'RIVER' },
@@ -539,7 +541,7 @@ export const PLANS: Record<string, Partial<StadiumLook>> = {
     ],
   },
   '長崎ビッグNスタジアム': {
-    wall: 0xeceeea, facade: 'ARCH', crowd: 0.5, backdrop: ['HILLS'], outerSeats: undefined, sideSeats: undefined, seats: [0x5f8fbc],
+    wall: 0xd3a596, facade: 'CLOISTER', crowd: 0.5, backdrop: ['HILLS'], outerSeats: undefined, sideSeats: undefined, seats: [0x5f8fbc],
     plan: {
       stands: [
         { from: 84, to: 140, d0: 0, d1: [17, 27], slope: [0.34, 0.5, 13], colors: [0x5b8ab8, 0x6e9ac2] },
@@ -564,7 +566,7 @@ export const PLANS: Record<string, Partial<StadiumLook>> = {
     ],
   },
   沖縄セルラースタジアム那覇: {
-    ground: 0x93a07a, wall: 0xe3e5e2, facade: 'PANEL', crowd: 0.5, backdrop: [], outerSeats: undefined, sideSeats: undefined, seats: [0x4f86b0],
+    ground: 0x93a07a, wall: 0xe3e5e2, facade: 'COLUMNS', crowd: 0.5, backdrop: [], outerSeats: undefined, sideSeats: undefined, seats: [0x4f86b0],
     plan: {
       stands: [
         { from: 86, to: 128, d0: 0, d1: [14, 26], slope: 0.4, colors: [0x4f86b0, 0x5f9ab8] },

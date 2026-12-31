@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GroundProfile, Mow } from './groundProfile';
 import { paintedDirtDistance } from './groundShape';
 import { canvasTexture, seeded } from './meshKit';
-import { computeStadiumBoundaryMetrics, fenceDistance, fencePhis, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallLength, backWallNear, backWallPoint, computeStadiumBoundaryMetrics, fenceDistance, fencePhis, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 
 /**
  * 公式戦球場の地面。芝 → 壁ぎわの帯 → 内野の土 の順に、同じ平面へ重ねて描く。
@@ -20,7 +20,8 @@ function foulEdge(bm: StadiumBoundaryMetrics, inset: number): XZ[] {
     const end = sign < 0 ? bm.leftSideWallEndS : bm.rightSideWallEndS;
     const row: XZ[] = [];
     const at = Array.from({ length: 25 }, (_, i) => end + ((bm.sideWallStartS - end) * i) / 24);
-    if (bm.foulLine) at.push(...bm.foulLine.map(([s]) => s).filter((s) => s > bm.sideWallStartS && s < end));
+    const line = bm.sideLines?.[sign < 0 ? 0 : 1] ?? bm.foulLine;
+    if (line) at.push(...line.map(([s]) => s).filter((s) => s > bm.sideWallStartS && s < end));
     for (const s of at.sort((a, b) => b - a)) {
       const p = foulWallAt(bm, sign, s) - inset;
       row.push([sign * (s + p) * HALF, (-s + p) * HALF]);
@@ -29,8 +30,8 @@ function foulEdge(bm: StadiumBoundaryMetrics, inset: number): XZ[] {
   };
   pts.push(...side(1));
   for (let i = 1; i < 48; i++) {
-    const a = bm.backstopHalfArc * (1 - (2 * i) / 48);
-    pts.push([(bm.backstopRadius - inset) * Math.sin(a), (bm.backstopRadius - inset) * Math.cos(a)]);
+    const q = backWallPoint(bm, 1 - i / 48, -inset);
+    pts.push([q.x, q.z]);
   }
   pts.push(...side(-1).reverse());
   return pts;
@@ -186,12 +187,32 @@ export function buildTracks(spec: StadiumSpec, t: GroundProfile['track']): THREE
         const p = foulWallAt(bm, x < 0 ? -1 : 1, s) - w;
         return [Math.sign(x) * (s + p) * HALF, (-s + p) * HALF];
       }
-      const k = (bm.backstopRadius - w) / Math.hypot(x, z);
-      return [x * k, z * k];
+      const q = backWallNear(bm, x, z);
+      return [q.x - q.nx * w, q.z - q.nz * w];
     });
     g.add(lay(strip(inner, edge), mat, -3));
   }
   return g;
+}
+
+/** 本塁の後ろの人工芝に入った、白い文字。客席から外野を向いて読める向き */
+export function buildApronText(spec: StadiumSpec, text: string): THREE.Mesh {
+  const bm = computeStadiumBoundaryMetrics(spec);
+  const half = (text.length * 3.45) / 2 / backWallLength(bm);
+  const row = (inset: number): XZ[] => Array.from({ length: 41 }, (_, i) => {
+    const q = backWallPoint(bm, 0.5 + half * (i / 20 - 1), -inset);
+    return [q.x, q.z];
+  });
+  const geo = strip(row(4.4), row(1));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: 41 }, (_, i) => [i / 40, 1, i / 40, 0]).flat(), 2));
+  const map = canvasTexture(1024, 144, (c) => {
+    c.fillStyle = '#f2f4ef';
+    c.font = '900 150px Arial, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    [...text].forEach((ch, i) => c.fillText(ch, ((i + 0.5) / text.length) * 1024, 80));
+  });
+  return lay(geo, new THREE.MeshBasicMaterial({ map, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), 0);
 }
 
 /** 内野の土。境目までの距離の式を、1枚の絵に塗る */

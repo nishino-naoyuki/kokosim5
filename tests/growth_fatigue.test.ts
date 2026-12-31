@@ -55,7 +55,8 @@ describe('pitchVelocity', () => {
     const v = pitchVelocity(50, 50);
     expect(v).toBeCloseTo(125, 0);
   });
-  it('怪童は +5km/h', () => {
+  it('怪物投手は +5km/h（前の版の「怪童」も同じ）', () => {
+    expect(pitchVelocity(80, 80, ['MONSTER_P']) - pitchVelocity(80, 80)).toBeCloseTo(5);
     expect(pitchVelocity(80, 80, ['怪童']) - pitchVelocity(80, 80)).toBeCloseTo(5);
   });
 });

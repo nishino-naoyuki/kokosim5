@@ -16,6 +16,7 @@ describe('客の入り', () => {
     const cup = { kind: 'KOSHIEN' as const, rounds: 6 };
     expect(crowdFill(cup, 0)).toBe(0.5);
     expect(crowdFill(cup, 0, ['S', 'S'])).toBeCloseTo(0.65);
+    expect(crowdFill(cup, 0, ['SS', 'S'])).toBeCloseTo(0.65);
     expect(crowdFill(cup, 0, ['S', 'A'])).toBe(0.5);
     expect(crowdFill(cup, 5)).toBe(1);
     expect(crowdFill(cup, 5, ['S', 'S'])).toBe(1);

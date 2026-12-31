@@ -174,9 +174,9 @@ function seatedEye(spec: StadiumSpec, seat: SpectatorSeat): Vec3Like {
 export function benchEyePosition(spec: StadiumSpec, side: Side): Vec3Like {
   const d = dugoutOf(spec, side);
   const at = d
-    ? lineToField(side, (d.s0 + d.gateS - GATE_HALF_M) / 2, d.wall + 0.45)
+    ? lineToField(side, (d.s0 + d.gateS - GATE_HALF_M) / 2, d.wallAt((d.s0 + d.gateS - GATE_HALF_M) / 2) + 0.45)
     // ベンチを作れない狭い球場では、側壁の前に立つ
-    : lineToField(side, 14, computeStadiumBoundaryMetrics(spec).foulWallOffset - 0.6);
+    : lineToField(side, 14, foulWallAt(computeStadiumBoundaryMetrics(spec), side, 14) - 0.6);
   return { x: at.x, y: 1.66, z: at.z };
 }
 

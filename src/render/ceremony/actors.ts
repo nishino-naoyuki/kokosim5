@@ -74,7 +74,33 @@ export const SUIT: PlayerStyleOptions = {
   capColor: 0x1f2937, shirtColor: 0x26324a, pantsColor: 0x26324a, undershirtColor: 0x26324a, accentColor: 0x26324a, uniformPattern: 'NORMAL', socksColor: 0x26324a, socksLine: { color: '#26324a', type: 'PLAIN' },
 };
 
-/** 選手の肌の色に、共通の袖（素肌の腕）を合わせられないので、制服の腕だけは共通の肌色 */
+/** 白シャツの衿。首の前だけ開いた、外へ折った布 */
+function createShirtCollar(): THREE.BufferGeometry {
+  const profile = [[0.064, -0.02], [0.063, 0.014], [0.067, 0.019], [0.075, 0.012], [0.1, -0.016], [0.094, -0.021]].reverse().map(([r, y]) => new THREE.Vector2(r, y));
+  const open = 0.3;
+  return new THREE.LatheGeometry(profile, 26, open, Math.PI * 2 - open * 2);
+}
+/** 制服の白シャツを着せる。腕と首の下を、その選手の肌の色にそろえ（顔と腕の色の境目を無くす）、衿を付ける */
+export function dressShirt(f: AnimatedFielder3D): void {
+  const { headBone, spineBone, rShoulderBone, lShoulderBone, rElbowBone, lElbowBone } = f.bones;
+  const neck = headBone.parent!;
+  const skin = (neck.children[0].children[0] as THREE.Mesh).material;
+  const paint = (o: THREE.Object3D) => { (o.children[0] as THREE.Mesh).material = skin; };
+  for (const s of [rShoulderBone, lShoulderBone]) paint(s.children[1]);
+  for (const e of [rElbowBone, lElbowBone]) {
+    paint(e.children[0]);
+    paint(e.children[1]);
+  }
+  const under = spineBone.children[spineBone.children.indexOf(neck) - 1];
+  paint(under);
+  // 首の付け根の輪は、衿の中に隠す
+  under.scale.set(0.86, 1, 0.86);
+  const collar = createCelMesh(createShirtCollar(), createAnimeCelMaterial({ color: '#fdfdfd' }));
+  (collar.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.side = THREE.DoubleSide;
+  collar.position.set(0, 0.452, 0.002);
+  collar.rotation.x = 0.1;
+  spineBone.add(collar);
+}
 
 // ---------------------------------------------------------------------------
 // プラカード係・女子マネージャー

@@ -7,7 +7,7 @@ import { ownStatRows } from '../game/playerStats';
 import { condIcon } from './condIcon';
 import { registerActions, requestRender, tabbed } from './core';
 import { jerseyTag, POS_JA, esc, posGroup } from './format';
-import { BAT_ROWS, PITCH_ROWS, playerPanel } from './playerPanel';
+import { BAT_ROWS, LEAD_ROW, PITCH_ROWS, playerPanel } from './playerPanel';
 
 /** スタメンから1人か2人、または「スタメン1人と控え1人」を選んだ状態 */
 export class LineupPick {
@@ -66,7 +66,7 @@ export const kanaHtml = (p: Player): string => (p.name.kana ? `<small class="kan
 
 type Row = (typeof BAT_ROWS)[number];
 /** 投手には投手能力も足す */
-const rowsFor = (ps: Player[]): Row[] => (ps.some((p) => p.position === 'P') ? [...PITCH_ROWS, ...BAT_ROWS] : BAT_ROWS);
+const rowsFor = (ps: Player[]): Row[] => [...(ps.some((p) => p.position === 'P') ? PITCH_ROWS : []), ...(ps.some((p) => p.position === 'C') ? [LEAD_ROW] : []), ...BAT_ROWS];
 
 interface Picked {
   player: Player;

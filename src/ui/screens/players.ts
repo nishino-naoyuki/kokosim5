@@ -5,7 +5,9 @@ import type { AbilityKey, Player } from '../../core/types';
 import { game, overall } from '../../game/state';
 import { closeModal, openModal, registerActions, requestRender, schoolName, setTab, shell, tabbed } from '../core';
 import { officialOf, totalsOf, type Totals } from '../../game/history';
-import { pitchTypesOf } from '../../match/engine';
+import { polishTarget } from '../../core/pitchTypes';
+import { pitchTable } from '../pitchTable';
+import { traitPanel } from '../traitPanel';
 import { subPositions } from '../../core/aptitude';
 import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, promise, rank, rankOverall } from '../format';
 import { currentBattingForm } from '../../render/playerForms';
@@ -19,7 +21,7 @@ import { uniformFigureSvg } from '../uniformSvg';
 
 type PosFilter = 'ALL' | 'P' | 'C' | 'IF' | 'OF';
 type GradeFilter = 'ALL' | '3' | '2' | '1';
-type SortKey = 'overall' | 'batting' | 'defense' | 'velocity' | 'grade' | 'jersey';
+type SortKey = 'overall' | 'batting' | 'defense' | 'velocity' | 'lead' | 'grade' | 'jersey';
 
 let posF: PosFilter = 'ALL';
 let gradeF: GradeFilter = 'ALL';
@@ -33,6 +35,7 @@ function sortValue(p: Player, jersey: Record<string, number>): number {
     case 'batting': return a.power * 0.45 + a.contact * 0.45 + a.eye * 0.1;
     case 'defense': return a.fielding * 0.35 + a.arm * 0.25 + a.speed * 0.2 + a.reaction * 0.2;
     case 'velocity': return p.position === 'P' ? pitchVelocity(a.arm, a.form, p.traits) : 0;
+    case 'lead': return p.position === 'C' ? a.lead : -1;
     case 'grade': return p.grade;
     case 'jersey': return -(jersey[p.id] ?? 99);
   }
@@ -75,11 +78,12 @@ function playerDetail(p: Player): string {
       <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b>
         <span><i class="badge ${GRADE_CLS[p.grade]}">${p.grade}年</i> #${jNo}・${POS_LONG[p.position]}・${HAND(p)}</span></div>
       <div class="pd-state">${condIcon(p.condition, true)}
-        <span class="${p.injury ? 'dg' : ''}">${p.injury ? `🚑 全治${p.injury.daysRemaining}日` : `疲労 ${Math.round(p.fatigue)}%`}</span></div>
+        <span class="${p.injury ? 'dg' : ''}">${p.injury ? p.injury.kind === 'COLD' ? `🤧 風邪 あと${p.injury.daysRemaining}日` : p.injury.kind === 'STUDY' ? `📝 補習 あと${p.injury.daysRemaining}日` : `🚑 全治${p.injury.daysRemaining}日` : `疲労 ${Math.round(p.fatigue)}%`}</span></div>
     </div>
     ${tabbed('player-detail', [
       { key: 'ability', label: '能力', html: `<div class="pd-abs pane-scroll">
-          ${bar('ミート力', 'contact')}${bar('走力', 'speed')}
+          <div class="pd-traits"><b>特性</b>${traitPanel(p)}</div>
+          ${p.position === 'C' ? bar('リード', 'lead') : ''}${bar('ミート力', 'contact')}${bar('走力', 'speed')}
           ${bar('長打力', 'power')}${bar('肩の強さ', 'arm')}
           ${bar('選球眼', 'eye')}${bar('捕球力', 'fielding')}
           ${bar('度胸', 'guts')}${bar('反応速度', 'reaction')}
@@ -90,7 +94,8 @@ function playerDetail(p: Player): string {
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
           <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}</small></div>
           <div class="pd-abs">${bar('コントロール', 'control')}${bar('スタミナ', 'stamina')}${bar('変化球', 'breaking')}${bar('投球フォーム', 'form')}</div>
-          <div class="pd-line"><b>持ち球</b> ${pitchTypesOf(p).map((t) => `<span class="badge navy">${t}</span>`).join(' ')}</div>
+          ${pitchTable(p, { type: p.position === 'P' ? polishTarget(p) : null, text: '💎' })}
+          <p class="pd-note">試合では、球種ごとの制球とキレで投げます。直球のキレは、手元での伸びです。💎は、変化球練習でみがく球。</p>
         </div>` },
       { key: 'growth', label: '成長', html: growthHtml(p) },
       { key: 'stats', label: '成績', html: `<div class="pd-stats pane-scroll">${tables.map(statTable).join('')}</div>` },
@@ -101,7 +106,6 @@ function playerDetail(p: Player): string {
           <div class="pd-line"><b>成長型</b> <span class="badge pink">${esc(growthLabel(p))}</span></div>
           <div class="pd-line"><b>成長の速さ</b> <span class="badge pink">${paceOf(p).label}</span></div>
           <div class="pd-line"><b>将来性</b> ${promise(p)}</div>
-          <div class="pd-line"><b>特性</b> ${p.traits.length ? p.traits.map((t) => `<span class="badge gold">★ ${esc(t)}</span>`).join(' ') : '特になし（実戦で開花）'}</div>
         </div>${uniformFigureSvg(s.school.uniform, { mark: schoolName(s.school.name).slice(0, 4), number: jNo, width: 120, stage: true, face: p })}</div>` },
     ], `<button class="btn gold pd-form" data-act="pl-form" data-id="${p.id}">フォーム</button>`)}
   </div>`;
@@ -120,7 +124,7 @@ export function openPlayerDetailModal(playerId: string): void {
 
 const POS_TABS: [PosFilter, string][] = [['ALL', '全員'], ['P', '投手'], ['C', '捕手'], ['IF', '内野手'], ['OF', '外野手']];
 const GRADES: [GradeFilter, string][] = [['ALL', '全学年'], ['3', '3年'], ['2', '2年'], ['1', '1年']];
-const SORTS: [SortKey, string][] = [['overall', '総合力順'], ['batting', '打力順'], ['defense', '守備力順'], ['velocity', '球速順'], ['grade', '学年順'], ['jersey', '背番号順']];
+const SORTS: [SortKey, string][] = [['overall', '総合力順'], ['batting', '打力順'], ['defense', '守備力順'], ['velocity', '球速順'], ['lead', 'リード順'], ['grade', '学年順'], ['jersey', '背番号順']];
 
 let selected: string | null = null;
 
@@ -136,7 +140,8 @@ export function renderPlayers(): string {
   // 並べ替えに使った値を、そのまま行に出す
   const shown = (p: Player): string =>
     sortK === 'velocity' ? (p.position === 'P' ? `<b>${Math.round(sortValue(p, s.jersey))}</b>km/h` : '—')
-      : sortK === 'batting' || sortK === 'defense' ? rank(sortValue(p, s.jersey)) : rankOverall(overall(p));
+      : sortK === 'lead' ? (p.position === 'C' ? rank(p.abilities.lead) : '—')
+        : sortK === 'batting' || sortK === 'defense' ? rank(sortValue(p, s.jersey)) : rankOverall(overall(p));
   const rows = list.map((p) => `<button class="bd-row pl-row ${tone(p)} ${p === cur ? 'sel-a' : ''}" data-act="pl-select" data-id="${p.id}">
       ${faceImg(p, { size: 44, uniform: s.school.uniform })}
       <span class="pl-no">${s.jersey[p.id] ?? 99}</span>

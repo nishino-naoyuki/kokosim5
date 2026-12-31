@@ -276,6 +276,8 @@ export const BOARD_ROWS: Record<string, Row> = {
   小郡市野球場: P('LAMP', 'LOW', 'L', { c: 0x3a7068, w: 23, h: 6.4, y: 7.6, foot: [20, 0x3a7068] }),
   久留米市野球場: P('LAMP', 'LOW', 'L', { c: 0x23405a, w: 24, h: 7.4, y: 7.2, foot: [21, 0x3a7a62] }),
   さがみどりの森球場: T('LED', 'LOW', 'L', { c: INK, w: 24, deg: -1.5 }),
+  // 黒い横長の板の下に、同じ幅の黒い壁（打者の背景）
+  唐津市野球場: P('LED', 'LOW', 'L', { c: 0x15191d, w: 20, h: 4.4, y: 7.6, foot: [20, 0x171b20] }),
   佐賀市立野球場: T('FLIP', 'LOW', 'L', { w: 23, names: 'PANEL' }),
   諫早市第1野球場: T('LED', 'LOW', 'L', { c: INK }),
   佐世保市総合グラウンド野球場: E('FLIP', 'LOW', 'L', { w: 19, h: 6.4, apart: [1, 28, 8.6, 0x2a6148, 1, 1.4] }),

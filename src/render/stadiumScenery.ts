@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { lightSpots } from './stadiumLights';
 import { canvasTexture, Mesher, type P3 } from './meshKit';
-import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallNear, computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 import { outEdgeOf, outlineRadius } from './standShape';
 import type { Facade, Scenery, StadiumLook } from './stadiumLookKit';
 
@@ -14,7 +15,7 @@ export function distanceOutsideWall(spec: StadiumSpec, bm: StadiumBoundaryMetric
   if (Math.abs(phi) <= Math.PI / 4) return r - fenceDistance(spec, phi);
   const s = (Math.abs(x) - z) * HALF;
   const p = (Math.abs(x) + z) * HALF;
-  if (s < bm.sideWallStartS) return r - bm.backstopRadius;
+  if (s < bm.sideWallStartS) return backWallNear(bm, x, z).d;
   return Math.max(p - foulWallAt(bm, x < 0 ? -1 : 1, s), r - (x < 0 ? bm.leftLineLen : bm.rightLineLen));
 }
 
@@ -36,6 +37,77 @@ function standEdge(look: StadiumLook, deg: number): number {
 /** その方角で、客席の外側の端から out だけ離れた所までの、本塁からの距離 */
 export function beyondStand(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLook, deg: number, out: number): number {
   return look.outline || look.plan ? outlineRadius(spec, look, deg) + 1 + out : radiusOutside(spec, bm, deg, standEdge(look, deg) + out);
+}
+
+/** 照明塔の根元。x・z＝中心、fore＝灯の面がグラウンド側へ張り出す長さ、half＝灯の面の幅の半分 m */
+export interface Tower { x: number; z: number; deg: number; fore: number; half: number }
+
+/** 神宮の照明塔が、グラウンド側へ張り出す長さ m（公表値） */
+export const ARM_M = 10;
+/** 塔と灯の面を、壁・フェンスから必ず離しておく長さ m */
+const TOWER_CLEAR = 1.5;
+
+/** 灯の面の左右の端と中央（真上から見た位置） */
+export function towerPanel({ x, z, fore, half }: Tower): { x: number; z: number }[] {
+  const yaw = Math.atan2(-x, -30 - z);
+  const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+  return [-half, 0, half].map((q) => ({ x: x + q * c + fore * s, z: z - q * s + fore * c }));
+}
+
+/**
+ * 照明塔を立てる場所。描画も、中継カメラの席選びも、これを使う。
+ *
+ * - 航空写真で測った塔は、その位置に立てる。1区画ずつ実測した球場では、客席の中に立つ塔もある。
+ * - 測っていない塔は、客席のすぐ外に立てる。客席の切れ目の方角でも、となりの客席より前へ出ない（出ると、客席のカメラをふさぐ）。
+ * - どの塔も、柱と灯の面がフェアゾーンにもファウルゾーンにも入らない。
+ */
+export function towerSpots(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLook): Tower[] {
+  const l = look.lights;
+  if (!l) return [];
+  const koshien = look.board.shape === 'KOSHIEN';
+  const fore = l.style === 'ARM' ? ARM_M : 0;
+  const half = (l.panel?.[0] ?? (l.tall ? 4.2 : l.round ? 8.4 : 9)) / 2;
+  return lightSpots(l).map(([deg, dist]) => {
+    const measured = look.plan && l.at?.some(([d, q]) => d === deg && q === dist);
+    const out = koshien ? 2.5 : Math.abs(deg) < 50 ? 2 : 4;
+    const beside = dist > 0 ? [0] : [-12, -8, -4, 0, 4, 8, 12];
+    let r = measured ? dist : Math.max(dist, ...beside.map((k) => beyondStand(spec, bm, look, deg + k, out)));
+    const a = (deg * Math.PI) / 180;
+    const at = (): Tower => ({ x: r * Math.sin(a), z: -r * Math.cos(a), deg, fore, half });
+    const clear = (t: Tower) => [t, ...towerPanel(t)].every((q) => distanceOutsideWall(spec, bm, q.x, q.z) >= TOWER_CLEAR);
+    while (!clear(at()) && r < 300) r += 0.5;
+    return at();
+  });
+}
+
+/** 本塁・両翼・フェンスを結ぶ、フェアゾーンの縁 */
+function fairEdge(spec: StadiumSpec): { x: number; z: number }[] {
+  const pts = [{ x: 0, z: 0 }];
+  for (let deg = -45; deg <= 45; deg += 3) {
+    const r = fenceDistance(spec, deg * RAD);
+    for (const k of deg === -45 || deg === 45 ? [0.2, 0.4, 0.6, 0.8, 1] : [1]) pts.push({ x: r * k * Math.sin(deg * RAD), z: -r * k * Math.cos(deg * RAD) });
+  }
+  return pts;
+}
+
+/** 目の位置とフェアゾーンのあいだに立って、映像をさえぎる照明塔 */
+export function towersInWay(spec: StadiumSpec, towers: readonly Tower[], eye: { x: number; z: number }): Tower[] {
+  const field = fairEdge(spec);
+  const base = Math.atan2(-55 - eye.z, -eye.x);
+  const turn = (q: { x: number; z: number }) => {
+    const a = Math.atan2(q.z - eye.z, q.x - eye.x) - base;
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  };
+  const seen = field.map((q) => ({ a: turn(q), d: Math.hypot(q.x - eye.x, q.z - eye.z) }));
+  const [lo, hi] = [Math.min(...seen.map((q) => q.a)), Math.max(...seen.map((q) => q.a))];
+  return towers.filter((t) => {
+    const d = Math.hypot(t.x - eye.x, t.z - eye.z);
+    const a = turn(t);
+    // 柱の太さと、足もとの余裕
+    const wide = Math.asin(Math.min(1, 1.5 / Math.max(1.5, d)));
+    if (a < lo - wide || a > hi + wide) return false;
+    return d < Math.min(...seen.filter((q) => Math.abs(q.a - a) < Math.max(0.12, wide)).map((q) => q.d), 60);
+  });
 }
 
 /** 建物を置く中心までの、本塁からの距離 */
@@ -354,6 +426,47 @@ function facadeTexture(kind: Facade, color: number, rnd: () => number): THREE.Ca
       c.fillRect(0, 300, 512, 10);
       c.fillStyle = '#34393b';
       for (const x of [58, 186, 314, 442]) c.fillRect(x - 30, 388, 74, 124);
+    }
+    if (kind === 'CLOISTER') {
+      // 上から、白い帯、斜めに張り出す面、白い縁のアーチ、奥の暗い回廊
+      rows([[0, 120, '#d9dbdc'], [120, 132, css(0.7)]]);
+      bars(css(1.12), [60, 230, 400], 30, 132, 512);
+      c.fillStyle = '#e4e2de';
+      c.fillRect(0, 262, 512, 12);
+      for (const x of [75, 245, 415]) for (const o of [-512, 0, 512]) {
+        const mid = x + 85 + o;
+        c.fillStyle = '#e4e2de';
+        c.beginPath();
+        c.arc(mid, 352, 64, Math.PI, 0);
+        c.fill();
+        c.fillStyle = '#3a2f2f';
+        c.beginPath();
+        c.arc(mid, 352, 54, Math.PI, 0);
+        c.lineTo(mid + 54, 512);
+        c.lineTo(mid - 54, 512);
+        c.fill();
+        c.fillStyle = css(0.8);
+        c.fillRect(mid - 54, 400, 108, 12);
+      }
+    }
+    if (kind === 'COLUMNS') {
+      rows([[0, 150, css(1)], [150, 160, css(0.7)], [160, 400, '#9aa0a3'], [400, 420, css(0.95)], [420, 512, '#5f676c']]);
+      for (const x of [0, 171, 342]) {
+        c.fillStyle = css(1.02);
+        c.beginPath();
+        c.moveTo(x, 150); c.lineTo(x + 86, 150); c.lineTo(x + 62, 512); c.lineTo(x + 24, 512);
+        c.fill();
+        c.fillStyle = css(0.82);
+        c.beginPath();
+        c.moveTo(x + 76, 150); c.lineTo(x + 86, 150); c.lineTo(x + 62, 512); c.lineTo(x + 54, 512);
+        c.fill();
+      }
+    }
+    if (kind === 'BLOCK') {
+      rows([[96, 101, css(0.78)], [204, 209, css(0.78)], [312, 317, css(0.78)], [318, 366, '#4b5a63'], [420, 432, css(1.06)], [432, 512, '#7d868a']]);
+      bars(css(1), [64, 200, 330, 456], 14, 318, 366);
+      bars(css(1.08), [0, 256], 16);
+      bars(css(0.76), [16, 272], 5);
     }
     if (kind === 'RIBS') {
       rows([[34, 200, '#8d949a'], [96, 112, css(1)], [200, 222, css(1.04)], [222, 330, '#7b838a'], [330, 352, css(1.04)], [352, 512, '#5e666d'], [0, 34, css(1)]]);
@@ -723,11 +836,13 @@ export function addScenery(g: THREE.Group, spec: StadiumSpec, look: StadiumLook,
         lit.beam([x + lx * c + off * s, 0, z - lx * s + off * c], [x + off * s, hub, z + off * c], 0.6, 0xeef0f1);
       }
     },
-    BIG_TREES: ({ from, to, dist, n, r }) => {
+    BIG_TREES: ({ from, to, dist, n, r, tall = 1 }) => {
       for (let i = 0; i < n; i++) {
-        const deg = from + ((to - from) * (i + 0.5)) / n + (rnd() - 0.5) * 2;
-        const [x, , z] = at(deg, R(deg, dist) + (rnd() - 0.5) * r * 0.5);
-        const trunk = r * 0.85;
+        // from と to が同じなら、測った位置にそのまま立てる
+        const loose = from === to ? 0 : 1;
+        const deg = from + ((to - from) * (i + 0.5)) / n + (rnd() - 0.5) * 2 * loose;
+        const [x, , z] = at(deg, R(deg, dist) + (rnd() - 0.5) * r * 0.5 * loose);
+        const trunk = r * 0.85 * tall;
         lit.beam([x, 0, z], [x + (rnd() - 0.5), trunk, z], Math.max(0.6, r * 0.24), 0x5a4937);
         // 枝分かれして、いくつもの葉のかたまりで大きな傘をつくる
         const lumps = r > 6 ? 17 : 7;
@@ -735,9 +850,9 @@ export function addScenery(g: THREE.Group, spec: StadiumSpec, look: StadiumLook,
           const a = (k / lumps) * Math.PI * 2 * 2.4 + rnd();
           const out = r * (k === 0 ? 0 : 0.35 + 0.42 * rnd());
           const [bx, bz] = [x + Math.cos(a) * out, z + Math.sin(a) * out];
-          const y = trunk + r * (0.62 - 0.42 * (out / r) + 0.25 * rnd());
+          const y = trunk + r * tall * (0.62 - 0.42 * (out / r) + 0.25 * rnd());
           if (k % 3 === 0) lit.beam([x, trunk * 0.7, z], [bx, y - r * 0.2, bz], r * 0.07, 0x5a4937);
-          leaves.push({ x: bx, y, z: bz, r: r * (0.34 + rnd() * 0.12), h: r * (0.28 + rnd() * 0.1), hue: 0.27 + rnd() * 0.05, light: 0.17 + rnd() * 0.1 });
+          leaves.push({ x: bx, y, z: bz, r: r * (0.34 + rnd() * 0.12), h: r * tall * (0.28 + rnd() * 0.1), hue: 0.27 + rnd() * 0.05, light: 0.17 + rnd() * 0.1 });
         }
       }
     },
@@ -802,6 +917,55 @@ export function addScenery(g: THREE.Group, spec: StadiumSpec, look: StadiumLook,
         const w = 3.4 + rnd() * 3.2;
         leaves.push({ x: cx + Math.cos(a) * r * t, y: y(t, 0) + w * 0.5, z: cz + Math.sin(a) * r * t, r: w, h: w * 0.95, hue: 0.26 + rnd() * 0.07, light: 0.17 + rnd() * 0.1 });
       }
+    },
+    VOLCANO: ({ deg, dist, r, h }) => {
+      const [cx, , cz] = at(deg, Math.max(R(deg, dist), B(deg, 6)) + r);
+      // u＝球場から見て右、v＝奥
+      const [c, s] = [Math.cos(deg * RAD), Math.sin(deg * RAD)];
+      const spot = (u: number, v: number, y: number): P3 => [cx + u * c + v * s, y, cz + u * s - v * c];
+      const bump = (u: number, v: number, u0: number, w: number) => Math.exp(-((u - u0) ** 2 + v * v) / (w * w));
+      // 頂上は左右に長く、2つの峰の間が火口でくぼむ
+      const height = (u: number, v: number) => {
+        const [x, z] = [u / r, v / r];
+        const t = Math.min(1, Math.hypot(Math.max(0, Math.abs(x) - 0.15) / 0.85, z));
+        const a = Math.atan2(z, x);
+        const gully = Math.sin(a * 11) * 0.6 + Math.sin(a * 23 + 1.3) * 0.4;
+        const body = 0.86 * (1 - t) ** 1.55 * (1 + 0.16 * gully * Math.min(1, t * 5) * (1 - t));
+        return h * (body + 0.14 * bump(x, z, -0.12, 0.08) + 0.09 * bump(x, z, 0.14, 0.07)) - 0.05;
+      };
+      const [rings, n] = [18, 72];
+      const p = (j: number, k: number): P3 => {
+        const [q, a] = [r * (j / rings) ** 1.25, ((k % n) / n) * Math.PI * 2];
+        return spot(q * Math.cos(a), q * Math.sin(a), height(q * Math.cos(a), q * Math.sin(a)));
+      };
+      const [rock, bush] = [new THREE.Color(0x766a64), new THREE.Color(0x556b56)];
+      for (let j = 0; j < rings; j++) for (let k = 0; k < n; k++) {
+        const quad: [P3, P3, P3, P3] = [p(j + 1, k), p(j + 1, k + 1), p(j, k + 1), p(j, k)];
+        const y = (quad[0][1] + quad[2][1]) / 2 / h + (rnd() - 0.5) * 0.08;
+        const hue = bush.clone().lerp(rock, Math.min(1, Math.max(0, (y - 0.32) / 0.26)));
+        lit.quad(...quad, tone(hue.getHex(), 0.92 + rnd() * 0.14));
+      }
+      // 噴煙。火口から太く立ちのぼり、上のほうは風で右へ流れる
+      const puffs: { u: number; v: number; y: number; r: number; k: number }[] = [];
+      for (let i = 0; i < 64; i++) {
+        const t = i / 63;
+        const wide = h * (0.07 + 0.36 * t ** 0.8);
+        puffs.push({ u: r * 0.03 + h * 0.4 * t * t + (rnd() - 0.5) * wide * 1.5, v: (rnd() - 0.5) * wide, y: h * (0.88 + 1.05 * t) + (rnd() - 0.5) * wide * 0.5, r: wide * (0.6 + rnd() * 0.35), k: 0.8 + 0.16 * t + rnd() * 0.06 });
+      }
+      for (let i = 0; i < 44; i++) {
+        const t = i / 43;
+        puffs.push({ u: r * 0.03 + h * (0.55 + 1.7 * t) + (rnd() - 0.5) * h * 0.2, v: (rnd() - 0.5) * h * 0.3, y: h * (1.72 - 0.1 * t) + (rnd() - 0.5) * h * 0.3 * (1 - 0.6 * t), r: h * (0.24 - 0.17 * t) * (0.6 + rnd() * 0.6), k: 0.94 + rnd() * 0.06 });
+      }
+      const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ emissive: 0x3c4046 }), puffs.length);
+      const [mat, grey] = [new THREE.Matrix4(), new THREE.Color()];
+      puffs.forEach((q, i) => {
+        const [x, y, z] = spot(q.u, q.v, q.y);
+        smoke.setMatrixAt(i, mat.makeScale(q.r, q.r * 0.86, q.r).setPosition(x, y, z));
+        smoke.setColorAt(i, grey.setScalar(q.k * 0.86));
+      });
+      smoke.name = 'VOLCANO_SMOKE';
+      smoke.frustumCulled = false;
+      g.add(smoke);
     },
     BUILDING: (b) => {
       const { deg, w, h, d = 12, color, top = 'FLAT', plain } = b;

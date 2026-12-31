@@ -74,17 +74,18 @@ describe('暴投・捕逸', () => {
 
 describe('内野ゴロのアウト', () => {
   it('一塁も二塁も、野手が塁を踏んでからアウトになる（一塁手が捕ったときも）', () => {
-    const start = computeDefenseAlignmentPositions(stadium, 'NORMAL');
     const early: string[] = [];
-    const seen = { self: 0, cover: 0, dp: 0 };
+    const seen = { self: 0, cover: 0, dp: 0, force: 0 };
     playGames('top', 60, ({ o, defense }) => {
       const t = o.tracking;
+      const start = computeDefenseAlignmentPositions(stadium, t.defenseShift);
       const role = t.primaryFielderRole as DefenseRole;
       if (!/^(GROUNDOUT|DOUBLE_PLAY)$/.test(o.inPlayOutcome ?? '') || !t.interceptPos || t.interceptTimeSec === undefined) return;
       if (t.throwEndSec === undefined) return;
       if (t.throwBase === 4) {
         // 本塁へ投げたアウトは、球が捕手に着いたあとで三塁走者がアウトになっている
         if (!t.runnerMoves?.some((r) => r.from === 3 && r.to === 4 && r.out) || t.throwEndSec <= t.throwReleaseSec!) early.push(`本塁 ${role}`);
+        if (t.relayThrow && t.relayThrow.releaseSec < t.throwReleaseSec! + 0.3) early.push(`本塁からの転送 ${role}`);
         return;
       }
       if (t.throwBase === 3) {
@@ -100,18 +101,21 @@ describe('内野ゴロのアウト', () => {
         return;
       }
       const first = role === '1B' ? t.firstCover! : '1B';
-      if (role === '1B') seen.cover++;
-      if (t.throwEndSec < coverReadySec(first, start[first], defense[first]!, 1) - 0.001) early.push(`一塁 ${role}-${first}`);
-      if (o.inPlayOutcome !== 'DOUBLE_PLAY') return;
-      seen.dp++;
+      if (role === '1B' && first) seen.cover++;
+      const firstSec = t.throwBase !== 2 ? t.throwEndSec : t.relayThrow && t.relayThrow.releaseSec + t.relayThrow.flightSec;
+      if (firstSec !== undefined && firstSec < coverReadySec(first, start[first], defense[first]!, 1) - 0.001) early.push(`一塁 ${role}-${first}`);
+      if (t.throwBase !== 2) return;
+      seen[o.inPlayOutcome === 'DOUBLE_PLAY' ? 'dp' : 'force']++;
+      if (t.relayThrow && t.relayThrow.releaseSec < t.throwReleaseSec! + 0.3) early.push(`受ける前の転送 ${role}`);
       const pivot = role === 'SS' || role === '3B' ? '2B' : 'SS';
-      const flight = calcThrowFlightTimeSec(
-        Math.hypot(t.interceptPos.x - THROW_SPOTS[2].x, t.interceptPos.z - THROW_SPOTS[2].z), calcFielderThrowMetrics(defense[role]!).throwSpeedMps);
+      const flight = Math.max(0.3, calcThrowFlightTimeSec(
+        Math.hypot(t.interceptPos.x - THROW_SPOTS[2].x, t.interceptPos.z - THROW_SPOTS[2].z), calcFielderThrowMetrics(defense[role]!).throwSpeedMps));
       if (t.throwReleaseSec! + flight < coverReadySec(pivot, start[pivot], defense[pivot]!, 2) - 0.02) early.push(`二塁 ${role}-${pivot}`);
     });
     expect(seen.self).toBeGreaterThan(20);
     expect(seen.cover).toBeGreaterThan(0);
     expect(seen.dp).toBeGreaterThan(30);
+    expect(seen.force).toBeGreaterThan(30);
     expect(early).toEqual([]);
   }, 60000);
 });
@@ -198,8 +202,8 @@ describe('走者の進塁を、タイムで決める', () => {
         if (!second.out || t.throwEndSec! >= run) wrong.push(`三塁 球${t.throwEndSec} 走者${run}`);
       }
     });
-    look('top', 50);
-    look('low', 50);
+    look('top', 70);
+    look('low', 70);
     expect(wrong).toEqual([]);
     expect(seen.on).toBeGreaterThan(50);
     expect(seen.go).toBeGreaterThan(10);

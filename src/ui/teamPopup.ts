@@ -20,12 +20,30 @@ export interface TeamPopup {
   left?: Player[];
   jersey: (id: string) => number | undefined;
   stats: (p: Player) => StatRow[];
+  /** 成績の説明（どの大会の分か、なければその理由） */
+  statNote?: (p: Player) => string;
   /** 投手の残り体力（%）。試合に関係のない所から開いたときは、出さない */
   stamina?: (p: Player) => number;
   /** 高校の詳細から開いたとき、戻る学校のID */
   back?: string;
   /** 今日の成績。試合中だけ */
   today?: (p: Player) => string;
+}
+
+const counted = new Set<string>();
+/**
+ * 相手校の成績を集計してから開く。よその県や全国大会の試合を初めて計算するときは2秒ほどかかるので、その間は集計中と出す。
+ * 同じ日に一度開いた学校（key）は、控えがあるのですぐに開く
+ */
+export function afterCounting(key: string, show: () => void): void {
+  if (counted.has(key)) return show();
+  openModal('<div class="modal-back"><div class="modal tp-wait"><p>成績を集計しています…</p></div></div>');
+  setTimeout(() => {
+    // 待つ間に閉じられたり、別の画面が開いたりしていたら、出さない
+    if (!document.querySelector('.tp-wait')) return;
+    counted.add(key);
+    show();
+  }, 40);
 }
 
 let open: TeamPopup | null = null;
@@ -55,7 +73,7 @@ function draw(): void {
         <h4>控え</h4>${t.bench.map((x) => row(x, '', POS_JA[x.position])).join('') || '<p>なし</p>'}
         ${t.left?.length ? `<h4>退いた選手</h4>${t.left.map((x) => row(x, '', POS_JA[x.position])).join('')}` : ''}</div>
       <div class="tp-info pane-scroll bd-info">${playerPanel({
-        player: p, tag: role, jersey: no(p), pos, uniform: t.uniform, stats: t.stats(p),
+        player: p, tag: role, jersey: no(p), pos, uniform: t.uniform, stats: t.stats(p), statNote: t.statNote?.(p),
         stamina: t.stamina && (p.position === 'P' || pos === 'P') ? t.stamina(p) : undefined, today: t.today?.(p),
       })}</div>
     </div></div></div>`);

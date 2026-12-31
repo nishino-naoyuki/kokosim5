@@ -4,6 +4,7 @@ import type { AbilityKey, Player, TrainingMenu } from './types';
 
 export const DRILL_IDS = [
   'CONTACT', 'POWER', 'EYE', 'CATCH', 'REACTION', 'JUDGE', 'SPRINT', 'ARM', 'CONTROL', 'VELOCITY', 'BREAKING', 'NEWPITCH', 'STAMINA', 'WEIGHT', 'GUTS',
+  'POLISH', 'LEAD',
 ] as const;
 export type DrillId = (typeof DRILL_IDS)[number];
 /** おまかせの方針。その日の練習は、部員ごとに決まる */
@@ -37,6 +38,9 @@ export const DRILLS: Record<DrillId, Drill> = {
   VELOCITY: { base: 'PITCHING', gain: { form: 1.5, arm: 1.4, stamina: 0.2 }, fatigue: [13, 16] },
   BREAKING: { base: 'PITCHING', gain: { breaking: 2.2, control: 0.4, form: 0.2 }, fatigue: [12, 15] },
   NEWPITCH: { base: 'PITCHING', gain: { breaking: 0.8, control: 0.3 }, fatigue: [12, 15] },
+  // 選んだ1つの球種の制球とキレは、このほかに伸びる（pitchTypes.ts の polishPitch）
+  POLISH: { base: 'PITCHING', gain: { breaking: 0.6, control: 0.2 }, fatigue: [11, 14] },
+  LEAD: { base: 'INFIELD', gain: { lead: 2.4, judgment: 0.5, guts: 0.2 }, fatigue: [5, 7] },
   STAMINA: { base: 'PHYSICAL', gain: { stamina: 2.2, guts: 0.4, speed: 0.3 }, fatigue: [14, 18] },
   WEIGHT: { base: 'PHYSICAL', gain: { power: 1.4, arm: 1.2, stamina: 0.3 }, fatigue: [15, 19] },
   GUTS: { base: 'PHYSICAL', gain: { guts: 2.2, fielding: 0.5, stamina: 0.3 }, fatigue: [16, 20] },
@@ -53,6 +57,8 @@ export const fatigueRange = (m: Practice): readonly [number, number] => (isDrill
 const AUTO_FIELDER: readonly (readonly [AbilityKey, DrillId])[] = [
   ['contact', 'CONTACT'], ['fielding', 'CATCH'], ['power', 'POWER'], ['speed', 'SPRINT'], ['eye', 'EYE'], ['arm', 'ARM'], ['reaction', 'REACTION'], ['judgment', 'JUDGE'],
 ];
+/** 捕手は、リードも練習する */
+const AUTO_CATCHER: typeof AUTO_FIELDER = [...AUTO_FIELDER, ['lead', 'LEAD']];
 const AUTO_PITCHER: readonly (readonly [AbilityKey, DrillId])[] = [
   ['control', 'CONTROL'], ['form', 'VELOCITY'], ['breaking', 'BREAKING'], ['stamina', 'STAMINA'], ['guts', 'GUTS'],
 ];
@@ -61,7 +67,7 @@ const AUTO_PICKS = 3;
 
 /** おまかせの、その日の練習。day は通し番号の日 */
 export function autoDrill(policy: AutoId, p: Pick<Player, 'position' | 'abilities' | 'potential'>, day: number): DrillId {
-  const all = p.position === 'P' ? AUTO_PITCHER : AUTO_FIELDER;
+  const all = p.position === 'P' ? AUTO_PITCHER : p.position === 'C' ? AUTO_CATCHER : AUTO_FIELDER;
   // 限界まで伸びた能力は、練習してもほとんど伸びないので外す
   const open = all.filter(([k]) => !p.potential || p.abilities[k] < p.potential[k] - 0.5);
   const pool = open.length ? open : all;

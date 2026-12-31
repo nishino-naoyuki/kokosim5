@@ -23,6 +23,37 @@ export interface UniformLines {
   pants: LineKind;
   /** 2色目の線の色。太い線は両ふちに、2本・3本の線は2本目に使う */
   trim?: string;
+  /** 代表のユニフォームだけの決まった飾り */
+  kit?: UniformKit;
+}
+
+/** 代表のユニフォームの飾り。色は #rrggbb、使わないものは空の文字 */
+export interface UniformKit {
+  /** 胸の文字。番号と合わせて、白い布を付けずに描く */
+  chest: string;
+  /** B＝太い文字を弓なりに、S＝斜めの筆記体、L＝左胸に小さく */
+  font: 'B' | 'S' | 'L';
+  ink: string;
+  rim: string;
+  num: string;
+  numRim: string;
+  /** 帽子のマーク（文字か、STAR・CROWN・LEAF） */
+  cap: string;
+  capColor: string;
+  capRim: string;
+  /** 襟と袖口の線の色 */
+  edge: string;
+  /** 2本1組の縦じまの、2本目の色 */
+  twin: string;
+  /** 肩と脇腹に入る、ぼかした帯の色 */
+  sash: string;
+}
+const KIT_KEYS = ['chest', 'font', 'ink', 'rim', 'num', 'numRim', 'cap', 'capColor', 'capRim', 'edge', 'twin', 'sash'] as const;
+/** 線の表記に、代表の飾りを付けた柄。飾りも文字の中に入れるので、柄を渡すだけでどこでも同じ絵になる */
+export const kitStyle = (lines: string, trim: string, kit: UniformKit): UniformPattern => `L:${lines}/${trim}/${KIT_KEYS.map((k) => kit[k]).join('|')}`;
+function kitOf(text: string | undefined): UniformKit | undefined {
+  const v = text?.split('|') ?? [];
+  return v.length === KIT_KEYS.length ? (Object.fromEntries(KIT_KEYS.map((k, i) => [k, v[i]])) as unknown as UniformKit) : undefined;
 }
 
 /** 学校データの7つの型。これ以外は `L:` で始まる短い表記にする */
@@ -51,10 +82,12 @@ export function linesOf(style: UniformPattern): UniformLines {
   if (style in BASE) return BASE[style as BaseStyle];
   let v = cache.get(style);
   if (!v) {
-    const [code = '', trim] = style.slice(2).split('/');
+    const [code = '', trim, kit] = style.slice(2).split('/');
     v = { ...NO_LINES, stripe: STRIPES[code[0]] ?? 'NONE' };
     PLACES.forEach((p, i) => { if (code[i + 1] && ALLOWED[p].includes(code[i + 1])) Object.assign(v!, { [p]: code[i + 1] }); });
     if (/^#[0-9a-f]{6}$/i.test(trim ?? '')) v.trim = trim;
+    const own = kitOf(kit);
+    if (own) v.kit = own;
     cache.set(style, v);
   }
   return v;
@@ -64,6 +97,7 @@ const codeOf = (l: UniformLines): string => Object.keys(STRIPES).find((k) => STR
 export function patternOf(l: UniformLines): UniformPattern {
   const code = codeOf(l);
   const plain = !l.trim && (Object.keys(BASE) as BaseStyle[]).find((k) => codeOf(BASE[k]) === code);
+  if (l.kit) return kitStyle(code, l.trim ?? '', l.kit);
   return plain || `L:${code}${l.trim ? `/${l.trim}` : ''}`;
 }
 

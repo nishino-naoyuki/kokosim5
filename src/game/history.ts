@@ -7,9 +7,10 @@ import type { SimTournament } from '../core/tournamentSim';
 import { koshienDates, nationalKoshien } from './qualifier';
 import { finalDay, runCup, type SeasonKind } from './season';
 import type { GameState } from './state';
+import type { U18Kind } from '../core/u18Cup';
 
 /** 大会の種類。PRACTICE は練習試合で、公式記録には数えない */
-export type MatchLevel = 'PRACTICE' | 'SUMMER' | 'KOSHIEN' | SeasonKind;
+export type MatchLevel = 'PRACTICE' | 'SUMMER' | 'KOSHIEN' | SeasonKind | U18Kind;
 
 /** 打者1人の1試合：[選手ID, 名字, 打席, 打数, 安打, 二塁打, 本塁打, 打点, 四球, 三振] */
 export type BatRow = [string, string, number, number, number, number, number, number, number, number];

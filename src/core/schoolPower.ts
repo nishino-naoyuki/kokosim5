@@ -8,7 +8,7 @@ export interface SchoolPowers {
   running: number;
 }
 
-export type PowerRank = 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
+export type PowerRank = 'SS' | 'S' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
 
 export const POWER_LABELS: readonly [keyof SchoolPowers, string][] = [
   ['batting', '打力'],
@@ -17,14 +17,21 @@ export const POWER_LABELS: readonly [keyof SchoolPowers, string][] = [
   ['running', '走力'],
 ];
 
-/** 総合の下限。S は全国優勝を狙える強さ、A は全国で勝てる、B は県の上位、C が普通 */
-export const RANK_FLOOR: readonly [PowerRank, number][] = [['S', 71], ['A', 62], ['B', 48], ['C', 34], ['D', 25], ['E', 0]];
+/**
+ * 総合の下限。C を真ん中にした釣り鐘の形で、D 以下がやや多めになるように区切る（全国の約4割がC、B以上が約24%、D以下が約32%）。
+ * SS は満点だけで、出ない年のほうが多い。S は全国優勝を狙える強さ、A は全国で勝てる、B は県の上位、C が普通
+ */
+export const RANK_FLOOR: readonly [PowerRank, number][] = [['SS', 80], ['S', 69], ['A', 57], ['B', 45], ['C', 33], ['D', 24], ['E', 16], ['F', 9], ['G', 0]];
 
 export const powerTotal = (p: SchoolPowers): number => p.batting + p.defense + p.pitching + p.running;
 
 export function powerRank(total: number): PowerRank {
   return RANK_FLOOR.find(([, min]) => total >= min)![0];
 }
+
+/** rank が least と同じか、それより上か */
+export const rankAtLeast = (rank: PowerRank, least: PowerRank): boolean =>
+  RANK_FLOOR.findIndex(([r]) => r === rank) <= RANK_FLOOR.findIndex(([r]) => r === least);
 
 /** 総合（4〜80）を、新入生の質などに使う基準戦力（0〜100）へ */
 export function ratingFromTotal(total: number): number {

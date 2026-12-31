@@ -1,3 +1,4 @@
+import { createCapMark } from './capMark';
 import { PlayerHead, type PlayerFace } from './playerHead';
 import type { UniformPattern } from '../core/types';
 import * as THREE from 'three';
@@ -851,6 +852,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const earsGeo = createCelEarsGeometry(HEAD_R);
   const crownGeo = createCelCrownGeometry(HEAD_R, 0.108, 22);
   const visorGeo = createCelVisorGeometry(HEAD_R, 0.074);
+  const capMark = createCapMark(HEAD_R, 0.108);
+  capMark.set(curPattern);
 
   // 球の関節は、絵の向きを筒の袖・パンツに合わせて90度回す（横の線がつながる）
   const shoulderCapGeo = new THREE.SphereGeometry(0.0615, 14, 12).rotateY(Math.PI / 2);
@@ -989,7 +992,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     capGroup.rotation.x = -0.09;
     // 捕手はつばを後ろ向きに被る
     if (role === 'C') capGroup.rotation.set(0.05, Math.PI, 0);
-    capGroup.add(createCelMesh(crownGeo, capMat), createCelMesh(visorGeo, visorMat));
+    capGroup.add(createCelMesh(crownGeo, capMat), createCelMesh(visorGeo, visorMat), capMark.mesh());
     headBone.add(capGroup);
 
     // 右腕（送球腕）
@@ -1158,6 +1161,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     if (opts.undershirtColor !== undefined) curUndershirtColor = opts.undershirtColor;
     if (opts.accentColor !== undefined) curAccentColor = opts.accentColor;
     if (opts.uniformPattern !== undefined) curPattern = opts.uniformPattern;
+    capMark.set(curPattern);
     if ('visorColor' in opts) curVisorColor = opts.visorColor;
     if ('socksColor' in opts) curSocksColor = opts.socksColor;
     if ('socksLine' in opts) curSocksLine = opts.socksLine;
@@ -1202,6 +1206,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     }
     capMat.dispose();
     visorMat.dispose();
+    capMark.dispose();
     underMat.dispose();
     shirtPlainMat.dispose();
     pantsMat.dispose();

@@ -1,3 +1,4 @@
+import { proFoulOf } from './groundPro';
 import { regionalGround } from './groundRegional';
 import { isParkKind, parkOf } from './mlb';
 import { RARE_GROUNDS } from './stadiumRare';
@@ -46,8 +47,11 @@ export interface GroundProfile {
    * ファウル側の壁。wide＝内野での幅、pole＝ポールでの幅、bend＝狭まり始める位置（ラインに沿って m）。省略時は球場データの広さの区分から。
    * line＝壁を折れ線で測ってあるとき [ラインに沿った位置, ラインからの距離] m。本塁側の端から順に書き、最後の点からポール（pole）まではまっすぐ。
    * 最初の点は、本塁の後ろの円い壁とのつなぎ目。wide はダグアウトの前の距離、bend は、そこから先を細かく分けて描く位置
+   * back があると、捕手の後ろの壁を1球場ずつ測った形で作る。flat＝平らな所の半分の幅（0 は丸い）、sides＝左右の壁を測った値（groundFoul.ts の FOUL_KNOTS の位置）
    */
-  foul?: { wide: number; pole: number; bend: number; line?: [number, number][] };
+  foul?: { wide: number; pole: number; bend: number; line?: [number, number][]; back?: number; flat?: number; bow?: number; sides?: [number[], number[]]; drawn?: [[number, number][], [number, number][]] };
+  /** 本塁の後ろからダグアウトの前まで、壁ぎわに敷いた緑の人工芝。w＝幅、to＝終わるライン沿いの位置 m、text＝白い文字 */
+  apron?: { w: number; to: number; text?: string };
   /** フェンスの上端の色と、ポールの色 */
   rail: number;
   pole: number;
@@ -146,12 +150,22 @@ const regional = new WeakMap<StadiumSpec, GroundProfile>();
 export function groundProfileOf(spec: StadiumSpec): GroundProfile | undefined {
   if (spec.isSchoolGround) return undefined;
   if (spec.kind === 'RARE') return RARE_GROUNDS[spec.name];
-  if (isParkKind(spec)) return parkOf(spec)?.ground;
-  const own = GROUND_PROFILES[spec.name];
-  if (own) return own;
   let g = regional.get(spec);
-  if (!g) regional.set(spec, (g = regionalGround(spec)));
+  if (g) return g;
+  const own = proGroundOf(spec);
+  if (isParkKind(spec) && !own) return undefined;
+  const measured = own && proFoulOf(spec);
+  g = !own ? regionalGround(spec) : !measured ? own : { ...own, foul: {
+    ...own.foul!, back: measured.back, flat: measured.flat, bow: measured.bow, drawn: measured.drawn, wide: (measured.walls[0][0] + measured.walls[1][0]) / 2,
+    pole: (measured.walls[0][6] + measured.walls[1][6]) / 2, bend: 26.5, sides: [measured.walls[0].slice(1), measured.walls[1].slice(1)],
+  } };
+  regional.set(spec, g);
   return g;
+}
+
+/** 甲子園・プロ野球の本拠地・メジャーの、測り直す前の形。客席の図面の奥行きは、この壁から測ってある */
+export function proGroundOf(spec: StadiumSpec): GroundProfile | undefined {
+  return isParkKind(spec) ? parkOf(spec)?.ground : GROUND_PROFILES[spec.name];
 }
 
 /** 上の表にない公式戦球場の、ポールでのファウルゾーンの幅 m（航空写真で見た球場の、だいたいの中ほど） */

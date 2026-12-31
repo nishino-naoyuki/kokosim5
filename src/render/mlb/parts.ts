@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { polarRadius } from '../backWall';
 import { CPU_CANVAS } from '../cpuCanvas';
 import { canvasTexture, Mesher, seeded, type P3 } from '../meshKit';
 import { behind, lenAtDeg, planLoop, spanAt, spotAt } from '../planShape';
@@ -332,6 +333,10 @@ export class ParkBuilder {
     let u = 0;
     const p = (i: number): [number, number] => {
       const a = Math.min(half * RAD, this.bm.backstopHalfArc) * ((2 * i) / n - 1);
+      if (this.bm.back) {
+        const q = polarRadius(this.bm.back, a) - 0.08;
+        return [q * Math.sin(a), q * Math.cos(a)];
+      }
       const r = this.bm.backstopRadius - 0.08;
       return [r * Math.sin(a), r * Math.cos(a)];
     };

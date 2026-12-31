@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Vec3Like } from '../src/render/broadcastCamera';
 import type { CameraPlacement } from '../src/render/cameraViews';
+import { splashPlacement, splashSec } from '../src/render/openingScene';
 import { getAllStadiumCatalog } from '../src/render/stadium';
-import { dragTour, findStadiums, panTour, startTour, TOUR_VIEWS, tourPlacement, zoomTour } from '../src/render/stadiumTour';
+import { dragTour, findStadiums, panTour, startTour, TOUR_VIEWS, tourPlacement, tourViewsOf, zoomTour } from '../src/render/stadiumTour';
 
 const specs = getAllStadiumCatalog().map((e) => e.spec);
 const finite = (o: object) => Object.values(o).every(Number.isFinite);
@@ -117,6 +118,34 @@ describe('球場を見るモードの視点', () => {
     const m = panTour(specs[0], s, 0.2, 0.1, ASPECT, { x: 0, y: 0, z: -20 });
     const eye = tourPlacement(specs[0], m, ASPECT).pos;
     expect(tourPlacement(specs[0], zoomTour(dragTour(m, 0.3, 0.1), 0.5), ASPECT).pos).toEqual(eye);
+  });
+});
+
+describe('球場の見どころ（平和リースの桜島）', () => {
+  const heiwa = specs.find((s) => s.name === '平和リース球場')!;
+  const other = specs.find((s) => s.name === '阪神甲子園球場')!;
+  /** 見ている向き。0が中堅、左がマイナス */
+  const facing = (p: CameraPlacement) => Math.atan2(p.lookAt.x - p.pos.x, p.pos.z - p.lookAt.z) * (180 / Math.PI);
+
+  it('見どころのある球場だけ、ボタンが増える', () => {
+    expect(tourViewsOf(heiwa).map((v) => v.label)).toContain('桜島');
+    expect(tourViewsOf(other)).toBe(TOUR_VIEWS);
+    expect(startTour(other, 'FEATURE', 16 / 9).view).toBe('AIR');
+  });
+
+  it('試合前の紹介は桜島から始まり、途切れずに上空の眺めへ移る', () => {
+    expect(facing(splashPlacement(heiwa, 0, 16 / 9))).toBeCloseTo(-100, -1);
+    expect(splashSec(heiwa, true)).toBeGreaterThan(splashSec(other, true));
+    let before = splashPlacement(heiwa, 0, 16 / 9);
+    for (let t = 0.05; t <= splashSec(heiwa, true); t += 0.05) {
+      const p = splashPlacement(heiwa, t, 16 / 9);
+      expect(p.pos.y).toBeGreaterThan(20);
+      expect(Math.hypot(p.pos.x - before.pos.x, p.pos.y - before.pos.y, p.pos.z - before.pos.z), `${t}秒`).toBeLessThan(9);
+      expect(Math.abs(p.fov - before.fov), `${t}秒`).toBeLessThan(1);
+      before = p;
+    }
+    const end = splashSec(heiwa, true);
+    expect(splashPlacement(heiwa, end, 16 / 9)).toEqual(splashPlacement({ ...heiwa, feature: undefined }, end, 16 / 9));
   });
 });
 

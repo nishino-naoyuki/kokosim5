@@ -1,7 +1,7 @@
 import type { GroundProfile, Mow } from '../groundProfile';
 import type { StadiumSpec } from '../stadium';
 import type { FenceLook } from '../stadiumFence';
-import { BASE, PRO_PAD, type PlanStand, type StadiumLook } from '../stadiumLookKit';
+import { BASE, closeSlits, PRO_PAD, type PlanStand, type StadiumLook } from '../stadiumLookKit';
 import type { ParkBuilder } from './parts';
 import { SURVEY } from './survey';
 import { surveyed } from './surveyed';
@@ -118,6 +118,7 @@ export function park(o: ParkInput): MlbPark {
     const rise = (Array.isArray(s.slope) ? s.slope[1] : s.slope) * (one(s.d1) - one(s.d0 ?? 0));
     return { ...s, pillar, skirt: (s.y0 ?? s.skirt) + rise * (o.wallUp ?? 0.5) };
   }) };
+  if (look.plan) closeSlits(look.plan.stands);
   const net: FenceLook = { steel: 0x23282b, mesh: 'RECT', step: 6, side: { top: 6.4, reach: 52, steel: 0x23282b, ...o.net }, src: 'EST' };
   return { id: o.id, league: o.league, spec, look, ground, marks: o.marks, face: o.face ?? 'LED', net, build: o.build, apron: o.apron };
 }

@@ -53,7 +53,7 @@ describe('外野手の追い方', () => {
   });
 
   it('頭上の打球は、判断力で捕れる割合が変わり、弾んだ直後に追いつくことはほとんどない', () => {
-    const [low, mid, high] = [20, 50, 85].map((j) => overhead(play(50, 5000, { judgment: j, reaction: j })));
+    const [low, mid, high] = [20, 50, 85].map((j) => overhead(play(50, 9000, { judgment: j, reaction: j })));
     const rate = (l: typeof low) => l.filter(({ res }) => isOut(res.inPlayOutcome)).length / l.length;
     expect(rate(low)).toBeLessThan(rate(mid) - 0.03);
     expect(rate(mid)).toBeLessThan(rate(high) - 0.03);

@@ -25,6 +25,11 @@ export function batQualityOf(o: Pick<PitchOutcome, 'ballResult' | 'inPlayOutcome
   return ev <= 116 ? 'WEAK' : 'NORMAL';
 }
 
+/** バットの風切り音を鳴らすか。ハーフスイングは、振った・止めたのどちらでも同じ音にして、塁審の判定の前に結果を知らせない */
+export const swingHeard = (o: Pick<PitchOutcome, 'ballResult'> & { tracking?: Partial<PitchOutcome['tracking']> }): boolean =>
+  o.ballResult === 'SWINGING_STRIKE' || Boolean(o.tracking?.checkSwing);
+
 /** 捕手が投球を捕ったか。打った球・死球・申告敬遠・暴投と捕逸では、捕球音を鳴らさない */
 export const catcherCaught = (o: Pick<PitchOutcome, 'ballResult'> & { tracking?: Partial<PitchOutcome['tracking']> }): boolean =>
-  !isBatted(o) && o.ballResult !== 'DEADBALL' && o.ballResult !== 'INTENTIONAL_WALK' && !o.tracking?.loose?.length;
+  // ハーフスイングの四球（INTENTIONAL_WALK）だけ捕球音がないと、塁審の判定の前に結果が分かってしまう
+  Boolean(o.tracking?.checkSwing) || !isBatted(o) && o.ballResult !== 'DEADBALL' && o.ballResult !== 'INTENTIONAL_WALK' && !o.tracking?.loose?.length;

@@ -1,8 +1,11 @@
 import { schoolYearOf } from '../core/opponents';
 import { emptyBat, emptyPit, type BatLine, type PitLine } from '../core/matchSim';
-import { addLines, tournamentRecords, type PlayerRecord } from '../core/tournamentSim';
+import type { SchoolEntry } from '../core/schools';
+import { addLines, type PlayerRecord } from '../core/tournamentSim';
+import type { Player } from '../core/types';
 import type { MatchLevel, PlayedMatch } from './history';
-import { currentCup, ownCups } from './qualifier';
+import { currentCup } from './qualifier';
+import { schoolCups, sumBoxes } from './schoolCups';
 import type { GameState } from './state';
 
 /** 自校の選手の成績を、試合の記録から数える */
@@ -38,14 +41,31 @@ export function ownStatRows(s: GameState, id: string): StatRow[] {
   ];
 }
 
-/** 相手校の選手：今大会と、今年度に自校と同じ大会で残した成績 */
-export function rivalStatRows(s: GameState, id: string, now: ReadonlyMap<string, PlayerRecord> | undefined): StatRow[] {
-  const all: PlayerRecord = { bat: emptyBat(), pit: emptyPit() };
-  for (const cup of ownCups(s)) {
-    const r = tournamentRecords(cup.sim).get(id);
-    if (r) addLines(all.bat, r.bat);
-    if (r?.pit) addLines(all.pit!, r.pit);
-  }
-  const year = all.bat.games || all.pit!.games ? { bat: all.bat, ...(all.pit!.games ? { pit: all.pit } : {}) } : undefined;
-  return [...(now ? [{ label: '今大会', record: now.get(id) }] : []), { label: '今年度', record: year }];
+/** 相手校の選手の成績の表と、その説明。どの画面から開いても同じになる */
+export interface RivalStats {
+  rows: (id: string) => StatRow[];
+  note: (p: Player) => string;
 }
+
+/** 相手校：いちばん新しい大会（今大会）と、今年度の公式戦すべて。練習試合の記録はないので数えない */
+export function rivalStats(s: GameState, school: SchoolEntry): RivalStats {
+  const cups = schoolCups(s, school);
+  const now = cups.at(-1);
+  const boxes = cups.flatMap((c) => c.boxes);
+  const [latest, year] = [now ? sumBoxes(now.boxes) : null, sumBoxes(boxes)];
+  return {
+    rows: (id) => [...(latest ? [{ label: '今大会', record: latest.get(id) }] : []), { label: '今年度', record: year.get(id) }],
+    note: (p) => {
+      if (!now) return '今年度の公式戦がまだないので、成績はありません。';
+      if (!boxes.length) return `${now.title}の組み合わせは決まりましたが、まだ試合がないので、成績はありません。`;
+      const about = `今大会＝${now.title}（${now.boxes.length}試合）　今年度＝公式戦${boxes.length}試合`;
+      const r = year.get(p.id);
+      if (r) return r.pit || p.position !== 'P' ? about : `${about}　まだ登板がありません。`;
+      return `${about}　この選手は${p.position === 'P' ? '登板していない' : '出場していない'}ので、成績はありません。`;
+    },
+  };
+}
+
+/** 自校の選手の、成績の説明。成績があるときは空 */
+export const ownStatNote = (s: GameState, id: string): string =>
+  ownStatRows(s, id).some((r) => r.record) ? '' : (s.history ?? []).length ? 'まだ試合に出ていないので、成績はありません。' : 'まだ試合がないので、成績はありません。';

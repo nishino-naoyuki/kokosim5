@@ -10,8 +10,8 @@ export type RoofKind =
   | 'WAVE'
   /** 骨組みが見える屋根 */
   | 'TRUSS';
-/** ARM＝白い2本の太い柱が、上でグラウンド側へ曲がって灯を張り出す（神宮） */
-export type LightStyle = 'POLE' | 'TWIN' | 'LATTICE' | 'FAN' | 'ARM';
+/** ARM＝白い2本の太い柱が、上でグラウンド側へ曲がって灯を張り出す（神宮）。WAIST＝太い2本の柱が、中ほどでくびれて上で開く（岡崎） */
+export type LightStyle = 'POLE' | 'TWIN' | 'LATTICE' | 'FAN' | 'ARM' | 'WAIST';
 export type BoardShape =
   /** 長方形 */
   | 'SLAB'
@@ -71,6 +71,8 @@ export type OutfieldKind =
 /** スタンド外壁の仕上げ */
 /** DECKS＝手すりと暗い回廊が重なる外壁、ROUND＝丸窓の帯と窓、GRID＝れんがと窓の格子、SIDING＝細い縦じまの金属板とガラスの足もと、ARCADE＝赤茶の壁に大きなアーチの回廊（神宮）、RIBS＝白い縦の骨組み */
 export type Facade = 'PANEL' | 'IVY' | 'BRICK' | 'ARCH' | 'GLASS' | 'DECKS' | 'ROUND' | 'GRID' | 'RIBS' | 'SIDING' | 'ARCADE'
+  /** CLOISTER＝白い帯の下に、桃色の柱と丸いアーチの連なり（長崎）／COLUMNS＝外へ開く太い白い柱の列（那覇）／BLOCK＝大きな四角い板と細い柱、横長の窓（北九州） */
+  | 'CLOISTER' | 'COLUMNS' | 'BLOCK'
   /** 大リーグの球場：ROMAN＝大きな半円のアーチ／BAYS＝れんがの柱と四角い窓／FRAME＝斜めの鉄骨と吹きさらしの通路／SHED＝れんがの腰壁と金属板 */
   | 'ROMAN' | 'BAYS' | 'FRAME' | 'SHED';
 
@@ -106,7 +108,7 @@ export type Scenery =
   | { k: 'RAIL'; deg: number; dist: number; color: number; deck?: number }
   | { k: 'CASTLE'; deg: number; dist: number }
   | { k: 'WHEEL'; deg: number; dist: number }
-  | { k: 'BIG_TREES'; from: number; to: number; dist: number; n: number; r: number }
+  | { k: 'BIG_TREES'; from: number; to: number; dist: number; n: number; r: number; tall?: number }
   | { k: 'PALMS'; from: number; to: number; dist: number; n: number }
   | { k: 'WOODS'; from: number; to: number; near?: number }
   | { k: 'HOUSES'; from: number; to: number }
@@ -114,6 +116,8 @@ export type Scenery =
   | { k: 'HILL'; deg: number; dist: number; r: number; h: number; color: number; trees?: boolean }
   /** 校舎・体育館・集合住宅など1棟。w＝間口 */
   /** r＝本塁から中心までの距離（dist の代わり）、turn＝本塁を向いた姿勢からの回転 */
+  /** 噴煙を上げる火山（桜島）。横に長い頂上と、なだらかな裾野。r＝裾野の半径、h＝山の高さ m */
+  | { k: 'VOLCANO'; deg: number; dist: number; r: number; h: number }
   | { k: 'BUILDING'; deg: number; dist: number; w: number; h: number; d?: number; color: number; top?: 'FLAT' | 'ARCH' | 'GABLE' | 'HIP'; plain?: boolean; r?: number; turn?: number }
   /** 高架の道路・線路と、地上の道路。pts＝本塁を原点とした [右翼側へ, 中堅側へ] m */
   | { k: 'VIADUCT'; pts: [number, number][]; w: number; deck: number; rail?: boolean; /** 防音壁の外側の色の帯（上・下） */ stripes?: number[] }
@@ -171,6 +175,10 @@ export interface PlanStand {
   survey?: number[][];
   /** 席の色（下段から上段へ） */
   colors: number[];
+  /** 奥行きが急に変わる区画で、1ブロックを何本に分けて段を切りそろえるか（省略時2） */
+  steps?: number;
+  /** open のとき、裏側を1本おきに塗り分けるしまの色 */
+  stripe?: number;
   /** 前面の手すり壁の色と高さ */
   fascia?: number;
   /** 床だけの区画。球の落ちる高さに使い、席は球場ごとの部品が描く */
@@ -222,10 +230,17 @@ export interface PlanRoof {
 /** 客席や通路の前に張られた帯（看板・画面・手すり壁）。文字は入れない */
 /** 客席の後ろに立つ壁。color は球場の内側から見た色、facade があれば外側はその外壁になる */
 export interface PlanWall { from: number; to: number; d: PlanSpan; y0?: number; y1: number; color: number; facade?: Facade }
+/**
+ * 花びらの形のコンクリート板が、2階席の外側に少しずつすき間をあけて並ぶ外壁（長野）。
+ * n＝枚数、d0・d1＝下の端と上の端の奥行き m、y0・y1＝下の端と、いちばん高い板の上の端の高さ m。
+ * towers＝真後ろのすき間に立つ、先のとがった2本の塔の高さ m
+ */
+export interface PlanPetals { from: number; to: number; n: number; d0: PlanSpan; d1: PlanSpan; y0: number; y1: number; color: number; towers?: number }
 export interface PlanBand { from: number; to: number; d: PlanSpan; y: number; h: number; colors: number[]; led?: boolean }
 
 /** dugoutGap＝ダグアウトの所で最前列を下げる、ライン沿いの範囲 m（省略時 9.2〜26.8） */
-export interface StadiumPlan { dugoutGap?: [number, number]; stands: PlanStand[]; roofs?: PlanRoof[]; bands?: PlanBand[]; walls?: PlanWall[] }
+/** onWall＝奥行きを、測り直した壁（groundFoul.ts）から測った図面 */
+export interface StadiumPlan { onWall?: boolean; dugoutGap?: [number, number]; stands: PlanStand[]; roofs?: PlanRoof[]; bands?: PlanBand[]; walls?: PlanWall[]; petals?: PlanPetals }
 
 export interface StadiumLook {
   /** 客席を1区画ずつ実測で置く球場。あるときは depth・outDepth・tier・roof などの代わりにこれを使う */
@@ -268,7 +283,9 @@ export interface StadiumLook {
   berm?: number;
   roof?: { kind: RoofKind; color: number; reach: number; frame?: number; solar?: boolean; inner?: number; /** ネット裏だけ屋根の先が前へ出る分 */ innerBack?: number; /** 客席の中に立つ柱 */ posts?: boolean };
   /** count＝塔の本数。at＝塔の [方角, 本塁からの距離 m]（stadiumLights.ts が決める）。eaves＝屋根の先に並ぶ照明。round・tall＝灯の並びが丸い・縦長 */
-  lights?: { count: number; style: LightStyle; color: number; round?: boolean; tall?: boolean; eaves?: boolean; at?: [number, number][]; /** 灯の下端の高さ（標準33m） */ h?: number; /** 灯の並びの幅と高さ */ panel?: [number, number] };
+  lights?: { count: number; style: LightStyle; color: number; round?: boolean; tall?: boolean; eaves?: boolean; at?: [number, number][]; /** 灯の下端の高さ（標準33m） */ h?: number; /** 灯の並びの幅と高さ */ panel?: [number, number];
+    /** 灯の並びが六角形 */ hex?: boolean; /** 1本柱の下半分だけの色 */ foot?: number; /** TWIN の柱の間隔の半分 m（標準1.8） */ gap?: number;
+    /** 塔の外側に縦書きで掲げる球場名。at＝その塔の方角の符号と大きさ（lightSpots の deg） */ sign?: { text: string; at: number[] } };
   /** up＝ふつうより高く掲げる分 m。twin＝正面でなく左右に1枚ずつ（deg＝方角、dist＝本塁からの距離、y＝下端の高さ） */
   /** 球場のまわりの地面の色 */
   ground?: number;
@@ -337,3 +354,21 @@ export function infieldSize(seats: number): { depth: number; reach: number } {
 
 /** 外野席の収容人数から奥行きを決める */
 export const outfieldDepth = (seats: number): number => Math.round(clamp((seats * 0.5) / 190, 5, 26) * 10) / 10;
+
+/** 図面の区画の間にできた、細い空き（度）。これより広い空きは、実際に客席が切れている所 */
+const SLIT_DEG = 3;
+
+/** どの区画も覆っていない細い空きを、両側の区画をのばしてふさぐ。残すと、スタンドに切れ込みが見える */
+export function closeSlits(stands: PlanStand[]): void {
+  const around = (d: number) => ((d % 360) + 360) % 360;
+  for (const a of stands) for (const b of stands) {
+    const gap = around(b.from - a.to);
+    if (a === b || gap < 0.01 || gap > SLIT_DEG) continue;
+    const start = a.to, end = b.from;
+    if ([0.02, 0.5, 0.98].some((k) => stands.some((c) => around(start + gap * k - c.from) < c.to - c.from))) continue;
+    for (const c of stands) {
+      if (Math.abs(around(c.to - start + 180) - 180) < 0.01) c.to += gap / 2;
+      if (Math.abs(around(c.from - end + 180) - 180) < 0.01) c.from -= gap / 2;
+    }
+  }
+}

@@ -35,12 +35,13 @@ describe('試合開始の挨拶の段取り', () => {
         if (a.kind !== 'PLAYER') return;
         const d = dugoutOf(spec, a.team === 'B' ? 1 : -1)!;
         const { s, p } = fieldToLine(a.team === 'B' ? 1 : -1, at[i]);
-        if (p < d.wall - BODY_M - 0.1) return;
+        const wall = d.wallAt(s);
+        if (p < wall - BODY_M - 0.1) return;
         const label = `${spec.name} ${a.team}${a.role} ${t.toFixed(2)}`;
-        if (p < d.wall + BODY_M + 0.1) expect(Math.abs(s - d.gateS), label).toBeLessThan(GATE_HALF_M - BODY_M);
+        if (p < wall + BODY_M + 0.1) expect(Math.abs(s - d.gateS), label).toBeLessThan(GATE_HALF_M - BODY_M);
         expect(s, label).toBeGreaterThan(d.s0 + 0.11 + BODY_M - 0.01);
         expect(s, label).toBeLessThan(d.s1 - 0.11 - BODY_M + 0.01);
-        expect(p, label).toBeLessThan(d.wall + 1.87 - BODY_M);
+        expect(p, label).toBeLessThan(wall + 1.87 - BODY_M);
       }));
     }
   });

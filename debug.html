@@ -11,7 +11,11 @@
       nav { overflow-y: auto; border-right: 1px solid #334155; padding: 0 12px 24px; }
       nav header { position: sticky; top: 0; z-index: 1; background: #0f172a; padding: 12px 0 10px; }
       h1 { margin: 0 0 8px; font-size: 18px; }
-      input { width: 100%; padding: 7px 10px; border: 1px solid #475569; border-radius: 6px; background: #1e293b; color: #fff; font: inherit; }
+      input, select { width: 100%; padding: 7px 10px; border: 1px solid #475569; border-radius: 6px; background: #1e293b; color: #fff; font: inherit; }
+      header label { display: block; margin-top: 8px; color: #94a3b8; font-size: 12px; }
+      select { margin-top: 2px; }
+      #stadium-find { margin-top: 4px; }
+      #stadium-note { margin: 4px 0 0; color: #fbbf24; font-size: 12px; }
       details { border-bottom: 1px solid #1e293b; }
       summary { padding: 9px 0; font-weight: 700; cursor: pointer; }
       summary small { display: block; padding-left: 16px; color: #94a3b8; font-size: 12px; font-weight: 400; }
@@ -36,6 +40,9 @@
       <header>
         <h1>デバッグ用ポータル</h1>
         <input id="find" type="search" placeholder="名前で探す（例：弓引き）" aria-label="名前で探す" />
+        <label>試合の場面で使う球場<select id="stadium"></select></label>
+        <input id="stadium-find" type="search" placeholder="球場を絞る（例：横浜、福岡）" aria-label="球場を絞る" />
+        <p id="stadium-note" hidden>いまのページでは、球場の選択は使いません</p>
       </header>
       <div id="list"></div>
     </nav>

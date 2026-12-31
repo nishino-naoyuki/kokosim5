@@ -1,5 +1,5 @@
 import { groundProfileOf } from './groundProfile';
-import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallNear, backWallRadius, computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 
 /**
  * グラウンドのどこが土かを決める、ただ1つの式。描画・打球のはね方・土煙が同じものを使う。
@@ -70,7 +70,7 @@ function trackDistance(spec: StadiumSpec, x: number, z: number, bm: StadiumBound
   if (s >= bm.sideWallStartS) {
     if (t.side > 0) d = Math.min(d, foulWallAt(bm, x < 0 ? -1 : 1, s) - t.side - (Math.abs(x) + z) * HALF);
   } else if (t.back > 0) {
-    d = Math.min(d, bm.backstopRadius - t.back - r);
+    d = Math.min(d, backWallRadius(bm, x, z) - t.back - r);
   }
   return d;
 }
@@ -82,6 +82,16 @@ function penDistance(spec: StadiumSpec, x: number, z: number): number {
   return Math.max(pen[0] - s, s - pen[1], pen[2] - p, p - pen[3]);
 }
 
+/** 壁ぎわの人工芝の帯までの距離（中は負）。ない球場では Infinity */
+function apronDistance(spec: StadiumSpec, x: number, z: number): number {
+  const a = groundProfileOf(spec)?.apron;
+  if (!a) return Infinity;
+  const bm = computeStadiumBoundaryMetrics(spec);
+  const [s, p] = [(Math.abs(x) - z) * HALF, (Math.abs(x) + z) * HALF];
+  const gap = s < bm.sideWallStartS ? -backWallNear(bm, x, z).d : foulWallAt(bm, x < 0 ? -1 : 1, s) - p;
+  return Math.max(gap - a.w, s - a.to);
+}
+
 /** 土の上か。学校は外野まで全面が土。レア球場の壁ぎわの帯は色つきの人工芝なので、はね方は芝と同じ */
 export function isOnDirt(spec: StadiumSpec, x: number, z: number): boolean {
   if (spec.isSchoolGround) return true;
@@ -89,11 +99,11 @@ export function isOnDirt(spec: StadiumSpec, x: number, z: number): boolean {
     if ((spec.infieldSurface ?? 'DIRT') === 'DIRT') return infieldDirtDistance(spec, x, z) <= 0;
     return Math.hypot(x, z - 0.2) <= 4.3 || Math.hypot(x, z - MOUND_Z) <= 3.0;
   }
-  if (infieldDirtDistance(spec, x, z) <= 0 || penDistance(spec, x, z) <= 0) return true;
+  if (Math.max(infieldDirtDistance(spec, x, z), -apronDistance(spec, x, z)) <= 0 || penDistance(spec, x, z) <= 0) return true;
   // 帯があるのは、壁ぎわだけ
   return trackDistance(spec, x, z, computeStadiumBoundaryMetrics(spec)) <= 0;
 }
 
 /** 内野の土と投球練習場（描画用に1枚にまとめたもの） */
 export const paintedDirtDistance = (spec: StadiumSpec, x: number, z: number) =>
-  Math.min(infieldDirtDistance(spec, x, z), penDistance(spec, x, z));
+  Math.min(Math.max(infieldDirtDistance(spec, x, z), -apronDistance(spec, x, z)), penDistance(spec, x, z));

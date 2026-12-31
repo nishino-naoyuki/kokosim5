@@ -1,5 +1,6 @@
 import { sfx } from '../audio/sfx';
-import { CeremonyPlayer, type ArtName, type CeremonyWorld, type Cut } from '../render/ceremony/stage';
+import { CeremonyPlayer, type ArtName, type CeremonyWorld, type Cut, type Telop } from '../render/ceremony/stage';
+import { esc } from './format';
 import './ceremony.css';
 
 const artUrl = (name: ArtName): string => `${import.meta.env.BASE_URL}ceremony/${name}.jpg`;
@@ -23,6 +24,12 @@ async function loadArt(world: CeremonyWorld): Promise<Map<ArtName, HTMLImageElem
   return ready;
 }
 
+/** 中継のテロップ。学校・学年・名前と、その試合の打席か投球の成績 */
+const telopHtml = (t: Telop): string => `${t.bat?.length ? `<ol>${t.bat.map((b) => `<li class="${b.hit ? 'hit' : ''}"><i>${b.no}</i><b>${esc(b.label)}</b>${b.rbi ? `<em>${b.rbi}</em>` : ''}</li>`).join('')}</ol>` : ''}
+  ${t.pit ? `<dl>${t.pit.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+  <div class="tv-school">${esc(t.school)}</div>
+  <div class="tv-name"><i>${t.grade}<small>年</small></i><b>${esc(t.family)}　${esc(t.given)}</b>${t.kana ? `<span>（${esc(t.kana)}）</span>` : ''}${t.captain ? '<em>主将</em>' : ''}</div>`;
+
 let player: CeremonyPlayer | null = null;
 
 const SOUND: Record<NonNullable<Cut['sound']>, () => void> = {
@@ -40,6 +47,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
   root.innerHTML = `<div class="film-host"></div><div class="film-art" hidden></div><div class="film-bars"></div>
     <div class="film-title" hidden><b></b><span></span></div>
     <div class="film-plate" hidden><b></b><span></span></div>
+    <div class="film-tv" hidden></div>
     <div class="film-say" hidden><i></i><p></p></div>
     <div class="film-load">${name}の準備をしています…</div>
     <button type="button" class="film-skip">最後まで飛ばす ▶▶</button><div class="film-hint">タップで次の場面へ</div>`;
@@ -47,6 +55,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
   const el = (c: string) => root.querySelector<HTMLElement>(c)!;
   let art = new Map<ArtName, HTMLImageElement>();
   let closed = false;
+  let telop = '';
   const close = () => {
     if (closed) return;
     closed = true;
@@ -76,6 +85,14 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     el('.film-plate b').textContent = c.plate?.main ?? '';
     el('.film-plate span').textContent = c.plate?.sub ?? '';
     put(el('.film-plate'), !!c.plate);
+    // テロップは、同じ人の間は出したままにする
+    const tv = c.tv ? telopHtml(c.tv) : '';
+    if (tv !== telop) {
+      telop = tv;
+      el('.film-tv').innerHTML = tv;
+      put(el('.film-tv'), !!tv);
+    }
+    root.classList.toggle('with-tv', !!tv);
     el('.film-say i').textContent = c.who ?? '';
     el('.film-say i').hidden = !c.who;
     el('.film-say p').innerHTML = c.text ?? '';

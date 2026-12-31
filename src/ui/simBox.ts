@@ -17,6 +17,9 @@ const SINGLE: Weights = [['LF', 37], ['CF', 33], ['RF', 24], ['SS', 3], ['3B', 3
 const DEEP: Weights = [['CF', 42], ['LF', 32], ['RF', 26]];
 const TWO: Weights = [['SS', 38], ['2B', 30], ['3B', 22], ['P', 7], ['1B', 3]];
 const BUNT: Weights = [['P', 45], ['3B', 24], ['1B', 21], ['C', 10]];
+/** ファウルフライ。凡退に占める割合と捕った野手は、1球ずつの試合で数えたもの */
+const FOUL_FLY = 0.045;
+const FOUL: Weights = [['C', 37], ['1B', 22], ['3B', 29], ['LF', 7], ['RF', 5]];
 /** 投手の失策は、だれが投げていたかが残らないので、ほかの野手につける */
 const MISS: Weights = [['SS', 30], ['3B', 26], ['2B', 20], ['1B', 11], ['LF', 5], ['CF', 4], ['RF', 4]];
 const MIRROR: Record<Role, Role> = { P: 'P', C: 'C', '1B': '3B', '2B': 'SS', '3B': '1B', SS: '2B', LF: 'RF', CF: 'CF', RF: 'LF' } as Record<Role, Role>;
@@ -24,7 +27,7 @@ const MIRROR: Record<Role, Role> = { P: 'P', C: 'C', '1B': '3B', '2B': 'SS', '3B
 const SPRAY: Partial<Record<Role, number>> = { LF: -30, CF: 0, RF: 30 };
 
 /** 結果を、打球の種類と処理した守備位置に分ける。計算した試合は結果だけを持つので、方向は打者の打席と長打力から決める */
-function hitTo(tile: SimTile, batter: Player, rng: Rng): { tile: PaResultTile; role?: Role } {
+function hitTo(tile: SimTile, batter: Player, rng: Rng): { tile: PaResultTile; role?: Role; foulFly?: boolean } {
   const left = batter.bats === 'L' || (batter.bats !== 'R' && rng.chance(0.6));
   const at = (w: Weights): Role => {
     const role = rng.weighted(w);
@@ -34,6 +37,7 @@ function hitTo(tile: SimTile, batter: Player, rng: Rng): { tile: PaResultTile; r
     case 'OUT': {
       const fly = 0.4 + (batter.abilities.power - 50) * 0.003;
       const r = rng.next();
+      if (r > 1 - FOUL_FLY) return { tile: 'FLYOUT', role: at(FOUL), foulFly: true };
       return r < fly ? { tile: 'FLYOUT', role: at(FLY) } : r < fly + 0.08 ? { tile: 'LINEOUT', role: at(LINER) } : { tile: 'GROUNDOUT', role: at(GROUND) };
     }
     case 'BUNT_OUT': return { tile: 'GROUNDOUT', role: rng.weighted(BUNT) };
@@ -68,13 +72,13 @@ export function simBoxRows(g: GameResult, squads: readonly [TournamentSquad, Tou
         const player = man(id);
         const raw = box.turns![i] ? box.turns![i].split(';').map((t) => t.split(':')) : [];
         const turns = raw.map(([inning, result, rbi]) => {
-          const { tile, role } = hitTo(result as SimTile, player, rng);
+          const { tile, role, foulFly } = hitTo(result as SimTile, player, rng);
           if (tile === 'ERR') errors[1 - k].set(role!, (errors[1 - k].get(role!) ?? 0) + 1);
-          return { inning: Number(inning), label: paNote(tile, role && { primaryFielderRole: role, sprayAngleDeg: SPRAY[role] ?? 0 }), rbi: Number(rbi), hit: tile === 'HIT' || tile === '2B' || tile === 'HR' };
+          return { inning: Number(inning), label: paNote(tile, role && { primaryFielderRole: role, sprayAngleDeg: SPRAY[role] ?? 0, foulFly }), rbi: Number(rbi), hit: tile === 'HIT' || tile === '2B' || tile === 'HR' };
         });
         return {
           player, line, turns, sub: false, pos: boxPos(starters[i].pos, undefined, false), total: total(id, 'bat', line),
-          runs: box.runs![i], hbp: 0, sac: raw.filter(([, r]) => r === 'SAC_BUNT' || r === 'SAC_FLY').length, steals: 0, errors: 0,
+          runs: box.runs![i], hbp: 0, sac: raw.filter(([, r]) => r === 'SAC_BUNT' || r === 'SAC_FLY').length, steals: box.steals?.[i] ?? 0, errors: 0,
         };
       }),
       pit: box.pit.map(([id, line]: [string, PitLine], i): BoxPitcher => ({ player: man(id), line, faced: box.faced![i], hbp: 0, total: total(id, 'pit', line) })),

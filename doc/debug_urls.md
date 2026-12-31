@@ -28,6 +28,9 @@ npx vite --port 5173
 | マネージャーの顔ジェネレータ | <http://localhost:5173/manager-generator.html> | 部品・服装・表情を選んでマネージャーを作る。全表情の一覧、位置と大きさの調整、画像の保存 |
 | 球場を見る | <http://localhost:5173/stadium-view.html> | 試合を始めずに、全球場を見て回る。大リーグ30球団の本拠地もここだけで見られる（絞り込みの「MLB ア・リーグ」「MLB ナ・リーグ」）。将来用のみずほPayPayドーム福岡は、絞り込みの「国内プロ（将来用）」 |
 | TV中継を見る | <http://localhost:5173/tv-view.html> | バックホーム・長打・本塁打などの打球画面と、緊迫の場面の寄り、試合終了の場面（ハイタッチ・マウンドに集まる）を再生する |
+| 打球のテスト | <http://localhost:5173/ball-lab.html?mode=bat> | 初速・方向・仰角と打者の走力を入れて打つ。飛距離と、守備をつけた判定が出る |
+| 投球のテスト | <http://localhost:5173/ball-lab.html?mode=pitch> | 投げ方・左右・球種と能力（肩・フォーム・制球・変化球）を入れて投げる。60球分の球速とコースの散らばりも出る |
+| 特性・球種・リードのテスト | <http://localhost:5173/trait-lab.html> | 特性・キレ・リードを変えて、試合と同じ計算の打席をくり返し、もとの値と比べる。`bat=PULL`・`pit=HEAVY`・`lead=90`・`sharp=85`・`control=80`・`n=6000`（打席の数） |
 | フォームの確認 | <http://localhost:5173/form-check.html> | 投球・打撃・走塁の動きを見比べる |
 | 投球フォームの編集 | <http://localhost:5173/pitch-form-editor.html> | 投げ方ごとに、コマの姿勢を直す |
 | 打撃フォームの編集 | <http://localhost:5173/batting-form-editor.html> | 打ち方ごとに、コマの姿勢を直す |
@@ -35,6 +38,12 @@ npx vite --port 5173
 | 抽選会の映像 | <http://localhost:5173/ceremony-view.html?scene=draw> | 甲子園の組み合わせ抽選会を見る |
 | 開会式の映像 | <http://localhost:5173/ceremony-view.html?scene=opening> | 甲子園の開会式を見る |
 | 背番号渡しの映像 | <http://localhost:5173/ceremony-view.html?scene=number> | 夏の予選前の背番号渡しを見る |
+| 試合前の円陣 | <http://localhost:5173/ceremony-view.html?scene=huddle> | `pattern=SHOULDER`・`CLAP`・`CAPS`・`GROUND` で形、`reason=KOSHIEN`・`SENBATSU`・`FIRST`・`FINAL` で試合、`name=球場名の一部` で球場が変わる |
+| ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
+| 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |
+| 3年生の引退式 | <http://localhost:5173/ceremony-view.html?scene=retire> | 最後の夏のあとの引退式を見る |
+| 入学式の自己紹介 | <http://localhost:5173/ceremony-view.html?scene=freshmen> | 新入生が1人ずつ名のる。`n=1`・`2`… で別の言葉になる |
+| ヘッドスライディング | <http://localhost:5173/tv-view.html?play=headOut> | 9回二死の内野ゴロ。`play=headSafe` でセーフ。形だけなら「フォームの確認」の走塁 |
 
 ### 2.1 アドレスで場面を指定する
 
@@ -52,13 +61,22 @@ npx vite --port 5173
 
 **ゲーム本体を確認用に開く**: `/?debug=…` を付けると、作りたてのチームで途中から始まる。セーブデータは読まず、変えもしない（開発サーバーだけ）。`name=球場名の一部`・`speed=1`（1・2・4・8・10倍）・`school=番号` を足せる。
 
+**行事の映像を、ゲームの流れの中で確かめる**: 画面を確認用に開くと、入学式の映像は流れない。`film=1` で入学式、`film=RETIRE`・`SAND`・`INTERVIEW` で控えてある映像が、その画面で流れる。例: <http://localhost:5173/?debug=screen&film=1#/entrance>、<http://localhost:5173/?debug=screen&film=RETIRE#/main>
+
 | 指定 | 開くもの |
 |---|---|
 | `?debug=screen#/main` | 各画面（`#/players`・`#/order` など）。`&date=2026-11-28` でその日から、`&tour=AUTUMN_AREA&area=九州` で記録室の大会を選ぶ。`&date=2026-07-14#/match` で大会の期間中の試合画面、`&bench=1` で背番号を決めたあと |
+| `?debug=screen&date=2027-03-20&guide=SENBATSU#/records` | 大会ガイド。`guide` は `SPRING`・`SPRING_AREA`・`SUMMER`・`KOSHIEN`・`AUTUMN`・`AUTUMN_AREA`・`JINGU`・`SENBATSU`。`&area=大阪府` で県や地区（省くと自校の所）、`&stage=PRE`／`MAIN` で秋の予選か県大会、`&page=BLOCK`・`BIG`（特集のある年だけ）・`MEN`・`SCHOOLS` で最初に開くページ。組み合わせが決まる前の `date` なら「準備中」の表示 |
 | `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り |
 | `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
+| `?debug=national` | 日本代表の画面（[仕様書](./national_team_specification.md)）。`&year=2026` でアジア大会、`2027` で世界大会。`&stage=OFFER` で監督の依頼、`PICK` で20人の選考、省くと大会。`&day=8-31` でその日から（それまでの試合は計算ずみ。日本の試合の日なら、そのまま戦える）、`&tab=GAMES`・`TABLE`・`TEAM`・`RULES`（大会の決まり）・`PAST`、`&cpu=1` で別の監督の年、`&wear=AWAY` で日本がビジターのユニフォーム |
+| `?debug=nation&code=USA` | 外国の代表との練習試合。日本代表は自動で選ぶ。`code` は国の記号（`USA`・`KOR`・`TPE`・`CUB`・`PHI` など。`src/data/nations.ts`）、`&name=球場名`（省くと東京ドーム）、`&year=2027` で世界大会の規則、`&wear=AWAY` で日本がビジター・相手がホームのユニフォーム |
 | `?debug=trigger-demo&pitch=FOUR_SEAM&hit=false&umpire=STRIKE_BOW` | 球審の動き（`STRIKE`・`STRIKE_MANJI` 卍・`STRIKE_PUNCH` 正拳突き・`STRIKE_BOW` 弓引き）。`umpire` を外すと、球種（`pitch`）と打球（`hit`）だけ |
-| `?debug=trigger-demo-check-swing&swung=1&ask=1` | ハーフスイング（`swung`: 1で空振り・0で止めた、`ask=1` で塁審に聞く、`out=1` で三振） |
+| `?debug=trigger-demo-check-swing&swung=1&ask=1` | ハーフスイング（`swung`: 1で空振り・0で止めた、`ask=1` で塁審に聞く、`side=L` で左打者・三塁塁審、`out=1` で三振） |
+| `?debug=test-tactic&want=appeal&swung=1&strikes=2` | 塁審に確かめるハーフスイングを、試合の計算から探して再生（`swung`・`side` は上と同じ。`strikes=2` で三振、`swung=0&balls=3` で四球） |
+| `?debug=suspend` | 試合を60球（`pitches`）進めて中断した所から。`&official=1` で公式戦。読み込み直しても続きが残る（本当のセーブとは別の場所）。`&title=1` でタイトルから（「つづきから」でたずねる）、`&reset=1` で作り直し、`&broken=1` で壊れたデータ、`&old=1` で前の版のデータ |
+| `?debug=screen&traits=ALL#/players` | 自校の部員の特性・能力を変えて開く。`traits=記号,記号`（全員。`ALL` で1人ずつ違う特性）、`lead=` 捕手のリード、`sharp=` 投手の変化球、`control=` 投手の制球。`?debug=match` など、ほかの指定にも足せる。記号は[特性の仕様書](./trait_and_pitch_specification.md) |
+| `?debug=happening&id=DEED_CLUTCH` | 特性が付くできごと。`id=TRAIT_WORK`（弱点の相談。`&choice=COACH` で結果から）・`TRAIT_BODY`・`TRAIT_KNACK`・`RICH_GIFT`（金持ちの寄付） |
 | `?debug=trigger-demo-foul-back` | 後ろへのファウル |
 | `?debug=test-callout&kind=STRIKEOUT` | 判定の文字。`&kind=HOMERUN&runs=3&lead=-1` でホームランの文字（`runs` 打点、`lead` 打つ前の点差、`walkoff=1` サヨナラ） |
 | `?debug=test-tactic&strikes=2&want=kSwing` | 判定の文字を、実際の投球・打球から見る。`want` は `strike` 見逃し・`miss` 空振り・`ball`・`foul`・`kSwing`／`kLook` 三振（`&strikes=2`）・`walk`（`&balls=3`）・`hbp` 死球・`out` 内野ゴロ・`fly`・`liner`・`infieldHit` 内野安打。打球の音は `justOut` 会心で好捕・`justHit` 会心でヒット・`normalHit` 普通。盗塁は `&tactic=STEAL&bases=1&want=stolen`／`caught` |
@@ -76,7 +94,7 @@ npx vite --port 5173
 
 **守備の場面**: `/tv-view.html?play=場面`（`overhead` 頭上を越す、`gap` 左右中間、`runCatch` 走りながら捕る、`ofDive`・`ofMiss` 外野の飛びつき、`ifDive`・`ifMiss` 内野の飛びつき、`ifDeflect` はじく、`homeWide` それた返球）。`&sheet=0.08&near=4.5` で、捕る瞬間だけを近くから並べる。
 
-**TV中継**: `play=場面`（`homeOut` 本塁アウト、`homeSafe` 本塁セーフ、`hit` 逆転打、`double` 二塁打、`hr` 本塁打、`walkoff` サヨナラ、`grounder` 内野ゴロ など。ページのボタンでも選べる）、`seed=数字` で別の打球、`name=球場名の一部` で球場、`style=DYNAMIC` でダイナミック。`tense=PITCHER,BATTER,RUNNER,PITCHER_BACK,PRAY_ATTACK,PRAY_DEFENSE` で緊迫の場面だけ。`end=touch` で試合終了のハイタッチ、`end=gather` で優勝してマウンドに集まる場面（`win=A` で先攻が勝つ）。`sheet=0.4&cols=5` で、0.4秒おきの連続写真（`from`・`to` で秒の範囲）。`eye=x,y,z&look=x,y,z&fov=34` でカメラを固定。例: <http://localhost:5173/tv-view.html?play=homeOut&sheet=0.4>
+**TV中継**: `play=場面`（`homeOut` 本塁アウト、`homeSafe` 本塁セーフ、`hit` 逆転打、`double` 二塁打、`hr` 本塁打、`walkoff` サヨナラ、`grounder` 内野ゴロ、`foulC`・`foul1b`・`foul3b`・`foulOf` ファウルフライ など。ページのボタンでも選べる）、`seed=数字` で別の打球、`name=球場名の一部` で球場、`style=DYNAMIC` でダイナミック。`tense=PITCHER,BATTER,RUNNER,PITCHER_BACK,PRAY_ATTACK,PRAY_DEFENSE` で緊迫の場面だけ。`end=touch` で試合終了のハイタッチ、`end=gather` で優勝してマウンドに集まる場面（`win=A` で先攻が勝つ）。`sheet=0.4&cols=5` で、0.4秒おきの連続写真（`from`・`to` で秒の範囲）。`eye=x,y,z&look=x,y,z&fov=34` でカメラを固定。例: <http://localhost:5173/tv-view.html?play=homeOut&sheet=0.4>
 
 **マネージャーの服装（outfit）**: `SUMMER` 夏の制服、`WINTER` 冬の制服、`JERSEY` ジャージ
 
@@ -106,6 +124,25 @@ npx vite --port 5173
 | 入部式 | <http://localhost:5173/#/entrance> | 卒業式 | <http://localhost:5173/#/graduation> |
 
 試合画面の「🛠️ 開発用」ボタンはなくした。`?debug=panel` で同じパネルが開き、球種・打球の指定、球審の動きの確認（「演出」タブのいちばん上）、試合終了・優勝・バックホーム・緊迫の場面などの再生（「演出」タブ）、球場を見る、フォームの確認と編集を開けます。
+
+### 3.1 日程の中で起きるできごと
+
+デバッグ画面の「合宿」「できごと」の組に、全部のボタンがあります。保存しているゲームには影響しません。
+
+| 見るもの | URL |
+|---|---|
+| 宝くじ | <http://localhost:5173/?debug=happening&id=LOTTERY> |
+| 宝くじの抽選（100枚） | <http://localhost:5173/?debug=happening&id=LOTTERY_DRAW> |
+| 投手のOB | <http://localhost:5173/?debug=happening&id=OB_PITCHER> |
+| 合宿の予定えらび | <http://localhost:5173/?debug=happening&id=CAMP_WINTER> |
+| 夏の合宿の2日目 | <http://localhost:5173/?debug=happening&camp=SUMMER> |
+| 冬の合宿の2日目 | <http://localhost:5173/?debug=happening&camp=WINTER&course=RUN&load=HARD> |
+| 小さなできごとのまとめ | <http://localhost:5173/?debug=happening&id=TIRE,STARS,YAKIIMO> |
+
+- `id=` … できごとの記号。一覧は [random_events_specification.md](random_events_specification.md) の0.4。
+- `choice=` … 選んだあとの結果から見る（例：`id=OB_PITCHER&choice=FORM`）。
+- `seed=` … 変えると、出る部員・言葉・結果が変わる。`school=` … 学校（強い順の番号）。
+- 合宿は `course=RUN・BAT・DEF・ALL`、`load=LIGHT・NORMAL・HARD`。
 
 ## 4. 以前の資料ページ
 

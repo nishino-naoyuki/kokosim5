@@ -6,6 +6,7 @@
  * 出している間は、試合の自動進行を待たせる。
  */
 import { sfx } from '../audio/sfx';
+import { APPEAL_TITLE, appealText } from '../match/checkSwing';
 import { esc } from './format';
 import { matchDisplay } from './matchDisplay';
 
@@ -126,6 +127,13 @@ class CalloutOverlayManager {
       : kind === 'HOMERUN' ? homerunHtml(text)
         : `<div class="co-call k-${kind}"><b>${esc(text)}</b>${options.subText ? `<small>${esc(options.subText)}</small>` : ''}</div>`;
     return this.show(html, kind === 'HOMERUN' ? 'at-center' : kind === 'NOTICE' ? 'size-M at-TOP' : `size-${size} at-${place}`, options.durationMs ?? ms, kind === 'HOMERUN' ? Math.sqrt(this.speed) : this.speed);
+  }
+
+  /** ハーフスイングを塁審に確かめている知らせ。判定が出るまで出しておく。結果につながる文字や音は出さない */
+  public showAppeal(base: 1 | 3): void {
+    const { size, place } = matchDisplay();
+    const html = isShown('BALL') ? `<div class="co-call k-NOTICE"><b>${APPEAL_TITLE}</b><small>${appealText(base)}</small></div>` : '';
+    void this.show(html, `size-${size} at-${place}`, 4000);
   }
 
   /** 選手交代の札を順に出す（高速のとき）。ms は1枚の長さで、試合の速さでは縮めない */

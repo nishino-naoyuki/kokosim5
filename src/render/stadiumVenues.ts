@@ -157,14 +157,14 @@ export const VENUES: Venue[] = [
   v('埼玉県', 'ハレニワスタジアム熊谷', 90, 120, 'CLAY', { cap: [8500, 16000], l: 6, foul: 'NARROW', bs: 17, seats: [C.mint], scenery: [woods(-50, 50)], backdrop: ['CITY'], outDepth: 13, sideSeats: { left: [C.beige] } }),
   v('埼玉県', '朝霞市営球場', 90, 120, 'CLAY', { cap: [2000, 4000], l: 6, seats: [C.green], backdrop: ['TREES', 'CITY'] }),
   v('埼玉県', '越谷市民球場', 98, 122, 'CLAY', { cap: [3000, 7000], l: 6, fence: 2, seats: [C.mint], backdrop: ['TREES', 'CITY'], outDepth: 17, scenery: [{ k: 'BUILDING', deg: -20, dist: 60, w: 11, h: 42, d: 11, color: 0x9d9a94, plain: true }, { k: 'BUILDING', deg: -30, dist: 50, w: 44, h: 15, color: 0x8f8b86 }] }),
-  v('埼玉県', '川口市営球場', 92, 120, 'CLAY', { cap: [3000, 3000], l: 6, est: true, seats: [C.sky], outDepth: 6, scenery: [woods(-60, 60, 3)], backdrop: ['CITY'] }),
+  v('埼玉県', '川口市営球場', 95, 118, 'CLAY', { cap: [3000, 3000], l: 6, est: true, seats: [C.sky], outDepth: 6, scenery: [woods(-60, 60, 3)], backdrop: ['CITY'] }),
   v('埼玉県', '所沢航空記念公園野球場', 92, 120, 'MIX', { cap: [2000, 2000], l: 0, seats: [C.gray], scenery: [woods()], outDepth: 6, ...beside(-1, [14, 10.1, 0x22392e], [0x2a3d34, 15], { gap: 1, low: 0.3 }) }),
   v('埼玉県', '川越初雁球場', 91, 110, 'CLAY', { cap: [4500, 6000], l: 4, seats: [C.concrete], scenery: [woods(-120, 60, 3)], backdrop: ['CITY'], note: '川越城の跡に建つ。', outDepth: 6 }),
   v('埼玉県', '幸手市ひばりケ丘球場', 92, 120, 'CLAY', { cap: [1200, 1800], l: 6, est: true, seats: [C.coral], source: 'NONE', outDepth: 8 }),
   v('埼玉県', 'ケイアイスタジアム', 95, 120, 'CLAY', { cap: [3450, 6550], l: 6, seats: [C.white], note: '本庄総合公園市民球場。', outDepth: 12, sideSeats: { left: [C.sky] } }),
   v('埼玉県', '北本総合公園野球場', 92, 120, 'CLAY', { cap: [1000, 1500], l: 6, est: true, seats: [C.sky], source: 'NONE' }),
   v('埼玉県', '飯能市民球場', 92, 120, 'BLACK', { cap: [1500, 0], l: 6, seats: [C.sky], scenery: [net(-60, 60, 18), woods(-130, 130, 2)], backdrop: ['HILLS'] }),
-  v('埼玉県', 'ベルーナドーム', 100, 122, 'TURF', DOME(0x477a66, 0x528570, 36, 0xe6dfce, 'RIBS', 31552, { fence: 4.37, fenceSolid: 3.2, fenceColor: 0x1d5a45, bs: 18.5, curve: [[-22.5, 116], [22.5, 116]], scenery: [{ k: 'DOME', color: 0xe6dfce, style: 'RIBS', open: true }, woods(-180, 180)], note: '2020年の県大会で使用。' })),
+  v('埼玉県', 'ベルーナドーム', 100, 122, 'TURF', DOME(0x477a66, 0x528570, 36, 0xe6dfce, 'RIBS', 31552, { fence: 4.37, fenceSolid: 3.2, fenceColor: 0x1d5a45, bs: 18.5, scenery: [{ k: 'DOME', color: 0xe6dfce, style: 'RIBS', open: true }, woods(-180, 180)], note: '2020年の県大会で使用。' })),
   // --- 千葉 ---
   v('千葉県', '千葉県総合スポーツセンター野球場', 98, 122, 'CLAY', { cap: [7366, 5300], l: 6, seats: [C.white, C.blue], roof: roof('FLAT', C.gray, 16), scenery: [{ k: 'RAIL', deg: 120, dist: 45, color: 0x4d9bd0, deck: 10 }], backdrop: ['TREES', 'CITY'], note: '天台球場。そばをモノレールが走る。', outDepth: 19 }),
   v('千葉県', '青葉の森スポーツプラザ野球場', 91.4, 118.9, 'MIX', { cap: [5000, 5000], l: 0, seats: [C.gray], scenery: [net(-50, 50, 16), woods()], outDepth: 9, sideSeats: { left: [C.orange] }, ...beside(1, [20, 11.1, 0x3f6a5c], [C.boardGreen, 19], { gap: 2, low: 0.2 }) }),
@@ -194,7 +194,7 @@ export const VENUES: Venue[] = [
   v('東京都', '小野路公園野球場', 93.5, 120, 'CLAY', { cap: [1999, 0], l: 6, seats: [C.sky], scenery: [woods(-120, 120, 4)], backdrop: ['HILLS'] }),
   v('東京都', '明治神宮第二球場', 91, 116, 'TURF', { cap: [2500, 500], l: 0, est: true, seats: [C.green], outDepth: 6, scenery: [net(-70, 70, 26), woods(-60, 60, 12)], backdrop: ['CITY'], note: 'ゴルフ練習場を兼ねた球場。2019年秋まで使用し、いまはない。' }),
   v('東京都', '内海・島岡ボールパーク', 100, 125, 'TURF', { cap: [222, 0], l: 6, seats: [0x5a2a6e], board: board('SLAB', 0x1c2536, 18), scenery: [net(-60, 60, 18), { k: 'HILL', deg: -10, dist: 24, r: 62, h: 21, color: 0x6b6a43, trees: true }, { k: 'BUILDING', deg: 17, dist: 9, w: 26, h: 10, color: 0xeceeee }, houses(50, 170)], backdrop: ['TREES', 'CITY'], note: '明治大学の球場。', source: 'INSIDE' }),
-  v('東京都', '東京ドーム', 100, 122, 'TURF', DOME(0x46689f, 0x4d72ac, 44, 0xece9e0, 'MEMBRANE', 45000, { outerSeats: 0x4d72ac, board: { ...board('WIDE', C.boardBlack, 44), back: 20, up: 5 }, outBand: { to: 34, up: 3, h: 7, led: true }, fence: 4, fenceColor: 0x1f4a36, bs: 18.3, curve: [[-22.5, 110], [22.5, 110]], note: '2021年の東・西東京大会の準決勝と決勝で使用。左中間・右中間のふくらみが小さい。' })),
+  v('東京都', '東京ドーム', 100, 122, 'TURF', DOME(0x46689f, 0x4d72ac, 44, 0xece9e0, 'MEMBRANE', 45000, { outerSeats: 0x4d72ac, board: { ...board('WIDE', C.boardBlack, 44), back: 20, up: 5 }, outBand: { to: 34, up: 3, h: 7, led: true }, fence: 4, fenceColor: 0x1f4a36, bs: 18.3, note: '2021年の東・西東京大会の準決勝と決勝で使用。左中間・右中間のふくらみが小さい。' })),
   // --- 神奈川 ---
   v('神奈川県', 'バッティングパレス相石スタジアムひらつか', 91, 120, 'CLAY', { cap: [7000, 9000], l: 6, seats: [C.coral, C.white], wall: C.white, board: board('CLOCK_TOWER', C.boardBlack, 24), scenery: [woods()], crowd: 0.35, outDepth: 20, sideSeats: { left: [C.gray] } }),
   v('神奈川県', '相模原ギオンベースボールパーク', 95, 120, 'CLAY', { cap: [8064, 8000], l: 6, ls: 'FAN', seats: [0xc4bca0], wall: C.concrete, backdrop: ['TREES', 'CITY'], outDepth: 20, roof: roof('FLAT', 0x9fb0ae, 10) }),
@@ -227,7 +227,7 @@ export const VENUES: Venue[] = [
   // --- 静岡 ---
   v('静岡県', '愛鷹球場', 98, 122, 'CLAY', { cap: [9500, 4100], l: 6, lights: { ...lights(6, 'POLE', C.white), round: true }, seats: [C.green], board: board('DOMED', C.boardGreen, 24), backdrop: ['TREES', 'FUJI'], note: '台地を掘り下げて造られている。', outDepth: 10, sideSeats: { left: [C.gray] } }),
   v('静岡県', 'ちゅ〜るスタジアム清水', 100, 122, 'CLAY', { cap: [4000, 6000], l: 6, seats: [C.white, C.orange], backdrop: ['TREES', 'HILLS'], outDepth: 12, sideSeats: { left: [C.green] }, roof: roof('WAVE', C.white, 4) }),
-  v('静岡県', '島田球場', 91, 118, 'BLACK', { cap: [6800, 9200], l: 6, seats: [C.blue], scenery: [water(60, 120, 60, 130)], backdrop: ['TREES', 'HILLS'], note: '大井川の河川敷に近い。' }),
+  v('静岡県', '島田球場', 91, 118, 'BLACK', { cap: [6800, 9200], l: 6, seats: [0x8fc4ac], sideSeats: { left: [0x5f86b4] }, wall: C.concrete, scenery: [water(60, 120, 60, 130)], backdrop: ['TREES', 'HILLS'], note: '大井川の河川敷に近い。' }),
   v('静岡県', '焼津球場', 91, 115, 'CLAY', { cap: [4000, 6000], l: 4, seats: [C.red], backdrop: ['CITY'], outDepth: 10, sideSeats: { left: [C.sky] } }),
   v('静岡県', '富士球場', 91, 120, 'CLAY', { cap: [3400, 10000], l: 6, est: true, seats: [C.sky], wall: C.white, facade: 'ARCH', backdrop: ['TREES', 'FUJI'], source: 'OUTSIDE' }),
   v('静岡県', '掛川いこいの広場野球場', 92, 120, 'CLAY', { cap: [5000, 7000], l: 6, seats: [C.orange], backdrop: ['TREES', 'HILLS'], sideSeats: { left: [C.teal] } }),
@@ -236,7 +236,7 @@ export const VENUES: Venue[] = [
   v('静岡県', '浜岡球場', 95, 118, 'CLAY', { cap: [2000, 3000], l: 6, ls: 'LATTICE', seats: [C.gray], wall: 0x8d8b84, board: board('SLAB', C.boardGreen, 22), scenery: [net(-128, -52, 18, C.steel), net(52, 128, 18, C.steel), { k: 'HILL', deg: -40, dist: 120, r: 80, h: 22, color: 0x5c7d4d, trees: true }], backdrop: ['TREES', 'HILLS'], note: '収容人数は推定。', source: 'INSIDE' }),
   // --- 愛知 ---
   v('愛知県', 'パロマ瑞穂野球場', 99.1, 122, 'TURF', { cap: [10000, 8600], l: 6, seats: [C.blue], board: board('SLAB', C.boardBlack, 24), backdrop: ['TREES', 'CITY'], crowd: 0.35 }),
-  v('愛知県', '小牧市民球場', 92, 120, 'CLAY', { cap: [5751, 6250], l: 6, ls: 'FAN', seats: [C.gray], backdrop: ['TREES', 'CITY'], note: '外野は人工芝。', outDepth: 14 }),
+  v('愛知県', '小牧市民球場', 92, 120, 'CLAY', { cap: [5751, 6250], l: 6, ls: 'FAN', seats: [0xc4694a], sideSeats: { left: [C.gray], right: [0x8fbccb] }, wall: 0xc3c1b8, facade: 'DECKS', backdrop: ['TREES', 'CITY'], note: '外野は人工芝。', outDepth: 14 }),
   v('愛知県', '一宮市平島公園野球場', 91.4, 118, 'CLAY', { cap: [1000, 1492], l: 4, seats: [C.sky], outDepth: 6, backdrop: ['TREES', 'CITY'] }),
   v('愛知県', '阿久比球場', 98, 122, 'CLAY', { cap: [2000, 4000], l: 0, seats: [C.gray], scenery: [woods(-110, 110, 4)], note: 'バックスクリーンの隣に、得点板が別に立つ。', outDepth: 6, ...beside(1, [15, 10.1, 0x233f35], [0x2b4238, 15], { gap: 1.4, low: 1.4 }) }),
   v('愛知県', '豊橋市民球場', 93, 115, 'CLAY', { cap: [7895, 8000], l: 6, fence: 3, seats: [C.blue], wall: 0xb9c46a, backdrop: ['TREES', 'CITY'], note: 'スタンド1階に放送席。', sideSeats: { left: [C.blue, C.coral] } }),
@@ -262,7 +262,7 @@ export const VENUES: Venue[] = [
   // --- 富山 ---
   v('富山県', 'ボールパーク高岡', 100, 122, 'BLACK', { cap: [4000, 4000], l: 6, seats: [C.white], roof: roof('WAVE', C.white, 20), scenery: [{ k: 'RAIL', deg: 100, dist: 40, color: 0xc8503c, deck: 1.2 }], backdrop: ['MOUNTAINS'], note: '一塁側のすぐ外を線路が通る。', sideSeats: { left: [C.green] } }),
   v('富山県', '富山県営富山野球場', 98, 122, 'CLAY', { cap: [8000, 12000], l: 0, seats: [C.sky], backdrop: ['TREES', 'CITY', 'MOUNTAINS'], outDepth: 19, sideSeats: { left: [C.teal] }, reach: 72 }),
-  v('富山県', '黒部市宮野運動公園野球場', 90, 115, 'CLAY', { cap: [2000, 4000], l: 6, seats: [C.blue], board: board('CLOCK_TOWER', C.boardBlack, 22), backdrop: ['TREES', 'MOUNTAINS'], note: 'ポールと得点板は甲子園で使われていたもの。寸法は完成時の値。', outDepth: 7 }),
+  v('富山県', '黒部市宮野運動公園野球場', 96.5, 121, 'CLAY', { cap: [2000, 4000], l: 6, seats: [C.blue], board: board('CLOCK_TOWER', C.boardBlack, 22), backdrop: ['TREES', 'MOUNTAINS'], note: 'ポールと得点板は甲子園で使われていたもの。寸法は完成時の値。', outDepth: 7 }),
   v('富山県', '魚津市桃山野球場', 92, 122, 'CLAY', { cap: [3246, 5000], l: 6, seats: [C.sky], roof: roof('ARC', 0x9c7a55, 14), scenery: [woods(-110, 110, 4)], backdrop: ['MOUNTAINS'] }),
   v('富山県', '砺波市野球場', 95, 120, 'CLAY', { cap: [2000, 3000], l: 6, est: true, seats: [C.sky], backdrop: ['TREES', 'MOUNTAINS'], source: 'NONE' }),
   // --- 石川・福井 ---
@@ -279,7 +279,7 @@ export const VENUES: Venue[] = [
   v('大阪府', '京セラドーム大阪', 100, 122, 'TURF', DOME(0x436aa8, 0x4c76b4, 50, 0x7b8289, 'RINGS', 36220, { outDepth: 13, board: { ...board('WIDE', C.boardBlack, 50), back: 27, up: 10 }, outTiers: [
     // 上段の最前列が、下段の上にせり出す
     { from: 0, to: 45, d: 13, up: 3.6, depth: 14, slope: 0.6, color: 0x3a5f9c, fascia: 0x3f83bd },
-  ], fence: 4.2, fenceColor: 0x274a8c, bs: 18.3, curve: [[-22.5, 116], [22.5, 116]], note: '大阪大会の開幕戦などで使用。' })),
+  ], fence: 4.2, fenceColor: 0x274a8c, bs: 18.3, note: '大阪大会の開幕戦などで使用。' })),
   v('兵庫県', 'ウインク球場', 100, 120, 'CLAY', { cap: [8000, 6000], l: 6, seats: [C.green], roof: roof('WAVE', C.white, 26), board: board('WIDE', C.boardBlack, 26), backdrop: ['CITY', 'HILLS'], crowd: 0.35, note: '姫路球場。', sideSeats: { left: [C.green, C.teal] } }),
   v('兵庫県', '高砂市野球場', 91.2, 120, 'CLAY', { cap: [5000, 15000], l: 0, seats: [C.brown], backdrop: ['TREES', 'CITY'], outDepth: 20, sideSeats: { left: [C.white] }, roof: roof('FLAT', 0xcfd3d2, 4) }),
   v('兵庫県', 'ベイコム野球場', 91, 119, 'BLACK', { cap: [5000, 5000], l: 4, seats: [C.aqua], backdrop: ['TREES', 'CITY'], note: '尼崎市記念公園。', outDepth: 7, scenery: [woods(-60, 60, 3)], roof: roof('FLAT', 0xa9c0bd, 4) }),
@@ -314,6 +314,8 @@ export const VENUES: Venue[] = [
   v('福岡県', '久留米市野球場', 98, 122, 'BLACK', { cap: [10000, 5000], l: 4, seats: [C.red, C.yellow], outDepth: 6, scenery: [houses(-60, 60)], backdrop: ['CITY', 'MOUNTAINS'], note: '外野席は狭くて平ら。後ろに高良山。', sideSeats: { left: [C.yellow, C.aqua] } }),
   v('福岡県', '大牟田延命球場', 95, 120, 'MIX', { cap: [3102, 3000], l: 0, seats: [C.coral], outDepth: 6, scenery: [woods(-120, 120, 4)], backdrop: ['CITY'], sideSeats: { left: [C.sky] } }),
   v('佐賀県', '佐賀市立野球場', 93, 120, 'CLAY', { cap: [1200, 1200], l: 0, seats: [C.coral], outDepth: 7, backdrop: ['TREES', 'CITY'], note: '2023年まで使用。', sideSeats: { left: [C.coral, C.gray] } }),
+  // 両翼・中堅・収容人数・照明4基は市の資料。フェンスの高さは公表がなく、写真からの見立て
+  v('佐賀県', '唐津市野球場', 96, 121, 'CLAY', { cap: [2376, 1325], l: 4, fence: 2.2, fenceColor: 0x2a52b4, bs: 19.5, seats: [0x3f8fc6], outDepth: 7, backdrop: ['HILLS'], note: '唐津市民球場。愛称はSHOWAハンバーガースタジアム唐津。2020年開場。フェンスの高さは推定。' }),
   v('長崎県', '諫早市第1野球場', 100, 122, 'CLAY', { cap: [3200, 4000], l: 0, seats: [C.white], roof: roof('ARC', 0xcfe3df, 6), outDepth: 12, backdrop: ['TREES', 'HILLS'], note: '外野は人工芝。', sideSeats: { left: [C.aqua, C.white] } }),
   v('熊本県', '山鹿市民球場', 98, 122, 'BLACK', { cap: [6000, 6000], l: 0, seats: [0x9fd0e6, C.steel], sideSeats: { left: [C.steel] }, outDepth: 9, board: board('SLAB', C.boardBlack, 19), scenery: [woods(-60, 60, 5), { k: 'BUILDING', deg: 19, dist: 20, w: 44, h: 17, color: 0x9a6c58 }, { k: 'HILL', deg: 168, dist: 120, r: 96, h: 40, color: 0x4c6c3e, trees: true }], backdrop: ['TREES', 'HILLS'], source: 'INSIDE' }),
   v('宮崎県', '清武SOKKENスタジアム', 100, 122, 'CLAY', { cap: [2840, 2660], l: 0, seats: [C.gray], scenery: [net(-60, 60, 16)], backstop: PAD_BAND, backdrop: ['TREES', 'HILLS'], outDepth: 12 }),

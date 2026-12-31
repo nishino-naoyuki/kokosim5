@@ -1,5 +1,5 @@
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
-import { batQualityOf, catcherCaught } from '../../audio/soundRules';
+import { batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts } from '../../match/tension';
 import { CHEER_SCENES, makeCheerScene } from '../cheerScenes';
 import type { ShowyStrike } from '../../render/matchPlayers';
@@ -15,13 +15,18 @@ import type { Player, Position } from '../../core/types';
 import { roundLabel } from '../../core/tournament';
 import { manageCpuTeams, mergeMoves, type TeamMove } from '../../match/cpuManager';
 import { sendCpuMessengers, type CpuMessenger } from '../../match/cpuMessenger';
-import { manageCpuTactics } from '../../match/cpuTactics';
+import { cpuShiftOf, manageCpuTactics } from '../../match/cpuTactics';
+import { dateKey } from '../../core/calendar';
 import { billingLabel, billingTitles, createFixture, fixtureKey, practiceOpponents, type Fixture } from '../../game/fixture';
+import { rulesOf } from '../../core/matchRules';
 import { calledText } from '../../core/matchSim';
 import { createCupFixture } from '../../game/cupMatch';
+import { nationalBusy, fitStarter } from '../../game/national';
 import { cupInProgress, currentCup, matchToday } from '../../game/qualifier';
 import type { SchoolEntry } from '../../core/schools';
-import { finishOfficialMatch, game, touch } from '../../game/state';
+import { clubGame, finishOfficialMatch, game, setNationalView, touch } from '../../game/state';
+import { canSuspend, dropSuspended, openSuspended, suspendedInfo, suspendedNational, takeLost, writeSuspended } from '../../game/suspend';
+import { abandonHtml, continueHtml, renderHeldScreen } from '../heldMatch';
 import { strengthOf } from '../../game/strength';
 import { faceImg, prepareFaces, type FaceLook } from '../faceImg';
 import {
@@ -49,7 +54,9 @@ import {
   STADIUMS,
   type StadiumCatalogEntry,
   type StadiumSpec,
+  computeStadiumBoundaryMetrics,
 } from '../../render/stadium';
+import { foulGroundOf } from '../../render/groundFoul';
 import {
   changePitcher,
   createLiveMatch,
@@ -61,6 +68,8 @@ import {
   fielderToMound,
   isDhLocked,
   isTiebreak,
+  mayPitch,
+  overPitchLimit,
   messengerTarget,
   pinchHit,
   pinchRun,
@@ -72,19 +81,22 @@ import {
   simulateMultipleMatches,
   stepPitch,
   type SimResult,
+  shiftNow,
 } from '../../match/engine';
 import { isHeld, PITCH_INTERVAL_CHOICES, PITCH_INTERVAL_MS, PitchClock, pitchIntervalOf, type PitchHolds } from '../../match/pitchClock';
 import type { DefenseShift, LiveBases, LiveMatchState, LiveTeam, MatchSpeed, OffenseTactic, PitchOutcome, ThirdRunnerOrder } from '../../match/types';
 import { buntSkill } from '../../match/batting';
+import { APPEAL_TITLE, appealCallText, judgeCheckSwing } from '../../match/checkSwing';
 import { changeCardHtml, messengerCardHtml } from '../changeCard';
-import { actions, closeModal, go, graphicsPickHtml, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed } from '../core';
+import { actions, closeModal, go, graphicsPickHtml, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed, heldByMatch } from '../core';
 import { backNo, esc, HAND, jerseyTag, POS_JA, POS_LONG, rank } from '../format';
 import { currentLineup } from '../../game/lineup';
 import { squadFor } from '../../game/bench';
-import { ownStatRows, rivalStatRows } from '../../game/playerStats';
+import { ownStatNote, ownStatRows, rivalStats } from '../../game/playerStats';
 import { BOX_LEGEND, boxBatting, boxLine, boxPitching, boxPos, packBox, type BoxBatter, type BoxPitcher } from '../boxScore';
+import { traitMarks } from '../traitPanel';
 import { condIcon, stamBar } from '../condIcon';
-import { openTeamPopup } from '../teamPopup';
+import { afterCounting, openTeamPopup } from '../teamPopup';
 import { ownTired, staminaLeft } from '../../game/mound';
 import { fullName, kanaHtml, lineupBoard, LineupPick, posFit, tone } from '../lineupBoard';
 import { lineupPick, lineupScreen } from './order';
@@ -96,6 +108,11 @@ import { paNote } from '../../match/paNote';
 import { pickHighlights, playText, swingText, whenText } from '../../match/highlights';
 import { addPlayed, batRows, pitRows } from '../../game/history';
 import { announceCupResult } from './cup';
+import { announceNational } from './national';
+import { playHuddle, playWaiting } from '../filmFlow';
+import { filmAfterMatch } from '../../game/afterMatch';
+import { traitsAfterMatch } from '../../game/traitDeeds';
+import { addFilm } from '../../game/films';
 import { bindOpponentScreen, fixtureInfoHtml, pickedOpponent, renderConfirmScreen, renderOpeningScreen, renderOpponentScreen, renderCupWaitScreen, showPicked } from './prematch';
 import { calloutOverlay, type CalloutKind } from '../CalloutOverlay';
 import { homerunText, playCall } from '../playCallout';
@@ -333,7 +350,7 @@ function cheerFor(m: LiveMatchState | null, level: number, big = level >= 2): vo
 
 /** 勝ったチームの喜びと「ゲームセット」を見せてから onEnd へ。walkOff は、直前にもう喜んでいる試合 */
 function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void): void {
-  const called = calledText(m.lineScoreA.length);
+  const called = calledText(m.lineScoreA.length, rulesOf(m).innings);
   const champion = final && winner.isPlayerTeam;
   const board = walkOff && !final;
   const finish = () => {
@@ -361,7 +378,7 @@ function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
   // 攻めていたチームが勝ったときも、守りの服装で集まる
   match3d.setPitcherThrows(winner.pitcher.player.throws === 'L' ? 'L' : 'R');
   match3d.setPitcherUniform({ ...playerStyle(winner.uniform), jerseyNumber: jerseyOf(winner, winner.pitcher.player) ?? 1 });
-  match3d.setDefenseFaces(defenders(winner));
+  showDefenders(winner);
   const mates = [...new Set([...winner.bench, ...winner.bullpen, ...winner.retired])].map((p) => ({ face: p, jerseyNumber: jerseyOf(winner, p) }));
   match3d.playGameSet(final ? 'GATHER' : 'TOUCH', mates, winner === m.teamB, finish);
 }
@@ -402,9 +419,11 @@ function autoPauseIfNeeded(m: LiveMatchState): boolean {
 /** 投手に代打を出したあとの守り。次の投手を監督（プレイヤー）が選ぶまで、投球を待つ */
 function askPitcher(m: LiveMatchState): boolean {
   const mine = m.teamA.isPlayerTeam ? m.teamA : m.teamB;
-  if (!mine.needsPitcher || m.isGameOver || isMyAttack(m)) return false;
+  const over = overPitchLimit(m, mine);
+  if (!(mine.needsPitcher || over) || m.isGameOver || isMyAttack(m)) return false;
+  mine.needsPitcher = true;
   openTime('PITCHER');
-  pauseNote = '投手に代打を出したので、次の投手を選んでください';
+  pauseNote = over ? `${mine.pitcher.player.name.family}が球数の上限に届いたので、次の投手を選んでください` : '投手に代打を出したので、次の投手を選んでください';
   requestRender();
   return true;
 }
@@ -443,7 +462,7 @@ function autoPlayTick(): void {
     return;
   }
   if (!held && askPitcher(m)) return;
-  if (!held && (announceChanges(m) || announceMessenger(m))) return;
+  if (!held && (announceChanges(m) || showWaitingMessenger(m) || announceMessenger(m))) return;
   const ready = !held && !runBatterIntroIfNeeded() && !runTensionIfNeeded(m);
   if (ready && autoPauseIfNeeded(m)) return;
   const now = performance.now();
@@ -503,6 +522,21 @@ const jerseyIn = (team: LiveTeam) => (p: Player) => jerseyOf(team, p);
 const changeSceneHtml = (): string => (changeScene
   ? `<div class="change-scene" data-act="skip-change" role="status">${changeCardHtml(changeScene, jerseyIn(changeScene.team))}<small>クリックで次へ</small></div>`
   : messengerScene ? `<div class="change-scene" role="status">${messengerCardHtml(messengerScene)}</div>` : '');
+
+/** プレーの途中やチェンジの間に出した、自校の伝令。その場面が終わってから見せる */
+let waitingMessenger: { match: LiveMatchState; attacking: boolean } | null = null;
+
+/** 待たせていた自校の伝令を見せる。見せたら true。もう効いていなければ（次の打者に替わったなど）見せない */
+function showWaitingMessenger(m: LiveMatchState): boolean {
+  const sent = waitingMessenger;
+  waitingMessenger = null;
+  const mine = m.teamA.isPlayerTeam ? m.teamA : m.teamB;
+  if (sent?.match !== m || sent.attacking !== isMyAttack(m) || !messengerTarget(m, mine)) return false;
+  syncMatch3DRunnerFromState();
+  showMessenger(m, mine, sent.attacking);
+  requestRender();
+  return isAnimating;
+}
 
 /** 相手校の伝令を見せる。送っていれば true */
 function announceMessenger(m: LiveMatchState): boolean {
@@ -569,6 +603,7 @@ function playFastPitch(m: LiveMatchState): void {
   manageCpuTactics(m, matchRng);
   stepPitch(m, matchRng);
   settleMatch(m);
+  saveMatch();
   match3d?.setScoreboard(stadiumScoreboardData(m));
   if (m.isGameOver) {
     stopAutoPlay();
@@ -595,11 +630,11 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
     bar = `
       <b class="bb-title">${half(endedInning, endedIsBottom)} 終了</b>
       <div class="bb-stats">${stat(m.teamA, m.hitsA, m.errorsA)}${stat(m.teamB, m.hitsB, m.errorsB)}</div>
-      <span class="bb-next">次は${half(nextInning, nextIsBottom)} ${esc((nextIsBottom ? m.teamB : m.teamA).name)}の攻撃${nextInning >= 10 ? '<b class="bb-tie">タイブレーク 無死一・二塁から</b>' : ''}</span>
+      <span class="bb-next">次は${half(nextInning, nextIsBottom)} ${esc((nextIsBottom ? m.teamB : m.teamA).name)}の攻撃${nextInning >= rulesOf(m).tiebreak ? '<b class="bb-tie">タイブレーク 無死一・二塁から</b>' : ''}</span>
       <button class="ib-continue-btn" data-act="close-inning-board">▶ 次の回へ（Space / クリック）</button>`;
   } else if (m.isGameOver) {
     const won = (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id === m.winnerTeamId;
-    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? '🏆 優勝！' : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length)}</span>`;
+    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? '🏆 優勝！' : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
   } else {
     const paused = autoPlayTimer === null;
     bar = `
@@ -607,6 +642,7 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
       ${renderSpeedPillsHtml(m.speed)}
       <button class="tv-action-pill ${paused ? '' : 'active'}" data-act="toggle-autoplay">${paused ? '▶ 再開' : '⏸️ 一時停止'}</button>
       ${autoPauseSwitchHtml(m)}
+      ${paused && canSuspend() ? '<button class="tv-action-pill" data-act="suspend-match">💾 中断</button>' : ''}
       ${paused ? '<span class="bb-next">1〜10倍を選ぶと、この場面から試合を見られます</span>' : ''}`;
   }
   return `
@@ -644,8 +680,8 @@ function runBatterIntroIfNeeded(): boolean {
   const batter = team.lineup[team.currentBatterIndex % team.lineup.length];
   const key = `${activeMatch.inning}-${activeMatch.isBottom}-${team.currentBatterIndex}-${batter.id}`;
   if (key === introducedPlateAppearance) return false;
-  // 交代があるときは、交代の場面が先（代わった打者をあとで映す）
-  if (queueChanges(activeMatch)) return false;
+  // 交代や伝令があるときは、その場面が先（打者はあとで映す）
+  if (queueChanges(activeMatch) || waitingMessenger?.match === activeMatch) return false;
   introducedPlateAppearance = key;
   if (currentInPlayCameraStyle !== 'TV_BROADCAST') return false;
   match3d.playBatterIntro(() => setBatterCaptionVisible(false));
@@ -678,7 +714,8 @@ let inningChangeBoard: {
   nextIsBottom: boolean;
 } | null = null;
 let inningChangeAutoTimer: number | null = null;
-const matchRng = new Rng(`match-${Date.now()}`);
+/** 試合の乱数。中断した試合を再開するときは、続きから使う */
+let matchRng = new Rng(`match-${Date.now()}`);
 /** 確認用：次の1球だけ、結果のわかっている乱数を使う */
 let riggedRng: Rng | null = null;
 
@@ -700,6 +737,7 @@ const OFFENSE_TACTIC_LABELS: Record<OffenseTactic, string> = {
 };
 
 const DEFENSE_SHIFT_LABELS: Record<DefenseShift, string> = {
+  HALFWAY: '中間守備',
   NORMAL: '通常シフト',
   FORWARD: '前進守備',
   DOUBLE_PLAY: '併殺シフト',
@@ -1193,6 +1231,12 @@ function defenders(team: LiveTeam): Partial<Record<string, Player>> {
   return men;
 }
 
+/** 守る選手の顔と背番号を3D画面に出す */
+function showDefenders(team: LiveTeam): void {
+  const men = defenders(team);
+  match3d?.setDefenseFaces(men, Object.fromEntries(Object.entries(men).map(([role, p]) => [role, p && jerseyOf(team, p)])));
+}
+
 function syncMatch3DRunnerFromState(overridePlayer?: Player): void {
   if (!match3d) return;
 
@@ -1214,8 +1258,7 @@ function syncMatch3DRunnerFromState(overridePlayer?: Player): void {
       });
     }
 
-    const men = defenders(defTeam);
-    match3d.setDefenseFaces(men, Object.fromEntries(Object.entries(men).map(([role, p]) => [role, p && jerseyOf(defTeam, p)])));
+    showDefenders(defTeam);
 
     if (!isBatterDemoActive()) {
       const batOrderIdx = batTeam.currentBatterIndex % Math.max(1, batTeam.lineup.length);
@@ -1272,7 +1315,9 @@ function syncMatch3DRunnerFromState(overridePlayer?: Player): void {
     }
     match3d.setBaseRunners(activeMatch.bases, runnerNumbers(activeMatch));
     match3d.setFielderRunParams(fielderMap);
-    match3d.setDefenseShift(activeMatch.defenseShift);
+    // 投げる前から、次の1球の隊形に立たせておく
+    activeMatch.cpuShift = cpuShiftOf(activeMatch);
+    match3d.setDefenseShift(shiftNow(activeMatch));
     match3d.setScoreboard(stadiumScoreboardData(activeMatch));
   } else if (devPhysicsTest.applyDefenseToAllFielders) {
     match3d.setFielderRunParams(buildUniformLabFielderMap());
@@ -1339,6 +1384,7 @@ function playSyntheticDemoOutcome(outcome: PitchOutcome, playOpts?: { isFinalOut
   scoringPlay = null;
   demoScene = null;
   setUp?.();
+  if (outcome.tracking.defenseShift) match3d.setDefenseShift(outcome.tracking.defenseShift);
   const isHitOrFoul = outcome.ballResult === 'IN_PLAY' || outcome.ballResult === 'FOUL';
   if (isHitOrFoul) {
     trackingData = trackingOf(outcome);
@@ -1481,10 +1527,27 @@ async function showScoreCallout(): Promise<void> {
   });
 }
 
+/** 塁審の判定を球審が告げた瞬間：ボールとストライクのランプに、この1球の分を足す。三振・四球のあとの場面は、プレーが終わってから出す */
+function showPitchCount(o: PitchOutcome): void {
+  const now = heldView ?? activeMatch;
+  if (!now) return;
+  const count = { b: now.balls, s: now.strikes };
+  if (o.tracking.checkSwing?.swung) count.s++;
+  else count.b++;
+  if (heldView) Object.assign(heldView, { balls: count.b, strikes: count.s });
+  for (const k of ['b', 's'] as const) {
+    document.querySelectorAll(`.tv-scoreboard .dot.${k}`).forEach((el, i) => el.classList.toggle('on', i < count[k]));
+  }
+}
+
 /** 判定と得点の表示を、3D画面の動きに合わせて出す */
 const playCallbacks = (): PitchAnimationOptions => ({
   onPlayResolved: (out) => { pendingCalloutPromise = triggerResolvedCallout(out); },
   onScored: () => { pendingCalloutPromise = showScoreCallout(); },
+  onAppeal: (step, out) => {
+    if (step === 'ASK') calloutOverlay.showAppeal(out.tracking.checkSwing!.base);
+    else showPitchCount(out);
+  },
   cheer: scoringPlay?.cheer,
 });
 
@@ -1515,7 +1578,7 @@ function triggerContactFeedback(outcome: PitchOutcome): void {
     isTrackingVisible = matchDisplay().tracking;
     updateTrackingCardDOM(isTrackingVisible, trackingData);
   } else {
-    if (outcome.ballResult === 'SWINGING_STRIKE') sfx.playSwingWhoosh();
+    if (swingHeard(outcome)) sfx.playSwingWhoosh();
     if (catcherCaught(outcome)) sfx.playMittCatch(outcome.speedKmh);
   }
 
@@ -1565,6 +1628,7 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
   }
 
   const call = playCall(outcome, scoringPlay?.lead, scoringPlay?.walkOff);
+  const half = outcome.tracking.checkSwing;
   if (isHR) {
     // 打球の速さと飛距離は、左下に小さく出す
     isHomerunCard = true;
@@ -1574,7 +1638,7 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
     cheerFor(demoScene ?? activeMatch, 2);
     homerunCheered = true;
   }
-  if (call) await calloutOverlay.showCallout(call.kind, { mainText: call.main, subText: outcome.tracking.checkSwing ? 'ハーフスイング' : undefined });
+  if (call) await calloutOverlay.showCallout(call.kind, { mainText: call.main, subText: half && (half.appeal ? appealCallText(half) : APPEAL_TITLE) });
   else {
     sfx.playCallChime('HIT');
     await calloutOverlay.pause(900);
@@ -1692,6 +1756,11 @@ function settleMatch(m: LiveMatchState): void {
     box: { me: packBox(rows[first ? 0 : 1].bat, rows[first ? 0 : 1].pit), foe: packBox(rows[first ? 1 : 0].bat, rows[first ? 1 : 0].pit) },
     best: pickHighlights(m.book.plays, 4).map((p) => `${whenText(p)}　${playText(p, tileLabel)}`),
   });
+  // 甲子園の試合のあとは、インタビューか、土を集める場面を流す
+  const film = isOfficial(f) && filmAfterMatch(game(), currentCup(game())!, { rows: rows[first ? 0 : 1], plays: m.book.plays, bottom: !first, tilesOf: (id) => mine.batterHistory[id] ?? [] });
+  if (film) addFilm(game(), film);
+  // 活躍した部員に、特性が付くことや、弱点が消えることがある（日本代表の試合は除く）
+  if (game() === clubGame()) traitsAfterMatch(game(), { key: `${dateKey(game().date)}/${game().history!.length}`, practice: !isOfficial(f), bat: rows[first ? 0 : 1].bat, pit: rows[first ? 0 : 1].pit, plays: m.book.plays, bottom: !first, tilesOf: (id) => mine.batterHistory[id] ?? [] });
   touch();
 }
 
@@ -1720,10 +1789,18 @@ function openTeam(mine: boolean): void {
   const s = game();
   const f = currentFixture() ?? fixture;
   if (!f) return;
-  const stats = (p: Player) => (mine ? ownStatRows(s, p.id) : rivalStatRows(s, p.id, f.records));
+  if (mine) showTeam(true, f);
+  else afterCounting(`${s.worldSeed}/${f.opponent.id}/${dateKey(s.date)}`, () => showTeam(false, f));
+}
+
+function showTeam(mine: boolean, f: Fixture): void {
+  const s = game();
+  const rival = mine ? null : rivalStats(s, f.opponent);
+  const stats = (p: Player) => rival?.rows(p.id) ?? ownStatRows(s, p.id);
+  const statNote = (p: Player) => rival?.note(p) ?? ownStatNote(s, p.id);
   const jersey = (id: string) => (!isOfficial(f) ? undefined : mine ? s.jersey[id] : f.jersey[id]);
   const school = mine ? s.school : f.opponent;
-  const base = { name: school.name, prefecture: school.prefecture, uniform: school.uniform, jersey, stats };
+  const base = { name: school.name, prefecture: school.prefecture, uniform: school.uniform, jersey, stats, statNote };
   const m = activeMatch;
   if (m) {
     const t = m.teamA.isPlayerTeam === mine ? m.teamA : m.teamB;
@@ -1761,6 +1838,33 @@ function pitchingWithToday(m: LiveMatchState, id: string): { er: number; outs: n
   return { er: (past?.er ?? 0) + (today?.er ?? 0), outs: (past?.outs ?? 0) + (today?.outs ?? 0) };
 }
 
+/**
+ * 今の試合を、いつでも再開できるように書き残す。試合が終わっていれば消す。
+ * 1球の計算は途中で止まらないので、どの時点で呼んでも、投球と投球の間の状態になる
+ */
+function saveMatch(): boolean {
+  const m = activeMatch;
+  const f = currentFixture();
+  if (!m || !f || !canSuspend()) return false;
+  if (m.isGameOver) {
+    dropSuspended();
+    return true;
+  }
+  return writeSuspended({
+    match: m, fixture: f, rng: matchRng.save(), started: matchScreenState === 'LIVE_3D',
+    moves: waitingMoves?.match === m ? waitingMoves.moves : [],
+    seen: pitchersSeen?.match === m ? { A: pitchersSeen.A, B: pitchersSeen.B } : null,
+    announced: [...announcedPauses],
+  });
+}
+
+const LOST_TEXT = { BROKEN: '中断した試合のデータが壊れていたため、再開できませんでした', OLD: '中断した試合は、前の版のデータのため再開できませんでした' };
+/** 使えない中断データを捨てたときは、そのことを知らせる */
+export function tellLost(): void {
+  const why = takeLost();
+  if (why) setTimeout(() => toast(`${LOST_TEXT[why]}。ほかの記録は無事です`), 0);
+}
+
 /** 進行中の試合と3D画面を片付けて、相手選びに戻す */
 function clearMatch(): void {
   viewerUrl = null;
@@ -1772,6 +1876,7 @@ function clearMatch(): void {
   inningChangeBoard = null;
   sfx.stopLong();
   waitingMoves = null;
+  waitingMessenger = null;
   messengerScene = null;
   changeScene = null;
   pitchersSeen = null;
@@ -1783,6 +1888,15 @@ function clearMatch(): void {
   activeMatch = null;
   fixture = null;
   matchScreenState = 'OPPONENT';
+}
+
+/** その試合の運の種。同じ日の同じ相手でも、試合を終えるたびに変わる */
+const luckOf = (opponentId: string): string => `${fixtureKey(game(), opponentId)}/${game().history?.length ?? 0}`;
+
+/** 練習試合を組む。球場も運の種で決めるので、試合前に戻って組み直しても変わらない */
+function practiceFixture(opponent: SchoolEntry): Fixture {
+  const s = game();
+  return createFixture(s, opponent, choosePracticeStadium(new Rng(`practice-venue/${luckOf(opponent.id)}`), schoolName(s.school.name)));
 }
 
 /**
@@ -1797,15 +1911,22 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
   if (!f) {
     const total = (x: SchoolEntry) => strengthOf(s, x).total;
     const rivals = practiceOpponents(playerSchool).sort((a, b) => total(b) - total(a)).slice(0, 8);
-    f = createFixture(s, rivals[Math.floor(Math.random() * rivals.length)], choosePracticeStadium(matchRng, schoolName(playerSchool.name)));
+    f = practiceFixture(rivals[Math.floor(Math.random() * rivals.length)]);
   }
   fixture = f;
   const { opponent } = f;
+  // 日本代表では、球数制限で投げられない投手を先発にしたままなら、投げられる投手に代える
+  const changed = s.club && f.allowed ? fitStarter(s.club, f.allowed) : null;
+  if (changed) toast(`球数制限のため、先発を${changed}に代えました`);
+  // 運は、試合ごとに決まっている。試合前に戻って同じように戦えば、同じ結果になる（やり直して運だけを引き直すことはできない）
+  const luck = luckOf(opponent.id);
+  matchRng = new Rng(`match/${luck}`);
 
   activeMatch = createLiveMatch({
-    matchId: `m-${Date.now()}`,
+    matchId: `m-${luck}`,
     ...billingTitles(f.billing),
     mercyRule: f.mercyRule,
+    rules: f.rules,
     stadium: stadiumOverride ?? f.stadium,
     teamA: {
       id: opponent.id,
@@ -1816,6 +1937,7 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
       starters: f.starters,
       tired: f.tired,
       restAhead: f.restAhead,
+      allowed: f.allowed,
       uniform: opponent.uniform,
     },
     teamB: {
@@ -1826,17 +1948,26 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
       roster: isOfficial(f) ? squadFor(s) : s.roster,
       starters: currentLineup(),
       tired: ownTired(s),
+      allowed: f.allowed,
       uniform: playerSchool.uniform,
     },
   });
 
+  activeMatch.speed = startSpeed;
+  activeMatch.autoPauseEnabled = startAutoPause;
+  readyMatchScreen(activeMatch);
+  matchScreenState = 'SPLASH';
+  saveMatch();
+  go('match');
+}
+
+/** 試合の画面の、前の試合の名残を消す */
+function readyMatchScreen(m: LiveMatchState): void {
   stopAutoPlay();
   announcedPauses.clear();
   pauseNote = '';
   fastHoldUntil = 0;
-  activeMatch.speed = startSpeed;
-  activeMatch.autoPauseEnabled = startAutoPause;
-  calloutOverlay.setSpeed(speedRate(startSpeed));
+  calloutOverlay.setSpeed(speedRate(m.speed));
   if (match3d) {
     match3d.dispose();
     match3d = null;
@@ -1851,8 +1982,43 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
     inningChangeAutoTimer = null;
   }
   openingStarted = false;
-  matchScreenState = 'SPLASH';
+}
+
+/** 中断した試合を、続きから始める */
+function resumeMatch(): void {
+  // 日本代表の試合の続きなら、先に代表の見え方にする
+  if (suspendedNational(game())) setNationalView(true);
+  // 画面を離れただけで、試合が残っているとき
+  if (activeMatch && currentFixture()) return go('match');
+  const d = openSuspended(game());
+  tellLost();
+  if (!d) return go('match');
+  clearMatch();
+  fixture = d.fixture;
+  activeMatch = d.match;
+  matchRng = Rng.restore(d.rng);
+  currentRadarPitch = null;
+  heldView = null;
+  readyMatchScreen(d.match);
+  waitingMoves = { match: d.match, moves: d.moves };
+  pitchersSeen = d.seen && { match: d.match, ...d.seen };
+  for (const a of d.announced) announcedPauses.add(a);
+  matchScreenState = d.started ? 'LIVE_3D' : 'SPLASH';
   go('match');
+  if (d.started) startAutoPlay();
+}
+
+/** 確認用：試合を始めて、n 球だけ進めたところで中断する */
+export function suspendAfter(n: number): void {
+  takeOfficialMatch();
+  startExhibitionMatch();
+  matchScreenState = 'LIVE_3D';
+  for (let i = 0; i < n && !activeMatch!.isGameOver; i++) {
+    manageCpuTactics(activeMatch!, matchRng);
+    stepPitch(activeMatch!, matchRng);
+  }
+  saveMatch();
+  clearMatch();
 }
 
 /** 球場ビューから始めた試合の、戻り先のアドレス。ふつうの試合では null */
@@ -1925,6 +2091,9 @@ const nameHtml = (p: Player): string => {
   const n = `${p.name.family} ${p.name.given}`;
   return `<span class="${n.length > 6 ? 'long' : ''}">${esc(n)}</span>`;
 };
+
+/** 画面に出す守備隊形。自校が守るときは自分の指示、相手が守るときは相手が敷いている隊形 */
+const shownShift = (m: LiveMatchState): DefenseShift => cpuShiftOf(m) ?? m.defenseShift;
 
 function renderMiniDiamondSvg(shift: DefenseShift, bases: LiveBases): string {
   // ① 定位置（通常シフト）: 内野4人は全員が2塁ベース〜1・3塁ベース後方の「土（ダート）エリア内」に配置
@@ -2077,9 +2246,8 @@ function renderPreMatchOrderScreen(f: Fixture): string {
     </button>`;
     return {
       ability: card(abs(pitching ? [['制', a.control], ['変', a.breaking], ['体', a.stamina], ['肩', a.arm]] : [['ミ', a.contact], ['長', a.power], ['走', a.speed], ['守', a.fielding]])),
-      record: card(`<span class="nc-sub">${p.grade}年 ${HAND(p)}</span>
-        <span class="nc-sub">大会 <b class="po-avg">${recordText(f.records?.get(p.id), pitching) || 'まだなし'}</b></span>
-        <span class="nc-traits">${p.traits.length ? esc(p.traits.join('・')) : pitching ? `最速${topSpeed(p)}km/h` : '特性なし'}</span>`),
+      record: card(`<span class="nc-sub">${p.grade}年 ${HAND(p)}　大会 <b class="po-avg">${recordText(f.records?.get(p.id), pitching) || 'まだなし'}</b></span>
+        <span class="nc-traits">${p.traits.length ? traitMarks(p) : pitching ? `最速${topSpeed(p)}km/h` : '特性なし'}</span>`),
     };
   });
 
@@ -2239,13 +2407,10 @@ function renderPhysicsLabPanel(activeStadium: StadiumSpec): string {
       : activeStadium.infieldSurface === 'NATURAL_GRASS'
         ? '天然芝（緑）'
         : '土（クレー）');
-  const areaText = (v: StadiumSpec['foulTerritorySize']) =>
-    v === 'WIDE' ? '広い' : v === 'NARROW' ? '狭い' : '普通';
-  const foulLabel = areaText(activeStadium.foulTerritorySize);
-  const backstopLabel = areaText(activeStadium.backstopDepthSize);
-  const backstopDist = activeStadium.backstopDistanceMeters
-    ? `約${activeStadium.backstopDistanceMeters}m`
-    : '標準';
+  const wall = computeStadiumBoundaryMetrics(activeStadium);
+  const foulLabel = `約${Math.round(wall.foulWallOffset)}m`;
+  const backstopLabel = `約${Math.round(wall.backstopRadius)}m`;
+  const foulSource = wall.back ? { DRAWING: '平面図で実測', PHOTO: '航空写真で実測', OUTLINE: '輪郭から推定', ESTIMATE: '推定' }[foulGroundOf(activeStadium).source] : '設定値';
 
   const categories = Array.from(new Set(ALL_STADIUM_CATALOG.map((c) => c.category)));
 
@@ -2262,7 +2427,7 @@ function renderPhysicsLabPanel(activeStadium: StadiumSpec): string {
         </div>
         <div style="font-size:9px;color:#cbd5e1;margin:3px 0 4px 0;line-height:1.45">
           <div>左翼 <b>${lf}m</b> / 中堅 <b>${ct}m</b> / 右翼 <b>${rf}m</b> / 塀高 <b>${fh}m</b> <span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${fenceHex};border:1px solid #cbd5e1;vertical-align:middle"></span></div>
-          <div style="color:#94a3b8">内野: <b style="color:#e2e8f0">${esc(surfLabel)}</b> ｜ ファウル: <b style="color:#e2e8f0">${foulLabel}</b> ｜ ネット: <b style="color:#e2e8f0">${backstopLabel}(${backstopDist})</b></div>
+          <div style="color:#94a3b8">内野: <b style="color:#e2e8f0">${esc(surfLabel)}</b> ｜ ファウル: <b style="color:#e2e8f0">${foulLabel}</b> ｜ ネット: <b style="color:#e2e8f0">${backstopLabel}（${foulSource}）</b></div>
         </div>
         <div style="margin-bottom:4px">
           <select id="lab-stadium-select" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid #10b981;background:#0f172a;color:#f8fafc;font-size:10px;font-weight:700;cursor:pointer">
@@ -2425,8 +2590,13 @@ function renderPhysicsLabPanel(activeStadium: StadiumSpec): string {
 export function renderMatchScreen(): string {
   takeOfficialMatch();
   if (!activeMatch) {
+    const held = suspendedInfo(game());
+    tellLost();
+    if (held) return renderHeldScreen(held);
     const f = currentFixture();
-    const cup = isOfficial(f) ? null : cupInProgress(game());
+    const japan = game().club ? null : nationalBusy(game());
+    if (japan) return renderCupWaitScreen(japan, 'national');
+    const cup = isOfficial(f) || game().club ? null : cupInProgress(game());
     if (cup) return renderCupWaitScreen(cup);
     if (!f || matchScreenState === 'OPPONENT') return renderOpponentScreen();
     return matchScreenState === 'CONFIRM' ? renderConfirmScreen(f, startSpeedHtml(), backToViewer()) : renderPreMatchOrderScreen(f);
@@ -2527,7 +2697,7 @@ export function renderMatchScreen(): string {
     .join('');
 
   // 4. 左下：ミニ球場カード（守備シフト5種表示）
-  const shiftText = DEFENSE_SHIFT_LABELS[m.defenseShift] || '通常シフト';
+  const shiftText = DEFENSE_SHIFT_LABELS[shownShift(m)] || '通常シフト';
   // 5. 右下に出す、いま効いている指示
   const pills: [cls: string, text: string][] = [];
   if (timeCalled) pills.push(['auto', '⏱️ この球のあと、タイム']);
@@ -2588,7 +2758,7 @@ export function renderMatchScreen(): string {
     <!-- 3. Bottom-Left Mini Field Diamond Card (守備シフト表示：上段1箇所のみ) -->
     <aside class="tv-field-card">
       <div class="tf-head">${shiftText}</div>
-      <div class="tf-diamond-wrap">${renderMiniDiamondSvg(m.defenseShift, m.bases)}</div>
+      <div class="tf-diamond-wrap">${renderMiniDiamondSvg(shownShift(m), m.bases)}</div>
     </aside>
 
     <!-- 4. Right Batter Card (AVG, HR, 4つの結果タイル) -->
@@ -3057,8 +3227,9 @@ export function renderMatchScreen(): string {
               <button class="dev-pitch-btn foul" style="border-color:#a855f7;background:#3b0764;color:#e9d5ff" data-act="trigger-demo-foul">⚡ 打撃 (ファール)</button>
               <button class="dev-pitch-btn foul" style="border-color:#c084fc;background:#4c1d95;color:#f3e8ff" data-act="trigger-demo-foul-back">🥅 後方ファール (網)</button>
               <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="0">✋ ハーフスイング (止めた)</button>
-              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="0" data-ask="1">✋ ハーフスイング (塁審・振っていない)</button>
-              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1">✋ ハーフスイング (塁審・振った)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="0" data-ask="1">✋ ハーフスイング (右・一塁塁審・振っていない)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1">✋ ハーフスイング (右・一塁塁審・振った)</button>
+              <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1" data-side="L">✋ ハーフスイング (左・三塁塁審・振った)</button>
               <button class="dev-pitch-btn" data-act="trigger-demo-check-swing" data-swung="1" data-ask="1" data-out="1">✋ ハーフスイング (塁審・三振)</button>
               <button class="dev-pitch-btn groundout" style="border-color:#0ea5e9;background:#0c4a6e;color:#bae6fd" data-act="trigger-demo-groundout">🏃 ゴロ一塁送球</button>
               <button class="dev-pitch-btn double" style="border-color:#10b981;background:#064e3b;color:#a7f3d0" data-act="trigger-demo-double">💨 左中間二塁打 (SSカット)</button>
@@ -3252,7 +3423,8 @@ function timeMenuHtml(m: LiveMatchState): string {
   ];
   return `
     <div class="time-menu">${cards.join('')}</div>
-    <button class="foe-bar" data-act="team-foe"><i>対戦相手</i><b>${esc(foe.name)}</b><u>能力・成績・今日の結果を見る ▶</u></button>
+    <div class="foe-line"><button class="foe-bar" data-act="team-foe"><i>対戦相手</i><b>${esc(foe.name)}</b><u>能力・成績・今日の結果を見る ▶</u></button>
+      ${canSuspend() ? '<button class="btn suspend-btn" data-act="suspend-match">💾 保存して中断</button>' : ''}</div>
     <div class="time-info">${info.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 }
 
@@ -3316,7 +3488,7 @@ function timeSubHtml(m: LiveMatchState): string {
   // 代打は打力、代走は足の速い順に並べる
   const merit = (p: Player) => (kind === 'RUN' ? p.abilities.speed * 2 + p.abilities.accel : p.abilities.contact + p.abilities.power);
   const pool = kind === 'PITCHER'
-    ? [...mine.bullpen, ...insiders(m, mine, kind, slot), ...mine.bench.filter((p) => !mine.bullpen.includes(p)), ...inField(mine)]
+    ? [...mine.bullpen, ...insiders(m, mine, kind, slot), ...mine.bench.filter((p) => !mine.bullpen.includes(p)), ...inField(mine)].filter((p) => mayPitch(mine, p))
     : [...mine.bench, ...insiders(m, mine, kind, slot)].sort((a, b) => merit(b) - merit(a));
   /** 投手交代の一覧の見出し。守備中の野手は、控えの野手のあとに並べる */
   const groupOf = (p: Player) => (inField(mine).includes(p) ? '守備中の野手' : mine.bench.includes(p) && !mine.bullpen.includes(p) ? '控えの野手' : '投手・打順にいる選手');
@@ -3360,8 +3532,8 @@ function timeSubHtml(m: LiveMatchState): string {
     ...(cover ? [{ key: 'cover', label: '🧤 空いた守備', html: coverListHtml(mine, covers, cover, gap) }] : []),
     { key: 'field', label: '🛡️ 陣形', html: `
           <div class="sub-diamond-card">
-            <div class="sd-head">${DEFENSE_SHIFT_LABELS[m.defenseShift]} ／ ${m.outs}死 ${runnersText(m.bases)}</div>
-            <div class="sd-graphic">${renderMiniDiamondSvg(m.defenseShift, m.bases)}</div>
+            <div class="sd-head">${DEFENSE_SHIFT_LABELS[shownShift(m)]} ／ ${m.outs}死 ${runnersText(m.bases)}</div>
+            <div class="sd-graphic">${renderMiniDiamondSvg(shownShift(m), m.bases)}</div>
           </div>` },
   ]);
   const lost = kind !== 'RUN' && messengerTarget(m, mine) ? '<span class="sub-lost">📣 いまの伝令の効果は、交代すると消えます</span>' : '';
@@ -3457,8 +3629,10 @@ function bindVolumeSlider(): void {
 // ---------------------------------------------------------------------------
 // 4. 試合結果の画面
 // ---------------------------------------------------------------------------
+type BoxBatterOf = BoxBatter & { player: Player };
+type BoxPitcherOf = BoxPitcher & { player: Player };
 /** 両校の成績表の行（先攻、後攻の順） */
-function boxRowsOf(m: LiveMatchState, result: ReturnType<typeof gameResultOf>): { bat: BoxBatter[]; pit: BoxPitcher[] }[] {
+function boxRowsOf(m: LiveMatchState, result: ReturnType<typeof gameResultOf>): { bat: BoxBatterOf[]; pit: BoxPitcherOf[] }[] {
   const men = new Map([m.teamA, m.teamB].flatMap((t) => [...t.lineup, ...t.bench, ...t.bullpen, t.pitcher.player]).concat(game().roster, fixture?.roster ?? []).map((p) => [p.id, p]));
   const teams = [
     { t: m.teamA, box: result.boxA, scores: m.boxScoreA, pit: m.pitcherBoxA },
@@ -3467,8 +3641,8 @@ function boxRowsOf(m: LiveMatchState, result: ReturnType<typeof gameResultOf>): 
   type Side = (typeof teams)[number];
   const past = (id: string) => fixture?.records?.get(id);
   const { extra } = m.book;
-  const batting = (x: Side): BoxBatter[] =>
-    x.box.bat.flatMap(([id, line], i): (BoxBatter & { order: number })[] => {
+  const batting = (x: Side): BoxBatterOf[] =>
+    x.box.bat.flatMap(([id, line], i): (BoxBatterOf & { order: number })[] => {
       const player = men.get(id);
       if (!player) return [];
       const entered = x.box.pos?.[i] ?? player.position;
@@ -3483,7 +3657,7 @@ function boxRowsOf(m: LiveMatchState, result: ReturnType<typeof gameResultOf>): 
         turns: turnsOf(m, x.t, id).map((t, k) => ({ inning: extra.turns[id]?.[k]?.inning ?? 0, rbi: extra.turns[id]?.[k]?.rbi ?? 0, label: t.label, hit: t.isRed })),
       }];
     }).sort((a, b) => a.order - b.order);
-  const pitching = (x: Side): BoxPitcher[] => x.box.pit.flatMap(([id, line]): BoxPitcher[] => {
+  const pitching = (x: Side): BoxPitcherOf[] => x.box.pit.flatMap(([id, line]): BoxPitcherOf[] => {
     const player = men.get(id);
     const old = past(id)?.pit;
     return player ? [{ player, line, faced: extra.faced[id] ?? 0, hbp: x.pit[id]?.hitByPitch ?? 0, total: { er: line.er + (old?.er ?? 0), outs: line.outs + (old?.outs ?? 0) } }] : [];
@@ -3497,8 +3671,8 @@ export function renderOfficialResultScreen(): string {
   const m = activeMatch;
   const men = new Map([m.teamA, m.teamB].flatMap((t) => [...t.lineup, ...t.bench, ...t.bullpen, t.pitcher.player]).concat(game().roster, fixture?.roster ?? []).map((p) => [p.id, p]));
   const result = gameResultOf(m);
-  const innings = Math.max(9, m.lineScoreA.length, m.lineScoreB.length);
-  const called = calledText(result.innings);
+  const innings = Math.max(rulesOf(m).innings, m.lineScoreA.length, m.lineScoreB.length);
+  const called = calledText(result.innings, rulesOf(m).innings);
   const teams = [
     { t: m.teamA, box: result.boxA, scores: m.boxScoreA, pit: m.pitcherBoxA, line: m.lineScoreA, r: m.scoreA, h: m.hitsA, e: m.errorsA },
     { t: m.teamB, box: result.boxB, scores: m.boxScoreB, pit: m.pitcherBoxB, line: m.lineScoreB, r: m.scoreB, h: m.hitsB, e: m.errorsB },
@@ -3900,6 +4074,7 @@ export function mountMatch3D(loaded = false): void {
 registerActions({
   // 練習試合を最初から：相手選びを開く（公式戦の日は、公式戦が先）
   'start-demo-match': () => {
+    if (heldByMatch()) return;
     if (!matchToday(game())) clearMatch();
     go('match');
   },
@@ -3907,10 +4082,9 @@ registerActions({
   'opp-decide': () => {
     const opponent = pickedOpponent();
     if (!opponent) return;
-    const s = game();
     // 同じ相手を選び直したときは、名簿も球場もそのまま使う
     if (currentFixture()?.opponent.id !== opponent.id) {
-      fixture = createFixture(s, opponent, choosePracticeStadium(matchRng, schoolName(s.school.name)));
+      fixture = practiceFixture(opponent);
     }
     matchScreenState = 'PRE_ORDER';
     requestRender();
@@ -3942,7 +4116,42 @@ registerActions({
   },
 
   'start-playball': () => {
-    startExhibitionMatch();
+    if (heldByMatch()) return;
+    if (game().club) return startExhibitionMatch();
+    playHuddle(currentFixture(), () => startExhibitionMatch());
+  },
+
+  // タイトルの「つづきから」。試合の途中なら、そこから始めるかをたずねる
+  'title-continue': () => {
+    const held = suspendedInfo(game());
+    tellLost();
+    if (held) openModal(continueHtml(held));
+    else go('main');
+  },
+
+  'resume-match': () => {
+    closeModal();
+    resumeMatch();
+  },
+
+  // 中断：保存してから試合を片付ける。保存できないときは、試合を続ける
+  'suspend-match': () => {
+    if (!activeMatch || activeMatch.isGameOver || isAnimating) return;
+    if (!saveMatch()) return toast('端末の空きが足りず、保存できませんでした。試合はこのまま続けられます');
+    clearMatch();
+    go('main');
+    toast('試合を保存して中断しました');
+  },
+
+  'abandon-ask': () => {
+    const held = suspendedInfo(game());
+    if (held) openModal(abandonHtml(held));
+  },
+  'abandon-match': () => {
+    closeModal();
+    dropSuspended();
+    clearMatch();
+    go('main');
   },
 
   // 能力の一覧で押した選手を選んで、スタメンの画面に戻る
@@ -3955,7 +4164,10 @@ registerActions({
 
   'toggle-tactics-drawer': () => {
     isTacticsDrawerOpen = !isTacticsDrawerOpen;
-    if (!isTacticsDrawerOpen) pauseNote = '';
+    if (!isTacticsDrawerOpen) {
+      pauseNote = '';
+      saveMatch();
+    }
     requestRender();
   },
 
@@ -3986,6 +4198,8 @@ registerActions({
 
   'time-close': () => {
     closeTime();
+    // 「タイム」で決めた交代と指示も残す
+    saveMatch();
     requestRender();
   },
 
@@ -4011,6 +4225,8 @@ registerActions({
       sfx.stopJust();
       return;
     }
+    // 塁審に確かめている間に押したら、判定まで飛ばす
+    if (isAnimating && ev?.isTrusted && match3d?.skipAppeal()) return;
     if (isOpening()) {
       match3d?.skipOpeningShot();
       return;
@@ -4028,7 +4244,7 @@ registerActions({
       actions['toggle-autoplay'](document.body, new Event('click'));
       return;
     }
-    if (askPitcher(activeMatch) || announceChanges(activeMatch) || announceMessenger(activeMatch)) return;
+    if (askPitcher(activeMatch) || announceChanges(activeMatch) || showWaitingMessenger(activeMatch) || announceMessenger(activeMatch)) return;
     pauseNote = '';
     isAnimating = true;
     batterDemoPoseLocked = false; // 次の1球で、打者デモの姿勢を解除して通常の試合に戻す
@@ -4053,6 +4269,8 @@ registerActions({
     // チェンジと試合終了では、投球の画面へ戻さず、そのまま次の画面へつなぐ
     const holdEnd = activeMatch.isGameOver || activeMatch.inning !== prevInning || activeMatch.isBottom !== prevIsBottom;
     settleMatch(activeMatch);
+    // 結果を画面に出す前に残す。途中でアプリを閉じても、この1球は投げ直せない
+    saveMatch();
     const isImportantFinalOut =
       outcome.outsAdded > 0 &&
       (activeMatch.isGameOver ||
@@ -4095,7 +4313,8 @@ registerActions({
                 requestRender();
                 return;
               }
-              playGameSetScene(m, winner, m.roundName === FINAL_ROUND, prevIsBottom && winner === m.teamB && outcome.runsScored > 0, () => {
+              // 点を取って決めても、リードを広げたコールドは本塁で喜んでいないので、マウンドに集まる
+              playGameSetScene(m, winner, m.roundName === FINAL_ROUND, scoringPlay?.walkOff === true, () => {
                 if (activeMatch === m) matchScreenState = 'RESULT';
               });
               return;
@@ -4420,11 +4639,15 @@ registerActions({
   'trigger-demo-check-swing': (btn: HTMLElement) => {
     const swung = btn.dataset.swung === '1';
     const out = btn.dataset.out === '1';
+    const ask = btn.dataset.ask === '1';
+    const left = btn.dataset.side === 'L';
+    // 止まった所を決めて、判定は本番と同じ計算に任せる
+    const checkSwing = judgeCheckSwing(swung ? (ask ? 0.855 : 0.866) : ask ? 0.834 : 0.8, 0.026, left ? 'L' : 'R');
     playSyntheticDemoOutcome({
       pitchType: 'スライダー', speedKmh: 128, ballResult: swung ? 'SWINGING_STRIKE' : 'BALL', runsScored: 0, outsAdded: out ? 1 : 0,
       description: out ? 'ハーフスイングを取られて、空振り三振！' : swung ? 'ハーフスイングを取られて、空振りストライク！' : 'ハーフスイングを止めて、ボール！',
-      tracking: { pitchType: 'スライダー', pitchSpeedKmh: 128, pitchZone: 'BALL', plateX: 0.42, plateZ: 0.42, checkSwing: { swung, appeal: btn.dataset.ask === '1' } } as any,
-    }, out ? { strikeout: { batter: 'SLUMP', pitcher: 'SMALL' } as StrikeoutScene } : undefined);
+      tracking: { pitchType: 'スライダー', pitchSpeedKmh: 128, pitchZone: 'BALL', plateX: left ? -0.42 : 0.42, plateZ: 0.42, batterSide: left ? 'L' : 'R', checkSwing },
+    }, out ? { strikeout: { batter: 'SLUMP', pitcher: 'SMALL' } } : undefined, () => match3d?.setBatterHandedness(left ? 'L' : 'R'));
   },
 
   'set-dev-tab': (el: HTMLElement) => {
@@ -4743,6 +4966,10 @@ registerActions({
     const { lineup } = m.isBottom ? m.teamB : m.teamA;
     Object.assign(m, { balls: Number(btn.dataset.balls ?? 0), strikes: Number(btn.dataset.strikes ?? 0), outs: Number(btn.dataset.outs ?? (bases.includes('3') ? 1 : 0)), offenseTactic: tactic, thirdRunner: third, cpuAlert: Boolean(btn.dataset.alert), bases: { b1: on('1', lineup[6]), b2: on('2', lineup[7]), b3: on('3', lineup[8]) } });
     m.teamA.currentBatterIndex = m.teamB.currentBatterIndex = 0;
+    if (want === 'appeal') {
+      const at = lineup.findIndex((p) => p.bats === (btn.dataset.side ?? 'R'));
+      if (at >= 0) (m.isBottom ? m.teamB : m.teamA).currentBatterIndex = at;
+    }
     // エンタイトル二塁打は、非力な打者ではまず出ない
     if (want === 'ground') lineup[0] = { ...lineup[0], abilities: { ...lineup[0].abilities, power: 75, contact: 80 } };
     // inning=9 なら、同点の9回裏（アウトになればタイブレーク）。pinch=1 なら、投手の打順に代打を出したところ
@@ -4812,11 +5039,13 @@ registerActions({
         case 'to3': return moves.some((x) => !x.out && x.from === 2 && x.to === 3) && res === 'GROUNDOUT' && !o.tracking.isBunt;
         case 'out2': return moves.some((x) => x.out && x.from === 0 && x.to === 2);
         case 'pitchOut': return Boolean(o.tracking.pitchOut && steal);
+        // ハーフスイングを塁審に確かめる。swung=1 なら振った、side=L なら左打席
+        case 'appeal': return o.tracking.checkSwing?.appeal === true && o.tracking.checkSwing.swung === (btn.dataset.swung === '1') && o.tracking.batterSide === (btn.dataset.side ?? 'R');
         default: return true;
       }
     };
     // エンタイトル二塁打と死球はめったに出ないので、長く探す
-    for (let i = 0; i < (want === 'ground' || want === 'hbp' || want === 'out2' ? 60000 : 4000); i++) {
+    for (let i = 0; i < (want === 'ground' || want === 'hbp' || want === 'out2' || want === 'appeal' ? 60000 : 4000); i++) {
       if (!hit(stepPitch(structuredClone(m), new Rng(`rig-${i}`)))) continue;
       riggedRng = new Rng(`rig-${i}`);
       requestRender();
@@ -5091,7 +5320,8 @@ registerActions({
     if (!(attacking ? sendBatterMessenger(activeMatch) : sendMessenger(activeMatch, mine.id))) return;
     const name = messengerTarget(activeMatch, mine)?.name.family ?? '';
     isTacticsDrawerOpen = false;
-    showMessenger(activeMatch, mine, attacking);
+    if (isAnimating || inningChangeBoard) waitingMessenger = { match: activeMatch, attacking };
+    else showMessenger(activeMatch, mine, attacking);
     requestRender();
     toast(attacking
       ? `📣 伝令！ ${name}のミート・長打力・選球眼が、この打席だけ上がります（攻撃 残${mine.offenseMessagesLeft}回）`
@@ -5307,15 +5537,24 @@ registerActions({
     }
     const s = game();
     const official = isOfficial(currentFixture());
+    const japan = !!s.club;
     for (const p of s.roster) {
       p.abilities.guts = Math.min(100, p.abilities.guts + 2);
     }
     touch();
     clearMatch();
-    go(official ? 'cup' : 'main');
-    if (official) announceCupResult();
+    go(japan ? 'national' : official ? 'cup' : 'main');
+    if (official) playWaiting(japan ? announceNational : announceCupResult);
   },
 });
+
+// アプリを閉じる・ほかのアプリに切り替えるときに、最後の指示や交代まで残す
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => void saveMatch());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveMatch();
+  });
+}
 
 // スペースキーで投球（試合中の操作性向上）
 if (typeof window !== 'undefined') {

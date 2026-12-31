@@ -1,0 +1,7 @@
+/* 練習指示の「細かく」（screens/training.ts）。部員ごとに変えた日に、角の印を付ける */
+.tw-row button.own { position: relative; }
+.tw-row button.own::after, .tw-mark::before { content: ''; border: 6px solid; border-color: #c2410c #c2410c transparent transparent; }
+.tw-row button.own::after { position: absolute; top: 0; right: 0; border-top-right-radius: 5px; }
+.tw-mark { margin-left: 10px; white-space: nowrap; } .tw-mark::before { display: inline-block; margin-right: 4px; vertical-align: 1px; }
+.tw-copy { line-height: 1.2; }
+.tw-camp { margin: 0; padding: 6px 12px; border-radius: 9px; background: #fff7ed; color: #9a3412; font-size: var(--fs-dense); font-weight: 800; }

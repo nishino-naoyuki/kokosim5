@@ -3,7 +3,9 @@ import { createOpponentRoster } from '../src/core/opponents';
 import { Rng } from '../src/core/rng';
 import { schoolsOf } from '../src/core/schools';
 import { manageCpuTactics } from '../src/match/cpuTactics';
+import { extractDefenseAttributesFromTeam } from '../src/core/fieldingPhysics';
 import { createLiveMatch, stepPitch } from '../src/match/engine';
+import { planSteal, stealOdds } from '../src/match/homePlay';
 import { planStealRunner } from '../src/render/playDirector';
 import { STADIUMS } from '../src/render/stadium';
 
@@ -50,6 +52,34 @@ describe('盗塁の勝負', () => {
 
   it('足が同じなら、度胸と読み（判断力）のある走者のほうが決まる', () => {
     expect(attempts(65, false, 1, 250, 85)).toBeGreaterThan(attempts(65, false, 1, 250, 15) + 0.1);
+  });
+
+  /** 能力をそろえた走者とバッテリーで、二盗を試す */
+  const duel = (speed: number, skill: number, arm: number) => {
+    const m = createLiveMatch({ matchId: 's', tournamentTitle: '', roundName: '', stadium: { ...STADIUMS.koshien }, teamA: side(a), teamB: side(b) });
+    const base = m.teamA.lineup[7];
+    const runner = { ...base, abilities: { ...base.abilities, speed, accel: speed, reaction: 50, guts: 50, judgment: 50 } };
+    const pitcher = { ...m.teamB.pitcher.player, abilities: { ...m.teamB.pitcher.player.abilities, fielding: skill } };
+    const defense = extractDefenseAttributesFromTeam(m.teamB, { fielding: skill, reaction: skill, arm, control: 40, guts: 60 });
+    return { runner, from: 1 as const, pitcher, defense, alert: false, pitchKmh: 90 + arm * 0.5 };
+  };
+
+  it('始動・持ち替え・送球の時間が、実際の目安に収まる', () => {
+    const [usual, strong] = [planSteal(duel(50, 45, 48)), planSteal(duel(50, 75, 80))];
+    // 捕手が捕ってから塁まで：高校3年の平均は約2.2秒、甲子園の捕手は1.8〜2.0秒
+    expect(usual.releaseSec + usual.flightSec).toBeGreaterThan(2.1);
+    expect(usual.releaseSec + usual.flightSec).toBeLessThan(2.35);
+    expect(strong.releaseSec + strong.flightSec).toBeGreaterThan(1.8);
+    expect(strong.releaseSec + strong.flightSec).toBeLessThan(2.0);
+  });
+
+  it('監督の見込みは、実際に走らせたときの成功率と合う', () => {
+    for (const d of [duel(50, 60, 65), duel(80, 75, 80), duel(65, 65, 70), duel(40, 45, 50)]) {
+      const rng = new Rng('duel');
+      let safe = 0;
+      for (let n = 0; n < 600; n++) if (!planSteal({ ...d, hardPitch: 0.2, rng }).out) safe++;
+      expect(Math.abs(stealOdds(d) - safe / 600)).toBeLessThan(0.15);
+    }
   });
 
   it('自校の盗塁警戒は、自校が攻撃しているときには効かない', () => {

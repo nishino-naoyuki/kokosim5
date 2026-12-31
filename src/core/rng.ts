@@ -28,6 +28,12 @@ function cyrb128(str: string): [number, number, number, number] {
 
 export type SeedLike = string | number | bigint;
 
+/** 途中まで使った乱数の、続きを出すのに要るもの */
+export interface RngState {
+  seedKey: string;
+  state: [number, number, number, number];
+}
+
 export class Rng {
   private a: number;
   private b: number;
@@ -43,6 +49,17 @@ export class Rng {
     this.c = c;
     this.d = d;
     for (let i = 0; i < 15; i++) this.next();
+  }
+
+  /** 今の続きを書き出す。restore で、同じ所から続けられる */
+  save(): RngState {
+    return { seedKey: this.seedKey, state: [this.a, this.b, this.c, this.d] };
+  }
+
+  static restore({ seedKey, state }: RngState): Rng {
+    const rng = new Rng(seedKey);
+    [rng.a, rng.b, rng.c, rng.d] = state;
+    return rng;
   }
 
   /** [0, 1) の一様乱数 */

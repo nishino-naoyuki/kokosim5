@@ -65,9 +65,26 @@ export function themeMenu(theme: TeamTheme, p: Pick<Player, 'position'>, usual: 
   return ['LF', 'CF', 'RF'].includes(p.position) ? 'OUTFIELD' : 'INFIELD';
 }
 
+/** 「かんたん」で決めた、その部員の1週間 */
+export const teamWeek = (plan: TrainingPlan, p: Pick<Player, 'position'>, usual: TrainingMenu): MenuId[] =>
+  (p.position === 'P' ? [...plan.pitchers] : plan.week.map((t) => themeMenu(t, p, usual)));
+
 /** 予定の1週間（自動の休みは入れない） */
 export function plannedWeek(plan: TrainingPlan, p: Pick<Player, 'id' | 'position'>, usual: TrainingMenu): MenuId[] {
-  return (plan.mode === 'DETAIL' && plan.each[p.id]) || (p.position === 'P' ? [...plan.pitchers] : plan.week.map((t) => themeMenu(t, p, usual)));
+  return (plan.mode === 'DETAIL' && plan.each[p.id]) || teamWeek(plan, p, usual);
+}
+
+/**
+ * 「かんたん」で決めた曜日の練習を、「細かく」の予定にも入れる。
+ * 入れないと、「細かく」を開いたときに前の予定が出て、そのまま前の予定で練習してしまう。ほかの曜日の、部員ごとに変えた分は残す
+ */
+export function spreadTeamDays(plan: TrainingPlan, roster: readonly Pick<Player, 'id' | 'position'>[], usual: Record<string, TrainingMenu>, who: 'P' | 'F', days: readonly number[]): void {
+  for (const p of roster) {
+    const row = plan.each[p.id];
+    if (!row || (p.position === 'P') !== (who === 'P')) continue;
+    const team = teamWeek(plan, p, usual[p.id] ?? 'REST');
+    for (const d of days) row[d] = team[d];
+  }
 }
 
 /** その日に実際に行う練習。けが人と、疲れて自動で休む部員は休養になる。おまかせの日は、その部員に合う練習を選ぶ */

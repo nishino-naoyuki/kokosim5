@@ -1,4 +1,7 @@
 import { pitchVelocity } from '../../core/abilities';
+import { isNationId } from '../../core/nationTeam';
+import { squadLevel } from '../../core/u18Cup';
+import { mercyText, rulesOf } from '../../core/matchRules';
 import { POWER_LABELS } from '../../core/schoolPower';
 import { type SchoolEntry } from '../../core/schools';
 import type { Player, Position, UniformDesign } from '../../core/types';
@@ -9,7 +12,7 @@ import { currentLineup } from '../../game/lineup';
 import type { Qualifier } from '../../game/qualifier';
 import { game } from '../../game/state';
 import { strengthOf, type Strength } from '../../game/strength';
-import { registerActions, requestRender, schoolFull, schoolName, shell } from '../core';
+import { registerActions, requestRender, schoolFull, rowName, schoolName, shell } from '../core';
 import { condIcon } from '../condIcon';
 import { faceImg } from '../faceImg';
 import { esc, HAND, jerseyTag, POS_JA } from '../format';
@@ -43,6 +46,9 @@ function gapText(total: number, mine: number): string {
   return gap > 0 ? `自校より${gap}上` : `自校より${-gap}下`;
 }
 
+/** 一覧に添える、自校との差（せまいので数字だけ） */
+const gapSign = (total: number, mine: number): string => (total === mine ? '±0' : total > mine ? `+${total - mine}` : `−${mine - total}`);
+
 function opponentRows(): string {
   const list = shown();
   if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
@@ -50,7 +56,7 @@ function opponentRows(): string {
   return list
     .map((s) => ({ s, p: now(s) }))
     .map(({ s, p }) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === pick.id ? 'sel-a' : ''}" data-act="opp-pick" data-id="${s.id}">
-      <span class="su-rk">${p.rank}</span>${uniformMini(s.uniform, 42)}<span class="tr-who"><b>${esc(schoolName(s.name))}</b><span>${kind(s)}・総合${p.total}・${gapText(p.total, mine)}</span></span></button>`)
+      <span class="su-rk rk-${p.rank}">${p.rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>総合${p.total} (${gapSign(p.total, mine)})</span></span></button>`)
     .join('');
 }
 
@@ -72,25 +78,25 @@ function opponentDetail(sel: SchoolEntry | null): string {
 }
 
 /** 大会の期間中は練習試合を組めないので、次の公式戦だけを知らせる */
-export function renderCupWaitScreen(cup: Qualifier): string {
+export function renderCupWaitScreen(cup: Qualifier, to: 'cup' | 'national' = 'cup'): string {
   const next = cup.next!;
   const foe = next.opponent;
   return shell('match', null, `<div class="fit"><div class="su-empty cup-wait"><i>🏆</i><b>${esc(cup.title)}の期間中です</b>
-    <span>大会の間は、練習試合を組めません。自校の最後の試合が終わると、また組めるようになります。</span>
+    <span>大会の間は、練習試合を組めません。${to === 'cup' ? '自校' : '日本'}の最後の試合が終わると、また組めるようになります。</span>
     <div class="cup-next"><small>次の試合</small><b>${next.date.month}月${next.date.day}日　${esc(next.name)}</b><span>${foe ? `相手：${esc(schoolFull(foe.name))}（${esc(foe.prefecture)}）` : next.bye ? '不戦勝で、次の回へ進みます' : '相手は、まだ決まっていません'}</span></div>
-    <button class="btn primary" data-act="go" data-to="cup">🏆 大会の画面へ</button></div></div>`);
+    <button class="btn primary" data-act="go" data-to="${to}">${to === 'cup' ? '🏆 大会' : '🌏 日本代表'}の画面へ</button></div></div>`);
 }
 
 export function renderOpponentScreen(): string {
   const all = rivals();
   const sel = pickedOpponent();
   return shell('match', null, `<div class="fit"><div class="board su-board opp-board">
-    <div class="bd-panel">
+    <div class="bd-panel"><div class="bd-bench pane-scroll su-scroll" id="opp-scroll">
       <div class="su-tools"><input id="opp-q" type="search" placeholder="🔍 校名で探す" aria-label="校名で探す" value="${esc(pick.query)}">
         <select id="opp-sort" aria-label="並べ替え">${SORTS.map(([k, l]) => `<option value="${k}" ${pick.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="tabset su-filter">${GROUPS.map(([k, l]) => `<button class="${pick.group === k ? 'on' : ''}" data-act="opp-group" data-v="${k}">${l} ${all.filter((s) => inGroup(s, k, (x) => now(x).total)).length}</button>`).join('')}</div>
-      <div class="bd-bench opp-list pane-scroll" id="opp-list">${opponentRows()}</div>
-    </div>
+      <div class="tabset su-filter opp-group">${GROUPS.map(([k, l]) => `<button class="${pick.group === k ? 'on' : ''}" data-act="opp-group" data-v="${k}">${l} ${all.filter((s) => inGroup(s, k, (x) => now(x).total)).length}</button>`).join('')}</div>
+      <div class="su-rows" id="opp-list">${opponentRows()}</div>
+    </div></div>
     <div class="bd-panel"><div class="bd-head">練習試合の相手（${esc(game().school.prefecture)}）</div>
       <div class="su-info pane-scroll">${opponentDetail(sel)}</div>
       <div class="bd-btns"><button class="btn" data-act="opp-random">🎲 おまかせ</button>
@@ -107,7 +113,7 @@ export function bindOpponentScreen(): void {
   const q = document.getElementById('opp-q') as HTMLInputElement | null;
   const refresh = () => {
     if (list) list.innerHTML = opponentRows();
-    if (list) list.scrollTop = 0;
+    document.getElementById('opp-scroll')!.scrollTop = 0;
   };
   q?.addEventListener('input', () => {
     pick.query = q.value;
@@ -127,7 +133,7 @@ registerActions({
   'opp-group': (el) => {
     pick.group = el.dataset.v as OpponentGroup;
     requestRender();
-    document.getElementById('opp-list')!.scrollTop = 0;
+    document.getElementById('opp-scroll')!.scrollTop = 0;
   },
   // いま一覧に出ている中から選ぶ
   'opp-random': () => {
@@ -152,11 +158,12 @@ export function fixtureInfoHtml(f: Fixture): string {
         <div class="po-match-badge">${esc(billingLabel(f.billing))}</div>
         <p>先攻: ${esc(schoolFull(o.name))}（${esc(o.prefecture)}） / 後攻: ${esc(schoolFull(game().school.name))}（自校）</p>
         <p>球場: ${esc(f.stadium.name)}</p>
-        <p>コールドゲーム: ${f.mercyRule ? '5回で10点差、7回で7点差' : 'なし（9回まで）'}</p>
+        <p>コールドゲーム: ${f.mercyRule ? mercyText(rulesOf(f)) : `なし（${rulesOf(f).innings}回まで）`}</p>${f.rules ? `
+        <p>${f.rules.innings}回制・${f.rules.tiebreak}回からタイブレーク${f.rules.pitchMax ? `・投手は1日${f.rules.pitchMax}球まで` : ''}</p>` : ''}
       </div>
       <div class="card">
-        <h3>相手の力（ランク${power.rank}・総合${power.total}）</h3>
-        <p>${POWER_LABELS.map(([k, l]) => `${l} <b>${power.powers[k]}</b>`).join(' / ')}（部員の平均・各20点満点）</p>
+        <h3>相手の力${isNationId(o.id) ? '' : `（ランク${power.rank}・総合${power.total}）`}</h3>
+        <p>${isNationId(o.id) ? `選手の総合の平均 <b>${squadLevel(f.roster).toFixed(1)}</b>（自分のチーム <b>${squadLevel(game().roster).toFixed(1)}</b>）` : `${POWER_LABELS.map(([k, l]) => `${l} <b>${power.powers[k]}</b>`).join(' / ')}（部員の平均・各20点満点）`}</p>
         <button class="btn primary" data-act="team-foe">👥 相手の選手の能力と成績を見る</button>
         ${ace ? `<h3>相手の先発投手</h3>
         <p class="pi-ace">${faceImg(ace, { size: 60, uniform: o.uniform })}<span><b>${fullName(ace)}（${ace.grade}年 / ${HAND(ace)}）</b><br>最速${Math.round(pitchVelocity(ace.abilities.arm, ace.abilities.form, ace.traits))}km/h</span></p>` : ''}

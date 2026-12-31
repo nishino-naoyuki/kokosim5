@@ -4,7 +4,7 @@ import type { Player } from '../../core/types';
 import { createFielderAssetPool, type AnimatedFielder3D } from '../fielderRig';
 import { canvasTexture, Mesher, seeded, type P3 } from '../meshKit';
 import { throwHand } from '../practiceItems';
-import { bareHead, BRUSH, createPeople, disposeScene, pose, SCHOOL_SHIRT, STAND, SUIT, type Person } from './actors';
+import { bareHead, BRUSH, createPeople, disposeScene, dressShirt, pose, SCHOOL_SHIRT, STAND, SUIT, type Person } from './actors';
 import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage';
 
 export interface DrawTeam {
@@ -311,6 +311,7 @@ export function buildDrawWorld(show: DrawShow): CeremonyWorld {
   const person = (pool: typeof shirts, face: Player | undefined): AnimatedFielder3D => {
     const f = pool.createFielder('BENCH', 0, face);
     bareHead(f);
+    if (pool === shirts) dressShirt(f);
     f.group.visible = false;
     scene.add(f.group);
     pose(f, STAND);

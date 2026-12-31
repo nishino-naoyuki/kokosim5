@@ -2,7 +2,7 @@ import { abilityRank, overallRank } from '../core/abilities';
 import { hash32 } from '../core/hash';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../core/constants';
 import { MENU_LABELS } from '../core/constants';
-import { reputationRank, type Player, type Position, type TrainingMenu } from '../core/types';
+import { reputationRank, type Player, type Position, type ReputationRank, type TrainingMenu } from '../core/types';
 import { overall } from '../game/state';
 
 export const esc = (s: string | number): string =>
@@ -57,11 +57,8 @@ export function stars(p: Player): { value: number; text: string; special: boolea
 export const rankLabel = (rep: number): string => reputationRank(rep);
 
 export function repLabel(rep: number): string {
-  if (rep >= 90) return '名門';
-  if (rep >= 75) return '強豪';
-  if (rep >= 60) return '中堅';
-  if (rep >= 40) return 'そこそこ';
-  return '弱小';
+  const labels: Record<ReputationRank, string> = { SS: '名門', S: '名門', A: '強豪', B: '中堅', C: 'そこそこ', D: '弱小', E: '弱小', F: '弱小', G: '弱小' };
+  return labels[reputationRank(rep)];
 }
 
 export const MENU_ORDER: TrainingMenu[] = ['BATTING', 'BUNT', 'INFIELD', 'OUTFIELD', 'PITCHING', 'PHYSICAL', 'REST'];

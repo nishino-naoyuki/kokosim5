@@ -16,7 +16,7 @@ export type RunnerFormId = (typeof RUNNER_FORMS)[number];
 export const RUNNER_FORM_NAMES: Record<RunnerFormId, string> = {
   RUN: '走る', SLIDE: '滑り込み', LEAD: 'リード・横歩き', TAG_UP: 'タッチアップの構え', STAND: '塁上で立つ',
 };
-export const runnerFormOf = (p: RunnerPosture): RunnerFormId | null => (p === 'BATTING' || p === 'CHEER' ? null : p === 'SHUFFLE' ? 'LEAD' : p);
+export const runnerFormOf = (p: RunnerPosture): RunnerFormId | null => (p === 'BATTING' || p === 'CHEER' || p === 'HEAD_SLIDE' ? null : p === 'SHUFFLE' ? 'LEAD' : p);
 
 /**
  * 関節ごとの値の数（位置は cm、向きは度）。

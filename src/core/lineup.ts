@@ -52,7 +52,9 @@ function scoreFor(p: Player, pos: Position, mode: LineupMode): number {
   if (pos === 'P') return (p.position === 'P' ? 40 : 0) + overall(p) + grade;
   if (mode === 'BATTING') return apt + a.power * 0.45 + a.contact * 0.45 + a.speed * 0.1;
   if (mode === 'DEFENSE') return apt + a.fielding * 0.45 + a.arm * 0.25 + a.reaction * 0.3;
-  return apt + overall(p) + p.condition * 2 + grade;
+  // 捕手は、リードのうまさも少し見る
+  const lead = pos === 'C' ? ((a.lead ?? 40) - 45) * 0.12 : 0;
+  return apt + overall(p) + p.condition * 2 + grade + lead;
 }
 
 /** 使っていない選手から、その守備位置に最も向く1人を選ぶ（怪我人は最後の手段） */

@@ -1,5 +1,5 @@
 import { planEdge, planFloorAt } from './planShape';
-import { computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
+import { backWallNear, backWallPoint, computeStadiumBoundaryMetrics, fenceDistance, foulWallAt, type StadiumBoundaryMetrics, type StadiumSpec } from './stadium';
 import { outFrontY } from './stadiumFence';
 import { getStadiumLook } from './stadiumLook';
 import type { OutTier, StadiumLook } from './stadiumLookKit';
@@ -46,6 +46,7 @@ const rings = new WeakMap<StadiumLook, Ring>();
 /** 壁の上の点。u＝その区画の左の端から右の端（側壁は、本塁側からポール側） */
 export function wallPoint(spec: StadiumSpec, bm: StadiumBoundaryMetrics, zone: SeatZone, u: number): { x: number; z: number } {
   if (zone === 'BACK') {
+    if (bm.back) return backWallPoint(bm, u);
     const s = bm.sideWallStartS;
     const p = foulWallAt(bm, 1, s);
     const a = (u * 2 - 1) * Math.atan2(s + p, -s + p);
@@ -161,7 +162,7 @@ function ringFloorAt(spec: StadiumSpec, look: StadiumLook, x: number, z: number)
 export function outEnds(bm: StadiumBoundaryMetrics, d: number): [number, number] {
   const end = (sign: -1 | 1) => {
     const [, s] = sideSpan(bm, sign, d);
-    const p = bm.foulPoleGap + d;
+    const p = bm.poleGaps[sign < 0 ? 0 : 1] + d;
     return Math.atan2(sign * (s + p), s - p);
   };
   return [end(-1), end(1)];
@@ -213,7 +214,20 @@ function rakeY(look: StadiumLook, d: number): number {
   return base + (look.tier && d > look.tier.d ? look.tier.step : 0);
 }
 
+/** 側壁のすぐ後ろの、いちばん前の席の床の高さ m */
+export const FRONT_FLOOR = 1.45;
+
+/**
+ * 本塁の後ろの席の、いちばん前の段がある奥行き m。
+ * 段の高さは一・三塁側とそろえ、後ろの壁（1.35m より高い）に隠れる段だけを省く
+ */
+export function backFront(bm: StadiumBoundaryMetrics, slope: number): number {
+  return Math.max(0, (bm.backstopWallHeight + 0.05 - FRONT_FLOOR) / slope);
+}
+
 export function backStandY(bm: StadiumBoundaryMetrics, look: StadiumLook, d: number): number {
+  // なめらかにつながる壁の球場は、一・三塁側の席と同じ高さの段が、本塁の後ろまで続く
+  if (bm.back) return Math.max(bm.backstopWallHeight + 0.05, FRONT_FLOOR + rakeY(look, d));
   return bm.backstopWallHeight + 0.05 + rakeY(look, d) * 1.05;
 }
 
@@ -231,11 +245,14 @@ export function reachesPole(bm: StadiumBoundaryMetrics, look: StadiumLook, sign:
 /** 奥行き d の線が、バックネット裏・外野席とぶつかる位置 */
 export function sideSpan(bm: StadiumBoundaryMetrics, sign: -1 | 1, d: number): [number, number] {
   const p = bm.foulWallOffset + d;
-  const q = bm.foulPoleGap + d;
-  const start = bm.foulLine ? bm.sideWallStartS : Math.sqrt(Math.max(0, (bm.backstopRadius + d) ** 2 - p * p));
+  const q = bm.poleGaps[sign < 0 ? 0 : 1] + d;
+  const start = bm.foulLine || bm.back ? bm.sideWallStartS : Math.sqrt(Math.max(0, (bm.backstopRadius + d) ** 2 - p * p));
   const line = sign < 0 ? bm.leftLineLen : bm.rightLineLen;
   return [start, Math.sqrt(Math.max((start + 4) ** 2, (line + d) ** 2 - q * q))];
 }
+
+/** 内野席がポールまで続く球場で、外野席と同じ高さの席に変わる所（側壁に沿う位置） */
+export const POLE_STAND_FROM = 0.72;
 
 export function sideStandY(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: StadiumLook, sign: -1 | 1, u: number, d: number): number {
   const length = (sign < 0 ? bm.leftSideWallEndS : bm.rightSideWallEndS) - bm.sideWallStartS;
@@ -246,6 +263,10 @@ export function sideStandY(spec: StadiumSpec, bm: StadiumBoundaryMetrics, look: 
     if (look.outfield === 'NONE') return out;
     const k = Math.max(0, Math.min(1, (u - 0.86) / 0.14));
     return (1.45 + d * 0.17) * (1 - k) + out * k;
+  }
+  if (bm.back) {
+    // 外野席につながる所は別の建物。段は途中で曲げず、それぞれの高さで水平に続ける
+    return u >= POLE_STAND_FROM && reachesPole(bm, look, sign) ? out : FRONT_FLOOR + rakeY(look, d);
   }
   const near = Math.max(0, 1 - u / 0.1);
   // 外野席の高さへ寄せる。アルプススタンドは、同じ傾きのままポールを越える
@@ -309,7 +330,7 @@ export function standFloorAt(spec: StadiumSpec, zone: 'OUT' | 'SIDE' | 'BACK', x
     return look.outfield === 'BERM' ? Math.max(0, outStandY(spec, look, depth) * (1 - (d - depth) / 7)) : 0;
   }
   if (zone === 'BACK') {
-    const d = Math.max(0, r - bm.backstopRadius);
+    const d = Math.max(0, backWallNear(bm, x, z).d);
     return d <= look.depth ? backStandY(bm, look, d) : 0;
   }
   const sign = x < 0 ? -1 : 1;
@@ -319,5 +340,6 @@ export function standFloorAt(spec: StadiumSpec, zone: 'OUT' | 'SIDE' | 'BACK', x
   const u = Math.max(0, Math.min(1, (s - s0) / (s1 - s0)));
   const upper = u >= WRAP_FROM ? tierFloor(spec, look, sign, 45, d) : null;
   if (upper !== null) return upper;
-  return d <= sideDepthOf(bm, look, sign, u) ? sideStandY(spec, bm, look, sign, u, d) : 0;
+  if (d > sideDepthOf(bm, look, sign, u)) return 0;
+  return sideStandY(spec, bm, look, sign, u, d);
 }

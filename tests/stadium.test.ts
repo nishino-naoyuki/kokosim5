@@ -15,6 +15,7 @@ import {
   clampFieldPositionToWalls,
   computeStadiumBoundaryMetrics,
   fenceDistance,
+  foulWallAt,
   getAllStadiumCatalog,
 } from '../src/render/stadium';
 
@@ -229,7 +230,7 @@ describe('球場マスタ ＆ 練習試合・レア球場システム', () => {
     const catchFoul = clampFieldPositionToWalls(foulX, foulZ, koshien, FIELDER_CLEARANCE_CATCH_M);
     expect(catchFoul.clamped).toBe(true);
     const clampedP = (Math.abs(catchFoul.x) + catchFoul.z) * Math.SQRT1_2;
-    expect(clampedP).toBeCloseTo(bm.foulWallOffset - 0.65, 2);
+    expect(clampedP).toBeCloseTo(foulWallAt(bm, 1, sTarget) - 0.65, 2);
 
     // 3. 本塁後方バックネット奥（x = 0, z = +28m）→ バックネット手前 0.65m で停止
     const catchBackstop = clampFieldPositionToWalls(0, 28, koshien, FIELDER_CLEARANCE_CATCH_M);

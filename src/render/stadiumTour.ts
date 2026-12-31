@@ -3,7 +3,7 @@ import type { Vec3Like } from './broadcastCamera';
 import { MOUND_DISTANCE, type StadiumCatalogEntry, type StadiumSpec } from './stadium';
 
 /** 「球場を見る」で選べる場所。AIR だけは球場のまわりを回り、ほかはその場で見回す */
-export type TourView = 'AIR' | SpectatorSeat | 'HOME' | 'MOUND' | 'CENTER_FIELD';
+export type TourView = 'AIR' | SpectatorSeat | 'HOME' | 'MOUND' | 'CENTER_FIELD' | 'FEATURE';
 
 export const TOUR_VIEWS: ReadonlyArray<{ id: TourView; label: string }> = [
   { id: 'AIR', label: '上空' },
@@ -12,6 +12,10 @@ export const TOUR_VIEWS: ReadonlyArray<{ id: TourView; label: string }> = [
   { id: 'MOUND', label: 'マウンド' },
   { id: 'CENTER_FIELD', label: '外野の守備位置' },
 ];
+
+/** その球場で選べる場所。見どころのある球場だけ、「上空」の次に加える */
+export const tourViewsOf = (spec: StadiumSpec): ReadonlyArray<{ id: TourView; label: string }> =>
+  spec.feature ? [TOUR_VIEWS[0], { id: 'FEATURE', label: spec.feature.label }, ...TOUR_VIEWS.slice(1)] : TOUR_VIEWS;
 
 /** 絞り込み用の都道府県名（北海道は南北に分けない） */
 export const tourPrefecture = (e: StadiumCatalogEntry): string => e.prefecture.replace(/\(.\)$/, '');
@@ -45,7 +49,8 @@ export interface TourState {
   move?: Vec3Like;
 }
 
-export function startTour(spec: StadiumSpec, view: TourView, aspect: number): TourState {
+export function startTour(spec: StadiumSpec, wanted: TourView, aspect: number): TourState {
+  const view = wanted === 'FEATURE' && !spec.feature ? 'AIR' : wanted;
   const [yaw, pitch] = spec.airView ?? [0.45 / DEG, 30];
   if (view === 'AIR') return { view, yaw: yaw * DEG, pitch: pitch * DEG, fov: 48, dist: clamp(spec.center * 1.45, 130, 215) };
   const p = tourBase(spec, view, aspect);
@@ -54,6 +59,10 @@ export function startTour(spec: StadiumSpec, view: TourView, aspect: number): To
 }
 
 function tourBase(spec: StadiumSpec, view: Exclude<TourView, 'AIR'>, aspect: number): CameraPlacement {
+  if (view === 'FEATURE') {
+    const { pos: [x, y, z], at: [ax, ay, az], fov } = spec.feature!;
+    return { pos: { x, y, z }, lookAt: { x: ax, y: ay, z: az }, fov };
+  }
   if (view === 'HOME') return { pos: { x: 0, y: 1.65, z: 0.2 }, lookAt: { x: 0, y: 5, z: -60 }, fov: 55 };
   if (view === 'MOUND') return { pos: { x: 1.5, y: 2.1, z: -MOUND_DISTANCE - 2.5 }, lookAt: { x: 0, y: 3, z: 8 }, fov: 55 };
   if (view === 'CENTER_FIELD') {

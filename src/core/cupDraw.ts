@@ -71,6 +71,110 @@ export function drawTwoDistricts(a: readonly TournamentTeam[], b: readonly Tourn
   return bracketOf(slots);
 }
 
+/** 1つの組の中で、先に埋める順。シード校のいる組は、シード校の相手を最後に埋める */
+const podOrder = (size: number, seeded: boolean): number[] => (seeded ? [...spreadOrder(size).filter((p) => p !== 1), 1] : spreadOrder(size));
+
+/**
+ * 地区ごとの組の数を、出る学校の数に合わせて直す。1つの組に入る数（max）を超える地区があれば、いちばん余裕のある地区から組を移す
+ */
+export function fitQuotas(quotas: readonly (readonly [zone: string, pods: number])[], count: ReadonlyMap<string, number>, max: number): Map<string, number> {
+  const fit = new Map(quotas.filter(([z]) => count.get(z)));
+  for (;;) {
+    const over = [...fit].find(([z, n]) => count.get(z)! > n * max);
+    if (!over) return fit;
+    const [from, n] = [...fit].filter(([z, k]) => k > 1 && count.get(z)! <= (k - 1) * max).sort((a, b) => count.get(a[0])! / a[1] - count.get(b[0])! / b[1])[0] ?? [];
+    if (!from) return fit;
+    fit.set(from, n! - 1);
+    fit.set(over[0], over[1] + 1);
+  }
+}
+
+/**
+ * はじめの rounds 回は同じ地区の中で戦い、そこを勝ち抜いた学校が別の地区とも当たる組み合わせ（北海道・大阪・新潟の夏）。
+ * teams は強い順で、先頭の seeds 校がシード。quotas は、地区ごとの勝ち抜ける数。合計は2のべき乗。
+ * scatter なら、勝ち抜いたあとの並びを抽選だけで決める。そうでなければ、シード校を離して置く。収まらなければ null
+ */
+export function drawZones(
+  teams: readonly TournamentTeam[], zone: (t: TournamentTeam) => string, quotas: readonly (readonly [zone: string, pods: number])[], rounds: number, seeds: number, scatter: boolean, rng: Rng,
+): { bracket: Bracket; zones: string[] } | null {
+  const wide = 2 ** rounds;
+  const groups = new Map<string, TournamentTeam[]>();
+  teams.forEach((t, i) => {
+    const z = zone(t);
+    groups.set(z, [...(groups.get(z) ?? []), { ...t, seed: i < seeds ? i + 1 : undefined }]);
+  });
+  const fit = fitQuotas(quotas, new Map([...groups].map(([z, l]) => [z, l.length])), wide);
+  const total = [...fit.values()].reduce((a, b) => a + b, 0);
+  if (Math.log2(total) % 1 || [...groups].some(([z, l]) => !fit.has(z) || l.length > fit.get(z)! * wide || l.length < fit.get(z)!)) return null;
+  const pods: { zone: string; slots: (TournamentTeam | null)[] }[] = [];
+  for (const [z, n] of fit) {
+    const list = groups.get(z)!;
+    const heads = list.filter((t) => t.seed).slice(0, n);
+    const rest = rng.shuffle(list.filter((t) => !heads.includes(t)).map((t) => ({ ...t, seed: undefined })));
+    const own = Array.from({ length: n }, (_, i) => ({ zone: z, slots: new Array<TournamentTeam | null>(wide).fill(null) as (TournamentTeam | null)[], seeded: i < heads.length }));
+    heads.forEach((t, i) => { own[i].slots[0] = t; });
+    // どの組も同じくらいの数になるように、1段ずつ埋める。端数は、シード校のいない組に入れる
+    for (let layer = 0; layer < wide && rest.length; layer++) {
+      const order = rng.shuffle(own.filter((p) => !p.slots[podOrder(wide, p.seeded)[layer]])).sort((a, b) => Number(a.seeded) - Number(b.seeded));
+      for (const p of order) if (rest.length) p.slots[podOrder(wide, p.seeded)[layer]] = rest.pop()!;
+    }
+    pods.push(...own);
+  }
+  const at: (typeof pods)[number][] = new Array(total);
+  const headed = scatter ? [] : pods.filter((p) => p.slots[0]?.seed).sort((a, b) => a.slots[0]!.seed! - b.slots[0]!.seed!);
+  seedSlots(total, headed.length).forEach((p, i) => { at[p] = headed[i]; });
+  const rest = rng.shuffle(pods.filter((p) => !headed.includes(p)));
+  for (let i = 0; i < total; i++) at[i] ??= rest.pop()!;
+  return { bracket: bracketOf(at.flatMap((p) => p.slots)), zones: at.map((p) => p.zone) };
+}
+
+/**
+ * 途中の回であらためて抽選する大会のために、表を units 個のブロックに分けて、並びを引き直す。
+ * どのブロックを誰が勝つかは関係なく、くじだけで決める。画面には、その回が来るまで並びを出さない（Bracket.redraw）。
+ * splitTop なら、第1シードと第2シードのブロックは、決勝まで当たらない左右の山に分ける
+ */
+export function redrawBlocks(b: Bracket, units: number, splitTop: boolean, rng: Rng): { bracket: Bracket; order: number[] } {
+  const wide = b.size / units;
+  const order = rng.shuffle(Array.from({ length: units }, (_, i) => i));
+  if (splitTop) {
+    const at = (seed: number) => order.indexOf(Math.floor(b.slots.findIndex((t) => t?.seed === seed) / wide));
+    const [one, two] = [at(1), at(2)];
+    if (one >= 0 && two >= 0 && one < units / 2 === two < units / 2) {
+      const swap = (two + units / 2) % units;
+      [order[two], order[swap]] = [order[swap], order[two]];
+    }
+  }
+  return { bracket: bracketOf(order.flatMap((k) => b.slots.slice(k * wide, (k + 1) * wide))), order };
+}
+
+/** はじめの rounds 回で、同じ地区の学校がなるべく当たらないように、シード校以外を入れ替える */
+export function separateZones(b: Bracket, zone: (t: TournamentTeam) => string, rounds: number, rng: Rng): Bracket {
+  const wide = 2 ** rounds;
+  const slots = [...b.slots];
+  const zones = slots.map((t) => t && zone(t));
+  const clash = (i: number): number => {
+    let n = 0;
+    for (let k = i - (i % wide), end = k + wide; k < end; k++) if (k !== i && zones[k] && zones[k] === zones[i]) n++;
+    return n;
+  };
+  const free = slots.flatMap((t, i) => (t && !t.seed ? [i] : []));
+  for (let turn = 0, moved = true; turn < 20 && moved; turn++) {
+    moved = false;
+    for (const i of rng.shuffle([...free])) {
+      if (!clash(i)) continue;
+      for (const j of rng.shuffle([...free])) {
+        if (Math.floor(i / wide) === Math.floor(j / wide) || zones[i] === zones[j]) continue;
+        const before = clash(i) + clash(j);
+        const swap = () => { [slots[i], slots[j]] = [slots[j], slots[i]]; [zones[i], zones[j]] = [zones[j], zones[i]]; };
+        swap();
+        if (clash(i) + clash(j) < before) { moved = true; break; }
+        swap();
+      }
+    }
+  }
+  return bracketOf(slots);
+}
+
 export interface Entrant {
   team: TournamentTeam;
   /** 同じ印の学校は、なるべく遅い回まで当てない（県名） */

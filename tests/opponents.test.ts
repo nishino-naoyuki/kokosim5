@@ -22,7 +22,7 @@ describe('相手校の部員', () => {
     expect(count(createOpponentRoster('w', school, 2026, 'AUTUMN'))).toEqual([10, 10, 0]);
     expect([[4, 7], [4, 8], [8, 31], [9, 1], [12, 31], [3, 1]].map(([month, day]) => termOf({ year: 2026, month, day })))
       .toEqual(['AUTUMN', 'SUMMER', 'SUMMER', 'AUTUMN', 'AUTUMN', 'AUTUMN']);
-    expect(seasonOf({ year: 2027, month: 2, day: 1 })).toEqual({ schoolYear: 2026, term: 'AUTUMN' });
+    expect(seasonOf({ year: 2027, month: 2, day: 1 })).toEqual({ schoolYear: 2026, term: 'AUTUMN', months: 10 });
   });
 
   it('夏・新チーム・次の年と進んでも、同じ選手が同じ名前と顔で残り、能力は下がらない', () => {
@@ -108,9 +108,9 @@ describe('学校の今の戦力（部員の平均）', () => {
 describe('相手校に入る怪物', () => {
   const found = Array.from({ length: 400 }, (_, i) => monsterOf('g', 2026 + i)).flatMap((m, i) => (m ? [{ m, year: 2026 + i }] : []));
 
-  it('全国で10年に1度ほど、強さに関係なくどの高校にも入り、3年間そこにいる', () => {
-    expect(found.length).toBeGreaterThan(20);
-    expect(found.length).toBeLessThan(62);
+  it('全国で5年に1度ほど、強さに関係なくどの高校にも入り、3年間そこにいる', () => {
+    expect(found.length).toBeGreaterThan(54);
+    expect(found.length).toBeLessThan(106);
     const totals = found.map(({ m }) => findSchool(m.schoolId)?.total ?? 28);
     expect(Math.min(...totals)).toBeLessThan(34);
     for (const { m, year } of found.slice(0, 12)) {

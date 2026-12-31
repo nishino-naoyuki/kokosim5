@@ -4,7 +4,7 @@ import { buildDhLineup, overall, validStarters } from '../core/lineup';
 import type { Player } from '../core/types';
 import { autumnRegion } from '../data/cupFormats';
 import { drawDay, type SeasonKind } from './season';
-import { currentCup, drawDate, koshienDrawDate, type Qualifier } from './qualifier';
+import { currentCup, drawDate, homeDays, koshienDrawDate, type Qualifier } from './qualifier';
 import type { GameState } from './state';
 
 /** 大会ごとに決める、ベンチ入りの20人 */
@@ -18,7 +18,7 @@ export const cupKey = (cup: Pick<Qualifier, 'kind' | 'year'>): string => `${cup.
 
 /** 大会の抽選の日 */
 const drawnOn = (s: GameState, cup: Qualifier): GameDate =>
-  cup.kind === 'SUMMER' ? drawDate(cup.year, s.school.prefecture) : cup.kind === 'KOSHIEN' ? koshienDrawDate(cup.year) : drawDay(cup.kind as SeasonKind, cup.year, autumnRegion(s.school.prefecture));
+  cup.kind === 'SUMMER' ? drawDate(cup.year, homeDays(s)) : cup.kind === 'KOSHIEN' ? koshienDrawDate(cup.year) : drawDay(cup.kind as SeasonKind, cup.year, autumnRegion(s.school.prefecture));
 
 /** これから戦う大会（勝ち残っている間） */
 const live = (s: GameState): Qualifier | null => {

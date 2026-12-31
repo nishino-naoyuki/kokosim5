@@ -1,7 +1,6 @@
 import { chooseBench, numberBench } from '../core/bench';
 import { chooseStarter, lineupLevel, starterPool, tiredOf, withStarter, type TiredMap } from '../core/pitcherRest';
 import { Rng } from '../core/rng';
-import { tournamentRecords } from '../core/tournamentSim';
 import { chooseMatchStadium } from '../render/stadium';
 import { createFixture, onTheDay, type Fixture } from './fixture';
 import type { LineupSlot } from '../core/lineup';
@@ -10,6 +9,8 @@ import { crowdFill } from './attendance';
 import { strengthOf } from './strength';
 import { ensureBench } from './bench';
 import { dayNumber } from './mound';
+import { createNationalFixture } from './national';
+import { cupRecords } from './schoolCups';
 import { homeArea, matchToday, ownSquad, type OwnMatch, type Qualifier } from './qualifier';
 import type { GameState } from './state';
 
@@ -28,6 +29,7 @@ export function rivalPlan(s: GameState, cup: Qualifier, match: OwnMatch & { oppo
 
 /** 今日の公式戦。相手の名簿・球場と、両校の前の回までの大会成績をそろえる */
 export function createCupFixture(s: GameState): Fixture | null {
+  if (s.club) return createNationalFixture(s.club, s);
   ensureBench(s);
   const due = matchToday(s);
   if (!due) return null;
@@ -41,7 +43,7 @@ export function createCupFixture(s: GameState): Fixture | null {
   // 県の予選と敗者復活戦は、どの回も県内の球場のどれか
   const early = cup.stageId === 'PRE' || cup.stageId === 'REV';
   const stadium = chooseMatchStadium(koshien ? 'KOSHIEN' : cup.kind === 'JINGU' ? 'JINGU' : area ? 'DISTRICT' : 'OFFICIAL', cup.prefecture, left <= 1 && !early, rng, undefined, cup.prefecture, left >= 3 || early);
-  const f = createFixture(s, match.opponent, stadium, { kind: 'TOURNAMENT', tournament: cup.title, round: match.name }, tournamentRecords(cup.sim, match.round));
+  const f = createFixture(s, match.opponent, stadium, { kind: 'TOURNAMENT', tournament: cup.title, round: match.name }, cupRecords(s, cup.kind, [match.opponent, s.school]));
   const { starters, tired, last } = rivalPlan(s, cup, match);
   // 相手校も、ベンチ入りの20人だけが出られる。背番号は大会の間変わらない（スタメンの基本の形で決める）
   const { roster, starters: usual } = cup.sim.squads.get(match.opponent.id)!;

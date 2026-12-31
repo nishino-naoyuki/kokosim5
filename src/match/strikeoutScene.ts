@@ -1,4 +1,5 @@
 /** 三振のあとの、打者と投手のしぐさ。見た目だけで、試合の計算には関わらない */
+import { stageOf } from '../core/matchRules';
 import type { LiveMatchState, PitchOutcome } from './types';
 
 /** 天を仰ぐ／がっくりうなだれる／残念がる（ヘルメットに手をやり首を振る）／腰砕けになる */
@@ -7,7 +8,7 @@ export type BatterGrief = 'SKY' | 'SLUMP' | 'REGRET' | 'BUCKLE';
 export type PitcherJoy = 'SMALL' | 'BIG';
 export interface StrikeoutScene { batter: BatterGrief; pitcher: PitcherJoy | null }
 
-type Before = Pick<LiveMatchState, 'inning' | 'scoreA' | 'scoreB' | 'bases'>;
+type Before = Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' | 'scoreB' | 'bases'>;
 
 /** before は三振の前の場面、ended はその三振で攻撃が終わったか。三振で打者がアウトになったときだけ返す */
 export function strikeoutScene(before: Before, out: PitchOutcome, ended: boolean, rand: () => number): StrikeoutScene | null {
@@ -16,7 +17,7 @@ export function strikeoutScene(before: Before, out: PitchOutcome, ended: boolean
   if ((!swung && out.ballResult !== 'CALLED_STRIKE') || out.outsAdded !== 1 || !out.description.includes('三振') || t.steal || t.loose?.length) return null;
   const { b1, b2, b3 } = before.bases;
   const risp = Boolean(b2 || b3);
-  const close = before.inning >= 7 && Math.abs(before.scoreA - before.scoreB) <= 2;
+  const close = stageOf(before) >= 7 && Math.abs(before.scoreA - before.scoreB) <= 2;
   // ピンチをしのいだとき：得点圏に走者を置いて、または終盤の接戦で走者を背負って、攻撃を終わらせた
   const escaped = ended && (risp || (close && Boolean(b1)));
   const pitcher = escaped ? 'BIG' : ended || risp || rand() < 0.45 ? 'SMALL' : null;

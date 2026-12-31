@@ -38,6 +38,7 @@ const SEEN: Record<string, BackstopLook> = {
   長野オリンピックスタジアム: seen({ h: 2.7, windows: 'BAND', color: 0x2c4a3d, low: { h: 0.7, color: 0x2f5243 }, frame: 0x26352f, pad: true }),
   ひたちなか市民球場: seen({ h: 2.9, windows: 'SASH', color: 0x57504a, low: { h: 1.05, color: 0x4d4844 }, frame: 0x8f8c84, pad: false }),
   きたぎんボールパーク: seen({ h: 2.5, windows: 'WIDE', color: 0x3c2426, low: { h: 0.65, color: 0x3a3536 }, frame: 0x2c2022, pad: true }),
+  唐津市野球場: seen({ h: 2.7, windows: 'BAND', color: 0x2c50a8, low: { h: 0.7, color: 0x2a4c9e }, frame: 0x24407e, pad: true }),
   ノーブルホームスタジアム水戸: { h: 2.9, windows: 'WIDE', color: 0x46647c, low: { h: 0.7, color: 0x2f6f93 }, frame: 0x3a4c5a, pad: false },
   // 次の3つは、会場の名前が映像に出ておらず、土の色と大会の慣例から当てはめた
   むつみスタジアム: { h: 2.9, windows: 'SASH', color: 0x5f6a5e, low: { h: 1.2, color: 0x56635a }, frame: 0xa7aaa2, pad: false },

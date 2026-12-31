@@ -4,6 +4,10 @@
  * scene は draw（抽選会）・opening（開会式）・number（背番号渡し）。
  * cut と t を付けると、その場面のその秒で止めて見られる（例：?scene=draw&cut=3&t=2）。
  * sheet=0.6 で、全場面の（長さの6割の時点の）一覧を出す。
+ * huddle（円陣）・interview（ヒーローインタビュー）・sand（甲子園の土）・retire（3年生の引退式）・freshmen（入学式）も、同じように開ける。
+ *   huddle：pattern=SHOULDER・CLAP・CAPS・GROUND、reason=KOSHIEN・SENBATSU・FIRST・FINAL、name=球場名
+ *   interview・freshmen：n=1・2… で、別の言葉になる
+ *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
  * left=1 で、背番号渡しに、選ばれなかった3年生がいる形にする。
  * own=1 で、選手宣誓を自校の主将にする。セーブデータには触らない。
  */
@@ -11,6 +15,12 @@ import '../ui/app.css';
 import { drawBracket } from '../core/tournamentSim';
 import { PREFECTURES, schoolsOf } from '../core/schools';
 import { decideBench, suggestBench } from '../game/bench';
+import { freshmenShowOf, huddleOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
+import { HUDDLE_PATTERNS, type HuddlePattern, type HuddleReason } from '../game/filmWords';
+import { joking, sampleHero } from './filmSamples';
+import { getAllStadiumCatalog, STADIUMS } from '../render/stadium';
+import { stadiumByName } from './stadiumMatch';
+import { HAND, juniorTeam } from '../ui/format';
 import { drawShowOf, numberShowOf, openingShowOf } from '../game/ceremony';
 import { drawQualifier, pack, summerAreas } from '../game/qualifier';
 import { createNewGame } from '../game/state';
@@ -22,7 +32,10 @@ const kind = query.get('scene') ?? 'draw';
 const home = query.get('pref') ?? '鳥取県';
 const s = createNewGame(schoolsOf(home)[Number(query.get('school') ?? 0)], '西野', query.get('seed') ?? 'ceremony');
 
-if (kind === 'number') {
+const films = ['huddle', 'interview', 'sand', 'retire', 'freshmen'];
+if (films.includes(kind)) {
+  if (kind !== 'freshmen') s.date = { year: s.date.year, month: 8, day: 10 };
+} else if (kind === 'number') {
   s.date = { year: s.date.year, month: 7, day: 1 };
   s.qualifier = drawQualifier(s);
 } else {
@@ -44,6 +57,22 @@ decideBench(s, numbers);
 
 const cut = query.get('cut');
 playCeremony('映像', async () => {
+  if (kind === 'huddle') {
+    const pattern = (query.get('pattern') ?? HUDDLE_PATTERNS[0]) as HuddlePattern;
+    const reason = (query.get('reason') ?? 'FINAL') as HuddleReason;
+    const name = query.get('name');
+    const title = { KOSHIEN: `夏の${home}大会 決勝`, SENBATSU: '秋季地区大会 準決勝', FIRST: '夏の甲子園 1回戦', FINAL: '夏の甲子園 決勝' }[reason];
+    return (await import('../render/ceremony/huddleWorld')).buildHuddleWorld(huddleOf(s, schoolName, { reason, title, foe: '青葉台', pattern, stadium: name ? stadiumByName(getAllStadiumCatalog(), name) : STADIUMS.koshien }));
+  }
+  const final = query.get('final') === '1';
+  s.worldSeed += query.get('n') ?? '';
+  if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);
+  if (kind === 'sand') {
+    const spring = query.get('cup') === 'SENBATSU';
+    return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の甲子園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);
+  }
+  if (kind === 'retire') return (await import('../render/ceremony/retireWorld')).buildRetireWorld(retireShowOf(s, schoolName)!);
+  if (kind === 'freshmen') return (await import('../render/ceremony/freshmenWorld')).buildFreshmenWorld(freshmenShowOf(s, schoolName, (p) => `${HAND(p)}　${juniorTeam(p, s.school.prefecture)} 出身`)!);
   if (kind === 'number') return (await import('../render/ceremony/numberWorld')).buildNumberWorld(numberShowOf(s, schoolName)!);
   if (kind === 'opening') {
     const show = openingShowOf(s, schoolName)!;

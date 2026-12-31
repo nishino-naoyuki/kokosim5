@@ -21,7 +21,8 @@ export const ABILITY_KEYS = [
   'reaction', // 反応速度
   'breaking', // 変化球キレ（平均）
   'stamina', // スタミナ・基礎体力
-  'bunt', // バント（保存した配列の並びを変えないよう、最後に置く）
+  'bunt', // バント（保存した配列の並びを変えないよう、あとから足した能力は最後に置く）
+  'lead', // 捕手リード（配球）
 ] as const;
 export type AbilityKey = (typeof ABILITY_KEYS)[number];
 export type Abilities = Record<AbilityKey, number>;
@@ -42,6 +43,7 @@ export const ABILITY_LABELS: Record<AbilityKey, string> = {
   breaking: '変化球',
   stamina: 'スタミナ',
   bunt: 'バント',
+  lead: 'リード',
 };
 
 /** 10大性格 */
@@ -78,6 +80,8 @@ export interface Injury {
   daysRemaining: number;
   /** 発症時の総治療日数 */
   totalDays: number;
+  /** けがではない休み。COLD＝風邪、STUDY＝補習。省けばけが */
+  kind?: 'COLD' | 'STUDY';
 }
 
 /** 怪物ルーキー種別 */
@@ -118,7 +122,7 @@ export interface Player {
   /** 疲労度 0〜100 */
   fatigue: number;
   injury: Injury | null;
-  /** 特性（特殊能力・金特） */
+  /** 特性の番号（core/traits.ts の TraitId） */
   traits: string[];
   monster?: MonsterKind;
   /** 能力ごとの限界。自校の部員だけが持つ（core/potential.ts） */
@@ -129,6 +133,10 @@ export interface Player {
   learning?: { type: string; progress: number };
   /** 練習で覚えた球種 */
   learned?: string[];
+  /** 変化球練習でみがいた分。球種ごとの、制球とキレに足す値（core/pitchTypes.ts） */
+  polish?: Record<string, { control: number; sharp: number }>;
+  /** 変化球練習でみがく球種。省くと、いちばんキレる変化球 */
+  polishing?: string;
   /** 監督が変えたフォーム（見た目だけ。能力や判定には使わない） */
   forms?: PlayerForms;
 }
@@ -174,13 +182,11 @@ export interface SchoolMaster {
   uniform: UniformDesign;
 }
 
-export type ReputationRank = 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
+export type ReputationRank = 'SS' | 'S' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+
+/** 名声の下限。高校のランク（schoolPower.ts の RANK_FLOOR）と、だいたい同じ割合になるように区切る */
+export const REPUTATION_FLOOR: readonly [ReputationRank, number][] = [['SS', 97], ['S', 82], ['A', 66], ['B', 48], ['C', 35], ['D', 25], ['E', 16], ['F', 10], ['G', 0]];
 
 export function reputationRank(reputation: number): ReputationRank {
-  if (reputation >= 90) return 'S';
-  if (reputation >= 75) return 'A';
-  if (reputation >= 60) return 'B';
-  if (reputation >= 40) return 'C';
-  if (reputation >= 20) return 'D';
-  return 'E';
+  return REPUTATION_FLOOR.find(([, min]) => reputation >= min)?.[0] ?? 'G';
 }

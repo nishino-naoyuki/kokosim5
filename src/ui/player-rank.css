@@ -1,0 +1,16 @@
+/* 記録室のランキング（高校・投手・打者）。横持ちのスマホで、横に送らなくても全部の列が見える幅にする */
+.pr > .rec-rankbar { gap: 8px; } .pr > .rec-rankbar .tabset.pr-of { flex: 0 0 252px; gap: 0; } .pr > .rec-rankbar .tabset.pr-scope { flex: 0 0 112px; } .pr > .rec-rankbar .tabset.pr-scope.three { flex-basis: 168px; }
+.rec-wins th:nth-child(n+3), .rec-wins td.wn { width: 17%; text-align: center; } .rec-wins td.wn { font-size: 18px; } .rec-wins tbody tr { height: 46px; }
+.pr-of button { flex: 1 1 0; border-radius: 0; } .pr-of button:first-child { border-radius: 8px 0 0 8px; } .pr-of button:last-child { border-radius: 0 8px 8px 0; }
+.pr > .rec-rankbar > select { flex: 0 1 170px; } .pr > .rec-rankbar > .pr-own { flex: 0 0 auto; white-space: nowrap; overflow: visible; } .pr > .rec-rankbar > .btn.flip { flex-shrink: 0; padding: 0 8px; }
+.pr-list table.tbl { table-layout: fixed; }
+.pr-list th { padding: 0 2px !important; text-align: center; } .pr-list td { height: 46px; padding: 0 2px !important; text-align: center; font-size: var(--fs-body); }
+.pr-list th:first-child { width: 44px; } .pr-list .pr-what { text-align: left; } .pr-P th { width: 76px; } .pr-F th { width: 58px; } .pr-P .pr-what, .pr-F .pr-what { width: auto; }
+.pr-what b { display: block; font-size: var(--fs-body); color: #c2410c; line-height: 1.25; } .pr-what span { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-note); font-weight: 600; line-height: 1.3; }
+.pr-list th button { width: 100%; padding: 0; } .pr-list th.key { background: #ffedd5; }
+.pr-list tbody tr { cursor: pointer; } .pr-list td.pr-who { text-align: left; }
+.pr-who button { width: 100%; height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; line-height: 1.25; }
+.rec-ranklist .pr-who b, .rec-ranklist .pr-who span { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pr-who b { color: #1d4ed8; } .pr-who span { font-size: var(--fs-note); color: #475569; }
+.pr-foot { margin: 0; padding: 8px 10px; font-size: var(--fs-dense); line-height: 1.5; color: #475569; }
+.pr-wait { flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: var(--fs-ui); font-weight: 700; } .pr-wait b { display: inline-block; min-width: 3em; color: #c2410c; }
+.pr-wait > div { width: 60%; height: 12px; border-radius: 99px; background: #e2e8f0; overflow: hidden; } .pr-wait i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #dc2626); }

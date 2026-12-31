@@ -1,3 +1,4 @@
+import { paintMark } from './kitMark';
 import type { FaceParts } from '../core/faceParts';
 import { BROW_ATLAS, EYE_ATLAS, HAIR_ATLAS, HEADWEAR_ATLAS, MOUTH_ATLAS, NOSE_ATLAS, OUTLINE_ATLAS, type Rect } from '../data/faceAtlas';
 
@@ -69,10 +70,15 @@ const HEADWEAR = {
 export interface PortraitOptions {
   headwear?: Headwear;
   capColor?: string;
+  /** 帽子のつばの色。なければ帽子と同じ */
+  brimColor?: string;
   shirtColor?: string;
   underColor?: string;
   /** 帽子の正面の1文字 */
   insignia?: string;
+  /** 代表の帽子のマークの色とふち。なければ、帽子の色に合わせて白か紺の文字 */
+  insigniaColor?: string;
+  insigniaRim?: string;
   /** 口だけを差し替える（打つ瞬間の食いしばりなど） */
   mouth?: number;
   /** 服を描かない（全身の絵に載せる頭） */
@@ -177,6 +183,40 @@ function drawUniform(ctx: CanvasRenderingContext2D, neck: number, chinY: number,
   ctx.fillStyle = 'rgba(30, 41, 80, 0.2)';
   ctx.fill();
   ctx.restore();
+}
+
+/** 帽子の画像の座標で描いた、つばの形。付け根は本体のふちに沿い、本体より少し広く張り出して、両端が下がる */
+const CAP_BRIM = 'M84 626Q401 556 718 626C746 660 766 716 754 768Q746 798 712 784Q401 716 90 784Q56 798 48 768C36 716 56 660 84 626Z';
+const CAP_STITCHES = [0.27, 0.5, 0.73].map((t) => `M${72 - 14 * t} ${640 + 118 * t}Q401 ${562 + 146 * t} ${730 + 14 * t} ${640 + 118 * t}`);
+/** 画像のうち、つばより上の部分 */
+const CAP_CROWN = 'M0 0H802V650H726Q401 552 76 650H0Z';
+
+/** 帽子。本体は画像、つばは形を整えて描く。ctx は、画像の座標に合わせてある */
+function drawCap(ctx: CanvasRenderingContext2D, crown: CanvasImageSource, [x, y]: Rect, brimColor: string): void {
+  const brim = new Path2D(CAP_BRIM);
+  ctx.save();
+  ctx.clip(new Path2D(CAP_CROWN));
+  ctx.drawImage(crown, x, y);
+  ctx.restore();
+  const tone = (k: number) => `rgb(${rgb(brimColor).map((v) => Math.round((v * 0.93 + 18) * k)).join(',')})`;
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = tone(1);
+  ctx.fill(brim);
+  ctx.save();
+  ctx.clip(brim);
+  // 右側の影と、本体の下に落ちる影
+  ctx.fillStyle = tone(0.78);
+  ctx.fill(new Path2D('M600 560Q668 660 640 830H820V560Z'));
+  ctx.lineWidth = 26;
+  ctx.strokeStyle = tone(0.78);
+  ctx.stroke(new Path2D('M84 626Q401 556 718 626'));
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(20, 24, 40, 0.4)';
+  for (const line of CAP_STITCHES) ctx.stroke(new Path2D(line));
+  ctx.restore();
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = INK;
+  ctx.stroke(brim);
 }
 
 function drawMark(ctx: CanvasRenderingContext2D, mark: number, at: { cx: number; eyeY: number; noseY: number; mouthY: number; gap: number }): void {
@@ -351,10 +391,17 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
   ctx.restore();
 
   if (hat) {
-    const img = part(sheets, 'headwear', hat.rect, 'CAP', options.capColor ?? '#1e3a8a');
+    const sprite = part(sheets, 'headwear', hat.rect, 'CAP', options.capColor ?? '#1e3a8a');
+    // 帽子は、つばを描き足した1枚にしてから載せる。つばは画像より左右に広い
+    const side = headwear === 'CAP' ? 40 : 0;
+    const box: Rect = [hat.rect[0] - side, hat.rect[1], hat.rect[2] + side * 2, hat.rect[3]];
+    const [img, ic] = newCanvas(box[2], box[3]);
+    ic.translate(-box[0], -box[1]);
+    if (headwear === 'CAP') drawCap(ic, sprite, hat.rect, options.brimColor ?? options.capColor ?? '#1e3a8a');
+    else ic.drawImage(sprite, hat.rect[0], hat.rect[1]);
     // つばの影を、顔の上にだけ落とす
     const [shade, sc] = newCanvas(PORTRAIT_SIZE, PORTRAIT_SIZE);
-    put(sc, img, hat.rect, hat.cx, hat.rect[1], cx, hatTop + 13, hatScaleX * 0.97, hatScaleY);
+    put(sc, img, box, hat.cx, hat.rect[1], cx, hatTop + 13, hatScaleX * 0.97, hatScaleY);
     sc.globalCompositeOperation = 'source-in';
     sc.fillStyle = 'rgba(70, 28, 30, 0.34)';
     sc.fillRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
@@ -362,8 +409,13 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
     ctx.drawImage(shade, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     if (!options.headOnly) drawUniform(ctx, neck, fit.chinY, options.shirtColor ?? '#f8fafc', options.underColor ?? '#1e3a8a');
-    put(ctx, img, hat.rect, hat.cx, hat.rect[1], cx, hatTop, hatScaleX, hatScaleY);
-    if (options.insignia) {
+    put(ctx, img, box, hat.cx, hat.rect[1], cx, hatTop, hatScaleX, hatScaleY);
+    if (options.insignia && options.insigniaColor) {
+      ctx.save();
+      ctx.translate(cx, hatTop + ((headwear === 'CAP' ? 420 : 370) - hat.rect[1]) * hatScaleY);
+      paintMark(ctx, options.insignia, options.insigniaColor, options.insigniaRim ?? INK, 64);
+      ctx.restore();
+    } else if (options.insignia) {
       const [r, g, b] = rgb(options.capColor ?? '#1e3a8a');
       ctx.font = '900 62px "Times New Roman", "Yu Mincho", serif';
       ctx.textAlign = 'center';

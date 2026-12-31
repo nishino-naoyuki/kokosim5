@@ -77,20 +77,27 @@ describe('みずほPayPayドーム福岡（将来用の球場）', () => {
     expect(wall).toBeGreaterThan(3);
   });
 
-  it('せり出した内野席の前の壁は、測った折れ線の点を通り、先へ行くほどラインに近づく', () => {
+  it('せり出した内野席の前の壁は、平面図で読んだ点を通り、先へ行くほどラインに近づく', () => {
     const m = computeStadiumBoundaryMetrics(spec);
-    const line = groundProfileOf(spec)!.foul!.line!;
-    // 最初の点だけは、本塁の後ろの円い壁とのつなぎ目へ置き換わる
-    expect(m.foulLine!.slice(1)).toEqual(line.slice(1));
-    let last = Infinity;
-    for (const [s, p] of line.slice(1)) {
-      for (const side of [-1, 1] as const) expect(foulWallAt(m, side, s), `s=${s}`).toBeCloseTo(p, 6);
-      expect(p).toBeLessThanOrEqual(last);
-      last = p;
+    const drawn = groundProfileOf(spec)!.foul!.drawn!;
+    for (const [i, side] of [[0, -1], [1, 1]] as const) {
+      let last = Infinity;
+      for (const [s, p] of drawn[i].slice(0, -1)) {
+        expect(foulWallAt(m, side, s), `s=${s}`).toBeCloseTo(p, 1);
+        expect(p).toBeLessThanOrEqual(last);
+        last = p;
+      }
     }
   });
 
-  it('ほかの球場には、折れ線のファウル壁がない（形と判定が変わらない）', () => {
+  it('せり出した内野席の前の壁は、2026年の場内写真から求めた位置と1.6m以内で合う', () => {
+    const m = computeStadiumBoundaryMetrics(spec);
+    // 塁・マウンド・白線の写り方からカメラの位置を求め、壁の上端（高さ1.1m）を地面の座標へ直した値。
+    // コーチスボックスの線（実寸4.57m）が5.05mに出るので、その比で縮めてある
+    for (const [s, p] of [[37.6, 11.4], [41.7, 8.8], [49, 5.8], [56, 4.2], [62, 2.5], [71, 2.5]]) expect(Math.abs(foulWallAt(m, 1, s) - p), `s=${s}`).toBeLessThan(1.6);
+  });
+
+  it('ほかの球場には、客席を測ったときの折れ線の壁がない', () => {
     for (const e of catalog) if (e.spec !== spec) expect(computeStadiumBoundaryMetrics(e.spec).foulLine, e.spec.name).toBeUndefined();
   });
 

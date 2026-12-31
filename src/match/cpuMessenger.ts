@@ -5,6 +5,7 @@
  * 送るかどうかは場面から決まるので、同じ打席で何度呼んでも結果は変わらない。
  */
 import { hash32 } from '../core/hash';
+import { stageOf } from '../core/matchRules';
 import { sendBatterMessenger, sendMessenger } from './engine';
 import type { LiveMatchState, LiveTeam } from './types';
 
@@ -18,12 +19,12 @@ const LATE = 7;
 const EAGER: Record<MessengerReason, number> = { COMEBACK: 0.92, GO_AHEAD: 0.8, DEADLOCK: 0.88 };
 
 /** 伝令を送りたくなる場面か。得点圏に走者がいて、塁上の走者が還れば同点・勝ち越しになるとき */
-export function messengerReason(m: Pick<LiveMatchState, 'inning' | 'isBottom' | 'scoreA' | 'scoreB' | 'bases'>): MessengerReason | null {
+export function messengerReason(m: Pick<LiveMatchState, 'inning' | 'rules' | 'isBottom' | 'scoreA' | 'scoreB' | 'bases'>): MessengerReason | null {
   const { b1, b2, b3 } = m.bases;
   if (!b2 && !b3) return null;
   const behind = (m.scoreA - m.scoreB) * (m.isBottom ? 1 : -1);
-  if (behind === 0 && m.inning >= MIDDLE) return m.scoreA === 0 && m.inning < LATE ? 'DEADLOCK' : 'GO_AHEAD';
-  return m.inning >= LATE && behind > 0 && behind <= [b1, b2, b3].filter(Boolean).length ? 'COMEBACK' : null;
+  if (behind === 0 && stageOf(m) >= MIDDLE) return m.scoreA === 0 && stageOf(m) < LATE ? 'DEADLOCK' : 'GO_AHEAD';
+  return stageOf(m) >= LATE && behind > 0 && behind <= [b1, b2, b3].filter(Boolean).length ? 'COMEBACK' : null;
 }
 
 function sceneText(m: LiveMatchState, reason: MessengerReason, attacking: boolean): string {
@@ -45,7 +46,7 @@ export function sendCpuMessengers(m: LiveMatchState): CpuMessenger[] {
     if (team.isPlayerTeam) continue;
     const left = attacking ? team.offenseMessagesLeft : team.messagesLeft;
     // 中盤では、終盤のために1回残す。同じ回に続けて送るのは、9回からだけ
-    if (left <= (m.inning < LATE ? 1 : 0) || (team.messengerHalf === half && m.inning < 9)) continue;
+    if (left <= (stageOf(m) < LATE ? 1 : 0) || (team.messengerHalf === half && stageOf(m) < 9)) continue;
     // 代わったばかりの投手には送らない
     if (!attacking && team.pitcher.pitches === 0) continue;
     if ((hash32(`msg/${m.matchId}/${team.id}/${half}/${m.outs}/${attack.currentBatterIndex}`) % 1000) / 1000 >= EAGER[reason]) continue;
