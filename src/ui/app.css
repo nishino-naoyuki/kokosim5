@@ -2258,6 +2258,10 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .po-plan { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; } .po-auto { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .po-auto .btn { min-height: 52px; }
 .pi-ace { display: flex; align-items: center; gap: 10px; } .pi-ace .face { border-radius: 10px; background: #dbeafe; }
 
+/* 毛筆の字（ui/brush.ts）。字の外側だけに縁を付ける */
+.brush { display: inline-block; overflow: visible; vertical-align: -.14em; fill: currentColor; stroke: var(--brush-edge, #0a1430); stroke-width: var(--brush-line, 52); stroke-linejoin: round; paint-order: stroke fill; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 700; }
+.bb-title .brush { font-size: 26px; }
+
 /* 試合終了：ゲームセット／優勝の文字 */
 .game-set {
   position: absolute;
@@ -2289,7 +2293,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
   font-size: var(--fs-ui);
   font-weight: 700;
 }
-.game-set.champion b { font-size: 88px; color: #ffd60a; -webkit-text-stroke-color: #8f1420; }
+.game-set.champion b { font-size: 100px; line-height: 1; letter-spacing: 0; color: #ffd60a; -webkit-text-stroke-width: 0; --brush-edge: #8f1420; --brush-line: 46; }
 .game-set.champion span { background: #8f1420; }
 @keyframes game-set-in { from { opacity: 0; transform: scale(1.7); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .game-set b { animation: none; } }
@@ -2340,7 +2344,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 /* 高校の詳細・全国の高校・甲子園の出場校 */
 .school-pop { width: min(680px, 96%); height: min(380px, 94%); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .sp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 10px; padding: 8px 10px; }
-.sp-foot { flex-shrink: 0; display: flex; gap: 8px; padding: 0 10px 10px; } .sp-foot .btn { flex: 1; min-height: 44px; }
+.sp-foot { flex-shrink: 0; display: flex; gap: 8px; padding: 0 10px 10px; } .sp-foot .btn { flex: 1 1 auto; min-height: 44px; padding-inline: 8px; white-space: nowrap; }
 .kf-bar { flex-shrink: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); gap: 6px; } .kf-bar > * { width: 100%; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid #b6c3d9; border-radius: 8px; background: #fff; color: var(--text); font-family: inherit; font-size: var(--fs-ui); font-weight: 700; }
 .kf-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); align-content: start; gap: 5px; } .kf-grid > p, .kf-grid > .bd-none { grid-column: 1 / -1; }
 .kf-row { display: flex; align-items: center; gap: 7px; min-width: 0; height: 50px; padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--text); text-align: left; } .kf-row.mine { border-color: #d97706; background: #fef3c7; }

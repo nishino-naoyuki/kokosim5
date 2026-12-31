@@ -5,8 +5,11 @@ import type { HuddleShow } from '../render/ceremony/huddleWorld';
 import type { InterviewShow, Speaker } from '../render/ceremony/interviewWorld';
 import type { RetireShow } from '../render/ceremony/retireWorld';
 import type { SandShow } from '../render/ceremony/sandWorld';
-import type { StadiumSpec } from '../render/stadium';
+import type { AnthemShow } from '../render/ceremony/anthemWorld';
+import { getAllStadiumCatalog, STADIUMS, type StadiumSpec } from '../render/stadium';
+import { voiceOf, weepers, type AnthemNote } from './anthem';
 import { squadFor } from './bench';
+import { dateKey } from '../core/calendar';
 import { leaderOf } from './ceremony';
 import { huddleKey, huddlePattern, huddleReason, type SandNote } from './films';
 import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
@@ -46,6 +49,23 @@ export function huddleOf(s: GameState, nameOf: NameOf, o: { reason: HuddleReason
   return {
     title: o.title, sub: HUDDLE_SUB[o.reason], foe: nameOf(o.foe), school: nameOf(s.school.name), uniform: s.school.uniform, ...benchLine(s), jersey: s.jersey,
     pattern: o.pattern, words: huddleWords(o.reason, o.pattern, seed), stadium: o.stadium, crowd: o.crowd, seed,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 校歌
+// ---------------------------------------------------------------------------
+/** 勝った試合のあとの校歌。校歌を作っていなければ null */
+export function anthemShowOf(s: GameState, note: AnthemNote, nameOf: NameOf): AnthemShow | null {
+  if (!s.anthem) return null;
+  const { members, leader } = benchLine(s);
+  const seed = `${s.worldSeed}/${dateKey(s.date)}/anthem`;
+  const school = nameOf(s.school.name);
+  return {
+    school: /高校$|高等学校$/.test(school) ? school : `${school}高校`, song: s.anthem.title,
+    lines: s.anthem.lines, voice: voiceOf(s.anthem), sec: s.anthem.sec, uniform: s.school.uniform, members, leader, jersey: s.jersey,
+    weep: weepers(members, note.final, seed), final: note.final,
+    stadium: getAllStadiumCatalog().find((e) => e.spec.name === note.stadium)?.spec ?? STADIUMS.koshien, crowd: note.crowd, seed,
   };
 }
 

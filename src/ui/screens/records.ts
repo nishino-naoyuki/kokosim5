@@ -22,6 +22,7 @@ import { calledText, type GameResult } from '../../core/matchSim';
 import { closeModal, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
 import { playerRankHtml, rankWaitHtml } from '../playerRankView';
 import { placeText, schoolById } from '../schoolPopup';
+import { bindNationalRecords, nationalRecordsHtml } from '../nationalRecords';
 import { esc } from '../format';
 import { playedBox, simBoxRows } from '../simBox';
 import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
@@ -29,7 +30,7 @@ import { avgText, batTable, eraText, inningsText, pitTable, type BoxPos } from '
 import { uniformMini } from '../uniformSvg';
 import { guideButton } from '../tournamentGuide';
 
-type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'RANKING' | 'SCHOOLS';
+type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'NATIONAL' | 'RANKING' | 'SCHOOLS';
 let tab: RecTab = 'TOURNAMENT';
 /** 戦績で選んでいる試合（古い順の番号）。-1 なら最新 */
 let selectedMatchNo = -1;
@@ -570,9 +571,13 @@ const REC_TABS: [RecTab, string, () => string][] = [
   ['TEAM', 'チーム記録', tabTeam],
   ['CHAMPIONS', '歴代優勝校', tabChampions],
   ['KOSHIEN', '甲子園出場校', tabKoshien],
+  ['NATIONAL', '日本代表', nationalRecordsHtml],
   ['RANKING', 'ランキング', tabRanking],
   ['SCHOOLS', '全国の高校', tabSchools],
 ];
+
+/** 確認用：開くタブを決める */
+export const showRecordTab = (v: string): void => { if (REC_TABS.some(([k]) => k === v)) tab = v as RecTab; };
 
 export function renderRecords(): string {
   const cup = currentCup(game());
@@ -594,6 +599,7 @@ export function bindRecords(root: HTMLElement): void {
   const tabs = root.querySelector<HTMLElement>('.bk-tabs');
   const on = tabs?.querySelector<HTMLElement>('.on');
   if (tabs && on) tabs.scrollTop = on.offsetTop - tabs.offsetTop - (tabs.clientHeight - on.offsetHeight) / 2;
+  bindNationalRecords(root);
   root.querySelector('.rb-node.on')?.scrollIntoView({ block: 'nearest' });
   const choose = (name: string, set: (v: string) => void) => root.querySelector<HTMLSelectElement>(`[data-rec=${name}]`)?.addEventListener('change', (ev) => {
     set((ev.target as HTMLSelectElement).value);

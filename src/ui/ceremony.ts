@@ -1,5 +1,6 @@
-import { sfx } from '../audio/sfx';
-import { CeremonyPlayer, type ArtName, type CeremonyWorld, type Cut, type Telop } from '../render/ceremony/stage';
+import { brushSvg, loadBrush, type BrushGlyphs } from './brush';
+import { sfx, type MusicHandle } from '../audio/sfx';
+import { CeremonyPlayer, type ArtName, type CeremonyMusic, type CeremonyWorld, type Cut, type Telop } from '../render/ceremony/stage';
 import { esc } from './format';
 import './ceremony.css';
 
@@ -30,6 +31,29 @@ const telopHtml = (t: Telop): string => `${t.bat?.length ? `<ol>${t.bat.map((b) 
   <div class="tv-school">${esc(t.school)}</div>
   <div class="tv-name"><i>${t.grade}<small>年</small></i><b>${esc(t.family)}　${esc(t.given)}</b>${t.kana ? `<span>（${esc(t.kana)}）</span>` : ''}${t.captain ? '<em>主将</em>' : ''}</div>`;
 
+/** 縦書きの歌詞を、中継のように2行ずつ出す。歌い出しの前は、校名と曲名。返した関数に、曲の頭からの秒を渡す */
+function songText(box: HTMLElement, { heading, lines, samples, rate }: CeremonyMusic, glyphs: BrushGlyphs): (sec: number) => void {
+  const end = samples.length / rate;
+  let shown = '';
+  return (sec) => {
+    const now = lines.reduce((n, l, i) => (sec >= l.at - 0.35 ? i : n), -1);
+    const pair = now < 0 ? -1 : now - (now % 2);
+    const key = sec > end - 0.8 ? 'end' : `${pair}`;
+    if (key !== shown) {
+      shown = key;
+      const rows = pair < 0 ? heading : lines.slice(pair, pair + 2).map((l) => l.text);
+      const long = Math.max(...rows.map((r) => r.length));
+      box.className = `film-song${pair < 0 ? ' heading' : ''}`;
+      box.style.fontSize = `${Math.max(17, Math.min(pair < 0 ? 40 : 36, Math.floor(330 / (long + 1.5))))}px`;
+      box.innerHTML = rows.map((r) => `<p>${brushSvg(r, glyphs, true)}</p>`).join('');
+      box.hidden = true;
+      void box.offsetWidth;
+      box.hidden = key === 'end' || !rows.length;
+    }
+    if (pair >= 0) [...box.children].forEach((p, i) => p.classList.toggle('on', pair + i <= now));
+  };
+}
+
 let player: CeremonyPlayer | null = null;
 
 const SOUND: Record<NonNullable<Cut['sound']>, () => void> = {
@@ -49,16 +73,19 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     <div class="film-plate" hidden><b></b><span></span></div>
     <div class="film-tv" hidden></div>
     <div class="film-say" hidden><i></i><p></p></div>
+    <div class="film-song" hidden></div>
     <div class="film-load">${name}の準備をしています…</div>
     <button type="button" class="film-skip">最後まで飛ばす ▶▶</button><div class="film-hint">タップで次の場面へ</div>`;
   (document.getElementById('viewport-stage') ?? document.body).append(root);
   const el = (c: string) => root.querySelector<HTMLElement>(c)!;
   let art = new Map<ArtName, HTMLImageElement>();
   let closed = false;
+  let music: MusicHandle | null = null;
   let telop = '';
   const close = () => {
     if (closed) return;
     closed = true;
+    music?.stop(0.6);
     player?.dispose();
     player = null;
     root.remove();
@@ -102,16 +129,24 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
   root.addEventListener('click', (ev) => {
     ev.stopPropagation();
     if ((ev.target as HTMLElement).closest('.film-skip')) close();
-    else player?.next();
+    // 校歌の間は、曲と画がずれないように、場面を送らない
+    else if (!music) player?.next();
   });
   // 先に「準備をしています」を出してから、重い組み立てを始める
   setTimeout(async () => {
     try {
       const world = await build();
       art = await loadArt(world);
+      const glyphs = world.music ? await loadBrush() : {};
       if (closed) return world.dispose();
       el('.film-load').remove();
-      player = new CeremonyPlayer(el('.film-host'), world, { cut: show, end: close });
+      const song = world.music;
+      player = new CeremonyPlayer(el('.film-host'), world, { cut: show, end: close, ...(song ? { time: songText(el('.film-song'), song, glyphs) } : {}) });
+      if (song) {
+        root.classList.add('with-song');
+        music = sfx.playMusic(song.samples, song.rate);
+        player.clock = music.time;
+      }
       onReady?.(player);
     } catch (e) {
       console.error(e);

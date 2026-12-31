@@ -6,6 +6,7 @@
  * sheet=0.6 で、全場面の（長さの6割の時点の）一覧を出す。
  * huddle（円陣）・interview（ヒーローインタビュー）・sand（甲子園の土）・retire（3年生の引退式）・freshmen（入学式）も、同じように開ける。
  *   huddle：pattern=SHOULDER・CLAP・CAPS・GROUND、reason=KOSHIEN・SENBATSU・FIRST・FINAL、name=球場名
+ *   anthem（試合に勝ったあとの校歌）：final=1 で、泣く部員のいる決勝、name=球場名
  *   interview・freshmen：n=1・2… で、別の言葉になる
  *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
  * left=1 で、背番号渡しに、選ばれなかった3年生がいる形にする。
@@ -15,9 +16,10 @@ import '../ui/app.css';
 import { drawBracket } from '../core/tournamentSim';
 import { PREFECTURES, schoolsOf } from '../core/schools';
 import { decideBench, suggestBench } from '../game/bench';
-import { freshmenShowOf, huddleOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
+import { wavSamples } from '../koka/store';
+import { anthemShowOf, freshmenShowOf, huddleOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
 import { HUDDLE_PATTERNS, type HuddlePattern, type HuddleReason } from '../game/filmWords';
-import { joking, sampleHero } from './filmSamples';
+import { joking, sampleAnthem, sampleHero } from './filmSamples';
 import { getAllStadiumCatalog, STADIUMS } from '../render/stadium';
 import { stadiumByName } from './stadiumMatch';
 import { HAND, juniorTeam } from '../ui/format';
@@ -32,7 +34,7 @@ const kind = query.get('scene') ?? 'draw';
 const home = query.get('pref') ?? '鳥取県';
 const s = createNewGame(schoolsOf(home)[Number(query.get('school') ?? 0)], '西野', query.get('seed') ?? 'ceremony');
 
-const films = ['huddle', 'interview', 'sand', 'retire', 'freshmen'];
+const films = ['huddle', 'anthem', 'interview', 'sand', 'retire', 'freshmen'];
 if (films.includes(kind)) {
   if (kind !== 'freshmen') s.date = { year: s.date.year, month: 8, day: 10 };
 } else if (kind === 'number') {
@@ -66,6 +68,13 @@ playCeremony('映像', async () => {
   }
   const final = query.get('final') === '1';
   s.worldSeed += query.get('n') ?? '';
+  if (kind === 'anthem') {
+    const { anthem, wav } = await sampleAnthem(schoolName(s.school.name));
+    s.anthem = anthem;
+    const stadium = query.has('name') ? stadiumByName(getAllStadiumCatalog(), query.get('name')!) : STADIUMS.koshien;
+    const show = anthemShowOf(s, { title: `夏の${home}大会`, round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [5, 3], stadium: stadium.name }, schoolName)!;
+    return (await import('../render/ceremony/anthemWorld')).buildAnthemWorld(show, wavSamples(wav));
+  }
   if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);
   if (kind === 'sand') {
     const spring = query.get('cup') === 'SENBATSU';

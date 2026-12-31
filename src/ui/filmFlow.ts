@@ -1,7 +1,8 @@
 import { addSaid, entranceDue, entranceKey, endFilm, huddleKey, filmSeen, nextFilm, type Film } from '../game/films';
-import { freshmenShowOf, huddleShowOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
+import { anthemShowOf, freshmenShowOf, huddleShowOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
 import type { Fixture } from '../game/fixture';
-import { game, touch } from '../game/state';
+import { game, isTrial, touch } from '../game/state';
+import { wavOf, wavSamples } from '../koka/store';
 import type { CeremonyWorld } from '../render/ceremony/stage';
 import type { ScreenId } from './core';
 import { afterEvent, modalHost, requestRender, schoolName } from './core';
@@ -9,7 +10,10 @@ import { playCeremony } from './ceremony';
 import { HAND, juniorTeam } from './format';
 import { releaseMain } from './screens/main';
 
-// 控えてある映像（円陣・インタビュー・土・引退式・入学式）を流して、見終えたしるしを残す
+// 控えてある映像（円陣・校歌・インタビュー・土・引退式・入学式）を流して、見終えたしるしを残す
+
+/** 校歌の音声の置き場所の名前。確認用のゲームは、本当のセーブと分ける */
+export const wavSlot = (): string => (isTrial() ? 'trial' : 'own');
 
 const playing = (): boolean => document.querySelector('.ceremony') !== null;
 
@@ -32,6 +36,17 @@ function buildOf(f: Film): { name: string; build: (() => Promise<CeremonyWorld>)
   if (f.kind === 'INTERVIEW') {
     const show = interviewShowOf(s, f.note, schoolName);
     return { name: 'インタビュー', more: () => { if (show) addSaid(game(), show.said); }, build: show && (async () => (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(show)) };
+  }
+  if (f.kind === 'ANTHEM') {
+    const show = anthemShowOf(s, f.note, schoolName);
+    const { anthem } = s;
+    return {
+      name: '校歌',
+      build: show && anthem ? async () => {
+        const [{ buildAnthemWorld }, wav] = await Promise.all([import('../render/ceremony/anthemWorld'), wavOf(wavSlot(), anthem)]);
+        return buildAnthemWorld(show, wavSamples(wav));
+      } : null,
+    };
   }
   if (f.kind === 'SAND') {
     const show = sandShowOf(s, f.note, schoolName);

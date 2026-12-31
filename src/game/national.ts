@@ -4,6 +4,7 @@
  *
  * 保存するのは、オファーの状態・選んだ20人（能力ごと写す）・オーダー・日本の試合の結果だけ。
  * ほかの国の名簿と試合は、ゲームの種から毎回同じ結果になる。
+ * 終わった大会は、年ごとに短い控え（nationalKept.ts）を nationalPast に残す。
  */
 import { chooseBench, numberBench } from '../core/bench';
 import { addDays, dateKey, START_YEAR, toUtc, type FixedEvent, type GameDate } from '../core/calendar';
@@ -25,6 +26,7 @@ import { getAllStadiumCatalog, type StadiumSpec } from '../render/stadium';
 import { fixtureKey, onTheDay, type Fixture } from './fixture';
 import type { PlayedMatch } from './history';
 import { dayNumber } from './mound';
+import { keptOf, type KeptCup } from './nationalKept';
 import { currentKoshien, nationalKoshien, pathOf, type OwnMatch, type Qualifier } from './qualifier';
 import { finalDay, ownSeasonCup } from './season';
 import type { GameState } from './state';
@@ -71,6 +73,8 @@ export interface NationalResult {
   score: string;
   /** 自分が日本代表の監督だった */
   mine: boolean;
+  /** 試合・順位表・代表20人の控え。残し始める前の大会には無い */
+  kept?: KeptCup;
 }
 
 /** 代表を選ぶ日。夏の甲子園の決勝の翌日 */
@@ -167,9 +171,21 @@ export function nationalHold(s: GameState): 'OFFER' | 'PICK' | null {
   return n.status === 'OFFERED' ? 'OFFER' : n.status === 'ACCEPTED' && reached(s.date, pickDay(n.year)) ? 'PICK' : null;
 }
 
+/** 自分が日本代表の監督か。引き受けた日から、大会の最終日まで（☰ のメニューに「日本代表」を出す間） */
+export function leadsNational(s: GameState): boolean {
+  const n = s.national;
+  return n?.year === s.date.year && (n.status === 'ACCEPTED' || n.status === 'PICKED') && !reached(s.date, addDays(lastDay(n.year), 1));
+}
+
 /** 日付に合わせて、オファー・別の監督の代表・歴代の成績をそろえる。何度呼んでも同じになる。歴代に残した成績を返す */
 export function ensureNational(s: GameState): NationalResult | null {
   const { year } = s.date;
+  // 控えを残し始める前のセーブでも、いちばん新しい大会だけは、まだ手元にある名簿と試合から残せる
+  const last = s.national?.done && s.nationalPast?.find((r) => r.year === s.national!.year);
+  if (last && !last.kept) {
+    const kept = keptFor(s, last);
+    if (kept) last.kept = kept;
+  }
   const now = s.national?.year === year ? s.national : null;
   const late = toUtc(s.date) > toUtc(u18Dates(u18KindOf(year), year)[0]);
   if (!reached(s.date, pickDay(year))) {
@@ -282,9 +298,39 @@ function keepResult(s: GameState): NationalResult | null {
   if (s.nationalPast?.some((r) => r.year === n.year)) return null;
   const final = run.bracket.matches.at(-1)![0];
   const g = run.results.get(matchKey(final))!;
-  const entry: NationalResult = { year: n.year, kind: run.kind, order: run.order.map(codeOf), score: `${Math.max(g.scoreA, g.scoreB)} - ${Math.min(g.scoreA, g.scoreB)}`, mine: n.status === 'PICKED' };
+  const entry: NationalResult = { year: n.year, kind: run.kind, order: run.order.map(codeOf), score: `${Math.max(g.scoreA, g.scoreB)} - ${Math.min(g.scoreA, g.scoreB)}`, mine: n.status === 'PICKED', kept: keptOf(run, n.team, s.school.id) };
   (s.nationalPast ??= []).push(entry);
   return entry;
+}
+
+/** 今の大会の控え。代表が決まっていなければ null。終わった大会は、残した成績と食い違えば使わない */
+function keptFor(s: GameState, past?: NationalResult): KeptCup | null {
+  const run = nationalRun(s);
+  if (!run || (past && run.order.map(codeOf).join() !== past.order.join())) return null;
+  return keptOf(run, s.national!.team!, s.school.id);
+}
+/** 記録室で見せる、1年分の大会 */
+export interface NationalYear {
+  year: number;
+  /** SOON＝代表が決まる前、LIVE＝代表が決まってから終わるまで、DONE＝終わった、NONE＝成績が残っていない */
+  state: 'SOON' | 'LIVE' | 'DONE' | 'NONE';
+  mine: boolean;
+  /** 終わっていれば、優勝から順の国の記号 */
+  order: string[];
+  /** 決勝の得点（優勝した国が先） */
+  score?: string;
+  cup: KeptCup | null;
+}
+/** 新しい年から順の大会。見るだけで、ゲームは変えない */
+export function nationalYears(s: GameState): NationalYear[] {
+  return Array.from({ length: s.date.year - s.startYear + 1 }, (_, i): NationalYear => {
+    const year = s.date.year - i;
+    const past = s.nationalPast?.find((r) => r.year === year);
+    const here = s.national?.year === year && !!s.national.team;
+    if (past) return { year, state: 'DONE', mine: past.mine, order: past.order, score: past.score, cup: past.kept ?? (here ? keptFor(s, past) : null) };
+    if (here) return { year, state: 'LIVE', mine: s.national!.status === 'PICKED', order: [], cup: keptFor(s) };
+    return { year, state: i || reached(s.date, lastDay(year)) ? 'NONE' : 'SOON', mine: false, order: [], cup: null };
+  });
 }
 
 // ---------------------------------------------------------------------------

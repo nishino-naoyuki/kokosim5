@@ -1,6 +1,17 @@
 import type { HeroLine, HeroNote } from '../game/hero';
 import { leaderOf } from '../game/ceremony';
 import type { GameState } from '../game/state';
+import { matchLines, presetLyrics, type Anthem } from '../game/anthem';
+import { closeKoka, koka } from '../koka/client';
+
+/** 確認用の校歌。定番の歌詞を、毎回同じ曲にする */
+export async function sampleAnthem(school: string, kana = ''): Promise<{ anthem: Anthem; wav: ArrayBuffer }> {
+  const { sing, show } = presetLyrics(0, kana, school);
+  const score = await koka('compose', { lyrics: sing, styleIndex: 0, seed: 7 });
+  const { song, wav, sec } = await koka('finish', { score, lyrics: sing, voiceCount: 6, fxMask: 0 });
+  closeKoka();
+  return { anthem: { song, title: '栄光の丘', lines: matchLines(score.timings, score.lineLabels, show), sec }, wav };
+}
 
 /** on なら、ヒーローをお調子者にする */
 export function joking(s: GameState, note: HeroNote, on: boolean): HeroNote {

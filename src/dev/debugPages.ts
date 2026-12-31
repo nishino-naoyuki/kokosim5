@@ -290,6 +290,9 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       ...each({ draw: '抽選会', opening: '開会式', number: '背番号渡し' }, (id) => `/ceremony-view.html?scene=${id}`),
       ...each({ SHOULDER: '肩を組む', CLAP: '手拍子', CAPS: '帽子を中央へ', GROUND: '低く構える' }, (id) => `/ceremony-view.html?scene=huddle&pattern=${id}`).map((p) => ({ ...p, name: `試合前の円陣（${p.name}）` })),
+      { name: '校歌（予選で勝ったあと）', url: '/ceremony-view.html?scene=anthem', note: '見本の校歌を合成してから流す' },
+      { name: '校歌（決勝で勝ったあと・泣く選手あり）', url: '/ceremony-view.html?scene=anthem&final=1' },
+      { name: '公式戦の途中から校歌まで通しで', url: '/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90', note: '「つづきから」で試合へ。勝つと校歌が流れる' },
       { name: 'ヒーローインタビュー（打者）', url: '/ceremony-view.html?scene=interview' },
       { name: 'ヒーローインタビュー（投手）', url: '/ceremony-view.html?scene=interview&hero=pit' },
       { name: '優勝インタビュー（決勝・屋外）', url: '/ceremony-view.html?scene=interview&final=1' },
@@ -310,7 +313,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     title: 'ゲームの各画面', note: '作りたてのチームで開く。セーブは変わらない',
     pages: each({
       title: 'タイトル', setup: '監督就任', entrance: '入部式', main: 'メイン', players: '選手一覧', training: '練習指示', order: 'オーダー',
-      facility: '部費・設備', schools: '学校の編集', records: '記録室', cup: '大会', match: '練習試合の相手選び',
+      facility: '部費・設備', schools: '学校の編集', records: '記録室', cup: '大会', anthem: '校歌作成', match: '練習試合の相手選び',
     }, (id) => `/?debug=screen#/${id}`),
   },
 ];

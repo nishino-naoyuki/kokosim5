@@ -39,6 +39,9 @@ npx vite --port 5173
 | 開会式の映像 | <http://localhost:5173/ceremony-view.html?scene=opening> | 甲子園の開会式を見る |
 | 背番号渡しの映像 | <http://localhost:5173/ceremony-view.html?scene=number> | 夏の予選前の背番号渡しを見る |
 | 試合前の円陣 | <http://localhost:5173/ceremony-view.html?scene=huddle> | `pattern=SHOULDER`・`CLAP`・`CAPS`・`GROUND` で形、`reason=KOSHIEN`・`SENBATSU`・`FIRST`・`FINAL` で試合、`name=球場名の一部` で球場が変わる |
+| 校歌作成 | <http://localhost:5173/?debug=screen#/anthem> | 校歌を作り、試聴・決定まで試す。本当のセーブは変わらない |
+| 勝ったあとの校歌 | <http://localhost:5173/ceremony-view.html?scene=anthem> | `final=1` で決勝（泣く選手あり）、`name=球場名の一部` で球場 |
+| 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
 | ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
 | 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |
 | 3年生の引退式 | <http://localhost:5173/ceremony-view.html?scene=retire> | 最後の夏のあとの引退式を見る |
@@ -69,6 +72,7 @@ npx vite --port 5173
 | `?debug=screen&date=2027-03-20&guide=SENBATSU#/records` | 大会ガイド。`guide` は `SPRING`・`SPRING_AREA`・`SUMMER`・`KOSHIEN`・`AUTUMN`・`AUTUMN_AREA`・`JINGU`・`SENBATSU`。`&area=大阪府` で県や地区（省くと自校の所）、`&stage=PRE`／`MAIN` で秋の予選か県大会、`&page=BLOCK`・`BIG`（特集のある年だけ）・`MEN`・`SCHOOLS` で最初に開くページ。組み合わせが決まる前の `date` なら「準備中」の表示 |
 | `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り |
 | `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
+| `?debug=national&records=1&cpu=1&year=2028&day=5-1` | 記録室の「日本代表」。`year` の前の年までの大会を計算しておく（奇数の年は自分が監督）。`&day=8-31` で大会の途中、`&old=1` で最初の年の控えを消し、「記録なし」の出方を見る |
 | `?debug=national` | 日本代表の画面（[仕様書](./national_team_specification.md)）。`&year=2026` でアジア大会、`2027` で世界大会。`&stage=OFFER` で監督の依頼、`PICK` で20人の選考、省くと大会。`&day=8-31` でその日から（それまでの試合は計算ずみ。日本の試合の日なら、そのまま戦える）、`&tab=GAMES`・`TABLE`・`TEAM`・`RULES`（大会の決まり）・`PAST`、`&cpu=1` で別の監督の年、`&wear=AWAY` で日本がビジターのユニフォーム |
 | `?debug=nation&code=USA` | 外国の代表との練習試合。日本代表は自動で選ぶ。`code` は国の記号（`USA`・`KOR`・`TPE`・`CUB`・`PHI` など。`src/data/nations.ts`）、`&name=球場名`（省くと東京ドーム）、`&year=2027` で世界大会の規則、`&wear=AWAY` で日本がビジター・相手がホームのユニフォーム |
 | `?debug=trigger-demo&pitch=FOUR_SEAM&hit=false&umpire=STRIKE_BOW` | 球審の動き（`STRIKE`・`STRIKE_MANJI` 卍・`STRIKE_PUNCH` 正拳突き・`STRIKE_BOW` 弓引き）。`umpire` を外すと、球種（`pitch`）と打球（`hit`）だけ |

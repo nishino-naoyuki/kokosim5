@@ -27,6 +27,7 @@ import { nextCondition } from '../core/condition';
 import { benchDue, benchEvent, cupKey, type BenchState } from './bench';
 import { farewellEvent } from './farewell';
 import type { Alumnus } from './alumni';
+import type { Anthem } from './anthem';
 import { CAMP_HARD, campInjuries, campMenu, campOn, summerCampEvent, type CampState } from './camp';
 import { beforeAdvance, boostOn, ensureHappen, fireById, happenOn } from './happenings/engine';
 import type { HappenState } from './happenings/types';
@@ -105,6 +106,8 @@ export interface GameState {
   happen?: HappenState;
   /** 行っている合宿（game/camp.ts） */
   camp?: CampState;
+  /** 自校の校歌（game/anthem.ts）。作っていなければ無い。音声は koka/store.ts に置く */
+  anthem?: Anthem;
   /** 卒業生の控え（game/alumni.ts） */
   alumni?: Alumnus[];
   /** この日より後に開幕する大会から、投手の疲れを数える。初めから数えているゲームには付かない */

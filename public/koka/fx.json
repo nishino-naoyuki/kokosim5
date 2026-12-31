@@ -1,0 +1,57 @@
+{
+  "sampleRate": 24000,
+  "barks": [
+    {
+      "byteOffset": 0,
+      "byteLength": 14400
+    },
+    {
+      "byteOffset": 14400,
+      "byteLength": 14400
+    },
+    {
+      "byteOffset": 28800,
+      "byteLength": 64320
+    }
+  ],
+  "extras": [
+    {
+      "byteOffset": 93120,
+      "byteLength": 228720
+    },
+    {
+      "byteOffset": 321840,
+      "byteLength": 20256
+    },
+    {
+      "byteOffset": 342096,
+      "byteLength": 19200
+    },
+    {
+      "byteOffset": 361296,
+      "byteLength": 20208
+    },
+    {
+      "byteOffset": 381504,
+      "byteLength": 20206
+    },
+    {
+      "byteOffset": 401710,
+      "byteLength": 20206
+    }
+  ],
+  "laughs": [
+    {
+      "byteOffset": 421916,
+      "byteLength": 76800
+    },
+    {
+      "byteOffset": 498716,
+      "byteLength": 62400
+    },
+    {
+      "byteOffset": 561116,
+      "byteLength": 96000
+    }
+  ]
+}

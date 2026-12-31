@@ -7,7 +7,7 @@ import { initMatch3D, setCameraSettings, type InPlayCameraStyle, type Match3DSce
 import { getAllStadiumCatalog, PRACTICE_STADIUMS } from '../src/render/stadium';
 import { sceneClock } from '../src/render/substitution';
 import { actions } from '../src/ui/core';
-import { mountMatch3D, openDebugMatch } from '../src/ui/screens/match';
+import { getActiveMatch, mountMatch3D, openDebugMatch } from '../src/ui/screens/match';
 
 /** 試合の画面のテストで、3D画面の代わりにする物（null なら本物を作る）と、投球の直前に試合の場面を決める物 */
 const fake = vi.hoisted(() => ({ scene: null as unknown, before: null as ((m: LiveMatchState) => void) | null }));
@@ -190,6 +190,8 @@ describe('試合の流れの中の、集まる場面', () => {
       });
       over = () => m.isGameOver;
     };
+    // 1球目から、画面にも7回裏・9回裏として見せる（投球の途中で変えると、1回表の球として扱われる）
+    fake.before(getActiveMatch()!);
     for (let i = 0; i < 200 && !over(); i++) {
       click('step-pitch');
       await (calls.playPitchAnimation.at(-1)![1] as Done)();

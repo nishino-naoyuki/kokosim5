@@ -7,7 +7,7 @@ import { schoolsOf } from '../src/core/schools';
 import type { Player } from '../src/core/types';
 import { u18RulesOf } from '../src/core/u18Rules';
 import { createCupFixture } from '../src/game/cupMatch';
-import { answerOffer, decidePick, nationalHold, nationalToday, suggestPick } from '../src/game/national';
+import { answerOffer, decidePick, leadsNational, nationalHold, nationalToday, suggestPick } from '../src/game/national';
 import { matchToday } from '../src/game/qualifier';
 import { advanceGame, clubGame, createNewGame, finishOfficialMatch, game, setGame, setNationalView } from '../src/game/state';
 
@@ -55,11 +55,14 @@ it('選抜で優勝すると春に依頼が来て、夏に負けても8月23日�
   expect(nationalHold(game())).toBe('OFFER');
   expect(game().national).toMatchObject({ year: 2027, by: 'SENBATSU' });
   expect(game().date.month).toBeLessThan(5);
+  expect(leadsNational(game())).toBe(false);
   answerOffer(game(), true);
+  expect(leadsNational(game())).toBe(true); // 春に引き受けたら、その日から「日本代表」が出る
   expect(nationalHold(game())).toBeNull();
   until('2027-08-24', false);
   expect(dateKey(game().date)).toBe('2027-08-23');
   expect(nationalHold(game())).toBe('PICK');
+  expect(leadsNational(game())).toBe(true);
   expect(decidePick(game(), suggestPick(game()))).toBeNull();
   const days: string[] = [];
   while (dateKey(game().date) < '2027-09-05') {
@@ -73,6 +76,7 @@ it('選抜で優勝すると春に依頼が来て、夏に負けても8月23日�
     play(false);
     setNationalView(false);
   }
+  expect(leadsNational(game())).toBe(false);
   // 全敗すると下位の順位決定ラウンドへ回り、決勝の日の試合はない
   expect(days).toEqual(['2027-08-26', '2027-08-27', '2027-08-28', '2027-08-29', '2027-08-30', '2027-09-01', '2027-09-02', '2027-09-03']);
   expect(game().nationalPast!.map((r) => [r.year, r.kind, r.mine])).toEqual([[2026, 'ASIA', false], [2027, 'WORLD', true]]);

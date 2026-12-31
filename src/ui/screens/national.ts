@@ -1,23 +1,20 @@
-import '../national.css';
-import { toUtc, type GameDate } from '../../core/calendar';
 import { overall } from '../../core/lineup';
-import { mercyText } from '../../core/matchRules';
 import { MIN_PITCHERS, PICK_GROUPS, pickProblem, type Candidate } from '../../core/nationPick';
 import { codeOf, JAPAN_ID, NATION_SQUAD } from '../../core/nationTeam';
-import { matchKey, tournamentRecords } from '../../core/tournamentSim';
-import type { BracketMatch } from '../../core/tournament';
+import { tournamentRecords } from '../../core/tournamentSim';
 import type { Player } from '../../core/types';
-import { REST_STEPS, u18RulesOf } from '../../core/u18Rules';
-import { roundNameOf, squadLevel, stageOfMatch, U18_FORMAT, u18Dates, u18KindOf, type Standing, type U18Run } from '../../core/u18Cup';
+import { squadLevel, u18Dates, u18KindOf } from '../../core/u18Cup';
 import { NATION } from '../../data/nations';
 import { nationUniform, type WearSide } from '../../data/nationKits';
 import {
-  answerOffer, candidatesOf, candidatesReady, decidePick, dressedFoe, japanAllowed, nationalCup, nationalHold, nationalRun, nationalToday, nationalVenue, suggestPick, u18Number, u18Title, wearOf,
+  answerOffer, candidatesOf, candidatesReady, decidePick, dressedFoe, japanAllowed, nationalCup, nationalHold, nationalRun, nationalToday, nationalVenue, suggestPick, wearOf,
 } from '../../game/national';
+import { keptOf } from '../../game/nationalKept';
 import { clubGame, setNationalView, touch } from '../../game/state';
 import { suspendedInfo, suspendedNational } from '../../game/suspend';
 import { closeModal, go, openModal, registerActions, requestRender, schoolFull, shell, showEvent, toast, type EventLine } from '../core';
 import { esc, POS_JA, rankOverall } from '../format';
+import { dayText as day, gamesHtml, headOf, rulesHtml, tablesHtml } from '../nationalSheet';
 import { fullName, tone } from '../lineupBoard';
 import { playerPanel } from '../playerPanel';
 import { recordText } from '../statTable';
@@ -25,12 +22,10 @@ import { uniformMini } from '../uniformSvg';
 
 // 日本代表の画面。監督の依頼への返事、20人の選考、アジア大会・世界大会の日程と順位
 
-const day = (d: GameDate): string => `${d.month}/${d.day}(${'日月火水木金土'[new Date(toUtc(d)).getUTCDay()]})`;
 const nation = (id: string): string => NATION.get(codeOf(id))!.name;
 const rank = (p: Player): string => `<span class="nt-rank">${rankOverall(overall(p))}</span>`;
 /** 国の力。戦力（各20点満点）は上限に並ぶので、選手の総合の平均で比べる */
 const levelText = (men: readonly Player[]): string => squadLevel(men).toFixed(1);
-const headOf = (year: number): string => `第${u18Number(year)}回 ${u18Title(year)}`;
 
 type Tab = 'GAMES' | 'TABLE' | 'TEAM' | 'RULES' | 'PAST';
 const TABS: readonly (readonly [Tab, string])[] = [['GAMES', '日程・結果'], ['TABLE', '順位表'], ['TEAM', '日本代表'], ['RULES', '大会の決まり'], ['PAST', '歴代の成績']];
@@ -97,42 +92,6 @@ function pickHtml(year: number): string {
 // ---------------------------------------------------------------------------
 // 3. 大会
 // ---------------------------------------------------------------------------
-function gameRow(run: U18Run, year: number, m: BracketMatch): string {
-  const g = run.results.get(matchKey(m));
-  const side = (t: BracketMatch['a'], win: boolean) => `<span class="${win ? 'w' : ''}">${t ? nation(t.id) : '未定'}</span>`;
-  const jp = m.a?.id === JAPAN_ID || m.b?.id === JAPAN_ID;
-  const stage = stageOfMatch(run.kind, m);
-  const note = stage === 'GROUP' ? `${m.index < U18_FORMAT[run.kind].size / 2 ? 'A' : 'B'}組`   : stage === 'SUPER' && run.kind === 'ASIA' ? '' : stage === 'SUPER' ? 'スーパーラウンド' : stage === 'LOWER' ? '順位決定' : roundNameOf(run.kind, m);
-  return `<div class="nt-game ${jp ? 'jp' : ''}">${side(m.a, !!g && g.scoreA > g.scoreB)}<em>${g ? `${g.scoreA} - ${g.scoreB}` : '対'}</em>${side(m.b, !!g && g.scoreB > g.scoreA)}<small>${note && `${note}・`}${esc(nationalVenue(clubGame().worldSeed, year, m).name)}</small></div>`;
-}
-const gamesHtml = (run: U18Run, year: number): string => u18Dates(run.kind, year).map((d, r) =>
-  `<div class="nt-day" ${r === Math.min(run.played, run.bracket.rounds - 1) ? 'id="nt-now"' : ''}>${day(d)}　${roundNameOf(run.kind, run.bracket.matches[r][0]).replace(/^決勝$/, '決勝・3位決定戦')}</div>${run.bracket.matches[r].map((m) => gameRow(run, year, m)).join('')}`).join('');
-
-const table = (title: string, rows: readonly Standing[], through = 0, from = 1): string => `<div><h4>${title}</h4><table class="tbl lg-table"><thead><tr><th>順</th><th>国</th><th>勝</th><th>敗</th><th>得</th><th>失</th></tr></thead><tbody>${rows.map((r, i) =>
-  `<tr class="${r.id === JAPAN_ID ? 'sel' : ''}"><td><b>${i + from}</b></td><td class="nm"><b>${nation(r.id)}</b>${i < through ? ' ◯' : ''}</td><td>${r.w}</td><td>${r.l}</td><td>${r.rf}</td><td>${r.ra}</td></tr>`).join('')}</tbody></table></div>`;
-function tablesHtml(run: U18Run): string {
-  const { through } = U18_FORMAT[run.kind];
-  const order = run.order.length ? `<div><h4>最終順位</h4><table class="tbl lg-table"><tbody>${run.order.map((id, i) => `<tr class="${id === JAPAN_ID ? 'sel' : ''}"><td><b>${i + 1}位</b></td><td class="nm"><b>${nation(id)}</b></td></tr>`).join('')}</tbody></table></div>` : '';
-  return `<div class="nt-tables">${order}${run.super.length ? table('スーパーラウンド（同じ組の対戦を含む）', run.super, 2) : ''}${run.lower.length ? table('順位決定ラウンド', run.lower, 0, 7) : ''}
-    ${run.groups.map((g, i) => table(`${'AB'[i]}組（上位${through}か国がスーパーラウンドへ）`, g, through)).join('')}</div>`;
-}
-
-export function rulesHtml(year: number): string {
-  const kind = u18KindOf(year);
-  const f = U18_FORMAT[kind];
-  const rules = u18RulesOf(kind);
-  const dates = u18Dates(kind, year);
-  const rest = [...REST_STEPS].reverse().map(([over, n], i, all) => `${over + 1}〜${all[i + 1]?.[0] ?? rules.pitchMax}球で${n}日`).join('、');
-  return `<dl class="nt-rules"><dt>期間</dt><dd>${day(dates[0])}〜${day(dates.at(-1)!)}。偶数の年はアジア大会、奇数の年は世界大会</dd>
-    <dt>出場国</dt><dd>${f.size * 2}か国。${f.size}か国ずつ2組に分かれる${kind === 'WORLD' ? '。アジア4、アメリカ大陸4、ヨーロッパ2、オセアニア1、アフリカ1で、アメリカ大陸とヨーロッパは予選を勝ち抜いた国が出る' : ''}</dd>
-    <dt>進み方</dt><dd>①組の中で総当たり（${f.size - 1}試合） ②各組の上位${f.through}か国がスーパーラウンドへ。別の組の${f.through}か国と対戦し、同じ組どうしの成績は持ちこす${kind === 'WORLD' ? '。下位の国は同じ形で7〜12位を決める' : ''} ③1位と2位が決勝、3位と4位が3位決定戦</dd>
-    <dt>球場</dt><dd>${kind === 'ASIA' ? '日本の組は東京ドーム、もう1つの組とスーパーラウンドから先はみずほPayPayドーム福岡' : 'オープニングラウンドは東京ドーム、スーパーラウンドから先はMLBの球場（試合ごとに変わる）'}</dd>
-    <dt>試合</dt><dd>${rules.innings}回制。同点なら${rules.tiebreak}回から無死一・二塁のタイブレーク。指名打者を使える</dd>
-    <dt>コールド</dt><dd>${mercyText(rules)}（決勝を除く）</dd>
-    <dt>球数制限</dt><dd>1人1日${rules.pitchMax}球まで。${rest}休む。2日続けて投げて合計41球以上なら、次の日は休む。4日続けては投げられない</dd>
-    <dt>順位</dt><dd>勝ち数。並んだら、並んだ国どうしの勝敗、1回あたりの得点と失点の差、自責点での差、打率の順に比べる</dd></dl>`;
-}
-
 function pastHtml(): string {
   const past = [...(clubGame().nationalPast ?? [])].reverse();
   if (!past.length) return '<p class="nt-help">まだ大会は行われていません。夏の甲子園が終わったあとに、毎年行われます。</p>';
@@ -199,11 +158,12 @@ export function renderNational(): string {
   const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏か春の甲子園で優勝すると、日本代表の監督の依頼が来ます。';
   const single = (title: string, html: string) => `<div class="board nt-one"><div class="bd-panel"><div class="bd-head">${title}</div><div class="pane-scroll">${html}</div></div></div>`;
   const none = (what: string) => single(headOf(year), `<p class="nt-help">${what}は、大会が近づくと出ます（代表が決まるのは8月23日）。<br>${wait}</p>`);
+  const cup = run && keptOf(run, s.national!.team!, s.school.id);
   const body = tab === 'RULES' ? single(`${headOf(year)}の決まり`, rulesHtml(year))
     : tab === 'PAST' ? single('歴代の成績', pastHtml())
-      : !run ? none(TABS.find(([k]) => k === tab)![1])
+      : !run || !cup ? none(TABS.find(([k]) => k === tab)![1])
         : tab === 'TEAM' ? teamHtml()
-          : `<div class="board nt-two"><div class="bd-panel"><div class="bd-head">${headOf(year)}</div><div class="pane-scroll">${tab === 'GAMES' ? gamesHtml(run, year) : tablesHtml(run)}</div></div>${sideHtml(year)}</div>`;
+          : `<div class="board nt-two"><div class="bd-panel"><div class="bd-head">${headOf(year)}</div><div class="pane-scroll nt-at-${tab}">${tab === 'GAMES' ? gamesHtml(s.worldSeed, year, cup) : tablesHtml(year, cup, run.order.map(codeOf))}</div></div>${sideHtml(year)}</div>`;
   return shell('national', null, `<div class="fit"><div class="nt"><div class="tabset">${TABS.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="nt-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}</div></div>`);
 }
 /** 日程の一覧を、今の節まで送る */

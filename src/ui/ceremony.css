@@ -30,3 +30,9 @@
 .tv-name b { flex: 1; padding: 0 12px; text-align: center; font-size: 22px; } .tv-name span { padding-right: 8px; font-size: 12px; } .tv-name em { margin-right: 8px; padding: 0 8px; border: 1.5px solid #14203f; background: #a9dcf5; font-style: normal; font-size: 13px; line-height: 19px; }
 .ceremony.with-tv .film-say { left: 12px; right: 12px; bottom: 10px; min-height: 80px; display: grid; align-content: center; justify-items: center; padding: 5px 16px; } .ceremony.with-tv .film-say p { font-size: 18px; line-height: 1.4; }
 @keyframes film-tv { from { opacity: 0; transform: translateX(40px); } }
+/* 校歌：右に縦書きの歌詞を2行ずつ。飛ばすボタンは、歌詞と重ならないよう左下へ */
+.film-song { position: absolute; right: 4%; top: 18px; bottom: 14px; display: flex; flex-direction: row-reverse; gap: .55em; pointer-events: none; animation: film-fade .5s both; } .film-song[hidden] { display: none; }
+.film-song p { margin: 0; opacity: .82; transition: opacity .35s; color: #fff; } .film-song p.on, .film-song.heading p { opacity: 1; }
+.film-song p + p { margin-top: 1.5em; }
+.ceremony.with-song { cursor: default; } .ceremony.with-song .film-hint { display: none; } .ceremony.with-song .film-skip { top: auto; right: auto; left: 10px; bottom: 10px; }
+.ceremony.with-song .film-bars { background: linear-gradient(270deg, rgba(5, 8, 16, .5), rgba(5, 8, 16, .28) 14%, transparent 34%); }

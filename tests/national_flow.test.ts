@@ -9,9 +9,17 @@ import type { Player } from '../src/core/types';
 import { u18RulesOf } from '../src/core/u18Rules';
 import { createCupFixture } from '../src/game/cupMatch';
 import { currentLineup } from '../src/game/lineup';
-import { answerOffer, awayWithNational, candidatesOf, decidePick, ensureNational, nationalBusy, nationalHold, nationalToday, suggestPick } from '../src/game/national';
+import { answerOffer, awayWithNational, candidatesOf, decidePick, ensureNational, leadsNational, nationalBusy, nationalHold, nationalToday, suggestPick } from '../src/game/national';
 import { currentCup, matchToday } from '../src/game/qualifier';
 import { advanceGame, clubGame, createNewGame, finishOfficialMatch, game, loadSave, setGame, setNationalView, touch } from '../src/game/state';
+import { navMenuHtml } from '../src/ui/core';
+
+/** ☰ のメニューに「日本代表」が出ているか。監督かどうかと、いつも同じになる */
+const inMenu = (): boolean => {
+  const shown = navMenuHtml('main').includes('data-to="national"');
+  expect(shown).toBe(leadsNational(clubGame()));
+  return shown;
+};
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -53,8 +61,10 @@ function winSummer(win = true): void {
 describe('オファーから結果まで', () => {
   it('甲子園で優勝→依頼→承諾→20人→大会→結果。途中で読み直しても、二重に起きたり抜けたりしない', () => {
     fresh();
+    expect(inMenu()).toBe(false);
     winSummer();
     expect(dateKey(game().date)).toBe('2026-08-23');
+    expect(inMenu()).toBe(false); // 返事を待っている間は出ない
     expect(nationalHold(game())).toBe('OFFER');
     expect(advanceGame('DAY').result.daysAdvanced).toBe(0);
     touch();
@@ -63,6 +73,7 @@ describe('オファーから結果まで', () => {
 
     expect(answerOffer(game(), true)).toBe(true);
     expect(nationalHold(game())).toBe('PICK');
+    expect(inMenu()).toBe(true);
     expect(advanceGame('DAY').result.daysAdvanced).toBe(0);
     const { list } = candidatesOf(game());
     expect(list.filter((c) => c.schoolId === game().school.id).length).toBeGreaterThanOrEqual(8);
@@ -87,9 +98,11 @@ describe('オファーから結果まで', () => {
       }
       expect(advanceGame('DAY').result.daysAdvanced).toBe(0);
       setGame(loadSave());
+      expect(inMenu()).toBe(true); // 大会の途中のセーブ
       const history = clubGame().history?.length;
       expect(setNationalView(true)).toBe(true);
       expect(game().school.id).toBe(JAPAN_ID);
+      expect(inMenu()).toBe(true);
       expect(game().roster.map((p) => p.id).sort()).toEqual([...men].sort());
       const f = createCupFixture(game())!;
       expect(f.rules).toEqual(u18RulesOf('ASIA'));
@@ -101,7 +114,9 @@ describe('オファーから結果まで', () => {
       expect(nationalToday(clubGame())).toBeNull();
       setGame(loadSave());
       expect(nationalToday(game())).toBeNull();
+      expect(inMenu()).toBe(true); // 最終日の試合のあとも、その日のうちは出る
     }
+    expect(inMenu()).toBe(false);
     expect(days).toEqual(['2026-08-27', '2026-08-28', '2026-08-29', '2026-08-31', '2026-09-01', '2026-09-02']);
     expect(game().nationalPast).toHaveLength(1);
     expect(game().nationalPast![0]).toMatchObject({ year: 2026, kind: 'ASIA', mine: true });
@@ -117,7 +132,7 @@ describe('オファーから結果まで', () => {
     winSummer(false);
     advanceGame('DAY');
     expect(nationalHold(game())).toBeNull();
-    while (dateKey(game().date) < '2026-09-04') { if (matchToday(game())) play(false); else advanceGame('DAY'); }
+    while (dateKey(game().date) < '2026-09-04') { if (matchToday(game())) play(false); else advanceGame('DAY'); expect(inMenu()).toBe(false); }
     expect(game().national!.status).toBe('CPU');
     expect(nationalToday(game())).toBeNull();
     expect(setNationalView(true)).toBe(false);
@@ -130,6 +145,7 @@ describe('オファーから結果まで', () => {
     answerOffer(game(), false);
     expect(nationalHold(game())).toBeNull();
     expect(game().national).toMatchObject({ status: 'DECLINED' });
+    expect(inMenu()).toBe(false);
     expect(advanceGame('DAY').result.daysAdvanced).toBe(1);
     expect(nationalHold(game())).toBeNull();
     expect(nationalBusy(game())).toBeNull();
@@ -142,6 +158,7 @@ describe('オファーから結果まで', () => {
       expect(s.national).toBeUndefined();
       ensureNational(s);
       expect(s.national?.status).toBe(status);
+      expect(inMenu()).toBe(false);
     }
   }, 60_000);
 });

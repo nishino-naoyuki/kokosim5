@@ -51,7 +51,17 @@ export interface Cut {
   tick?: (t: number, dt: number, u: number) => void;
 }
 
+/** 場面と一緒に流す曲（校歌）。場面は、この曲の時計で進む */
+export interface CeremonyMusic {
+  samples: Float32Array;
+  rate: number;
+  /** 歌い出しの前に出す題字 */
+  heading: string[];
+  lines: { at: number; text: string }[];
+}
+
 export interface CeremonyWorld {
+  music?: CeremonyMusic;
   scene: THREE.Scene;
   cuts: Cut[];
   exposure?: number;
@@ -83,8 +93,14 @@ export class CeremonyPlayer {
   private over = false;
   /** 確認用：時間を止める */
   paused = false;
+  /** 曲の時計（秒）。あれば、場面はこの時計に合わせて進む */
+  clock: (() => number) | null = null;
+  /** 場面の始まりの、映像の頭からの秒 */
+  private readonly starts: number[];
 
-  constructor(private readonly host: HTMLElement, private readonly world: CeremonyWorld, private readonly on: { cut: (c: Cut, index: number) => void; end: () => void }) {
+  constructor(private readonly host: HTMLElement, private readonly world: CeremonyWorld, private readonly on: { cut: (c: Cut, index: number) => void; end: () => void; time?: (sec: number) => void }) {
+    let sum = 0;
+    this.starts = world.cuts.map((c) => (sum += c.sec) - c.sec);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -131,13 +147,14 @@ export class CeremonyPlayer {
     const dt = this.last ? Math.min(0.06, (now - this.last) / 1000) : 0.016;
     this.last = now;
     if (!this.paused) {
-      this.t += dt;
+      const before = this.t;
+      this.t = this.clock ? Math.max(before, this.clock() - this.starts[this.index]) : before + dt;
       if (this.t >= this.world.cuts[this.index].sec) {
         this.next();
         return;
       }
       const cut = this.world.cuts[this.index];
-      cut.tick?.(this.t, dt, this.t / cut.sec);
+      cut.tick?.(this.t, this.t - before, this.t / cut.sec);
     }
     this.paint();
   };
@@ -151,6 +168,7 @@ export class CeremonyPlayer {
       this.renderer.setPixelRatio(ratio);
       this.renderer.setSize(w, h);
     }
+    this.on.time?.(this.starts[this.index] + this.t);
     const cut = this.world.cuts[this.index];
     if (cut.art) return;
     const s = cut.cam(Math.min(1, this.t / cut.sec), this.t);

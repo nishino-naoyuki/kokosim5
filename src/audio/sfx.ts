@@ -26,6 +26,15 @@ export type SoundConfigMap = Partial<Record<SoundKey, SoundConfigEntry>>;
 
 interface Playing { src: AudioBufferSourceNode; gain: GainNode }
 
+/** 流している校歌 */
+export interface MusicHandle {
+  /** 曲の頭からの秒。曲が終わったあとも進み続ける。音を出せないときも、時計だけは進む */
+  time: () => number;
+  /** 音が鳴り終わったか、止めた */
+  ended: () => boolean;
+  stop: (fadeSec?: number) => void;
+}
+
 interface LoadedCustomSound {
   buffer: AudioBuffer;
   volume: number;
@@ -74,6 +83,8 @@ class SoundEngine {
   private just: { bat?: Playing; oh?: Playing } = {};
   /** 打球の音を止めた回数。音声の再開を待っている間に次のプレーへ移ったら、鳴らさない */
   private justStops = 0;
+  /** いま流している校歌。同時に2つは流さない */
+  private music: (MusicHandle & { hide: (hidden: boolean) => void; mute: () => void }) | null = null;
   /** 長い音を止めた回数。読み込みを待っている間に止められたら、鳴らさない */
   private stops = 0;
 
@@ -91,7 +102,10 @@ class SoundEngine {
       window.addEventListener('keydown', onGesture, { passive: true });
       window.addEventListener('touchstart', onGesture, { passive: true });
       // ほかのアプリやタブへ移ったら、サイレンや歓声だけが残らないようにする
-      document.addEventListener?.('visibilitychange', () => { if (document.hidden) this.stopLong(); });
+      document.addEventListener?.('visibilitychange', () => {
+        if (document.hidden) this.stopLong();
+        this.music?.hide(document.hidden);
+      });
     }
   }
 
@@ -293,6 +307,7 @@ class SoundEngine {
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     if (muted) this.stopLong(0.03);
+    this.music?.mute();
     this.saveSettings();
   }
 
@@ -380,6 +395,86 @@ class SoundEngine {
     } catch {
       // 止められなくても、試合は続ける
     }
+  }
+
+  /**
+   * 校歌を流す。歓声とサイレンは消していく。
+   * 消音のときは音量0で流し、アプリを離れている間は止めて、戻ったら続きから流す。
+   * ブラウザがまだ音を許していないときは時計だけを進め、許されたら、その所から鳴らす
+   */
+  playMusic(samples: Float32Array, sampleRate: number): MusicHandle {
+    this.stopMusic(0.1);
+    this.stopLong(0.8);
+    this.unlock();
+    const ctx = this.ctx;
+    const sec = samples.length / sampleRate;
+    const wall = () => performance.now() / 1000;
+    let buffer: AudioBuffer | null = null;
+    let now: Playing | null = null;
+    /** 曲の頭にあたる時刻。audio なら音声の時計、そうでなければ実時間 */
+    let zero = wall();
+    let audio = false;
+    let held: number | null = null;
+    let over = false;
+    const time = () => held ?? (audio ? ctx!.currentTime : wall()) - zero;
+    const cut = (fadeSec: number) => {
+      if (!now || !ctx) return;
+      const { src, gain } = now;
+      now = null;
+      gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fadeSec);
+      src.stop(ctx.currentTime + fadeSec);
+    };
+    const run = (from: number) => {
+      held = null;
+      audio = ctx?.state === 'running';
+      zero = (audio ? ctx!.currentTime : wall()) - from;
+      if (!audio || from >= sec) return;
+      if (!buffer) {
+        buffer = ctx!.createBuffer(1, samples.length, sampleRate);
+        buffer.getChannelData(0).set(samples);
+      }
+      const src = ctx!.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx!.createGain();
+      gain.gain.value = this.isMuted ? 0 : 1;
+      src.connect(gain);
+      gain.connect(this.output(ctx!));
+      src.start(0, Math.max(0, from));
+      now = { src, gain };
+    };
+    const wake = () => {
+      if (over || audio || held !== null || ctx?.state !== 'running') return;
+      run(time());
+    };
+    ctx?.addEventListener('statechange', wake);
+    const handle = {
+      time,
+      ended: () => over || time() >= sec,
+      stop: (fadeSec = 0.4) => {
+        if (over) return;
+        held = time();
+        over = true;
+        ctx?.removeEventListener('statechange', wake);
+        cut(fadeSec);
+        if (this.music === handle) this.music = null;
+      },
+      hide: (hidden: boolean) => {
+        if (over) return;
+        if (hidden) {
+          held = time();
+          cut(0.03);
+        } else if (held !== null) run(held);
+      },
+      mute: () => { if (now) now.gain.gain.value = this.isMuted ? 0 : 1; },
+    };
+    this.music = handle;
+    run(0);
+    return handle;
+  }
+
+  stopMusic(fadeSec = 0.4): void {
+    this.music?.stop(fadeSec);
   }
 
   /** 長い音を、短く小さくしながら止める */

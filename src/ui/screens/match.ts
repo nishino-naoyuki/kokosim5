@@ -110,9 +110,11 @@ import { addPlayed, batRows, pitRows } from '../../game/history';
 import { announceCupResult } from './cup';
 import { announceNational } from './national';
 import { playHuddle, playWaiting } from '../filmFlow';
+import { victorySvg } from '../brush';
 import { filmAfterMatch } from '../../game/afterMatch';
 import { traitsAfterMatch } from '../../game/traitDeeds';
-import { addFilm } from '../../game/films';
+import { addFilm, nextFilm } from '../../game/films';
+import { anthemFilm } from '../../game/anthem';
 import { bindOpponentScreen, fixtureInfoHtml, pickedOpponent, renderConfirmScreen, renderOpeningScreen, renderOpponentScreen, renderCupWaitScreen, showPicked } from './prematch';
 import { calloutOverlay, type CalloutKind } from '../CalloutOverlay';
 import { homerunText, playCall } from '../playCallout';
@@ -338,7 +340,7 @@ const renderSpeedSettingsHtml = (m: LiveMatchState): string => `
 let gameSet: { champion: boolean; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
 
 const gameSetHtml = (): string => (gameSet
-  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''}" data-act="skip-game-set" role="status"><b>${gameSet.main}</b><span>${esc(gameSet.sub)}</span></div>`
+  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''}" data-act="skip-game-set" role="status"><b>${gameSet.champion ? victorySvg() : gameSet.main}</b><span>${esc(gameSet.sub)}</span></div>`
   : '');
 
 /** スタンドの歓声（公式戦だけ）。big は大歓声（crowd.wav）。1つのプレーで1回だけ鳴らし、鳴っている間は小さい歓声も重ねない */
@@ -610,8 +612,7 @@ function playFastPitch(m: LiveMatchState): void {
     requestRender();
     window.setTimeout(() => {
       if (activeMatch !== m || matchScreenState !== 'LIVE_3D') return;
-      matchScreenState = 'RESULT';
-      requestRender();
+      showResult(m);
     }, FAST_END_MS);
   } else if (m.inning !== inning || m.isBottom !== isBottom) {
     currentRadarPitch = null;
@@ -634,7 +635,7 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
       <button class="ib-continue-btn" data-act="close-inning-board">▶ 次の回へ（Space / クリック）</button>`;
   } else if (m.isGameOver) {
     const won = (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id === m.winnerTeamId;
-    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? '🏆 優勝！' : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
+    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? `🏆 ${victorySvg()}` : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
   } else {
     const paused = autoPlayTimer === null;
     bar = `
@@ -1730,6 +1731,18 @@ function takeOfficialMatch(): void {
   matchScreenState = 'PRE_ORDER';
 }
 
+/** 結果の画面へ。公式戦は、その前に校歌・インタビュー・土を集める場面を流す（結果は、映像の下に先に描いておく） */
+function showResult(m: LiveMatchState): void {
+  if (activeMatch !== m) return;
+  matchScreenState = 'RESULT';
+  requestRender();
+  if (!isOfficial(currentFixture()) || !nextFilm(game())) return;
+  // 映像も3Dで描く。スマホで2つ分のメモリーを使わないよう、試合の3Dは先に片づける
+  match3d?.dispose();
+  match3d = null;
+  playWaiting(requestRender);
+}
+
 /** 戦績に残した試合 */
 let settled: LiveMatchState | null = null;
 /** 試合が終わったら、その場で大会と戦績に結果をつけて保存する（結果の画面を閉じる前にアプリを終えても残る） */
@@ -1756,6 +1769,12 @@ function settleMatch(m: LiveMatchState): void {
     box: { me: packBox(rows[first ? 0 : 1].bat, rows[first ? 0 : 1].pit), foe: packBox(rows[first ? 1 : 0].bat, rows[first ? 1 : 0].pit) },
     best: pickHighlights(m.book.plays, 4).map((p) => `${whenText(p)}　${playText(p, tileLabel)}`),
   });
+  // 公式戦に勝てば、校歌を歌う
+  const song = isOfficial(f) && anthemFilm(game(), game().date, {
+    title: f.billing.kind === 'TOURNAMENT' ? f.billing.tournament : '', round: m.roundName, final: m.roundName === FINAL_ROUND, foe: f.opponent.name,
+    score: first ? [m.scoreA, m.scoreB] : [m.scoreB, m.scoreA], stadium: m.stadium.name, ...(f.crowd === undefined ? {} : { crowd: f.crowd }),
+  });
+  if (song) addFilm(game(), song);
   // 甲子園の試合のあとは、インタビューか、土を集める場面を流す
   const film = isOfficial(f) && filmAfterMatch(game(), currentCup(game())!, { rows: rows[first ? 0 : 1], plays: m.book.plays, bottom: !first, tilesOf: (id) => mine.batterHistory[id] ?? [] });
   if (film) addFilm(game(), film);
@@ -4315,7 +4334,7 @@ registerActions({
               }
               // 点を取って決めても、リードを広げたコールドは本塁で喜んでいないので、マウンドに集まる
               playGameSetScene(m, winner, m.roundName === FINAL_ROUND, scoringPlay?.walkOff === true, () => {
-                if (activeMatch === m) matchScreenState = 'RESULT';
+                showResult(m);
               });
               return;
             } else if (
@@ -4374,7 +4393,7 @@ registerActions({
           updateTrackingCardDOM(false);
           if (activeMatch?.isGameOver) {
             stopAutoPlay();
-            matchScreenState = 'RESULT';
+            showResult(activeMatch);
           }
           requestRender();
         }, 200 / speedRate(activeMatch?.speed));

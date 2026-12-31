@@ -20,6 +20,7 @@ import { bindSchools, renderSchools } from './ui/screens/schools';
 import { mountUniformStage } from './ui/uniformEditor';
 import { keepRanking } from './ui/rankKeeper';
 import { loadSchoolEdits } from './core/schoolEdits';
+import { bindAnthem, leaveAnthem, renderAnthem } from './ui/screens/anthem';
 import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';
 import { filmsOnScreen } from './ui/filmFlow';
@@ -59,14 +60,14 @@ window.visualViewport?.addEventListener('resize', syncViewportStage);
 
 function currentScreen(): ScreenId {
   const raw = location.hash.replace(/^#\/?/, '') as ScreenId;
-  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'national'];
+  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'national', 'anthem'];
   if (!valid.includes(raw)) return 'title';
   if (raw !== 'title' && raw !== 'setup' && raw !== 'schools' && !hasGame()) return 'setup';
   return raw;
 }
 
 /** 選択などで描き直しても、同じ画面なら見ていた位置を保つ */
-const SCROLLERS = '.m-body, .light-body, .drawer-body, .pane-scroll, .rec-scroll, .ord-field-side';
+const SCROLLERS = '.m-body, .light-body, .drawer-body, .pane-scroll, .rec-scroll, .ord-field-side, .an-scroll';
 let shownScreen: ScreenId | null = null;
 
 function render(): void {
@@ -77,6 +78,7 @@ function render(): void {
   if (scr !== shownScreen) setSubScreen(false);
   // 試合の画面を離れたら、サイレンや歓声を消していく
   if (shownScreen === 'match' && scr !== 'match') sfx.stopLong();
+  if (shownScreen === 'anthem' && scr !== 'anthem') leaveAnthem();
   shownScreen = scr;
   draw(scr);
   keepRanking(scr);
@@ -142,6 +144,10 @@ function draw(scr: ScreenId): void {
     case 'national':
       app.innerHTML = renderNational();
       bindNational();
+      break;
+    case 'anthem':
+      app.innerHTML = renderAnthem();
+      bindAnthem(app);
       break;
     case 'cup':
       app.innerHTML = renderCup();

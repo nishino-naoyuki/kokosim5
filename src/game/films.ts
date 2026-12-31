@@ -5,15 +5,17 @@ import { HUDDLE_PATTERNS, type HuddlePattern, type HuddleReason } from './filmWo
 import type { OwnMatch, Qualifier } from './qualifier';
 import type { GameState } from './state';
 import { Rng } from '../core/rng';
+import type { AnthemNote } from './anthem';
 import type { Said } from './wordPool';
 
 /**
- * 行事と試合の前後の映像（円陣・ヒーローインタビュー・甲子園の土・引退式・入学式）の、流す順番の控え。
+ * 行事と試合の前後の映像（円陣・校歌・ヒーローインタビュー・甲子園の土・引退式・入学式）の、流す順番の控え。
  *
  * 流すと決まった時に waiting に入れて保存し、見終えた（飛ばした）時に seen へ移す。
  * 途中でアプリを終えても、次に開いた時に最初から流れるので、抜けることも、2度流れることもない。
  */
 export type Film =
+  | { kind: 'ANTHEM'; key: string; note: AnthemNote }
   | { kind: 'INTERVIEW'; key: string; note: HeroNote }
   | { kind: 'SAND'; key: string; note: SandNote }
   | { kind: 'RETIRE'; key: string };

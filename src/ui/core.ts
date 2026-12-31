@@ -6,7 +6,7 @@ import { ABILITY_LABELS, reputationRank } from '../core/types';
 import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
 import { advanceGame, clubGame, game, applyTicket, isNationalView, monsterNews, setNationalView, type AdvanceReport } from '../game/state';
 import { isNationName } from '../core/nationTeam';
-import { awaitsNational, nationalHold, nationalToday } from '../game/national';
+import { awaitsNational, leadsNational, nationalHold, nationalToday } from '../game/national';
 import { nationalAdvanceLines, NATIONAL_EVENT_TEXT } from './nationalLines';
 import { suspendedInfo } from '../game/suspend';
 import { awaitsChampion } from '../game/history';
@@ -21,7 +21,7 @@ import { shade } from './uniformSvg';
 import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
 import { currentManager, managerImg, managerTitle, uniformOf } from './managerImg';
 
-export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'national';
+export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'national' | 'anthem';
 
 export type ActionFn = (el: HTMLElement, ev: Event) => void;
 export const actions: Record<string, ActionFn> = {};
@@ -89,11 +89,13 @@ export const graphicsPickHtml = (): string =>
   `<div class="gq-pick">${GRAPHICS_LEVELS.map((l) => `<button class="${l === graphicsLevel() ? 'on' : ''}" data-act="graphics-pick" data-v="${l}" aria-pressed="${l === graphicsLevel()}"><b>${GRAPHICS[l].label}</b><small>${GRAPHICS[l].note}</small></button>`).join('')}</div>`;
 
 /** 縦の短い画面（横持ちのスマホ）で、右端の ☰ から開く画面の一覧 */
-function navMenuHtml(active: string): string {
+export function navMenuHtml(active: string): string {
+  // 「日本代表」は、自分が代表の監督の間だけ。依頼への返事と試合の日は、メインのボタンと「進める」から開く
+  const japan = leadsNational(clubGame());
   return `<div class="modal-back nav-back" data-act="close-modal-bg"><nav class="nav-menu" aria-label="画面の一覧">
     <div class="nav-top"><b>メニュー</b><button class="nav-x" data-act="close-modal">✕ 閉じる</button></div>
     <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}
-      <button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>
+      ${japan ? `<button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>` : ''}
       <button data-act="guide-open"><i>📖</i><span><b>大会ガイド</b><small>展望・注目選手</small></span></button>
       <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
   </nav></div>`;

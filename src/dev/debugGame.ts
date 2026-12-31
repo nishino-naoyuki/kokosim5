@@ -16,6 +16,7 @@
  *   official=1 で公式戦、pitches=球数、broken=1 で壊れたデータ、old=1 で前の版のデータ、reset=1 で中断を消して作り直す、title=1 でタイトルから
  * debug=panel&tab=… … 試合画面の「開発用」のパネルを開く
  * debug=操作の名前（test-callout など）と data-* の値 … その場面だけを再生する
+ * anthem=1 … 自校の校歌を登録しておく。公式戦に勝つと流れる
  * traits=PULL,JAM_DOWN など … 自校の部員に、その特性を付ける（効く役の部員だけ）。traits=ALL で、全部の特性を1つずつ配る
  * lead=1〜99 … 自校の捕手のリード。sharp・control=1〜99 … 自校の投手の変化球とコントロール（球種ごとのキレと制球の土台）
  * practice=1 … 試合の画面を、練習試合の見せ方にする（緊迫の寄り・試合後の場面・背番号なし）。付けなければ公式戦の見せ方
@@ -30,15 +31,17 @@ import { addDays, dateKey } from '../core/calendar';
 import { drawDate, drawQualifier, homeArea, officialMatchDates } from '../game/qualifier';
 import { ensureBench } from '../game/bench';
 import { addFilm, endFilm, entranceKey } from '../game/films';
-import { sampleHero } from './filmSamples';
+import { sampleAnthem, sampleHero } from './filmSamples';
 import { startSeason } from '../game/season';
 import { ensureNational, nationPractice, TOKYO_DOME, trialNational } from '../game/national';
 import { createNewGame, game, setNationalView, startTrialGame, type GameState } from '../game/state';
 import { NATION } from '../data/nations';
 import { showNationalTab } from '../ui/screens/national';
+import { showRecordTab } from '../ui/screens/records';
 import type { MatchSpeed } from '../match/types';
 import { getAllStadiumCatalog } from '../render/stadium';
-import { actions } from '../ui/core';
+import { actions, schoolName } from '../ui/core';
+import { keepWav } from '../koka/store';
 import { pickTour } from '../ui/screens/records';
 import { openGuide, type GuidePage } from '../ui/tournamentGuide';
 import type { GuideKind, GuideStage } from '../game/guide';
@@ -125,6 +128,20 @@ function openNational(kind: string): void {
     return;
   }
   const stage = query.get('stage') ?? 'CUP';
+  if (query.has('records')) {
+    // 前の年までの大会を、1年ずつ終わりまで計算しておく。監督をした年と、しなかった年を交互にする
+    for (let y = s.startYear; y < year; y++) {
+      const over = { year: y, month: 9, day: 6 };
+      s.date = y % 2 ? over : { year: y, month: 8, day: 23 };
+      if (y % 2) trialNational(s);
+      else ensureNational(s);
+      s.date = over;
+      ensureNational(s);
+    }
+    if (query.has('old')) delete s.nationalPast?.[0]?.kept;
+    s.date = { year, month, day };
+    showRecordTab('NATIONAL');
+  }
   if (stage === 'CUP') {
     if (query.has('cpu')) ensureNational(s);
     else trialNational(s);
@@ -132,7 +149,7 @@ function openNational(kind: string): void {
     if (query.get('wear') === 'AWAY') s.national!.wear = 'AWAY';
   } else s.national = { year, status: stage === 'PICK' ? 'ACCEPTED' : 'OFFERED', by: 'KOSHIEN', games: {}, history: [] };
   showNationalTab(query.get('tab') ?? 'GAMES');
-  location.hash = '#/national';
+  location.hash = query.has('records') ? '#/records' : '#/national';
 }
 
 /** 日程の中で起きるできごとと、合宿の風景 */
@@ -215,6 +232,11 @@ export async function startDebug(render: () => void): Promise<void> {
   else if (film === 'SAND') addFilm(start, { kind: 'SAND', key: 'debug', note: { cup: 'KOSHIEN', title: '夏の甲子園', round: '2回戦', final: false, foe: '青葉台', score: [3, 4] } });
   else if (film === 'INTERVIEW') addFilm(start, { kind: 'INTERVIEW', key: 'debug', note: sampleHero(start, false, false) });
   else if (!film) endFilm(start, entranceKey(start));
+  if (query.has('anthem')) {
+    const { anthem, wav } = await sampleAnthem(schoolName(start.school.name));
+    start.anthem = anthem;
+    await keepWav('trial', anthem, wav);
+  }
   startTrialGame(start);
   if (query.has('tour')) pickTour(query.get('tour')!, query.get('area') ?? '');
   if (kind === 'suspend') {
