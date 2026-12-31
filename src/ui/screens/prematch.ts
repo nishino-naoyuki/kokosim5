@@ -1,3 +1,4 @@
+import { stadiumName } from '../../render/stadiumName';
 import { pitchVelocity } from '../../core/abilities';
 import { isNationId } from '../../core/nationTeam';
 import { squadLevel } from '../../core/u18Cup';
@@ -162,7 +163,7 @@ export function fixtureInfoHtml(f: Fixture, first?: boolean): string {
         <h3>⚔️ この試合</h3>
         <div class="po-match-badge">${esc(billingLabel(f.billing))}</div>
         <p>${first === undefined ? `${mine} 対 ${foe}<br>先攻・後攻: このあとのじゃんけんで決めます` : `先攻: ${first ? mine : foe} / 後攻: ${first ? foe : mine}`}</p>
-        <p>球場: ${esc(f.stadium.name)}</p>
+        <p>球場: ${esc(stadiumName(f.stadium))}</p>
         <p>コールドゲーム: ${f.mercyRule ? mercyText(rulesOf(f)) : `なし（${rulesOf(f).innings}回まで）`}</p>${f.rules ? `
         <p>${f.rules.innings}回制・${f.rules.tiebreak}回からタイブレーク${f.rules.pitchMax ? `・投手は1日${f.rules.pitchMax}球まで` : ''}</p>` : ''}
       </div>
@@ -240,7 +241,7 @@ export function renderConfirmScreen(f: Fixture, first: boolean, speedHtml: strin
     </div>
     <div class="bd-btns vs-foot">${exit}<button class="btn" data-act="prematch-order">◀ オーダー</button>
       ${speedHtml}
-      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(f.stadium.name)}</span></div>
+      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(stadiumName(f.stadium))}</span></div>
       <button class="btn-playball" data-act="start-playball">⚾ 試合開始 ▶</button></div>
   </div>`);
 }

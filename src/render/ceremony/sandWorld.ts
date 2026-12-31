@@ -143,7 +143,7 @@ export function buildSandWorld(show: SandShow): CeremonyWorld {
   }
   cuts.push(
     { sec: 6, text: show.farewell ? '3年生の夏が、終わった。' : '必ず、ここへ戻ってくる。', sound: 'APPLAUSE', enter: () => { speaker = -1; }, tick, cam: glide(shot([0.5, 2.0, -3.6], [0.3, 0.7, 3], 44), shot([0.4, 2.9, -4.2], [0, 1.7, 14], 48)) },
-    artCut({ name: 'sand_bag', y: [60, 40], zoom: [1.1, 1] }, { sec: 5, text: show.farewell ? 'ありがとう、甲子園。' : 'この土は、まだ家には飾らない。' }),
+    artCut({ name: 'sand_bag', y: [60, 40], zoom: [1.1, 1] }, { sec: 5, text: show.farewell ? 'ありがとう、大志園。' : 'この土は、まだ家には飾らない。' }),
   );
   return {
     scene, cuts, exposure: 1.08,

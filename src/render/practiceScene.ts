@@ -6,6 +6,8 @@ import type { Player, TrainingMenu, UniformDesign } from '../core/types';
 import { buildBaseballField, disposeObjectGroup } from './match3d';
 import { buildSky } from './stadiumParts';
 import { PRACTICE_STADIUMS } from './stadium';
+import { clothSampling } from './celStyle';
+import { stillTexture } from './lightTexture';
 import { SCHOOL_HOUSE, SCHOOL_LEAVES, schoolNetMaterial } from './schoolGround';
 import { buildCampGround, buildMealTable, lodgeFront, moveSteam } from './campScene';
 import { Mesher, NET_TILE_M } from './meshKit';
@@ -783,14 +785,15 @@ export class PracticeScene {
       // 体ごと裏返すので、背番号の絵は先に裏返しておく
       const torso = (f.bones.spineBone.children[0].children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
       const tex = torso.uniforms.uMap.value as THREE.CanvasTexture;
-      const [src, out] = [tex.image as HTMLCanvasElement, document.createElement('canvas')];
-      [out.width, out.height] = [src.width, src.height];
-      const c = out.getContext('2d', CPU_CANVAS)!;
-      c.translate(out.width, 0);
-      c.scale(-1, 1);
-      c.drawImage(src, 0, 0);
-      tex.image = out;
-      tex.needsUpdate = true;
+      const { width, height } = tex.image as HTMLCanvasElement;
+      // もとの絵はほかの選手と共有しているので、裏返した絵を別に作る
+      const flipped = clothSampling(stillTexture(width, height, (c) => {
+        c.translate(width, 0);
+        c.scale(-1, 1);
+        c.drawImage(tex.image as HTMLCanvasElement, 0, 0);
+      }));
+      torso.uniforms.uMap.value = flipped;
+      this.disposers.push(() => flipped.dispose());
     }
     root.add(f.group);
     return f;

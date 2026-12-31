@@ -19,7 +19,7 @@ import { seasonHeavy } from '../game/season';
 import { esc, rankLabel, repLabel, yen } from './format';
 import { shade } from './uniformSvg';
 import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
-import { currentManager, managerImg, managerTitle, uniformOf } from './managerImg';
+import { currentManager, formerManager, managerImg, managerTitle, uniformOf } from './managerImg';
 
 export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'national' | 'anthem';
 
@@ -249,14 +249,26 @@ function firstMatchText(): string {
   return `${esc(cup.title)}の組み合わせが決まりました！ うちは${from}${m.date.month}月${m.date.day}日の<b>${m.name}</b>からです。${m.opponent ? `相手は<b>${esc(schoolFull(m.opponent.name))}</b>ですよ。` : '相手は、前の回の勝者です。'}`;
 }
 
-/** 入学式の日に、新しい代のマネージャーがあいさつする */
+/** ゲームの始まりと、前のマネージャーが引退した次の日に、新しいマネージャーがあいさつする */
 export function managerGreeting(): EventLine[] {
   const m = currentManager();
+  const old = formerManager();
+  if (old) return [
+    [`監督、はじめまして！ ${esc(old.name.family)}先輩からマネージャーを引き継ぎました、${m.grade}年生の${esc(m.name.family)}${esc(m.name.given)}です。`, 'SMILE'],
+    [`先輩が残してくれたノート、ぜんぶ読んできました。まだまだ見習いですが、みなさんを精いっぱい支えます。`, 'CALM'],
+    ['今日から、よろしくお願いします！', 'JOY'],
+  ];
   return [
     [`監督、はじめまして！ 1年生の${esc(m.name.family)}${esc(m.name.given)}です。今日からマネージャーを務めます。`, 'SMILE'],
     ['卒業までの3年間、みなさんを精いっぱい支えます。よろしくお願いします！', 'JOY'],
   ];
 }
+
+/** 3年生のマネージャーが、引退する日に話すこと */
+const managerFarewell = (): EventLine[] => (currentManager().grade !== 3 ? [] : [
+  ['監督…。わたしも3年生なので、マネージャーは今日で引退です。スコアブックをつける毎日が、本当に幸せでした。', 'TEARS'],
+  ['明日からは、新しいマネージャーが来ます。引き継ぎのノートは、ちゃんと渡してありますよ。みんなのこと、これからもよろしくお願いします！', 'GLAD'],
+]);
 
 const hasSeniors = (): boolean => game().roster.some((p) => p.grade === 3);
 
@@ -265,14 +277,16 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   ENTRANCE: () => [['監督、入学式が終わりました！新入部員のみなさんが集まっています。', 'SMILE'], ['今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！', 'GLAD']],
   MIDTERM_TEST: () => [['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', 'WORRY'], '部員たちには勉強もがんばるよう伝えておきますね。'],
   DRAW_CEREMONY: () => [['監督、地方大会の組み合わせ抽選会の日です。', 'SERIOUS'], firstMatchText()],
-  KOSHIEN_DRAW: () => [['監督、いよいよ夏の甲子園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], firstMatchText()],
-  KOSHIEN_OPENING: () => [[`監督、今日は${currentCup(game())?.kind === 'SENBATSU' ? '春のセンバツ' : '夏の甲子園'}の開会式です！ みんなの行進、しっかり見届けましょう。`, 'JOY'], ['みんな、堂々とした行進でしたね。…泣いてませんよ、汗です！', 'TEARS']],
+  KOSHIEN_DRAW: () => [['監督、いよいよ夏の大志園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], firstMatchText()],
+  KOSHIEN_OPENING: () => [[`監督、今日は${currentCup(game())?.kind === 'SENBATSU' ? '春のセンバツ' : '夏の大志園'}の開会式です！ みんなの行進、しっかり見届けましょう。`, 'JOY'], ['みんな、堂々とした行進でしたね。…泣いてませんよ、汗です！', 'TEARS']],
   BENCH_SELECTION: () => [[`監督、ベンチ入りメンバーを決めてください。${game().roster.length > BENCH_SIZE ? `公式戦に出られるのは<b>${BENCH_SIZE}人</b>だけです。` : `部員は${game().roster.length}人なので、全員がベンチに入れます。`}`, 'SERIOUS'],
     benchDue(game())?.kind === 'SUMMER' && hasSeniors() ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
   CUP_DRAW: () => [['監督、大会の組み合わせが決まる日です。', 'SERIOUS'], [firstMatchText(), currentCup(game())?.status === 'OUT' ? 'SAD' : 'NORMAL']],
   FINAL_TEST: () => [['監督、期末テストの時期です。学業と野球の両立、応援しています！', 'SMILE']],
-  FAREWELL: () => [['監督、今日は3年生の引退式です。後輩たちも、みんなグラウンドに集まっています。', 'CALM'], [`いい式でしたね…。${game().date.month === 8 && game().date.day > 28 ? '' : '3年生は、8月の終わりまで練習に残って、後輩を手伝ってくれるそうです。'}`, 'TEARS'], ['新チームになるのは、9月1日です。それまで、教わることがたくさんありますね。', 'SMILE']],
-  RETIREMENT: () => !game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲子園を目指しましょう！', 'SMILE']],
+  FAREWELL: () => [['監督、今日は3年生の引退式です。後輩たちも、みんなグラウンドに集まっています。', 'CALM'], [`いい式でしたね…。${game().date.month === 8 && game().date.day > 28 ? '' : '3年生は、8月の終わりまで練習に残って、後輩を手伝ってくれるそうです。'}`, 'TEARS'], ['新チームになるのは、9月1日です。それまで、教わることがたくさんありますね。', 'SMILE'], ...managerFarewell()],
+  // あいさつは、行事の話より先に入れる（reportAdvance）
+  NEW_MANAGER: () => [],
+  RETIREMENT: () => [...(!game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで大志園を目指しましょう！', 'SMILE']]) as EventLine[], ...managerFarewell()],
   SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
   SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
   DRAFT: () => [['監督、今日はプロ野球ドラフト会議の日です。', 'SERIOUS'], [`${game().lastGraduates.length ? 'プロ志望届を出した3年生の運命の日…ドキドキしますね。' : 'うちにはまだ3年生がいませんが、いつか指名される選手を育てたいですね。'}`, 'SURPRISE']],
@@ -286,10 +300,8 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   },
   GRADUATION: () => [...(game().lastGraduates.length ? [['監督、卒業式の日です。3年生たち、3年間本当にお疲れさまでした。', 'TEARS'], ['卒業生はこれから「名誉OB」として、グラウンドを訪ねてくれますよ。', 'GLAD']] as const
     : [['監督、学校の卒業式の日です。野球部には3年生がいないので、今年は見送る側ですね。', 'CALM']] as const),
-    ...(currentManager().grade === 3 ? [
-      ['監督…。実は、わたしも今日で卒業です。3年間、マネージャーをさせていただいて、本当に幸せでした。', 'TEARS'],
-      ['次の子が来る入学式の日までは、引き継ぎで顔を出しますね。みんなのこと、これからもよろしくお願いします！', 'GLAD'],
-    ] as const : [])],
+    // 去年の夏に引退したマネージャー
+    ...(formerManager() && currentManager().grade === 1 ? [[`マネージャーの${esc(formerManager()!.name.family)}先輩も、今日で卒業です。「新しいチームのこと、よろしくね」って、言ってもらいました。`, 'TEARS']] as const : [])],
 };
 
 /** 進行結果をプレイヤーに知らせる（行事ならマネージャー会話、それ以外はトースト） */
@@ -297,8 +309,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   const s = game();
   const r = rep.result;
   const lines: EventLine[] = [];
-  // 3年ごとに、新しいマネージャーのあいさつから始まる
-  if (rep.event?.kind === 'ENTRANCE' && currentManager().grade === 1) lines.push(...managerGreeting());
+  if (rep.newManager) lines.push(...managerGreeting());
   if (rep.event) lines.push(...(EVENT_TEXT[rep.event.kind]?.(s.date) ?? [esc(rep.event.label)]));
   const news = rep.event?.kind === 'ENTRANCE' ? monsterNews(s, s.date.year, schoolFull) : null;
   if (news) lines.push([`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE']);

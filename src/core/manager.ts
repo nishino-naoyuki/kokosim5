@@ -1,13 +1,13 @@
 import { MANAGER_GIVEN_NAME_TEXT } from '../data/managerNames';
-import type { GameDate } from './calendar';
+import { dateKey, type GameDate } from './calendar';
 import { pickSurname, readingOf } from './names';
 import { schoolYearOf } from './opponents';
 import { Rng } from './rng';
 import type { Grade, PlayerName } from './types';
 
 /**
- * 女子マネージャー。3年ごとに、顔と名前が替わる。
- * 学校と「何代目か」から決まるので、保存データには持たない。
+ * 女子マネージャー。3年生の夏に引退し、次の日から1年生の新しいマネージャーに替わる。
+ * 顔と名前は、学校と「何代目か」から決まるので、保存データには持たない。引退した日だけを保存する。
  */
 export const MANAGER_OPTIONS = {
   outline: [
@@ -104,7 +104,6 @@ export interface Manager {
   grade: Grade;
 }
 
-export const MANAGER_YEARS = 3;
 
 /** 前の代と、名字も名前も重ならないように選ぶ */
 function nameOf(worldSeed: string, schoolId: string, prefecture: string, generation: number): PlayerName {
@@ -123,14 +122,44 @@ function nameOf(worldSeed: string, schoolId: string, prefecture: string, generat
   }
 }
 
-/** その日のマネージャー。入学式（4月）から、3年後の3月まで務める */
-export function managerOf(game: { worldSeed: string; school: { id: string; prefecture: string }; startYear: number; date: GameDate }): Manager {
-  const years = Math.max(0, schoolYearOf(game.date) - game.startYear);
-  const generation = Math.floor(years / MANAGER_YEARS);
+/** 顔と名前を決めるもと。managerOut は、最後にマネージャーが引退した日（YYYY-MM-DD） */
+export interface ManagerWorld {
+  worldSeed: string;
+  school: { id: string; prefecture: string };
+  startYear: number;
+  date: GameDate;
+  managerOut?: string;
+}
+
+/** 引退式を行えなかった年に、マネージャーが引退する日 */
+const LAST_DAY = { month: 9, day: 1 };
+
+/** 何代目かのマネージャーが3年生になる年度。初代はゲームの1年目に入学し、2代目からは前の代が引退する年に入学する */
+const lastYearOf = (startYear: number, generation: number): number => startYear + 2 + generation * 2;
+
+/** その年度に、今のマネージャーが引退する日。3年生でなければ null */
+export function managerLastDay(w: ManagerWorld): string | null {
+  const year = schoolYearOf(w.date);
+  if (year < lastYearOf(w.startYear, 0) || (year - w.startYear) % 2) return null;
+  return w.managerOut?.startsWith(`${year}-`) ? w.managerOut : dateKey({ year, ...LAST_DAY });
+}
+
+/** その日のマネージャー。3年生の夏に引退した次の日から、新しい代に替わる */
+export function managerOf(w: ManagerWorld): Manager {
+  const years = Math.max(0, schoolYearOf(w.date) - w.startYear);
+  const out = managerLastDay(w);
+  const generation = Math.max(0, Math.ceil(years / 2) - 1) + (out && dateKey(w.date) > out ? 1 : 0);
+  return managerAt(w, generation, (years - generation * 2 + 1) as Grade);
+}
+
+/** 何代目かのマネージャー */
+export function managerAt(w: ManagerWorld, generation: number, grade: Grade): Manager {
   return {
-    generation,
-    faceSeed: `${game.worldSeed}/${game.school.id}/${generation}`,
-    name: nameOf(game.worldSeed, game.school.id, game.school.prefecture, generation),
-    grade: ((years % MANAGER_YEARS) + 1) as Grade,
+    generation, grade,
+    faceSeed: `${w.worldSeed}/${w.school.id}/${generation}`,
+    name: nameOf(w.worldSeed, w.school.id, w.school.prefecture, generation),
   };
 }
+
+/** 引退の時期を変える前のセーブで、その日に務めていたマネージャーの代（3年ごとの入学式で替わっていた） */
+export const oldGeneration = (w: ManagerWorld): number => Math.floor(Math.max(0, schoolYearOf(w.date) - w.startYear) / 3);

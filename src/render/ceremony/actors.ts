@@ -114,17 +114,21 @@ export interface GirlRig {
   dispose: () => void;
 }
 
-/** 目を閉じて、眉を寄せた顔 */
-const prayFace = (hair: string): THREE.CanvasTexture => canvasTexture(512, 512, (c) => {
-  drawAnimeHead(c, 'FOCUS', 0, { skin: CEL_SKIN, hair });
-  c.fillStyle = CEL_SKIN;
-  c.fillRect(178, 236, 156, 40);
-  // ひたいを隠す前髪
+/** ひたいを隠す前髪 */
+function fringeOf(c: CanvasRenderingContext2D, hair: string): void {
   c.fillStyle = hair;
   c.beginPath();
   c.moveTo(150, 190);
   for (const [px, py] of [[158, 262], [178, 240], [190, 250], [208, 236], [224, 248], [240, 234], [254, 247], [272, 233], [290, 249], [306, 236], [324, 250], [336, 240], [354, 262], [362, 190]]) c.lineTo(px, py);
   c.fill();
+}
+
+/** 目を閉じて、眉を寄せた顔 */
+const prayFace = (hair: string): THREE.CanvasTexture => canvasTexture(512, 512, (c) => {
+  drawAnimeHead(c, 'FOCUS', 0, { skin: CEL_SKIN, hair });
+  c.fillStyle = CEL_SKIN;
+  c.fillRect(178, 236, 156, 40);
+  fringeOf(c, hair);
   c.lineCap = 'round';
   for (const s of [-1, 1]) {
     const x = 256 + s * 33;
@@ -152,11 +156,12 @@ const prayFace = (hair: string): THREE.CanvasTexture => canvasTexture(512, 512, 
   c.stroke();
 });
 
-/** 丸い目と、ほほえんだ口 */
-const girlFace = (hair: string): THREE.CanvasTexture => canvasTexture(512, 512, (c) => {
+/** 丸い目と、ほほえんだ口。bangs は、ひたいを隠す前髪を付けるか */
+const girlFace = (hair: string, bangs = false): THREE.CanvasTexture => canvasTexture(512, 512, (c) => {
   drawAnimeHead(c, 'FOCUS', 0, { skin: CEL_SKIN, hair });
   c.fillStyle = CEL_SKIN;
   c.fillRect(178, 236, 156, 40);
+  if (bangs) fringeOf(c, hair);
   c.lineCap = 'round';
   for (const s of [-1, 1]) {
     const x = 256 + s * 33;
@@ -191,7 +196,8 @@ const girlFace = (hair: string): THREE.CanvasTexture => canvasTexture(512, 512, 
   c.stroke();
 });
 
-export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; short?: boolean; ribbon?: string }): GirlRig {
+/** praying は、大写しに耐える形（前髪・えり・組んだ両手）で、目を閉じて祈る。awake を足すと、目を開けてほほえむ */
+export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; awake?: boolean; short?: boolean; ribbon?: string }): GirlRig {
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -223,7 +229,7 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
   body.add(head);
   const headGeo = createCelHeadGeometry(0.102, 26, 22);
   geos.push(headGeo);
-  const faceTex = o.praying ? prayFace(o.hair) : girlFace(o.hair);
+  const faceTex = o.praying && !o.awake ? prayFace(o.hair) : girlFace(o.hair, o.praying);
   const face = createAnimeCelMaterial({ map: faceTex, face: true });
   mats.push(face);
   head.add(createCelMesh(headGeo, face));

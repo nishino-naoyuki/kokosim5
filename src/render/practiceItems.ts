@@ -208,7 +208,7 @@ export function buildSpeedBoard(): { group: THREE.Group; show: (name: string, km
   for (const x of [-0.6, 0.6]) k.rod([x, 0, -0.06], [x, 1.05, -0.06], 0.035, STEEL).box([x, 0, -0.06], 0.1, 0.06, 0.7, STEEL);
   const group = k.build();
   let ctx!: CanvasRenderingContext2D;
-  const tex = canvasTexture(512, 288, (c) => { ctx = c; });
+  const tex = canvasTexture(512, 288, (c) => { ctx = c; }, true);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
   face.position.set(0, 1.06 + H / 2, 0.002);
   group.add(face);

@@ -1,4 +1,4 @@
-import { managerOf, managerPartsFromSeed, type Manager } from '../core/manager';
+import { managerAt, managerOf, managerPartsFromSeed, type Manager } from '../core/manager';
 import { game } from '../game/state';
 import { composeManager, loadManagerSheets, MANAGER_H, MANAGER_W, type ManagerMood, type ManagerOutfit } from '../render/managerPortrait';
 
@@ -21,6 +21,11 @@ const running = new Set<string>();
 
 /** 今のマネージャー */
 export const currentManager = (): Manager => managerOf(game());
+/** 1つ前の代のマネージャー。初代の間は null */
+export function formerManager(): Manager | null {
+  const { generation } = currentManager();
+  return generation ? managerAt(game(), generation - 1, 3) : null;
+}
 export const managerTitle = (m = currentManager()): string => `マネージャー ${m.name.family} ${m.name.given}（${m.grade}年）`;
 
 /** 制服は6月と10月に衣替えする */

@@ -36,7 +36,7 @@ export function sampleHero(s: GameState, pitcher: boolean, final: boolean): Hero
   };
   const pit: HeroLine = { id: man.id, pit: { outs: 27, pitches: 128, faced: 34, h: 6, k: 11, bb: 2, r: 1, er: 1, win: 1, full: true } };
   return {
-    cup: 'KOSHIEN', title: '夏の甲子園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: pitcher ? [3, 1] : [5, 3], ...(final ? {} : { next: '3回戦' }), hero: pitcher ? pit : bat,
+    cup: 'KOSHIEN', title: '夏の大志園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: pitcher ? [3, 1] : [5, 3], ...(final ? {} : { next: '3回戦' }), hero: pitcher ? pit : bat,
     ...(final ? { second: { id: captain.id, bat: { ab: 3, h: 1, hr: 0, rbi: 0, turns: [{ inning: 2, label: '一ゴ', hit: false, rbi: 0, tile: 'GROUNDOUT' as const }, { inning: 4, label: '左安', hit: true, rbi: 0, tile: 'HIT' as const }, { inning: 7, label: '遊直', hit: false, rbi: 0, tile: 'LINEOUT' as const }] } } } : {}),
   };
 }

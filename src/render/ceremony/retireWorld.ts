@@ -3,6 +3,7 @@ import type { Player, UniformDesign } from '../../core/types';
 import { createAnimeCelMaterial, createCelMesh } from '../celStyle';
 import { createFielderAssetPool } from '../fielderRig';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
+import { MANAGER_HAIRS } from '../managerPortrait';
 import { seeded } from '../meshKit';
 import { buildBallFence, type BodyPose } from '../practiceItems';
 import { PRACTICE_STADIUMS } from '../stadium';
@@ -22,6 +23,8 @@ export interface RetireShow {
   coach: string;
   /** 主将が最後 */
   seniors: { player: Player; name: string; record: string; leader: boolean }[];
+  /** leaving … 3年生のマネージャーが、いっしょに引退するときの言葉。引退しなければ null。hair は髪の色の番号 */
+  manager: { name: string; family: string; hair: number; short: boolean; leaving: string | null };
   juniors: Player[];
   junior: { player: Player; text: string } | null;
   speech: string;
@@ -110,9 +113,15 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
   const K = { x: C.x - ((n - 1) / 2) * GAP - 2.3, z: C.z - 1.5 };
   coach.group.position.set(K.x, 0.02, K.z);
   coach.group.rotation.y = Math.PI - 0.9;
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false });
-  girl.group.position.set(K.x - 1, 0.02, K.z + 0.3);
-  girl.group.rotation.y = Math.PI - 0.9;
+  const { leaving } = show.manager;
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: MANAGER_HAIRS[show.manager.hair], vest: false, short: show.manager.short, ...(leaving ? { praying: true, awake: true, ribbon: '#9f1d2c' } : {}) });
+  // 引退する3年生のマネージャーは、選手と同じ列の左の端に並ぶ
+  const G = leaving ? { x: C.x - ((n + 1) / 2) * GAP, z: LINE, turn: 0 } : { x: K.x - 1, z: K.z + 0.3, turn: Math.PI - 0.9 };
+  girl.group.position.set(G.x, 0.02, G.z);
+  girl.group.rotation.y = G.turn;
+  const gift = createBouquet();
+  gift.visible = false;
+  scene.add(gift);
   scene.add(coach.group, girl.group);
 
   const seniorsAt = (t: number, except = -1) => old.forEach((m, i) => {
@@ -128,15 +137,25 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
   });
   const staff = (t: number, talking = false) => {
     pose(coach, talking ? { spine: 0.03 + 0.02 * Math.sin(t * 2), head: 0.05 * Math.sin(t * 4.3), r: [-0.5 - 0.12 * Math.sin(t * 1.7), 0.1, 0.12, -0.9], l: [0.02, 0, 0.09, -0.1] } : { ...STAND, spine: 0.03 });
-    girl.pose(null, 0.55, 0.0, 1.2, 0.7);
+    if (leaving) girl.pray(Math.sin(t * 0.9) * 0.4, 0);
+    else girl.pose(null, 0.55, 0.0, 1.2, 0.7);
   };
-  const flowers = (k: number) => old.forEach((m) => {
-    m.flower.visible = k > 0;
-    if (!k) return;
-    pose(m.rig, { head: 0.1, ...arms([-0.72, -0.4, 0.0, -1.1]) });
-    m.flower.position.copy(gripOf(m.rig)).y += 0.09;
-    m.flower.rotation.set(0.28, 0, 0);
-  });
+  /** マネージャーが胸の前に持つ花束 */
+  const giftAt = () => {
+    gift.position.set(girl.group.position.x - 0.03, 1.24, girl.group.position.z + 0.34);
+    gift.rotation.set(0.34, 0, 0.2);
+  };
+  const flowers = (k: number) => {
+    gift.visible = k > 0 && !!leaving;
+    giftAt();
+    old.forEach((m) => {
+      m.flower.visible = k > 0;
+      if (!k) return;
+      pose(m.rig, { head: 0.1, ...arms([-0.72, -0.4, 0.0, -1.1]) });
+      m.flower.position.copy(gripOf(m.rig)).y += 0.09;
+      m.flower.rotation.set(0.28, 0, 0);
+    });
+  };
 
   const chief = old.findIndex((m) => m.leader);
   const lead = old[chief];
@@ -177,6 +196,14 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     sec: 7.6, who: `${lead.player.name.family}主将`, text: show.speech, plate: { main: lead.name, sub: `主将　${lead.record}` }, tick: speak,
     cam: glide({ pos: [lead.x + 1.25, 1.52, LINE + 3.5], look: [lead.x, 1.24, LINE + 0.8], fov: 35 }, { pos: [lead.x + 0.8, 1.5, LINE + 2.9], look: [lead.x, 1.28, LINE + 0.8], fov: 32 }),
   });
+  if (leaving) {
+    cuts.push({
+      sec: 6.4, who: `マネージャー ${show.manager.family}`, text: leaving, plate: { main: show.manager.name, sub: 'マネージャー　3年間、チームを支えた' },
+      enter: () => { mic.hide(); }, sound: 'APPLAUSE',
+      tick: (t) => { seniorsAt(t); juniorsAt(t); staff(t); },
+      cam: glide({ pos: [G.x + 0.75, 1.5, LINE + 2.6], look: [G.x, 1.22, LINE], fov: 33 }, { pos: [G.x + 0.45, 1.48, LINE + 2.2], look: [G.x, 1.27, LINE], fov: 31 }),
+    });
+  }
   if (kids.length) {
     // 後輩が前へ出て、花を渡す
     const giver = (i: number) => kids[i % kids.length];
@@ -211,7 +238,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     // 花道：後輩が両側に並び、その間を3年生が歩いて帰る
     cuts.push({
       sec: 7, text: show.stay ? '3年生は、8月の終わりまで練習に残り、後輩を手伝います。' : '3年生が、グラウンドを後にします。', sound: 'APPLAUSE',
-      enter: () => { mic.hide(); coach.group.visible = girl.group.visible = false; },
+      enter: () => { mic.hide(); coach.group.visible = false; girl.group.visible = gift.visible = !!leaving; },
       tick: (t, dt) => {
         kids.forEach((m, i) => {
           const side = i % 2 ? 1 : -1;
@@ -220,8 +247,15 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
           const k = Math.abs(Math.sin(t * 7 + m.wait * 0.3));
           pose(m.rig, { head: 0.02, ...arms([-0.85, mix(0.05, -0.42, k), 0.02, -1.15]) });
         });
+        // マネージャーは、主将のすぐ後ろを歩く
+        if (leaving) {
+          girl.group.position.set(C.x - 0.16, 0.02, C.z - 6.6 + 1.15 * t);
+          girl.pose(t * 0.95, 0);
+          girl.pray(0, 0);
+          giftAt();
+        }
         old.forEach((m, i) => {
-          const at = (i === chief ? 0 : i < chief ? i + 1 : i) * 1.0;
+          const at = i === chief ? 0 : (i < chief ? i + 1 : i) + (leaving ? 1 : 0);
           m.rig.group.position.set(C.x + (i % 2 ? 0.16 : -0.16), 0.02, C.z - 5.6 - at + 1.15 * t);
           m.rig.group.rotation.y = 0;
           m.rig.setMotion({ mode: 'SPRINT', speedMps: 1.15, dtSec: dt });

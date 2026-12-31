@@ -1,3 +1,4 @@
+import { PixelCache, SheetStore } from './pixelCache';
 import { TIED_BACKS, type ManagerParts } from '../core/manager';
 import type { Rect } from '../data/faceAtlas';
 import {
@@ -131,20 +132,7 @@ const FRONT_H = [282, 262];
 // ---------------------------------------------------------------------------
 // 画像の読み込みと色の塗り替え
 // ---------------------------------------------------------------------------
-const loaded = new Map<string, Promise<ImageBitmap>>();
-
-function loadSheet(name: string): Promise<ImageBitmap> {
-  let p = loaded.get(name);
-  if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}manager/${name}.webp`).then(async (res) => {
-      if (!res.ok) throw new Error(`マネージャーの部品を読み込めません: ${name}`);
-      return createImageBitmap(await res.blob());
-    });
-    p.catch(() => loaded.delete(name)); // 次に使うときに、もう一度読む
-    loaded.set(name, p);
-  }
-  return p;
-}
+const store = new SheetStore((name) => `${import.meta.env.BASE_URL}manager/${name}.webp`);
 
 /** 1人を描くのに要る画像だけを読み込む */
 export async function loadManagerSheets(p: ManagerParts, outfit: ManagerOutfit): Promise<Sheets> {
@@ -152,7 +140,7 @@ export async function loadManagerSheets(p: ManagerParts, outfit: ManagerOutfit):
     MANAGER_OUTLINES[p.outline].s, MANAGER_EYES[p.eye].s, MANAGER_BACKS[p.hairBack].s, p.hairFront < 10 ? 'hair_front_1' : 'hair_front_2',
     'expressions', 'brows', 'noses', 'mouths', BODY_SHEET[outfit], ...(p.glasses ? ['glasses'] : []), ...(p.accessory ? ['ribbons'] : []),
   ]);
-  return Object.fromEntries(await Promise.all([...names].map(async (name) => [name, await loadSheet(name)] as const)));
+  return Object.fromEntries(await Promise.all([...names].map(async (name) => [name, await store.load(name)] as const)));
 }
 
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
@@ -165,7 +153,8 @@ function newCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCon
 }
 
 type Tint = 'NONE' | 'SKIN' | 'BODY' | 'HAIR' | 'IRIS';
-const tinted = new Map<string, HTMLCanvasElement>();
+/** 約16MBまで */
+const tinted = new PixelCache(4_000_000);
 
 function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, color = ''): HTMLCanvasElement {
   const key = `${sheet}/${x}/${y}/${tint}/${color}`;
@@ -193,7 +182,6 @@ function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, col
     }
     ctx.putImageData(img, 0, 0);
   }
-  if (tinted.size > 260) tinted.clear();
   tinted.set(key, canvas);
   return canvas;
 }

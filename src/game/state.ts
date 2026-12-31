@@ -26,7 +26,9 @@ import { keepKoshienFields, type KoshienField } from './koshien';
 import { keepKoshienWins, type CupWins } from './koshienWins';
 import { nextCondition } from '../core/condition';
 import { benchDue, benchEvent, cupKey, type BenchState } from './bench';
-import { farewellEvent } from './farewell';
+import { managerOf, oldGeneration } from '../core/manager';
+import { renameCups } from './cupNames';
+import { farewellEvent, newManagerEvent } from './farewell';
 import type { Alumnus } from './alumni';
 import type { Anthem } from './anthem';
 import { CAMP_HARD, campInjuries, campMenu, campOn, summerCampEvent, type CampState } from './camp';
@@ -70,6 +72,10 @@ export interface GameState {
   entranceShown: boolean;
   /** 9月に引退した3年生（3月の卒業式の画面と、夏の大会の記録で使う） */
   lastGraduates: Player[];
+  /** 最後に、3年生のマネージャーが引退した日 YYYY-MM-DD（core/manager.ts） */
+  managerOut?: string;
+  /** あいさつを済ませた、いちばん新しいマネージャーの代 */
+  managerMet?: number;
   /** 日程ログ（新しいものが先頭、最大60件） */
   log: string[];
   /** 指名打者を使うか。省かれていれば、まだ決めていない（次にオーダーを使うとき、使うことにする） */
@@ -234,6 +240,7 @@ export function createNewGame(picked: SchoolEntry, managerName: string, worldSee
     scout: 'NONE',
     entranceShown: false,
     lastGraduates: [],
+    managerMet: 0,
     log: [...(news ? [`📰 ${FRESHMEN_YEAR_START}年4月8日 ${news}`] : []), `${FRESHMEN_YEAR_START}年4月8日 ${school.name}高校の監督に就任しました。`],
     startYear: FRESHMEN_YEAR_START,
     pitchCount: true,
@@ -266,7 +273,7 @@ export function loadSave(): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const s = JSON.parse(raw) as GameState;
+    const s = JSON.parse(renameCups(raw)) as GameState;
     if (s.version !== 1) return null;
     if (!s.school.powers) s.school = upgradeSchool(s.school);
     else {
@@ -286,6 +293,8 @@ export function loadSave(): GameState | null {
     for (const p of s.roster) givePotential(p, s.worldSeed);
     // 3年生が3月まで残っていたころのセーブは、9月を過ぎていれば引退させる
     if (seasonOf(s.date).term === 'AUTUMN') retireSeniors(s);
+    // マネージャーが3年ごとの入学式で替わっていたころのセーブ。代が変わる人とは、次に日程を進めたときにあいさつする
+    s.managerMet ??= oldGeneration(s);
     // 疲れを数える前の版で進めた大会は、その計算のまま終わらせる
     if (!s.pitchCount) {
       s.moundSince = dateKey(s.date);
@@ -402,6 +411,8 @@ export interface AdvanceReport {
   notices: string[];
   /** 新しい球種を覚えた知らせ */
   learned: string[];
+  /** 今日から、新しいマネージャーに替わった */
+  newManager?: boolean;
 }
 
 export interface RankUp { name: string; ability: AbilityKey; rank: string }
@@ -457,7 +468,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   const rng = new Rng(`${s.worldSeed}/train/${dateKey(s.date)}/${unit}/${s.log.length}`);
 
   const matchDays = new Set([...officialMatchDates(s), ...nationalDates(s)]);
-  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...(nationalBusy(s) ? [] : benchEvent(s))];
+  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...(nationalBusy(s) ? [] : benchEvent(s)), ...newManagerEvent(s)];
   const result = advanceCalendar(s.date, typeof unit === 'number' ? unit : ADVANCE_DAYS[unit], s.quota, {
     officialMatchDates: matchDays,
     practiceMatchDates: new Set(),
@@ -504,11 +515,17 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   s.date = result.date;
   const event = result.stopEvent;
   if (event) applyEventRollover(s, event, lines);
+  const manager = managerOf(s);
+  const newManager = manager.generation !== s.managerMet;
+  if (newManager) {
+    s.managerMet = manager.generation;
+    pushLog(s, `🎀 ${dateKey(s.date)} ${manager.name.family}${manager.name.given}（${manager.grade}年）が、新しいマネージャーになりました`);
+  }
   ensureSeason(s);
   keepKoshienFields(s);
   const summer = keepChampion(s);
   keepKoshienWins(s);
-  if (summer) pushLog(s, `🏆 ${summer.year}年 夏の甲子園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
+  if (summer) pushLog(s, `🏆 ${summer.year}年 夏の大志園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
 
   const abroad = ensureNational(s);
   if (abroad) pushLog(s, nationText(abroad));
@@ -526,7 +543,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   if (result.stopReason) lines.push(`🛑 ${stopText[result.stopReason]}`);
   pushLog(s, `${dateKey(s.date)} ${result.daysAdvanced}日進行${result.stopReason ? '（' + stopText[result.stopReason] + '）' : ''}`);
   touch();
-  return { result, lines, event, injuries, rankUps, notices, learned };
+  return { result, lines, event, injuries, rankUps, notices, learned, ...(newManager ? { newManager } : {}) };
 }
 
 /** 終わった公式戦の結果を大会につけて、保存する。first は自校が先攻（result の A）か */
@@ -539,7 +556,7 @@ export function finishOfficialMatch(result: GameResult, first = false): boolean 
   if (done) pushLog(s, nationText(done));
   const [mine, foe] = first ? [result.scoreA, result.scoreB] : [result.scoreB, result.scoreA];
   pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${mine > foe ? '○' : '●'} ${mine}-${foe} ${due.match.opponent.name}`);
-  if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲子園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
+  if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の大志園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
   touch();
   return true;
@@ -562,6 +579,8 @@ function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void
     if (selectSenbatsu(s)) pushLog(s, '🌸 春のセンバツの出場校に選ばれました！！');
   } else if (ev.kind === 'FAREWELL') {
     addFilm(s, { kind: 'RETIRE', key: retireKey(s.date.year) });
+    // 3年生のマネージャーも、いっしょに引退する
+    if (managerOf(s).grade === 3) s.managerOut = dateKey(s.date);
   } else if (ev.kind === 'RETIREMENT') {
     const seniors = retireSeniors(s);
     // 8月のうちに引退式をできなかったときは、ここで行う

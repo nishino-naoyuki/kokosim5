@@ -2,7 +2,7 @@
  * 選手・審判の「セル画」の見た目をまとめたもの（塗り・主線・顔や服の絵・体の部品の形）。
  * 色はすべて画面に出る色（sRGB）で考える。影は境目のはっきりした2段階で、主線は画面上の太さをほぼ一定に保つ。
  */
-import { CPU_CANVAS } from './cpuCanvas';
+import { paintCanvas, stillTexture } from './lightTexture';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -97,12 +97,20 @@ export function createAnimeCelMaterial(options: CelMaterialOptions): THREE.Shade
       uMap: { value: options.map ?? null },
       uUseMap: { value: options.map ? 1 : 0 },
       uSkin: { value: options.skin || options.face ? 1 : 0 },
-      uShadeAt: { value: options.face ? -0.08 : 0.1 },
+      uShadeAt: { value: options.face ? -0.34 : 0.1 },
       uGloss: { value: options.gloss ? 1 : 0 },
     },
     vertexShader: CEL_VERTEX,
     fragmentShader: CEL_FRAGMENT,
   });
+}
+
+/** 首の材質。肌の色は skin と共有し、いつも影の色にする（顔の絵と同じく、あごの線が首に溶けない） */
+export function createNeckMaterial(skin: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  const mat = createAnimeCelMaterial({ skin: true });
+  mat.uniforms.uColor = skin.uniforms.uColor;
+  mat.uniforms.uShadeAt.value = 2;
+  return mat;
 }
 
 // ===========================================================================
@@ -374,6 +382,8 @@ export function shapeCelHead(geo: THREE.BufferGeometry, outline: number | null):
   const p = geo.getAttribute('position') as THREE.BufferAttribute;
   const base: Float32Array = (geo.userData.base ??= new Float32Array(p.array));
   const [cheek, jaw, chin, length] = (HEAD_SHAPES[outline ?? 8] ?? HEAD_SHAPES[8]).map((v) => 1 + (v - 1) * 1.3);
+  // 顔の絵は、目からあごまでが長い。選手ごとの違いとは別に、全員のあごを少し伸ばす
+  const long = outline === null ? length : length * 1.07;
   let low = 0;
   for (let i = 1; i < base.length; i += 3) low = Math.min(low, base[i]);
   const ease = (a: number, b: number, t: number) => a + (b - a) * t * t * (3 - 2 * t);
@@ -381,7 +391,7 @@ export function shapeCelHead(geo: THREE.BufferGeometry, outline: number | null):
     const [x, y, z] = [base[i * 3], base[i * 3 + 1], base[i * 3 + 2]];
     const d = Math.max(0, y / low);
     const w = d < 0.42 ? ease(1, cheek, d / 0.42) : d < 0.74 ? ease(cheek, jaw, (d - 0.42) / 0.32) : ease(jaw, chin, (d - 0.74) / 0.26);
-    p.setXYZ(i, x * w, y * (y < 0 ? ease(1, length, d) : 1), z * (1 + (w - 1) * (z > 0 ? 0.25 : 0.5)));
+    p.setXYZ(i, x * w, y * (y < 0 ? ease(1, long, d) : 1), z * (1 + (w - 1) * (z > 0 ? 0.25 : 0.5)));
   }
   p.needsUpdate = true;
 }
@@ -591,39 +601,21 @@ export function createCelWebGeometry(): THREE.BufferGeometry {
 // 絵（顔・服）
 // ===========================================================================
 function paint(w: number, h: number, scale: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = w * scale;
-  canvas.height = h * scale;
-  const ctx = canvas.getContext('2d', CPU_CANVAS)!;
+  return clothSampling(stillTexture(w * scale, h * scale, scaled(scale, draw)));
+}
+
+const scaled = (scale: number, draw: (ctx: CanvasRenderingContext2D) => void) => (ctx: CanvasRenderingContext2D) => {
   ctx.scale(scale, scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   draw(ctx);
-  const tex = new THREE.CanvasTexture(canvas);
+};
+
+export function clothSampling<T extends THREE.Texture>(tex: T): T {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
   return tex;
-}
-
-/** 服の絵の置き場。同じ見た目なら描き直さず、変わったときだけ前の絵を捨てて描く */
-export class TextureSlot {
-  private key = '';
-  private tex: THREE.CanvasTexture | null = null;
-
-  use<A extends unknown[]>(make: (...args: A) => THREE.CanvasTexture, ...args: A): THREE.CanvasTexture {
-    const key = JSON.stringify(args);
-    if (this.tex && key === this.key) return this.tex;
-    this.dispose();
-    this.key = key;
-    this.tex = make(...args);
-    return this.tex;
-  }
-
-  dispose(): void {
-    this.tex?.dispose();
-    this.tex = null;
-  }
 }
 
 type Pt = [number, number];
@@ -641,6 +633,11 @@ export type FaceMood = 'FOCUS' | 'CLENCH';
 export function createAnimeHeadTexture(mood: FaceMood = 'FOCUS', lookX = 0, scale = 2): THREE.CanvasTexture {
   return paint(512, 512, scale, (ctx) => drawAnimeHead(ctx, mood, lookX));
 }
+
+/** 頭の絵の canvas（512×512 の scale 倍） */
+export const paintHeadCanvas = (scale: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement => paintCanvas(512 * scale, 512 * scale, scaled(scale, draw));
+/** 頭の絵を、決まった描き方で作る */
+export const createHeadTexture = (scale: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture => paint(512, 512, scale, draw);
 
 /** own を渡すと、その肌と髪の色で、目・鼻・口のない頭を描く（目鼻は faceParts の部品を重ねる） */
 export function drawAnimeHead(ctx: CanvasRenderingContext2D, mood: FaceMood = 'FOCUS', lookX = 0, own?: { skin: string; hair: string }): void {

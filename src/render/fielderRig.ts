@@ -1,3 +1,4 @@
+import { TextureSlot } from './lightTexture';
 import { createCapMark } from './capMark';
 import { PlayerHead, type PlayerFace } from './playerHead';
 import type { UniformPattern } from '../core/types';
@@ -24,7 +25,7 @@ import {
   createJerseyTorsoTexture,
   createPantsTexture,
   createSleeveTexture,
-  TextureSlot,
+  createNeckMaterial,
   createSocksTexture,
 } from './celStyle';
 import { Footwork, gaitShape, solveHipKnee, type FootTarget } from './gait';
@@ -803,7 +804,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  const capSeamTex = createCapSeamTexture();
+  const capSeamSlot = new TextureSlot();
+  const capSeamTex = capSeamSlot.use(createCapSeamTexture);
   const sleeveTexSlot = new TextureSlot();
   let sleeveTex = sleeveTexSlot.use(createSleeveTexture, shirtHex, lineHex, curPattern);
   const pantsTexSlot = new TextureSlot();
@@ -938,7 +940,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const head = new PlayerHead(skinMat, { scale: 1 });
     head.set(face);
     const headMat = createAnimeCelMaterial({ map: head.focus, face: true });
-    heads.push({ head, mats: [skinMat, headMat] });
+    const neckMat = createNeckMaterial(skinMat);
+    heads.push({ head, mats: [skinMat, headMat, neckMat] });
 
     const jerseyNum = jersey ?? ROLE_JERSEY_NUMBER[role] ?? 6;
     // あとから作る選手（伝令など）も、いまのチームの服にする
@@ -973,7 +976,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     neckBone.position.set(0, 0.45, 0);
     spineBone.add(neckBone);
 
-    const neckMesh = createCelMesh(neckGeo, skinMat);
+    const neckMesh = createCelMesh(neckGeo, neckMat);
     neckMesh.position.set(0, 0.035, 0);
     neckBone.add(neckMesh);
 
@@ -1196,10 +1199,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       h.head.dispose();
       for (const m of h.mats) m.dispose();
     }
-    capSeamTex.dispose();
-    sleeveTex.dispose();
-    pantsTex.dispose();
-    socksTex.dispose();
+    capSeamSlot.dispose();
+    sleeveTexSlot.dispose();
+    pantsTexSlot.dispose();
+    socksTexSlot.dispose();
     for (const entry of roleTorsoMats) {
       entry.slot.dispose();
       entry.mat.dispose();

@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { facePartsFromSeed } from '../../core/faceParts';
 import type { Player } from '../../core/types';
-import { createAnimeHeadTexture, drawAnimeHead } from '../celStyle';
-import { CPU_CANVAS } from '../cpuCanvas';
+import { createHeadTexture, drawAnimeHead } from '../celStyle';
 import { drawHeadFeatures, HAIRS, loadFaceSheets, SKINS } from '../facePortrait';
 import type { AnimatedFielder3D } from '../fielderRig';
 
@@ -75,16 +74,12 @@ export function createSingFace(rig: AnimatedFielder3D, player: Player, crying: b
   const face = crying ? { ...parts, eye: CLOSED_EYES, brow: SAD_BROW } : parts;
   void loadFaceSheets().then((sheets) => {
     if (gone) return;
-    const draw = (sing: boolean) => {
-      const tex = createAnimeHeadTexture('FOCUS', 0, 1);
-      const ctx = (tex.image as HTMLCanvasElement).getContext('2d', CPU_CANVAS)!;
+    const draw = (sing: boolean) => createHeadTexture(1, (ctx) => {
       drawAnimeHead(ctx, 'FOCUS', 0, { skin: SKINS[face.skin], hair: HAIRS[face.hairColor] });
       drawHeadFeatures(ctx, sheets, face, sing ? SMALL_MOUTH : undefined);
       if (crying) paintTears(ctx);
       if (sing) paintMouth(ctx);
-      tex.needsUpdate = true;
-      return tex;
-    };
+    });
     open = draw(true);
     if (crying) closed = draw(false);
     put();

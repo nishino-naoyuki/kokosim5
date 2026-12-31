@@ -1,3 +1,4 @@
+import { TextureSlot } from './lightTexture';
 import type { BatterGrief } from '../match/strikeoutScene';
 import { createCapMark } from './capMark';
 import { PlayerHead } from './playerHead';
@@ -24,7 +25,7 @@ import {
   createLegTexture,
   createOutlineMesh,
   createPantsTexture,
-  TextureSlot,
+  createNeckMaterial,
 } from './celStyle';
 import { numToHex, type PlayerStyleOptions } from './matchPlayers';
 import type { RunnerPosture } from './playDirector';
@@ -526,6 +527,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   // 顔は、ふだんと、打つ瞬間の食いしばりの2種
   const playerHead = new PlayerHead(skinMat, { clench: true, lookX: 1 });
   playerHead.set(options.face);
+  const neckMat = createNeckMaterial(skinMat);
 
   const torsoTexRightSlot = new TextureSlot();
   let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
@@ -589,7 +591,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const neckGeo = createCelTube([[-0.06, 0.072], [0, 0.066], [0.05, 0.061]], 22, 6);
   const neckMesh = createCelMesh(neckGeo, underMat);
   neckMesh.position.set(0, 0.36, 0);
-  const throatMesh = createCelMesh(createCelTube([[-0.05, 0.054], [0.05, 0.05]], 18, 2), skinMat);
+  const throatMesh = createCelMesh(createCelTube([[-0.05, 0.054], [0.05, 0.05]], 18, 2), neckMat);
   throatMesh.position.set(0, 0.43, 0);
   torsoGroup.add(neckMesh, throatMesh);
   /** 背中を丸め、首を頭の下へ合わせる */
@@ -2061,7 +2063,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       openHandGeo.dispose();
       shoeGeo.dispose();
       soleGeo.dispose();
-      for (const t of [playerHead, torsoTexRight, torsoTexLeft, armTex, legTex, pantsTex]) t.dispose();
+      for (const t of [playerHead, neckMat, torsoTexRightSlot, torsoTexLeftSlot, armTexSlot, legTexSlot, pantsTexSlot]) t.dispose();
       earflapGroup.clear();
       batBarrelGeo.dispose();
       batTopGeo.dispose();

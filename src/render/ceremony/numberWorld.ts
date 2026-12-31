@@ -195,7 +195,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     }, artCut({ name: 'bench_out', y: [100, 60], zoom: [1.12, 1] }, { sec: 5.4, text: '「お前の分まで、戦ってくる」' }));
   }
   cuts.push({
-    sec: 7, title: `この${show.members.length}人で、夏へ`, sub: `目指せ、甲子園`, sound: 'CHEER',
+    sec: 7, title: `この${show.members.length}人で、夏へ`, sub: `目指せ、大志園`, sound: 'CHEER',
     enter: () => show.members.forEach((_, i) => taken.add(i)),
     tick: (t, dt) => { line(t, dt); coachIdle(); },
     cam: glide({ pos: [C.x - 2, 1.5, C.z - 0.6], look: [C.x + 1, 1.2, C.z - 6], fov: 46 }, { pos: [C.x + 1.4, 3.4, C.z + 3.6], look: [C.x, 1.0, C.z - 5.5], fov: 48 }),

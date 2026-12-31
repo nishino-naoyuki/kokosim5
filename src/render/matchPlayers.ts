@@ -1,3 +1,4 @@
+import { TextureSlot } from './lightTexture';
 import { createCapMark } from './capMark';
 import { CPU_CANVAS } from './cpuCanvas';
 import { createCatcherMitt } from './catcherMitt';
@@ -42,7 +43,7 @@ import {
   createJerseyTorsoTexture,
   createPantsTexture,
   createSleeveTexture,
-  TextureSlot,
+  createNeckMaterial,
   createSocksTexture,
   createUmpireShirtTexture,
 } from './celStyle';
@@ -208,7 +209,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const socksTexSlot = new TextureSlot();
   let socksTex = socksTexSlot.use(createSocksTexture, numToHex(curSocksColor ?? curUndershirtColor), curSocksLine);
 
-  const capSeamTex = createCapSeamTexture();
+  const capSeamSlot = new TextureSlot();
+  const capSeamTex = capSeamSlot.use(createCapSeamTexture);
   const capMat = createAnimeCelMaterial({ color: capHex, map: capSeamTex });
   const visorMat = createAnimeCelMaterial({ color: numToHex(curVisorColor ?? curCapColor) });
   const underMat = createAnimeCelMaterial({ color: underHex });
@@ -219,6 +221,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
   const head = new PlayerHead(skinMat);
   head.set(options.face);
+  const neckMat = createNeckMaterial(skinMat);
   const headMat = createAnimeCelMaterial({ map: head.focus, face: true });
   const beltMat = createAnimeCelMaterial({ color: '#18181b' });
   const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
@@ -338,7 +341,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   }
 
   const neckGeo = createCelTube([[-0.04, 0.056], [0.05, 0.05]], 20, 3);
-  const neckMesh = createCelMesh(neckGeo, skinMat);
+  const neckMesh = createCelMesh(neckGeo, neckMat);
   neckMesh.position.set(0, 0.035, 0);
   neckBone.add(neckMesh);
 
@@ -829,12 +832,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
       swooshGeo.dispose();
       swooshMat.dispose();
       head.dispose();
-      torsoTexRight.dispose();
-      torsoTexLeft.dispose();
-      sleeveTex.dispose();
-      pantsTex.dispose();
-      socksTex.dispose();
-      capSeamTex.dispose();
+      neckMat.dispose();
+      for (const slot of [torsoTexRightSlot, torsoTexLeftSlot, sleeveTexSlot, pantsTexSlot, socksTexSlot, capSeamSlot]) slot.dispose();
       capMat.dispose();
       visorMat.dispose();
       capMark.dispose();
@@ -906,11 +905,11 @@ export function createRealisticOfficial(
   if (role !== 'CATCHER') {
     const slacksMat = createAnimeCelMaterial({ color: '#5b5e66' });
     const shirtMat = createAnimeCelMaterial({ color: '#b3cbea' });
-    const shirtTorsoMat = createAnimeCelMaterial({ map: createUmpireShirtTexture('#b3cbea') });
+    const shirtTorsoMat = createAnimeCelMaterial({ map: new TextureSlot().use(createUmpireShirtTexture, '#b3cbea') });
     const darkNavyMat = createAnimeCelMaterial({ color: '#24252d' });
     const maskWireMat = createAnimeCelMaterial({ color: '#1b1c23' });
     const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
-    const umpHeadTex = createAnimeHeadTexture();
+    const umpHeadTex = new TextureSlot().use(createAnimeHeadTexture);
     const umpHeadMat = createAnimeCelMaterial({ map: umpHeadTex, face: true });
 
     const shadowMesh = new THREE.Mesh(

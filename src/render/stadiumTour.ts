@@ -1,3 +1,4 @@
+import { stadiumName } from './stadiumName';
 import { fitPlacement, SPECTATOR_SEATS, spectatorPlacement, type CameraPlacement, type SpectatorSeat } from './cameraViews';
 import type { Vec3Like } from './broadcastCamera';
 import { MOUND_DISTANCE, type StadiumCatalogEntry, type StadiumSpec } from './stadium';
@@ -24,12 +25,12 @@ export const tourPrefecture = (e: StadiumCatalogEntry): string => e.prefecture.r
 const searchKey = (s: string): string =>
   s.normalize('NFKC').toLowerCase().replace(/[\s・･\-‐－]/g, '').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
-/** 都道府県（空ならすべて）と言葉で絞った、一覧の番号。球場名に当たるものがなければ、説明文（旧名など）から探す */
+/** 都道府県（空ならすべて）と言葉で絞った、一覧の番号。球場名は、画面に出す名前と本当の名前のどちらでも当たる。なければ、説明文（旧名など）から探す */
 export function findStadiums(list: readonly StadiumCatalogEntry[], prefecture: string, word: string): number[] {
   const key = searchKey(word);
   const inPref = list.map((_, i) => i).filter((i) => !prefecture || tourPrefecture(list[i]) === prefecture);
   if (!key) return inPref;
-  const byName = inPref.filter((i) => searchKey(list[i].spec.name).includes(key));
+  const byName = inPref.filter((i) => searchKey(`${stadiumName(list[i].spec)} ${list[i].spec.name}`).includes(key));
   return byName.length ? byName : inPref.filter((i) => searchKey(`${list[i].prefecture} ${list[i].spec.note ?? ''}`).includes(key));
 }
 

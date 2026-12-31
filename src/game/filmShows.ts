@@ -1,4 +1,5 @@
 import type { Player } from '../core/types';
+import { managerOf, managerPartsFromSeed } from '../core/manager';
 import { Rng } from '../core/rng';
 import type { FreshmenShow } from '../render/ceremony/freshmenWorld';
 import type { HuddleShow } from '../render/ceremony/huddleWorld';
@@ -12,7 +13,7 @@ import { squadFor } from './bench';
 import { dateKey } from '../core/calendar';
 import { leaderOf } from './ceremony';
 import { huddleKey, huddlePattern, huddleReason, type SandNote } from './films';
-import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
+import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, RETIRE_MANAGER, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
 import { createVoice } from './wordPool';
 import { heroTalk, telopLabel, inningsOf, type HeroLine, type HeroNote } from './hero';
 import { officialOf, totalsOf } from './history';
@@ -35,7 +36,7 @@ function benchLine(s: GameState): { members: Player[]; leader: Player } {
 // ---------------------------------------------------------------------------
 // 円陣
 // ---------------------------------------------------------------------------
-const HUDDLE_SUB: Record<HuddleReason, string> = { KOSHIEN: '勝てば、甲子園', SENBATSU: '勝てば、春の甲子園が見える', FIRST: '甲子園、初戦', FINAL: '日本一をかけて' };
+const HUDDLE_SUB: Record<HuddleReason, string> = { KOSHIEN: '勝てば、大志園', SENBATSU: '勝てば、春の大志園が見える', FIRST: '大志園、初戦', FINAL: '日本一をかけて' };
 
 /** 今日の試合の前に組む円陣。組まない試合なら null */
 export function huddleShowOf(s: GameState, nameOf: NameOf, at: { stadium: StadiumSpec; crowd?: number }): HuddleShow | null {
@@ -112,7 +113,7 @@ export function sandShowOf(s: GameState, note: SandNote, nameOf: NameOf): SandSh
   const young = others.find((p) => !over(p));
   const old = others.find((p) => over(p) && p !== young) ?? others.find((p) => p !== young);
   return {
-    title: note.final ? '準優勝' : '甲子園の土', sub: `${note.title} ${note.round}　${nameOf(s.school.name)} ${note.score[0]} - ${note.score[1]} ${nameOf(note.foe)}`, uniform: s.school.uniform, members, jersey: s.jersey,
+    title: note.final ? '準優勝' : '大志園の土', sub: `${note.title} ${note.round}　${nameOf(s.school.name)} ${note.score[0]} - ${note.score[1]} ${nameOf(note.foe)}`, uniform: s.school.uniform, members, jersey: s.jersey,
     speakers: [leader, old, young].flatMap((p) => (p ? [line(p)] : [])), farewell: note.cup === 'KOSHIEN' && members.some((p) => p.grade === 3),
     crowd: note.final ? 1 : undefined, seed: `${s.worldSeed}/${s.date.year}/sand`,
   };
@@ -134,7 +135,7 @@ function lastSummer(s: GameState): string {
   const cup = currentKoshien(s) ?? currentQualifier(s);
   const m = cup?.path.filter((x) => x.score).at(-1);
   if (!cup || !m) return '';
-  return cup.status === 'CHAMPION' ? (cup.kind === 'KOSHIEN' ? '夏の甲子園 優勝' : `${cup.title} 優勝`) : `${cup.title} ${m.name === '決勝' ? '準優勝' : m.name}`;
+  return cup.status === 'CHAMPION' ? (cup.kind === 'KOSHIEN' ? '夏の大志園 優勝' : `${cup.title} 優勝`) : `${cup.title} ${m.name === '決勝' ? '準優勝' : m.name}`;
 }
 
 /** 3年生がいなければ null。9月に入って引退したあとに見るときは、引退した3年生で作る */
@@ -148,9 +149,15 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
   const rest = seniors.filter((p) => p !== leader).sort((a, b) => (s.jersey[a.id] ?? 99) - (s.jersey[b.id] ?? 99) || a.id.localeCompare(b.id));
   const junior = juniors.length ? rng.pick(juniors) : null;
   const summer = lastSummer(s);
+  const m = managerOf(s);
+  const look = managerPartsFromSeed(m.faceSeed);
   return {
     school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: `${s.managerName}監督`,
     seniors: [...rest, leader].map((player) => ({ player, name: full(player), record: careerText(s, player), leader: player === leader })),
+    manager: {
+      name: `${m.name.family} ${m.name.given}`, family: m.name.family, hair: look.hairColor, short: look.hairBack < 2,
+      leaving: m.grade === 3 ? new Rng(`${s.worldSeed}/${s.date.year}/retire/manager`).pick(RETIRE_MANAGER) : null,
+    },
     juniors, junior: junior && { player: junior, text: rng.pick(RETIRE_JUNIOR[toneOf(junior.personality)]) },
     speech: rng.pick(RETIRE_LAST[toneOf(leader.personality)]), stay: now.length > 0, seed: `${s.worldSeed}/${s.date.year}`,
   };

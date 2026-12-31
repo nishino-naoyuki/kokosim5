@@ -1,4 +1,5 @@
 import { paintMark } from './kitMark';
+import { PixelCache, SheetStore } from './pixelCache';
 import type { FaceParts } from '../core/faceParts';
 import { BROW_ATLAS, EYE_ATLAS, HAIR_ATLAS, HEADWEAR_ATLAS, MOUTH_ATLAS, NOSE_ATLAS, OUTLINE_ATLAS, type Rect } from '../data/faceAtlas';
 
@@ -86,21 +87,11 @@ export interface PortraitOptions {
   fit?: FaceFit;
 }
 
-let loading: Promise<Sheets> | null = null;
+const store = new SheetStore((name) => `${import.meta.env.BASE_URL}faces/${name}.webp`);
 
-/** 部品の画像を読み込む。2回目からは同じものを返す */
-export function loadFaceSheets(): Promise<Sheets> {
-  loading ??= Promise.all(
-    SHEET_NAMES.map(async (name) => {
-      const res = await fetch(`${import.meta.env.BASE_URL}faces/${name}.webp`);
-      if (!res.ok) throw new Error(`顔の部品を読み込めません: ${name}`);
-      return [name, await createImageBitmap(await res.blob())] as const;
-    }),
-  ).then(Object.fromEntries).catch((e) => {
-    loading = null; // 次に使うときに、もう一度読む
-    throw e;
-  });
-  return loading!;
+/** 部品の画像を読み込む。続けて使う間は同じものを返す。受け取ったら、その場で描くのに使い、持ち続けない */
+export async function loadFaceSheets(): Promise<Sheets> {
+  return Object.fromEntries(await Promise.all(SHEET_NAMES.map(async (name) => [name, await store.load(name)] as const)));
 }
 
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
@@ -113,7 +104,8 @@ function newCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCon
 }
 
 type Tint = 'SKIN' | 'HAIR' | 'IRIS' | 'MOUTH' | 'CAP';
-const tinted = new Map<string, HTMLCanvasElement>();
+/** 約32MBまで */
+const tinted = new PixelCache(8_000_000);
 
 /** 部品を切り出して色を塗り替える。同じ部品と色の組み合わせは使い回す */
 function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, color: string): HTMLCanvasElement {
@@ -141,7 +133,6 @@ function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, col
     }
   }
   ctx.putImageData(img, 0, 0);
-  if (tinted.size > 900) tinted.clear();
   tinted.set(key, canvas);
   return canvas;
 }
@@ -307,8 +298,13 @@ function drawFeatures(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FacePart
 
 /** 3Dの頭の絵（512×512。横は頭を1周する）での、目の高さと、正面の絵からの倍率 */
 const HEAD_MAP = { eyeY: 268, sx: 0.6, sy: 0.84 };
-/** 小さく映るので、目と眉を少し大きくする */
-const HEAD_FIT: FaceFit = { ...FACE_FIT, eyeScale: FACE_FIT.eyeScale * 1.18, browScale: FACE_FIT.browScale * 1.15, browLift: FACE_FIT.browLift * 1.05 };
+/** 小さく映るので、目・眉・鼻・口を少し大きくする */
+const HEAD_FIT: FaceFit = {
+  ...FACE_FIT, eyeScale: FACE_FIT.eyeScale * 1.2, browScale: FACE_FIT.browScale * 1.15, browLift: FACE_FIT.browLift * 1.05,
+  noseScale: FACE_FIT.noseScale * 1.12, mouthScale: FACE_FIT.mouthScale * 1.3,
+};
+/** 髪だけの横の倍率。頭の横は丸く回りこむので、正面から見たもみあげが耳の前に来るまで広げる */
+const HEAD_HAIR_SX = 0.79;
 let featureCanvas: ReturnType<typeof newCanvas> | null = null;
 
 /** 3Dの選手の頭の絵に、同じ部品で目鼻を描く */
@@ -331,7 +327,19 @@ export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheet
   target.save();
   target.translate(cx, HEAD_MAP.eyeY);
   target.scale(HEAD_MAP.sx, HEAD_MAP.sy);
+  // 細い線が縮んで薄くならないように、2度重ねる
   target.drawImage(canvas, -cx, -eyeY);
+  target.drawImage(canvas, -cx, -eyeY);
+  target.restore();
+  // 前髪ともみあげも、顔の絵と同じ髪型にする
+  const h = HAIR_ATLAS[p.hair];
+  const tipY = eyeY + 32 * S;
+  const crownY = eyeY - (toChin / HEAD_FIT.eyeLevel) * (1 - HEAD_FIT.eyeLevel);
+  target.save();
+  target.translate(cx, HEAD_MAP.eyeY);
+  target.scale(HEAD_HAIR_SX, HEAD_MAP.sy);
+  put(target, part(sheets, 'hairs', h, 'HAIR', HAIRS[p.hairColor]), h, HAIR_TIP_X[p.hair % 4], HAIR_TIP_Y[Math.floor(p.hair / 4)], 0, tipY - eyeY,
+    (248 * S * HEAD_FIT.hairScale) / HAIR_HEAD_W, (tipY - crownY + 4 * S) / HAIR_HEAD_H);
   target.restore();
 }
 

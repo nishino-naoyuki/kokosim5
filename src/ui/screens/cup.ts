@@ -70,7 +70,7 @@ function sidePanel(cup: Qualifier): string {
   const national = cup.kind === 'KOSHIEN';
   const winner = cup.sim.bracket.matches.at(-1)![0].winner;
   return `<div class="bd-panel"><div class="bd-head">${champ ? '優勝' : '大会終了'}</div>
-    <div class="cup-side pane-scroll"><div class="cup-count">${champ ? (national ? '🏆 全国制覇！' : '🏆 甲子園出場決定！') : `${lost.name}で敗れました`}</div>
+    <div class="cup-side pane-scroll"><div class="cup-count">${champ ? (national ? '🏆 全国制覇！' : '🏆 大志園出場決定！') : `${lost.name}で敗れました`}</div>
       <p class="rec-say">${champ
         ? national
           ? `第${cupNumber(cup.year)}回 全国高校野球選手権大会で優勝し、全国の頂点に立ちました。`
@@ -111,7 +111,7 @@ export function announceCupResult(): void {
   const { mine, theirs, won } = last.score!;
   const lines: EventLine[] = [[`${last.name}、${esc(schoolFull(last.opponent!.name))}に${mine}対${theirs}で${won ? '勝ちました！' : '敗れました…。'}`, won ? 'JOY' : 'SAD']];
   if (isSeasonKind(cup.kind)) lines.push(...seasonLines(cup, won));
-  else if (cup.status === 'CHAMPION') lines.push([cup.kind === 'KOSHIEN' ? '監督、優勝です！！ 全国制覇です！！ みんな、本当によくやりました…！' : `監督、${esc(cup.title)}優勝です！ 夏の甲子園への出場が決まりました！！`, 'TEARS']);
+  else if (cup.status === 'CHAMPION') lines.push([cup.kind === 'KOSHIEN' ? '監督、優勝です！！ 全国制覇です！！ みんな、本当によくやりました…！' : `監督、${esc(cup.title)}優勝です！ 夏の大志園への出場が決まりました！！`, 'TEARS']);
   else if (cup.next) lines.push(`次は${day(cup.next.date)}の${cup.next.name}です。${cup.next.opponent ? `相手は${esc(schoolFull(cup.next.opponent.name))}に決まりました。` : ''}`);
   else lines.push(['今年の夏は終わりましたが、みんな最後まであきらめませんでした。この悔しさを、次につなげましょう。', 'TEARS']);
   showEvent(lines);
@@ -123,7 +123,7 @@ function seasonLines(cup: Qualifier, won: boolean): EventLine[] {
   if (cup.status === 'THROUGH') return [[news, 'JOY']];
   if (cup.status === 'WAIT') return [[news, won ? 'SMILE' : 'WORRY']];
   if (cup.next) return [`次は${day(cup.next.date)}の${cup.next.name}です。${cup.next.opponent ? `相手は${esc(schoolFull(cup.next.opponent.name))}に決まりました。` : ''}`];
-  return [[cup.kind === 'SENBATSU' ? '春の甲子園は終わりました。次は夏です。もう一度、あの舞台に戻りましょう。' : cup.kind.startsWith('SPRING') ? '春の大会は終わりました。ここで見つけた課題を、夏までに直していきましょう。' : news || '秋の大会は終わりました。長い冬に力をつけて、春に見返しましょう。', 'CALM']];
+  return [[cup.kind === 'SENBATSU' ? '春の大志園は終わりました。次は夏です。もう一度、あの舞台に戻りましょう。' : cup.kind.startsWith('SPRING') ? '春の大会は終わりました。ここで見つけた課題を、夏までに直していきましょう。' : news || '秋の大会は終わりました。長い冬に力をつけて、春に見返しましょう。', 'CALM']];
 }
 
 registerActions({

@@ -208,7 +208,7 @@ export function buildOpeningWorld(show: OpeningShow): CeremonyWorld {
         return { pos: [p.pos.x, p.pos.y, p.pos.z], look: [p.lookAt.x, p.lookAt.y, p.lookAt.z], fov: p.fov };
       },
     },
-    artCut({ name: 'trumpets', y: [45, 12], zoom: [1, 1.1] }, { sec: 4.2, text: 'ファンファーレが、甲子園の空に響く。', sound: 'APPLAUSE' }),
+    artCut({ name: 'trumpets', y: [45, 12], zoom: [1, 1.1] }, { sec: 4.2, text: 'ファンファーレが、大志園の空に響く。', sound: 'APPLAUSE' }),
     {
       sec: 6, text: '行進曲にのって、代表校の入場です。', sound: 'APPLAUSE', ...walkFrom(9, -42),
       cam: (u) => ({ pos: [mix(-1.6, -0.2, u), 1.35, -29], look: [7.4, mix(1.9, 1.75, u), -43], fov: 33 }),

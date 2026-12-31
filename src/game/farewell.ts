@@ -1,4 +1,5 @@
-import { addDays, toUtc, type FixedEvent } from '../core/calendar';
+import { addDays, dateKey, toUtc, type FixedEvent } from '../core/calendar';
+import { managerLastDay, managerOf } from '../core/manager';
 import { filmSeen, retireKey } from './films';
 import { awaitsKoshien, currentKoshien, currentQualifier, schoolEvents } from './qualifier';
 import type { GameState } from './state';
@@ -24,4 +25,12 @@ export function farewellEvent(s: GameState): FixedEvent[] {
   const busy = schoolEvents(s);
   while (busy.some((e) => e.month === d.month && e.day === d.day)) d = addDays(d, 1);
   return d.month > 8 ? [] : [{ month: d.month, day: d.day, kind: 'FAREWELL', label: '3年生の引退式' }];
+}
+
+/** 3年生のマネージャーが引退した次の日に、新しいマネージャーがあいさつに来る。引退する日が決まるまでは空 */
+export function newManagerEvent(s: GameState): FixedEvent[] {
+  const last = managerLastDay(s);
+  if (!last || dateKey(s.date) !== last || managerOf(s).generation !== s.managerMet) return [];
+  const { month, day } = addDays(s.date, 1);
+  return [{ month, day, kind: 'NEW_MANAGER', label: '新しいマネージャーのあいさつ' }];
 }

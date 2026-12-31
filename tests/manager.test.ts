@@ -22,19 +22,30 @@ describe('マネージャー', () => {
     }
   });
 
-  it('入学式から3年間は同じ人で、学年だけが上がり、次の入学式で交代する', () => {
+  it('3年生の夏に引退し、次の日から1年生の新しい人に替わる。学年は入学式で上がる', () => {
     const first = at(2026, 4, 8);
-    for (const [y, m, d, grade] of [[2026, 12, 1, 1], [2027, 4, 7, 1], [2027, 4, 8, 2], [2028, 9, 1, 3], [2029, 3, 1, 3], [2029, 4, 7, 3]]) {
+    for (const [y, m, d, grade] of [[2026, 12, 1, 1], [2027, 4, 7, 1], [2027, 4, 8, 2], [2028, 4, 8, 3], [2028, 9, 1, 3]]) {
       expect(at(y, m, d)).toEqual({ ...first, grade });
     }
-    const next = at(2029, 4, 8);
+    const next = at(2028, 9, 2);
     expect(next).toMatchObject({ generation: 1, grade: 1 });
     expect(next.faceSeed).not.toBe(first.faceSeed);
+    for (const [y, m, d, grade] of [[2029, 3, 1, 1], [2029, 9, 5, 2], [2030, 4, 8, 3], [2030, 9, 1, 3]]) expect(at(y, m, d)).toEqual({ ...next, grade });
+    expect(at(2030, 9, 2)).toMatchObject({ generation: 2, grade: 1 });
+    expect(at(2032, 7, 1)).toMatchObject({ generation: 2, grade: 3 });
+  });
+
+  it('引退式を行った日が分かっていれば、その次の日から替わる', () => {
+    const w = { worldSeed: 'w1', school: { id: 'x', prefecture: '福岡県' }, startYear: 2026, managerOut: '2028-07-20' };
+    expect(managerOf({ ...w, date: { year: 2028, month: 7, day: 20 } })).toMatchObject({ generation: 0, grade: 3 });
+    expect(managerOf({ ...w, date: { year: 2028, month: 7, day: 21 } })).toMatchObject({ generation: 1, grade: 1 });
+    // 2年後の代は、前の代の引退の日に左右されない
+    expect(managerOf({ ...w, date: { year: 2030, month: 8, day: 1 } })).toMatchObject({ generation: 1, grade: 3 });
   });
 
   it('名前には読みがなが付き、前の代と名字も名前も重ならない', () => {
     for (let w = 0; w < 40; w++) for (let g = 0; g < 6; g++) {
-      const [a, b] = [at(2026 + g * 3, 5, 1, `s${w}`), at(2029 + g * 3, 5, 1, `s${w}`)];
+      const [a, b] = [at(2026 + g * 2, 10, 1, `s${w}`), at(2028 + g * 2, 10, 1, `s${w}`)];
       expect(a.name.kana).toMatch(/^[ぁ-んー]+ [ぁ-ん]+$/);
       expect(a.name.family).not.toBe(b.name.family);
       expect(a.name.given).not.toBe(b.name.given);

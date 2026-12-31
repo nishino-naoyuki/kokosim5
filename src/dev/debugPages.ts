@@ -176,9 +176,9 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       { name: '県予選の1回戦（3%）', url: '/?debug=match&crowd=0.03&name=北九州' },
       { name: '県予選の決勝（80%）', url: '/?debug=match&crowd=0.8&name=北九州' },
-      { name: '夏の甲子園1回戦（50%）', url: '/?debug=match&crowd=0.5' },
-      { name: '夏の甲子園1回戦・S同士（65%）', url: '/?debug=match&crowd=0.65' },
-      { name: '夏の甲子園の決勝（満員）', url: '/?debug=match&crowd=1' },
+      { name: '夏の大志園1回戦（50%）', url: '/?debug=match&crowd=0.5' },
+      { name: '夏の大志園1回戦・S同士（65%）', url: '/?debug=match&crowd=0.65' },
+      { name: '夏の大志園の決勝（満員）', url: '/?debug=match&crowd=1' },
     ],
   },
   {
@@ -257,7 +257,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: each({
       '2026-05-02&guide=SPRING': '春季県大会（自校の県）', '2026-05-25&guide=SPRING_AREA': '春季地区大会',
       '2026-07-14&guide=SUMMER': '夏の県大会（自校の県）', '2026-07-14&guide=SUMMER&area=大阪府&page=BLOCK': '夏の県大会（大阪・ブロックごとの展望）', '2026-07-14&guide=SUMMER&area=佐賀県&page=MEN': '夏の県大会（佐賀・注目選手）',
-      '2026-08-02&guide=KOSHIEN': '夏の甲子園（全体展望）', '2026-08-02&guide=KOSHIEN&page=BIG': '夏の甲子園（特集 投手BIG3）', '2027-08-02&seed=l&guide=KOSHIEN&page=BIG': '夏の甲子園（特集 BIG4）', '2026-08-02&guide=KOSHIEN&page=BLOCK': '夏の甲子園（ブロックごとの展望）', '2026-08-02&guide=KOSHIEN&page=MEN': '夏の甲子園（注目選手）', '2026-08-02&guide=KOSHIEN&page=SCHOOLS': '夏の甲子園（各校紹介）',
+      '2026-08-02&guide=KOSHIEN': '夏の大志園（全体展望）', '2026-08-02&guide=KOSHIEN&page=BIG': '夏の大志園（特集 投手BIG3）', '2027-08-02&seed=l&guide=KOSHIEN&page=BIG': '夏の大志園（特集 BIG4）', '2026-08-02&guide=KOSHIEN&page=BLOCK': '夏の大志園（ブロックごとの展望）', '2026-08-02&guide=KOSHIEN&page=MEN': '夏の大志園（注目選手）', '2026-08-02&guide=KOSHIEN&page=SCHOOLS': '夏の大志園（各校紹介）',
       '2026-10-10&guide=AUTUMN&area=千葉県&stage=PRE': '秋季県大会の予選（千葉）', '2026-10-10&guide=AUTUMN&area=千葉県&stage=MAIN': '秋季県大会（千葉）', '2026-11-05&guide=AUTUMN_AREA&area=九州': '秋季地区大会（九州）',
       '2026-11-28&guide=JINGU': '明治神宮大会（全体展望）', '2026-11-28&guide=JINGU&page=BLOCK': '明治神宮大会（ブロックごとの展望）', '2026-11-28&guide=JINGU&page=MEN': '明治神宮大会（注目選手）',
       '2027-03-20&guide=SENBATSU': '春のセンバツ（全体展望）', '2027-03-20&guide=SENBATSU&page=BLOCK': '春のセンバツ（ブロックごとの展望）', '2027-03-20&guide=SENBATSU&page=MEN': '春のセンバツ（注目選手）', '2027-03-20&guide=SENBATSU&page=SCHOOLS': '春のセンバツ（各校紹介）',
@@ -326,7 +326,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
   {
     title: '球場', note: '全球場を選んで見て回れる',
     pages: each({
-      阪神甲子園球場: '甲子園', 明治神宮: '神宮', 東京ドーム: '東京ドーム', マツダ: 'マツダスタジアム', ZOZO: 'ZOZOマリン', モエレ: 'モエレ沼', ビッグN: '長崎ビッグN',
+      阪神甲子園球場: '大志園', 明治神宮: '神宮', 東京ドーム: '東京ドーム', マツダ: 'マツダスタジアム', ZOZO: 'ZOZOマリン', モエレ: 'モエレ沼', ビッグN: '長崎ビッグN',
     }, (id) => `/stadium-view.html?name=${encodeURIComponent(id)}`),
   },
   {
@@ -340,8 +340,9 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: 'ヒーローインタビュー（打者）', url: '/ceremony-view.html?scene=interview' },
       { name: 'ヒーローインタビュー（投手）', url: '/ceremony-view.html?scene=interview&hero=pit' },
       { name: '優勝インタビュー（決勝・屋外）', url: '/ceremony-view.html?scene=interview&final=1' },
-      { name: '甲子園の砂を集める', url: '/ceremony-view.html?scene=sand' },
+      { name: '大志園の砂を集める', url: '/ceremony-view.html?scene=sand' },
       { name: '3年生の引退式', url: '/ceremony-view.html?scene=retire' },
+      { name: '3年生の引退式（マネージャーもいっしょに引退）', url: '/ceremony-view.html?scene=retire&manager=1' },
       { name: '入学式（新入生の紹介）', url: '/ceremony-view.html?scene=freshmen' },
       { name: '開会式（自校が選手宣誓）', url: '/ceremony-view.html?scene=opening&own=1' },
     ],

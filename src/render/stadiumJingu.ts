@@ -1,3 +1,4 @@
+import { stadiumName } from './stadiumName';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { DUGOUT_DEPTH_M, dugoutOf, GATE_HALF_M, lineToField } from './openingPlan';
@@ -64,7 +65,7 @@ export function paintJinguFace(c: CanvasRenderingContext2D, W: number, H: number
     const [x0, w] = [W * x, W * 0.112];
     c.fillStyle = '#f4f7f8';
     c.fillRect(x0, H * 0.03, w, H * 0.16);
-    text('神宮', x0 + w / 2, H * 0.115, W * 0.04, '#1c57a5');
+    text('明慈', x0 + w / 2, H * 0.115, W * 0.04, '#1c57a5');
     c.fillStyle = '#1f9fdc';
     c.fillRect(x0, H * 0.19, w, H * 0.78);
     [...'全力応援'].forEach((ch, i) => text(ch, x0 + w / 2, H * (0.29 + i * 0.19), W * 0.074, '#ffffff'));
@@ -181,7 +182,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   for (const [x, tall] of [[-10.2, 7.5], [0, 10.5], [10.2, 7.5]] as const) m.beam([x, top, F - 2.2], [x, top + tall, F - 2.2], 0.14, 0xe1e4e5);
   m.beam([-14, top + 1.1, F - 2.8], [14, top + 1.1, F - 2.8], 0.07, 0xaeb3b6);
   for (let i = 0; i <= 10; i++) m.beam([-14 + i * 2.8, top, F - 2.8], [-14 + i * 2.8, top + 1.1, F - 2.8], 0.07, 0xaeb3b6);
-  sign(g, 5.4, 1.7, [-4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '明治神宮', { size: 0.62 });
+  sign(g, 5.4, 1.7, [-4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '明慈の杜', { size: 0.62 });
   sign(g, 5.4, 1.7, [4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '野球場', { size: 0.62 });
   const dial = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), new THREE.MeshBasicMaterial({ map: canvasTexture(256, 256, (c) => clock(c, 128)) }));
   dial.position.set(0, top + 2.15, crown + 0.63);
@@ -192,7 +193,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   m.box([0, 9.4, row - 0.7], 43.6, 0.4, 1.6, 0, 0x5d6165);
   m.box([0, 9.6, row - 1.4], 43.6, 4.5, 0.4, 0, 0x33383c);
   sign(g, 14.6, 4.3, [-14.45, 12, row], 0, '#d0282d', '#ffffff', 'フェアプレー', { size: 0.5 });
-  sign(g, 13.3, 2.7, [0, 11.2, row], 0, '#4fb4dc', '#ffffff', '明治神宮外苑', { size: 0.62 });
+  sign(g, 13.3, 2.7, [0, 11.2, row], 0, '#4fb4dc', '#ffffff', '明慈の杜外苑', { size: 0.62 });
   sign(g, 14.8, 4.3, [14.4, 12, row], 0, '#f5c21b', '#23201a', '全力プレー', { size: 0.5 });
 
   // 看板の段の手前の、灰色の平らな屋根の建物
@@ -204,8 +205,8 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   m.box([0, 8.4, -134.8], 31.4, 0.3, 1.1, 0, 0x24292d);
   for (const x of [-15.2, -8.7, 8.7, 15.2]) m.box([x, 0, -134.4], 0.35, 8.4, 0.3, 0, 0x262b2f);
   const before = [
-    sign(g, 16.4, 5.3, [0, 4.5, -134.2], 0, '#f1f3f2', '#1d4a94', '明治神宮野球場', { size: 0.42 }),
-    sign(g, 6.1, 4.2, [-11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '神宮', { size: 0.5 }),
+    sign(g, 16.4, 5.3, [0, 4.5, -134.2], 0, '#f1f3f2', '#1d4a94', stadiumName(JINGU), { size: 0.42 }),
+    sign(g, 6.1, 4.2, [-11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '明慈', { size: 0.5 }),
     sign(g, 6.1, 4.2, [11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '東京', { size: 0.5 }),
   ];
   // その手前の、カメラ席と低い通路
@@ -223,7 +224,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
     const p = (lx: number, y: number, lz: number): P3 => [x + lx * Math.cos(yaw) + lz * Math.sin(yaw), y, z - lx * Math.sin(yaw) + lz * Math.cos(yaw)];
     m.box(p(0, 12.8, -0.6), 15, 4.6, 0.9, yaw, 0x3d4042);
     for (const lx of [-5.2, 0, 5.2]) m.beam(p(lx, 0, -2.6), p(lx, 14.5, -1.2), 0.75, 0xe8eaea);
-    sign(g, 14.6, 4.2, p(0, 15.1, -0.1), yaw, '#f4f5f3', '#2c3338', s < 0 ? '学生野球の聖地' : 'ようこそ神宮へ', { size: 0.46 });
+    sign(g, 14.6, 4.2, p(0, 15.1, -0.1), yaw, '#f4f5f3', '#2c3338', s < 0 ? '学生野球の聖地' : 'ようこそ杜へ', { size: 0.46 });
   }
 
   // 外から見た中堅の大きな壁。下は鉄骨の斜めの柱で支えられ、奥に通用口
@@ -240,7 +241,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
     m.beam([x, 0, back - 2.4], [x, 6.2, back + 0.6], 0.55, 0x6e6763);
     m.beam([x, 0, back - 2.4], [x + (i < 3 ? 2.7 : -2.7), 6, back - 0.4], 0.28, i === 2 || i === 3 ? 0xe2b52c : 0x7a726e);
   }
-  sign(g, 21, 2.3, [0, 23.6, back - 1.1], Math.PI, null, '#ece8e2', JINGU, { size: 0.86 });
+  sign(g, 21, 2.3, [0, 23.6, back - 1.1], Math.PI, null, '#ece8e2', stadiumName(JINGU), { size: 0.86 });
   sign(g, 8, 1.4, [0, 8.6, back - 1.1], Math.PI, null, '#f0eeea', '外野中央', { size: 0.86 });
   // 入口の前の、丸い植え込みと車止め
   for (const [x, z, r] of [[-11, back - 11, 3.2], [9, back - 12, 3.8], [24, back - 9, 2.6]] as const) for (let k = 0; k < 14; k++) {
@@ -341,7 +342,7 @@ export function addJinguParts(g: THREE.Group, spec: StadiumSpec, look: StadiumLo
 
 /** 青いフェンスに並ぶ白い文字。広告ではなく、球場の名前などの決まり文句 */
 function addFenceWords(g: THREE.Group, spec: StadiumSpec) {
-  const words = ['MEIJI JINGU STADIUM', '明治神宮野球場', 'FAIR PLAY', '全力プレー', 'JINGU GAIEN', '感謝と尊敬', 'TOKYO', '学生野球の聖地'];
+  const words = ['MEIJI NO MORI STADIUM', stadiumName(JINGU), 'FAIR PLAY', '全力プレー', 'MORI GAIEN', '感謝と尊敬', 'TOKYO', '学生野球の聖地'];
   const rowH = 96;
   const tex = canvasTexture(1024, rowH * words.length, (c) => {
     c.textAlign = 'center';
@@ -386,7 +387,7 @@ function addFenceWords(g: THREE.Group, spec: StadiumSpec) {
 
 /** ダグアウトの水色の屋根の白い文字。ブルペンの板と白線 */
 function addDugoutWords(g: THREE.Group, m: Mesher, spec: StadiumSpec) {
-  const rows = ['明治神宮野球場', 'ようこそ神宮へ'];
+  const rows = [stadiumName(JINGU), 'ようこそ杜へ'];
   const tex = canvasTexture(1024, 256, (c) => {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -473,7 +474,7 @@ function addFront(g: THREE.Group, m: Mesher, spec: StadiumSpec, look: StadiumLoo
   }
   const c = at(180, 0.55);
   m.box([c.x, 10.6, c.z - 0.3], 21, 2.6, 0.5, 0, 0x57534f);
-  sign(g, 20.4, 2.2, [c.x, 11.9, c.z + 0.02], 0, '#57534f', '#f4f2ec', JINGU, { size: 0.8 });
+  sign(g, 20.4, 2.2, [c.x, 11.9, c.z + 0.02], 0, '#57534f', '#f4f2ec', stadiumName(JINGU), { size: 0.8 });
   // 庇の上の青い札と、切符売り場の文字
   const e = at(180, 4.3);
   sign(g, 7, 1, [c.x - 8, 5.6, e.z + 0.02], 0, null, '#f2f4f5', 'TICKETS', { size: 0.95 });
