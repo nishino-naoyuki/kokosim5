@@ -105,6 +105,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: 'マウンドに集まる', url: '/tv-view.html?end=gather', note: '決勝' },
       { name: 'ハイタッチ（試合画面）', url: '/?debug=test-game-set&kind=touch', note: '点の表示つき' },
       { name: '練習試合の見せ方（緊迫の寄り・背番号・試合後の場面なし）', url: '/?debug=match&practice=1' },
+      { name: '自校が先攻の試合（開始の場面から）', url: '/?debug=opening&first=1' },
       { name: '優勝（試合画面）', url: '/?debug=test-game-set&kind=final', note: '点の表示つき' },
       { name: 'サヨナラの後（得点板）', url: '/?debug=test-game-set&kind=walkoff' },
     ],

@@ -109,13 +109,14 @@ import { pickHighlights, playText, swingText, whenText } from '../../match/highl
 import { addPlayed, batRows, pitRows } from '../../game/history';
 import { announceCupResult } from './cup';
 import { announceNational } from './national';
+import { chooseTurn, throwHand, tossOf, type Hand } from '../../game/toss';
 import { playHuddle, playWaiting } from '../filmFlow';
 import { victorySvg } from '../brush';
 import { filmAfterMatch } from '../../game/afterMatch';
 import { traitsAfterMatch } from '../../game/traitDeeds';
 import { addFilm, nextFilm } from '../../game/films';
 import { anthemFilm } from '../../game/anthem';
-import { bindOpponentScreen, fixtureInfoHtml, pickedOpponent, renderConfirmScreen, renderOpeningScreen, renderOpponentScreen, renderCupWaitScreen, showPicked } from './prematch';
+import { bindOpponentScreen, fixtureInfoHtml, pickedOpponent, renderConfirmScreen, renderOpeningScreen, renderOpponentScreen, renderCupWaitScreen, renderTossScreen, showPicked } from './prematch';
 import { calloutOverlay, type CalloutKind } from '../CalloutOverlay';
 import { homerunText, playCall } from '../playCallout';
 import { PLACES, SIZES, SWITCHES, matchDisplay, setMatchDisplay, type DisplaySwitch, type MatchDisplay } from '../matchDisplay';
@@ -123,7 +124,7 @@ import type { PitchAnimationOptions } from '../../render/match3d';
 import { isStadiumViewerOpen, openStadiumViewer } from '../stadiumViewer';
 
 /** 相手選び → オーダー → 両校のオーダー → 球場を上空から → 両校の挨拶 → 試合 → 結果 */
-export type MatchScreenState = 'OPPONENT' | 'PRE_ORDER' | 'CONFIRM' | 'SPLASH' | 'CEREMONY' | 'LIVE_3D' | 'RESULT';
+export type MatchScreenState = 'OPPONENT' | 'PRE_ORDER' | 'TOSS' | 'CONFIRM' | 'SPLASH' | 'CEREMONY' | 'LIVE_3D' | 'RESULT';
 
 let matchScreenState: MatchScreenState = 'OPPONENT';
 /** これから行う（行っている）試合の相手・名簿・球場。確認画面と試合で同じものを使う */
@@ -1754,8 +1755,8 @@ function settleMatch(m: LiveMatchState): void {
   const level = isOfficial(f) ? currentCup(game())!.kind : 'PRACTICE';
   // 大会の通算は、この試合を足す前の記録から出す
   const rows = boxRowsOf(m, result);
-  if (isOfficial(f) && !finishOfficialMatch(result)) return;
   const first = m.teamA.isPlayerTeam;
+  if (isOfficial(f) && !finishOfficialMatch(result, first)) return;
   const mine = first ? m.teamA : m.teamB;
   const names = new Map([...game().roster, ...mine.lineup, ...mine.bench, ...mine.bullpen, mine.pitcher.player].map((p) => [p.id, p.name.family]));
   const nameOf = (id: string) => names.get(id) ?? '';
@@ -1912,6 +1913,11 @@ function clearMatch(): void {
 /** その試合の運の種。同じ日の同じ相手でも、試合を終えるたびに変わる */
 const luckOf = (opponentId: string): string => `${fixtureKey(game(), opponentId)}/${game().history?.length ?? 0}`;
 
+/** その試合の、先攻・後攻を決めるじゃんけん。まだなら undefined */
+const currentToss = (f: Fixture) => tossOf({ toss: clubGame().toss, date: game().date }, luckOf(f.opponent.id));
+/** 自校が先攻か。球場ビューから始めた試合など、じゃんけんをしない試合は後攻 */
+const isFirst = (f: Fixture): boolean => !viewerUrl && currentToss(f)?.first === true;
+
 /** 練習試合を組む。球場も運の種で決めるので、試合前に戻って組み直しても変わらない */
 function practiceFixture(opponent: SchoolEntry): Fixture {
   const s = game();
@@ -1919,9 +1925,10 @@ function practiceFixture(opponent: SchoolEntry): Fixture {
 }
 
 /**
- * 決めてある試合を始めて、開始の場面へ進む。まだ決めていなければ、県内の強いほうの学校から相手を選ぶ
+ * 決めてある試合を始めて、開始の場面へ進む。まだ決めていなければ、県内の強いほうの学校から相手を選ぶ。
+ * first は、確認用に自校を先攻・後攻に決めるとき。省くと、じゃんけんのとおり
  */
-export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
+export function startExhibitionMatch(stadiumOverride?: StadiumSpec, first?: boolean): void {
   currentRadarPitch = null;
   const s = game();
   const playerSchool = s.school;
@@ -1941,35 +1948,38 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec): void {
   const luck = luckOf(opponent.id);
   matchRng = new Rng(`match/${luck}`);
 
+  const foe = {
+    id: opponent.id,
+    name: schoolName(opponent.name),
+    prefecture: opponent.prefecture,
+    isPlayerTeam: false,
+    roster: f.roster,
+    starters: f.starters,
+    tired: f.tired,
+    restAhead: f.restAhead,
+    allowed: f.allowed,
+    uniform: opponent.uniform,
+  };
+  const mine = {
+    id: playerSchool.id,
+    name: schoolName(playerSchool.name),
+    prefecture: playerSchool.prefecture,
+    isPlayerTeam: true,
+    roster: isOfficial(f) ? squadFor(s) : s.roster,
+    starters: currentLineup(),
+    tired: ownTired(s),
+    allowed: f.allowed,
+    uniform: playerSchool.uniform,
+  };
+  const [teamA, teamB] = first ?? isFirst(f) ? [mine, foe] : [foe, mine];
   activeMatch = createLiveMatch({
     matchId: `m-${luck}`,
     ...billingTitles(f.billing),
     mercyRule: f.mercyRule,
     rules: f.rules,
     stadium: stadiumOverride ?? f.stadium,
-    teamA: {
-      id: opponent.id,
-      name: schoolName(opponent.name),
-      prefecture: opponent.prefecture,
-      isPlayerTeam: false,
-      roster: f.roster,
-      starters: f.starters,
-      tired: f.tired,
-      restAhead: f.restAhead,
-      allowed: f.allowed,
-      uniform: opponent.uniform,
-    },
-    teamB: {
-      id: playerSchool.id,
-      name: schoolName(playerSchool.name),
-      prefecture: playerSchool.prefecture,
-      isPlayerTeam: true,
-      roster: isOfficial(f) ? squadFor(s) : s.roster,
-      starters: currentLineup(),
-      tired: ownTired(s),
-      allowed: f.allowed,
-      uniform: playerSchool.uniform,
-    },
+    teamA,
+    teamB,
   });
 
   activeMatch.speed = startSpeed;
@@ -2063,8 +2073,8 @@ let debugPractice = false;
 let debugCrowd: number | undefined;
 
 /** 確認用：練習試合を始める。opening なら開始の場面から、そうでなければ投球画面から。hold なら自動で投げない */
-export function openDebugMatch(o: { stadium?: StadiumSpec; opening: boolean; hold: boolean; speed: MatchSpeed; crowd?: number; practice?: boolean }): void {
-  startExhibitionMatch(o.stadium);
+export function openDebugMatch(o: { stadium?: StadiumSpec; opening: boolean; hold: boolean; speed: MatchSpeed; crowd?: number; practice?: boolean; /** 自校を先攻にする */ first?: boolean }): void {
+  startExhibitionMatch(o.stadium, o.first);
   debugHold = o.hold;
   debugMatch = true;
   debugPractice = o.practice === true;
@@ -2316,7 +2326,7 @@ function renderPreMatchOrderScreen(f: Fixture): string {
       { key: 'record', label: '成績・特徴', html: `<div class="nine ${starters.length > 9 ? 'ten' : ''}">${lineupCards.map((c) => c.record).join('')}</div>` },
       { key: 'bench', label: '控えの役割', html: `<div class="pane-scroll"><div class="po-bench-list">${benchRowsHtml}</div></div>` },
       { key: 'plan', label: '編成', html: planHtml },
-      { key: 'info', label: '相手・試合', html: fixtureInfoHtml(f) },
+      { key: 'info', label: '相手・試合', html: fixtureInfoHtml(f, viewerUrl ? false : currentToss(f)?.first) },
     ],
     '<button class="btn" data-act="sub-screen" data-open="0">← スタメンに戻る</button>',
   )}</div>`;
@@ -2618,14 +2628,15 @@ export function renderMatchScreen(): string {
     const cup = isOfficial(f) || game().club ? null : cupInProgress(game());
     if (cup) return renderCupWaitScreen(cup);
     if (!f || matchScreenState === 'OPPONENT') return renderOpponentScreen();
-    return matchScreenState === 'CONFIRM' ? renderConfirmScreen(f, startSpeedHtml(), backToViewer()) : renderPreMatchOrderScreen(f);
+    if (matchScreenState === 'TOSS') return renderTossScreen(f, currentToss(f), isOfficial(f) ? squadFor(game()) : game().roster);
+    return matchScreenState === 'CONFIRM' ? renderConfirmScreen(f, isFirst(f), startSpeedHtml(), backToViewer()) : renderPreMatchOrderScreen(f);
   }
 
   if (matchScreenState === 'SPLASH' || matchScreenState === 'CEREMONY') {
     return renderOpeningScreen({
       title: activeMatch.tournamentTitle,
       stadium: activeMatch.stadium.name,
-      teams: [fixture!.opponent, game().school],
+      teams: activeMatch.teamA.isPlayerTeam ? [game().school, fixture!.opponent] : [fixture!.opponent, game().school],
     }, matchScreenState, activeMatch.speed === 'FAST', endMatchHtml());
   }
 
@@ -4122,6 +4133,28 @@ registerActions({
 
   'prematch-confirm': () => {
     lineupPick.clear();
+    const f = currentFixture();
+    // 先攻・後攻が決まっていなければ、先にじゃんけんをする
+    matchScreenState = f && !viewerUrl && currentToss(f)?.first === undefined ? 'TOSS' : 'CONFIRM';
+    requestRender();
+  },
+
+  // 手も選んだ番も、その場で保存する（開き直しても、出し直せない）
+  'toss-hand': (el) => {
+    const f = currentFixture();
+    if (!f) return;
+    throwHand(clubGame(), luckOf(f.opponent.id), el.dataset.hand as Hand);
+    touch();
+    requestRender();
+  },
+  'toss-turn': (el) => {
+    const f = currentFixture();
+    if (!f) return;
+    chooseTurn(clubGame(), luckOf(f.opponent.id), el.dataset.first === '1');
+    touch();
+    requestRender();
+  },
+  'toss-done': () => {
     matchScreenState = 'CONFIRM';
     requestRender();
   },

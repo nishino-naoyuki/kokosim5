@@ -9,7 +9,9 @@ import {
   billingLabel, filterOpponents, inGroup, practiceOpponents, type Fixture, type OpponentGroup, type OpponentSort,
 } from '../../game/fixture';
 import { currentLineup } from '../../game/lineup';
+import { leaderOf } from '../../game/ceremony';
 import type { Qualifier } from '../../game/qualifier';
+import { tossResult, type Hand, type Toss } from '../../game/toss';
 import { game } from '../../game/state';
 import { strengthOf, type Strength } from '../../game/strength';
 import { registerActions, requestRender, schoolFull, rowName, schoolName, shell } from '../core';
@@ -20,7 +22,7 @@ import { fullName, tone } from '../lineupBoard';
 import { recordText } from '../statTable';
 import { uniformMini } from '../uniformSvg';
 
-// 試合の画面（match.ts）が、この順に見せる：相手選び → オーダー → 両校のオーダー → 開始の場面
+// 試合の画面（match.ts）が、この順に見せる：相手選び → オーダー → じゃんけん → 両校のオーダー → 開始の場面
 
 // ---------------------------------------------------------------------------
 // 1. 練習試合の相手選び
@@ -148,15 +150,18 @@ registerActions({
 // ---------------------------------------------------------------------------
 // 2. オーダー画面の「相手・試合」
 // ---------------------------------------------------------------------------
-export function fixtureInfoHtml(f: Fixture): string {
+/** first は、自校が先攻か。まだ決まっていなければ undefined */
+export function fixtureInfoHtml(f: Fixture, first?: boolean): string {
   const { opponent: o } = f;
   const power = now(o);
+  const foe = `${esc(schoolFull(o.name))}（${esc(o.prefecture)}）`;
+  const mine = `${esc(schoolFull(game().school.name))}（自校）`;
   const ace = f.roster.find((p) => p.id === f.starters.find((s) => s.pos === 'P')?.playerId);
   return `<div class="pane-scroll"><div class="po-info-grid">
       <div class="card">
         <h3>⚔️ この試合</h3>
         <div class="po-match-badge">${esc(billingLabel(f.billing))}</div>
-        <p>先攻: ${esc(schoolFull(o.name))}（${esc(o.prefecture)}） / 後攻: ${esc(schoolFull(game().school.name))}（自校）</p>
+        <p>${first === undefined ? `${mine} 対 ${foe}<br>先攻・後攻: このあとのじゃんけんで決めます` : `先攻: ${first ? mine : foe} / 後攻: ${first ? foe : mine}`}</p>
         <p>球場: ${esc(f.stadium.name)}</p>
         <p>コールドゲーム: ${f.mercyRule ? mercyText(rulesOf(f)) : `なし（${rulesOf(f).innings}回まで）`}</p>${f.rules ? `
         <p>${f.rules.innings}回制・${f.rules.tiebreak}回からタイブレーク${f.rules.pitchMax ? `・投手は1日${f.rules.pitchMax}球まで` : ''}</p>` : ''}
@@ -172,7 +177,41 @@ export function fixtureInfoHtml(f: Fixture): string {
 }
 
 // ---------------------------------------------------------------------------
-// 3. 両校のオーダー
+// 3. じゃんけん（先攻・後攻を決める）
+// ---------------------------------------------------------------------------
+const HAND_FACE: Record<Hand, [icon: string, name: string, file: string]> = { ROCK: ['✊', 'グー', 'rock'], SCISSORS: ['✌️', 'チョキ', 'scissors'], PAPER: ['🖐️', 'パー', 'paper'] };
+/** 手の絵（public/toss/）。手首が左、指先が右の1枚を、相手の側では左右を返して使う。絵が無い間は絵文字を出す */
+const handImg = (h: Hand): string => `<span class="toss-hand"><img src="${import.meta.env?.BASE_URL ?? '/'}toss/${HAND_FACE[h][2]}.webp" alt="${HAND_FACE[h][1]}" onerror="this.replaceWith('${HAND_FACE[h][0]}')"></span>`;
+
+/** squad は、自校がこの試合に出せる部員 */
+export function renderTossScreen(f: Fixture, t: Toss | undefined, squad: readonly Player[]): string {
+  const s = game();
+  const result = tossResult(t);
+  const last = t?.hands.at(-1);
+  const first = t?.first;
+  const side = (school: Pick<SchoolEntry, 'name'>, uniform: UniformDesign, roster: readonly Player[], isFirst?: boolean) => {
+    const p = leaderOf(roster);
+    return `<div class="toss-side"><b>${esc(schoolName(school.name))}</b>${faceImg(p, { size: 96, uniform })}<span>主将　${fullName(p)}（${p.grade}年）</span>${isFirst === undefined ? '' : `<i>${isFirst ? '先攻' : '後攻'}</i>`}</div>`;
+  };
+  const [head, note] = result === null ? ['最初はグー、じゃんけん……', '勝ったほうが、先攻か後攻を選びます']
+    : result === 0 ? ['あいこ！', 'もう一度、手を選んでください']
+    : result === 1 ? ['勝ち！', first === undefined ? '先攻か後攻を選んでください' : `${first ? '先攻' : '後攻'}を選びました`]
+    : ['負け……', `相手は${first ? '後攻' : '先攻'}を選びました`];
+  const hands = (Object.keys(HAND_FACE) as Hand[]).map((h) => `<button class="btn" data-act="toss-hand" data-hand="${h}">${handImg(h)}${HAND_FACE[h][1]}</button>`).join('');
+  const foot = first !== undefined ? '<button class="btn-playball" data-act="toss-done">両校のオーダーへ ▶</button>'
+    : result === 1 ? '<button class="btn primary" data-act="toss-turn" data-first="1">先攻（先に攻める）</button><button class="btn primary" data-act="toss-turn" data-first="">後攻（先に守る）</button>'
+    : hands;
+  return shell('match', null, `<div class="fit"><div class="toss">
+    <div class="toss-ring">${side(s.school, s.school.uniform, squad, first)}
+      <div class="toss-mid"><div class="toss-hands">${handImg(last?.[0] ?? 'ROCK')}<em>対</em>${handImg(last?.[1] ?? 'ROCK')}</div>
+        <b class="${result === 1 ? 'win' : ''}">${head}</b><span>${note}</span></div>
+      ${side(f.opponent, f.opponent.uniform, f.roster, first === undefined ? undefined : !first)}</div>
+    <div class="toss-foot">${t ? '' : '<button class="btn" data-act="prematch-order">◀ オーダー</button>'}${foot}</div>
+  </div></div>`);
+}
+
+// ---------------------------------------------------------------------------
+// 4. 両校のオーダー
 // ---------------------------------------------------------------------------
 interface Side {
   turn: '先攻' | '後攻';
@@ -188,15 +227,16 @@ function orderPanel({ turn, school, uniform, men, jersey }: Side, records: Fixtu
     <div class="bd-starters ${men.length > 9 ? 'ten' : ''}">${men.map(({ player: p, pos }, i) => `<div class="bd-row ${tone(p)}"><span class="bd-no">${i > 8 ? '－' : i + 1}</span><span class="bd-pos">${POS_JA[pos]}</span>${jerseyTag(jersey?.[p.id])}<span class="bd-name">${fullName(p)}</span>${condIcon(p.condition)}<span class="vs-sub">${p.grade}年</span><span class="vs-sub">${(records && recordText(records.get(p.id), pos === 'P')) || HAND(p)}</span></div>`).join('')}</div></div>`;
 }
 
-/** exit＝左下に足す、試合をやめて戻るボタン */
-export function renderConfirmScreen(f: Fixture, speedHtml: string, exit = ''): string {
+/** first＝自校が先攻か。exit＝左下に足す、試合をやめて戻るボタン */
+export function renderConfirmScreen(f: Fixture, first: boolean, speedHtml: string, exit = ''): string {
   const s = game();
   const official = f.billing.kind === 'TOURNAMENT';
   const men = (roster: Player[], slots: { playerId: string; pos: Position }[]) => slots.map((l) => ({ player: roster.find((p) => p.id === l.playerId)!, pos: l.pos }));
+  const foe = orderPanel({ turn: first ? '後攻' : '先攻', school: f.opponent, uniform: f.opponent.uniform, men: men(f.roster, f.starters), jersey: official ? f.jersey : undefined }, f.records, 'team-foe');
+  const mine = orderPanel({ turn: first ? '先攻' : '後攻', school: s.school, uniform: s.school.uniform, men: men(s.roster, currentLineup()), jersey: official ? s.jersey : undefined }, f.records, 'team-mine');
   return shell('match', null, `<div class="fit vs-screen">
     <div class="board vs-board">
-      ${orderPanel({ turn: '先攻', school: f.opponent, uniform: f.opponent.uniform, men: men(f.roster, f.starters), jersey: official ? f.jersey : undefined }, f.records, 'team-foe')}
-      ${orderPanel({ turn: '後攻', school: s.school, uniform: s.school.uniform, men: men(s.roster, currentLineup()), jersey: official ? s.jersey : undefined }, f.records, 'team-mine')}
+      ${first ? mine + foe : foe + mine}
     </div>
     <div class="bd-btns vs-foot">${exit}<button class="btn" data-act="prematch-order">◀ オーダー</button>
       ${speedHtml}
@@ -206,7 +246,7 @@ export function renderConfirmScreen(f: Fixture, speedHtml: string, exit = ''): s
 }
 
 // ---------------------------------------------------------------------------
-// 4. 試合開始の場面（3D画面の上に重ねる文字と操作）
+// 5. 試合開始の場面（3D画面の上に重ねる文字と操作）
 // ---------------------------------------------------------------------------
 export interface OpeningCard {
   /** 「練習試合」「○○大会 1回戦」 */

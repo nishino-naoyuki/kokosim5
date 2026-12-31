@@ -395,14 +395,14 @@ export function officialMatchDates(w: World): Set<string> {
   return new Set(next ? [dateKey(next.date)] : []);
 }
 
-/** 今日の公式戦の結果をつける。result は、相手が先攻（A）、自校が後攻（B）。今日の試合でなければ何もしない */
-export function recordOfficialMatch(s: World, result: GameResult): boolean {
+/** 今日の公式戦の結果をつける。first は、自校が先攻（result の A）か。今日の試合でなければ何もしない */
+export function recordOfficialMatch(s: World, result: GameResult, first = false): boolean {
   const due = matchToday(s);
   if (!due?.cup.games) return false;
   const { sim } = due.cup;
   const m = sim.bracket.matches[due.match.round].find((x) => x.a?.id === s.school.id || x.b?.id === s.school.id)!;
-  // トーナメント表の上側（a）に自校がいるときは、A と B を入れかえて残す
-  const game: GameResult = m.a!.id === s.school.id
+  // 表の上側（a）を A にして残す。上側の学校が後攻だったら、A と B を入れかえる
+  const game: GameResult = (m.a!.id === s.school.id) !== first
     ? {
         ...result, aBatsLast: true,
         scoreA: result.scoreB, scoreB: result.scoreA, lineScoreA: result.lineScoreB, lineScoreB: result.lineScoreA,

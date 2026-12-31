@@ -1,6 +1,7 @@
 import { sfx } from './audio/sfx';
 import './ui/app.css';
 import './ui/match-info.css';
+import './ui/toss.css';
 import { hasGame, setNationalView } from './game/state';
 import { preloadFaces } from './ui/faceImg';
 import { actions, setRenderHook, setSubScreen, type ScreenId } from './ui/core';

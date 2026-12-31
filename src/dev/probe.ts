@@ -20,6 +20,10 @@ export async function start(): Promise<void> {
     await wait(900);
     if (document.querySelector('[data-act=opp-pick]')) { await press('[data-act=opp-pick]', 2); await press('.bd-btns .btn-playball', -1, 1000); }
     await press('[data-act=prematch-confirm]', 0, 600);
+    // じゃんけん。あいこなら続け、勝てば後攻を選ぶ
+    for (let i = 0; i < 20 && document.querySelector('[data-act=toss-hand]'); i++) await press('[data-act=toss-hand]', i % 3, 200);
+    if (document.querySelector('[data-act=toss-turn]')) await press('[data-act=toss-turn]', 1, 200);
+    await press('[data-act=toss-done]', 0, 600);
     return press('[data-act=start-playball]', 0, 4000);
   };
   /** 整列を飛ばして、1球目の前まで */

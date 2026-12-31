@@ -19,6 +19,7 @@
  * anthem=1 … 自校の校歌を登録しておく。公式戦に勝つと流れる
  * traits=PULL,JAM_DOWN など … 自校の部員に、その特性を付ける（効く役の部員だけ）。traits=ALL で、全部の特性を1つずつ配る
  * lead=1〜99 … 自校の捕手のリード。sharp・control=1〜99 … 自校の投手の変化球とコントロール（球種ごとのキレと制球の土台）
+ * first=1 … 自校を先攻にする（付けなければ後攻）
  * practice=1 … 試合の画面を、練習試合の見せ方にする（緊迫の寄り・試合後の場面・背番号なし）。付けなければ公式戦の見せ方
  * 共通: name=球場名（一部でもよい。一覧ページの「球場」で選ぶと入る）、crowd=客の入り（0〜1）、speed=1・2・4…（省くと1倍）、school=学校の番号
  */
@@ -262,6 +263,7 @@ export async function startDebug(render: () => void): Promise<void> {
     crowd: query.has('crowd') ? Number(query.get('crowd')) : undefined,
     speed: (Number(query.get('speed')) || 1) as MatchSpeed,
     practice: query.has('practice'),
+    first: query.has('first'),
   });
   render();
   if (real) return;

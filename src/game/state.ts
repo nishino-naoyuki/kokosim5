@@ -20,6 +20,7 @@ import { buildLineup, overall, POS_ALL, type LineupSlot } from '../core/lineup';
 import { startOf } from './strength';
 import { upgradePlayers } from './upgradePlayers';
 import type { GameResult } from '../core/matchSim';
+import type { Toss } from './toss';
 import { keepChampion, keepSeasonChampions, type PlayedMatch, type SummerChampion } from './history';
 import { keepKoshienFields, type KoshienField } from './koshien';
 import { keepKoshienWins, type CupWins } from './koshienWins';
@@ -98,6 +99,8 @@ export interface GameState {
   club?: GameState;
   /** ゲーム開始年（年度計算用） */
   startYear: number;
+  /** 今日の試合の、先攻・後攻を決めるじゃんけん（game/toss.ts）。試合の運の種ごと */
+  toss?: Record<string, Toss>;
   /** 公式戦のベンチ入り20人（game/bench.ts） */
   bench?: BenchState;
   /** 行事と試合の前後の映像の、流す順番と、見終えたしるし（game/films.ts） */
@@ -526,16 +529,16 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   return { result, lines, event, injuries, rankUps, notices, learned };
 }
 
-/** 終わった公式戦の結果を大会につけて、保存する。result は相手が先攻、自校が後攻 */
-export function finishOfficialMatch(result: GameResult): boolean {
+/** 終わった公式戦の結果を大会につけて、保存する。first は自校が先攻（result の A）か */
+export function finishOfficialMatch(result: GameResult, first = false): boolean {
   const s = game();
   const due = matchToday(s);
-  if (!due || !recordOfficialMatch(s, result)) return false;
+  if (!due || !recordOfficialMatch(s, result, first)) return false;
   const { kind, title, status, news } = currentCup(s)!;
   const done = s.club && ensureNational(s.club);
   if (done) pushLog(s, nationText(done));
-  const score = `${result.scoreB}-${result.scoreA}`;
-  pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${result.scoreB > result.scoreA ? '○' : '●'} ${score} ${due.match.opponent.name}`);
+  const [mine, foe] = first ? [result.scoreA, result.scoreB] : [result.scoreB, result.scoreA];
+  pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${mine > foe ? '○' : '●'} ${mine}-${foe} ${due.match.opponent.name}`);
   if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲子園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
   touch();

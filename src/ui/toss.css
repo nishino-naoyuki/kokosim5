@@ -1,0 +1,15 @@
+/* 試合前のじゃんけん（先攻・後攻を決める） */
+.toss { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+.toss-ring { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); gap: 8px; }
+.toss-side { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 1px solid #b6c3d9; border-radius: 10px; background: #fff; text-align: center; }
+.toss-side > b { max-width: 100%; font-size: 18px; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss-side > span { max-width: 100%; font-size: var(--fs-body); font-weight: 700; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss-side > i { padding: 1px 12px; border-radius: 999px; background: var(--navy); color: #fff; font-style: normal; font-size: var(--fs-body); font-weight: 900; }
+.toss-mid { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+.toss-hands { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 56px; line-height: 1.1; }
+.toss-hands em { font-size: var(--fs-lead); font-style: normal; font-weight: 900; color: #64748b; }
+.toss-mid > b { font-size: 22px; color: var(--navy); line-height: 1.35; } .toss-mid > b.win { color: #c2410c; }
+.toss-mid > span { font-size: var(--fs-body); font-weight: 700; color: #334155; }
+.toss-foot { flex-shrink: 0; display: flex; justify-content: center; gap: 10px; } .toss-foot .btn, .toss-foot .btn-playball { flex: 0 1 190px; min-height: 48px; }
+.toss-hand { display: inline-flex; align-items: center; justify-content: center; } .toss-hands .toss-hand { min-width: 0; } .toss-hands .toss-hand img { width: 100%; max-width: 150px; height: auto; } .toss-hands .toss-hand:last-child img { transform: scaleX(-1); }
+.toss-foot .btn { display: flex; align-items: center; justify-content: center; gap: 6px; } .toss-foot .toss-hand img { width: 53px; height: 32px; }

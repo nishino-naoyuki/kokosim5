@@ -98,7 +98,7 @@ export interface GameResult {
   errorsB: number;
   boxA: TeamBox;
   boxB: TeamBox;
-  /** A が後攻だった試合（自校は必ず後攻なので、組み合わせの上側にいるときにこうなる） */
+  /** A が後攻だった試合（組み合わせの上側の学校が後攻だったとき） */
   aBatsLast?: boolean;
 }
 
