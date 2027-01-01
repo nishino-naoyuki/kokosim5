@@ -8,7 +8,7 @@ import type { Player } from '../src/core/types';
 import { u18RulesOf } from '../src/core/u18Rules';
 import { createCupFixture } from '../src/game/cupMatch';
 import { answerOffer, decidePick, leadsNational, nationalHold, nationalToday, suggestPick } from '../src/game/national';
-import { ownFame } from '../src/game/fame';
+import { fameRanking, ownFame } from '../src/game/fame';
 import { currentKoshien, matchToday } from '../src/game/qualifier';
 import { advanceGame, clubGame, createNewGame, finishOfficialMatch, game, setGame, setNationalView } from '../src/game/state';
 
@@ -38,6 +38,9 @@ function play(win: boolean): void {
     const g = simulateGame(side(match.opponent.id, roster, !win), side(game().school.id, game().roster, win), new Rng(`${dateKey(match.date)}/${n}`));
     if ((g.winnerId === game().school.id) !== win) continue;
     expect(finishOfficialMatch(g)).toBe(true);
+    // 勝った点は、試合が終わったところで、全国のランキングにも入っている
+    const home = clubGame();
+    expect(fameRanking(home)!.table.points[home.school.id] ?? 0).toBe(ownFame(home).total);
     return;
   }
 }

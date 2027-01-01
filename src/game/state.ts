@@ -37,7 +37,7 @@ import type { HappenState } from './happenings/types';
 import { awayWithNational, coachOf, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
 import { changeText, coachText, nationText } from './nationalText';
 import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach';
-import { tallyFame, type CoachChange } from './fame';
+import { refreshFame, turnFameDay, type CoachChange } from './fame';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
@@ -509,8 +509,8 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
         payMonthly(s, notices);
         recordGrowth(s, next);
       }
-      // 名声度の集計と、監督の交代。名のある監督が替わった日だけ、日程を止めて知らせる
-      const changes = tallyFame(s, next);
+      // 監督の交代と、名声度の年度の変わり目。名のある監督が替わった日だけ、日程を止めて知らせる
+      const changes = turnFameDay(s, next);
       if (changes.length) {
         coachChanges = changes;
         events.push({ month: next.month, day: next.day, kind: 'COACH_CHANGE', label: '監督の交代' });
@@ -552,6 +552,8 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
 
   for (const c of keepSeasonChampions(s)) pushLog(s, `🏆 ${c.cup === 'JINGU' ? `${c.year}年 明治神宮大会` : `${c.year}年 春のセンバツ`}は、${c.winner}（${c.winnerFrom}）が優勝しました`);
 
+  refreshFame(s);
+
   const stopText: Record<string, string> = {
     OFFICIAL_MATCH: '⚾ 公式戦のため停止',
     PRACTICE_MATCH: '⚾ 練習試合のため停止',
@@ -578,6 +580,7 @@ export function finishOfficialMatch(result: GameResult, first = false): boolean 
   pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${mine > foe ? '○' : '●'} ${mine}-${foe} ${due.match.opponent.name}`);
   if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲陽園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
+  if (!s.club) refreshFame(s);
   touch();
   return true;
 }

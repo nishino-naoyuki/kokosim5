@@ -9,7 +9,7 @@ import { advanceGame, clubGame, game, applyTicket, isNationalView, monsterNews, 
 import { isNationName } from '../core/nationTeam';
 import { awaitsNational, leadsNational, nationalHold, nationalToday } from '../game/national';
 import { coachChangeLines } from './coachLines';
-import { fameHeavy, tallyJobs } from '../game/fame';
+import { fameWaits, waitFame } from './fameKeeper';
 import { nationalAdvanceLines, NATIONAL_EVENT_TEXT } from './nationalLines';
 import { suspendedInfo } from '../game/suspend';
 import { awaitsChampion } from '../game/history';
@@ -409,21 +409,14 @@ export function advanceBy(days: number): void {
     reportAdvance(rep);
     if (clubGame().funds > funds) sfx.play('money_in', { delaySec: 0.9, waitMs: 1000 });
   };
-  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days) && !fameHeavy(s.date, days)) return run();
-  // 名声度の集計・甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
+  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days) && !fameWaits(days)) return run();
+  // 名声度のための大会の計算が間に合っていないときと、甲子園の抽選・秋の地区大会の抽選・選抜の選考・優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
   // 先に知らせを出し、その間は画面を押せないようにする
   openModal('<div class="modal-back"><div class="adv-wait" role="status">日程を進めています…<b></b></div></div>');
-  // 名声度のために数える大会は多いので、1つずつ計算して、進み具合を出す
-  const jobs = tallyJobs(s, days);
-  let done = 0;
-  const step = () => {
-    const until = performance.now() + 50;
-    while (done < jobs.length && performance.now() < until) jobs[done++]();
+  setTimeout(() => waitFame(days, (done) => {
     const note = document.querySelector('.adv-wait b');
-    if (note && jobs.length) note.textContent = `全国の大会を数えています ${Math.floor((done / jobs.length) * 100)}%`;
-    setTimeout(done < jobs.length ? step : run, done < jobs.length ? 0 : 60);
-  };
-  setTimeout(step, 60);
+    if (note) note.textContent = `全国の大会を計算しています ${Math.floor(done * 100)}%`;
+  }, () => setTimeout(run, 60)), 60);
 }
 
 export function toast(msg: string): void {

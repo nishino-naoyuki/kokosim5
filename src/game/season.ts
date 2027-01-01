@@ -64,7 +64,7 @@ export interface FameBook {
   carry?: { year: number; points: Record<string, number> };
   /** 名声度の年度 → 数え終えた大会（`種類/年度/県や地区`）と、全校の点。own は自校の大会ごとの点。fall のない年は、監督が交代する前の版で数えた年 */
   years: Record<number, FameYear>;
-  /** いちばん新しい集計。ランキングは、ここから出す */
+  /** 今日までの全国の名声度。ランキングは、ここから出す */
   table?: FameTable;
 }
 export interface FameYear {
@@ -73,7 +73,7 @@ export interface FameYear {
   fall?: Record<string, number>;
   own: Record<string, number>;
 }
-/** 終わった大会がすべて入っている日の、全国の名声度（0点は省く） */
+/** その日までに終わった試合の分の、全国の名声度（0点は省く） */
 export interface FameTable {
   date: GameDate;
   points: Record<string, number>;
@@ -218,12 +218,13 @@ const missed = (w: SeasonWorld, kind: TopKind, area: string, year: number): bool
  * 終わった大会の点を、名声度の控えに足す。同じ大会は1度しか数えない。
  * 全国の大会はどれも、シードや出場校を決めるために1度は計算するので、そのついでに残す。あとから全部を計算し直さずに済む
  */
-export const noteFame = (w: SeasonWorld, kind: FameCup, area: string, year: number, stages: readonly { main: boolean; sim: SimTournament }[]): void =>
+export const noteFame = (w: SeasonWorld, kind: FameCup, area: string, year: number, stages: readonly { main: boolean; sim: Pick<SimTournament, 'bracket'> }[]): void =>
   notePoints(w, kind, area, year, () => famePoints(kind, stages, fameAsPref(kind, area)));
 /** points は、まだ数えていないときだけ呼ぶ */
 export function notePoints(w: SeasonWorld, kind: FameCup, area: string, year: number, points: () => Iterable<readonly [id: string, points: number]>): void {
   const at = fameYearOfCup(kind, year);
-  if (!w.season || at < fameYearOf(w.date)) return;
+  // 秋の計算が夏の大会までさかのぼっても、もう締めた年度には足さない
+  if (!w.season || at < Math.max(fameYearOf(w.date), w.season.fame?.carry?.year ?? 0)) return;
   const book = ((w.season.fame ??= { years: {} }).years[at] ??= { cups: [], points: {}, own: {} });
   const key = `${kind}/${year}/${area}`;
   if (book.cups.includes(key)) return;

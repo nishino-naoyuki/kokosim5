@@ -107,7 +107,7 @@ export function homeDays(w: Pick<World, 'date' | 'school' | 'qualifier'>): strin
   return old ? prefecture : id;
 }
 /** 開幕の日 */
-const openingOf = (year: number, area: string): GameDate => summerDaysOf(area, year)?.[0] ?? roundDates(1, year, area)[0];
+export const openingOf = (year: number, area: string): GameDate => summerDaysOf(area, year)?.[0] ?? roundDates(1, year, area)[0];
 
 /** 甲子園は8月5日に開幕し、18日間で決勝まで行う。抽選はその3日前 */
 const KOSHIEN_OPEN = MILESTONES.find((m) => m.label === '夏の甲陽園')!;

@@ -23,6 +23,7 @@ import { bindSetup, renderSetup } from './ui/screens/setup';
 import { bindSchools, renderSchools } from './ui/screens/schools';
 import { bindStadiums, renderStadiums } from './ui/screens/stadiums';
 import { mountUniformStage } from './ui/uniformEditor';
+import { keepFameReady } from './ui/fameKeeper';
 import { keepRanking } from './ui/rankKeeper';
 import { loadSchoolEdits } from './core/schoolEdits';
 import { loadStadiumNames } from './render/stadiumName';
@@ -92,6 +93,7 @@ function render(): void {
   shownScreen = scr;
   draw(scr);
   keepRanking(scr);
+  keepFameReady(scr);
   filmsOnScreen(scr);
   happeningsOnScreen(scr);
   mountUniformStage();

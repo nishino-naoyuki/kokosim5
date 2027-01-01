@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addDays, dateKey, type GameDate } from '../src/core/calendar';
+import { dateKey, type GameDate } from '../src/core/calendar';
 import { COACH_CHANGE_RATE, COACH_KEYS, COACH_OPTIONS, coachPartsFromSeed, coachTurnsOver, cpuCoach, validCoachParts } from '../src/core/coach';
 import { carryOver } from '../src/core/fame';
 import { bracketOf } from '../src/core/tournament';
 import type { SimTournament } from '../src/core/tournamentSim';
 import { allSchools, findSchool, PREFECTURES, schoolsOf } from '../src/core/schools';
 import { coachAt, ownCoachTitle, type OwnCoach } from '../src/game/coach';
-import { FAME_TOP, fameHeavy, fameRanking, keepFame, nextTally, tallyDays, tallyFame } from '../src/game/fame';
+import { FAME_TOP, fameRanking, keepFame, refreshFame, turnFameDay } from '../src/game/fame';
 import { finalDay, noteFame, startSeason, type FameBook } from '../src/game/season';
 import { advanceGame, createNewGame, game, loadSave, setGame, type GameState } from '../src/game/state';
 import { coachChangeLines } from '../src/ui/coachLines';
@@ -83,8 +83,9 @@ describe('4月1日の交代と名声度', () => {
     const all = Object.fromEntries(ids.map((id) => [id, 50]));
     counted(s, all, all);
     s.date = day(2027, 3, 31);
-    tallyFame(s, day(2027, 4, 1));
+    turnFameDay(s, day(2027, 4, 1));
     s.date = day(2027, 4, 1);
+    refreshFame(s);
     const { points } = s.season!.fame!.table!;
     for (const id of gone) expect(points[id]).toBeUndefined();
     expect(points[s.school.id]).toBe(100);
@@ -118,8 +119,10 @@ describe('4月1日の交代と名声度', () => {
     const order = [gone[0], ...rest.slice(0, 98), gone[1], gone[2], s.school.id];
     expect(FAME_TOP).toBe(100);
     counted(s, Object.fromEntries(order.map((id, i) => [id, 500 - i])));
-    expect(tallyFame(s, day(2027, 4, 1))).toEqual([{ schoolId: gone[0], place: 1, points: 500 }, { schoolId: gone[1], place: 100, points: 401 }]);
+    expect(turnFameDay(s, day(2027, 4, 1))).toEqual([{ schoolId: gone[0], place: 1, points: 500 }, { schoolId: gone[1], place: 100, points: 401 }]);
     // 交代した監督が抜けた分、順位は上がる
+    s.date = day(2027, 4, 1);
+    refreshFame(s);
     expect(fameRanking(s)!.rows[0]).toEqual({ id: rest[0], place: 1, points: 499 });
   });
 
@@ -159,18 +162,11 @@ describe('4月1日の交代と名声度', () => {
   });
 });
 
-describe('集計の日', () => {
-  it('6つの日だけで、次の日が分かる', () => {
-    expect(tallyDays(2026).map(dateKey)).toEqual(['2026-04-01', '2026-06-01', '2026-08-02', '2026-08-23', '2026-09-01', dateKey(addDays(finalDay('JINGU', 2026), 1))]);
-    expect(dateKey(nextTally(day(2026, 4, 8)))).toBe('2026-06-01');
-    expect(dateKey(nextTally(day(2026, 12, 20)))).toBe('2027-04-01');
-    expect(fameHeavy(day(2026, 5, 20), 11)).toBe(false);
-    expect(fameHeavy(day(2026, 5, 20), 12)).toBe(true);
-  });
-  it('ランキングを見ても、セーブは変わらず、集計の前は出さない。同じ点は同じ順位', () => {
+describe('ランキング', () => {
+  it('ランキングを見ても、セーブは変わらず、まだ作っていなければ出さない。同じ点は同じ順位で、10pt以下は載せない', () => {
     const s = fresh();
     expect(fameRanking(s)).toBeNull();
-    s.season!.fame = { years: {}, table: { date: day(2026, 6, 1), points: { [ids[0]]: 9, [ids[1]]: 20, [ids[2]]: 9, [ids[3]]: 1 } } };
+    s.season!.fame = { years: {}, table: { date: day(2026, 6, 1), points: { [ids[0]]: 12, [ids[1]]: 20, [ids[2]]: 12, [ids[3]]: 11, [ids[4]]: 10, [ids[5]]: 1 } } };
     const before = JSON.stringify(s);
     expect(fameRanking(s)!.rows.map((r) => r.place)).toEqual([1, 2, 2, 4]);
     const pref = findSchool(ids[0])!.prefecture;

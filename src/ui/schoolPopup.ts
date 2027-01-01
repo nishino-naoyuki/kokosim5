@@ -55,13 +55,14 @@ export function openSchoolPopup(id: string): void {
   </div></div>`);
 }
 
-/** 監督の顔と名前。名声度は、いちばん新しい集計のもの */
+/** 監督の顔と名前。名声度は、今日までの試合の分 */
 function coachHtml(s: SchoolEntry): string {
   const w = clubGame();
   const c = coachAt(w, s.id, w.date);
   if (!c) return '';
-  const row = fameRanking(w)?.rows.find((r) => r.id === s.id);
-  return `<div class="sp-coach">${coachImg(c.face, { size: 48, uniform: s.uniform })}<span>監督　${esc(c.name)}<small>${row ? `名声度 ${row.points}pt・全国${row.place}位` : ''}</small></span></div>`;
+  const ranking = fameRanking(w);
+  const place = ranking?.rows.find((r) => r.id === s.id)?.place;
+  return `<div class="sp-coach">${coachImg(c.face, { size: 48, uniform: s.uniform })}<span>監督　${esc(c.name)}<small>${ranking ? `名声度 ${ranking.table.points[s.id] ?? 0}pt${place ? `・全国${place}位` : ''}` : ''}</small></span></div>`;
 }
 
 /** 部員の一覧。相手校は、その学校と対戦するときと同じ名簿。playerId を渡すと、その部員を選んで開く */
