@@ -62,7 +62,7 @@ describe('相手校の部員の、毎月の成長', () => {
 });
 
 describe('大会の名簿', () => {
-  const game = (date: GameDate): GameState => Object.assign(createNewGame(schoolsOf('福岡県')[0], '監督', 'monthly-cup'), { date });
+  const game = (date: GameDate): GameState => Object.assign(createNewGame(schoolsOf('福岡県')[0], null, 'monthly-cup'), { date });
   const summary = (sim: { results: Map<string, { scoreA: number; scoreB: number }> }, keys: Iterable<string>) => [...keys].map((k) => [k, sim.results.get(k)!.scoreA, sim.results.get(k)!.scoreB]);
 
   it('6月に開幕した大会は、7月になっても6月の能力のまま。終わった試合の結果も変わらない', () => {
@@ -87,7 +87,7 @@ describe('大会の名簿', () => {
 
   it('前の版のセーブで開幕していた大会は、前の数え方のまま。次の大会から毎月の成長になる', () => {
     const area = summerAreas('沖縄県')[0];
-    const s = Object.assign(createNewGame(schoolsOf('福岡県')[0], '監督', 'monthly-old'), { date: day(2026, 6, 28) });
+    const s = Object.assign(createNewGame(schoolsOf('福岡県')[0], null, 'monthly-old'), { date: day(2026, 6, 28) });
     s.growthSince = dateKey(s.date);
     expect(otherQualifier(s, area).months).toBeUndefined();
     expect(runCup({ ...s, date: day(2026, 9, 20) }, 'AUTUMN', '鳥取県')!.stages[0].groups[0].sim.months).toBe(5);

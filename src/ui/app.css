@@ -217,7 +217,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .cal-days em { font-style: normal; font-size: var(--fs-dense); }
 .cal-foot { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 8px; border-radius: 9px; background: #f8fafc; border: 1px solid #e2e8f0; }
 .cal-foot p { margin: 0; font-size: var(--fs-body); line-height: 1.6; } .cal-foot p b { display: inline-block; font-size: 18px; color: var(--navy); } .cal-foot .dg { color: #b91c1c; font-weight: 700; } .cal-foot .btn { min-height: 46px; }
-.adv-wait { padding: 16px 28px; border-radius: 12px; background: #0f172aee; color: #fff; font-size: 18px; font-weight: 800; }
+.adv-wait { padding: 16px 28px; border-radius: 12px; background: #0f172aee; color: #fff; font-size: 18px; font-weight: 800; } .adv-wait b { display: block; margin-top: 4px; font-size: var(--fs-body); font-variant-numeric: tabular-nums; } .adv-wait b:empty { display: none; }
 .growth-card { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 10px; max-width: 80%; padding: 8px 16px; border: 2px solid var(--gold); border-radius: 12px; background: #fffbeb; color: #3b2a06; font-size: var(--fs-body); box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: none; animation: growIn .3s ease-out; }
 .growth-card > b { white-space: nowrap; color: #b45309; } .growth-card span b { color: #dc2626; font-size: 18px; }
 @keyframes growIn { from { opacity: 0; transform: translate(-50%, -14px); } }

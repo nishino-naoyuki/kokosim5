@@ -6,6 +6,7 @@ import type { DrawShow, DrawTeam } from '../render/ceremony/drawWorld';
 import type { NumberShow } from '../render/ceremony/numberWorld';
 import type { OpeningShow } from '../render/ceremony/openingWorld';
 import { benchOf, squadFor } from './bench';
+import { ownCoachTitle } from './coach';
 import { cupNumber, currentCup, type Qualifier } from './qualifier';
 import { seasonNumber } from './season';
 import type { GameState } from './state';
@@ -94,6 +95,6 @@ export function numberShowOf(s: GameState, nameOf: (name: string) => string): Nu
     school: nameOf(s.school.name), uniform: s.school.uniform,
     members: men.map((player) => ({ player, number: s.jersey[player.id], role: s.jersey[player.id] <= 9 ? ROLES[s.jersey[player.id] - 1] : main[player.position] })),
     left: s.roster.filter((p) => p.grade === 3 && !ids.includes(p.id)),
-    coach: `${s.managerName}監督`, seed: `${s.worldSeed}/${s.date.year}`,
+    coach: ownCoachTitle(s), seed: `${s.worldSeed}/${s.date.year}`,
   };
 }

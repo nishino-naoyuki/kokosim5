@@ -16,7 +16,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   };
-  setGame(createNewGame(schoolsOf('福岡県')[0], '監督', 'week-plan'));
+  setGame(createNewGame(schoolsOf('福岡県')[0], null, 'week-plan'));
 });
 
 const pitcher = () => game().roster.find((p) => p.position === 'P')!;

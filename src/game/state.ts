@@ -35,7 +35,9 @@ import { CAMP_HARD, campInjuries, campMenu, campOn, summerCampEvent, type CampSt
 import { beforeAdvance, boostOn, ensureHappen, fireById, happenOn } from './happenings/engine';
 import type { HappenState } from './happenings/types';
 import { awayWithNational, coachOf, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
-import { coachText, nationText } from './nationalText';
+import { changeText, coachText, nationText } from './nationalText';
+import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach';
+import { tallyFame, type CoachChange } from './fame';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
@@ -51,7 +53,10 @@ export interface GameState {
   version: 1;
   worldSeed: string;
   school: SchoolEntry;
-  managerName: string;
+  /** 監督（自分）の名前と顔（game/coach.ts）。決める前の版のセーブには無い */
+  coach?: OwnCoach;
+  /** 相手校の監督が交代し始める年。この年の4月1日が最初（core/coach.ts） */
+  coachSince?: number;
   date: GameDate;
   funds: number;
   quota: QuotaState;
@@ -214,7 +219,7 @@ export const newWorldSeed = (): string => `w${Date.now().toString(36)}${Math.flo
 export const startingFunds = (school: SchoolEntry): number =>
   (school.id === 'custom' ? DIFFICULTIES[school.difficulty ?? 'NORMAL'].funds : 500_000);
 
-export function createNewGame(picked: SchoolEntry, managerName: string, worldSeed = newWorldSeed()): GameState {
+export function createNewGame(picked: SchoolEntry, coach: OwnCoach | null, worldSeed = newWorldSeed()): GameState {
   // 監督就任の画面で見せた戦力と同じになるように、最初の部員も相手校と同じ名簿から始める
   const { school, roster } = startOf(worldSeed, picked, FRESHMEN_YEAR_START);
   for (const p of roster) givePotential(p, worldSeed);
@@ -226,7 +231,8 @@ export function createNewGame(picked: SchoolEntry, managerName: string, worldSee
     version: 1,
     worldSeed,
     school,
-    managerName,
+    ...(coach ? { coach } : {}),
+    coachSince: firstChangeYear({ year: FRESHMEN_YEAR_START, month: 4, day: 8 }),
     date: { year: FRESHMEN_YEAR_START, month: 4, day: 8 },
     funds: startingFunds(school),
     quota: createQuota(Date.now()),
@@ -295,6 +301,7 @@ export function loadSave(): GameState | null {
     if (seasonOf(s.date).term === 'AUTUMN') retireSeniors(s);
     // マネージャーが3年ごとの入学式で替わっていたころのセーブ。代が変わる人とは、次に日程を進めたときにあいさつする
     s.managerMet ??= oldGeneration(s);
+    upgradeCoaches(s);
     // 疲れを数える前の版で進めた大会は、その計算のまま終わらせる
     if (!s.pitchCount) {
       s.moundSince = dateKey(s.date);
@@ -413,6 +420,8 @@ export interface AdvanceReport {
   learned: string[];
   /** 今日から、新しいマネージャーに替わった */
   newManager?: boolean;
+  /** 4月1日に交代した、名声度TOP100の監督（順位の高い順） */
+  coachChanges?: CoachChange[];
 }
 
 export interface RankUp { name: string; ability: AbilityKey; rank: string }
@@ -469,6 +478,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
 
   const matchDays = new Set([...officialMatchDates(s), ...nationalDates(s)]);
   const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...(nationalBusy(s) ? [] : benchEvent(s)), ...newManagerEvent(s)];
+  let coachChanges: CoachChange[] = [];
   const result = advanceCalendar(s.date, typeof unit === 'number' ? unit : ADVANCE_DAYS[unit], s.quota, {
     officialMatchDates: matchDays,
     practiceMatchDates: new Set(),
@@ -498,6 +508,13 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
       if (next.day === 1) {
         payMonthly(s, notices);
         recordGrowth(s, next);
+      }
+      // 名声度の集計と、監督の交代。名のある監督が替わった日だけ、日程を止めて知らせる
+      const changes = tallyFame(s, next);
+      if (changes.length) {
+        coachChanges = changes;
+        events.push({ month: next.month, day: next.day, kind: 'COACH_CHANGE', label: '監督の交代' });
+        for (const c of changes) pushLog(s, changeText(c, coachAt(s, c.schoolId, d)!.name, coachAt(s, c.schoolId, next)!.name, next));
       }
       const key = dateKey(next);
       const busy = matchDays.has(key) || matchDays.has(dateKey(addDays(next, 1))) || !!fixedEventOn(next, events);
@@ -530,7 +547,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   const coached = s.national?.year === s.date.year && s.national.fame;
   const abroad = ensureNational(s);
   const coach = !coached && s.national?.year === s.date.year && coachOf(s.national, s.national.status === 'OFFERED', s.school.id);
-  if (coach) pushLog(s, coachText(coach, s.school.id));
+  if (coach) pushLog(s, coachText(coach, s.school.id, coachAt(s, coach[0], s.date)?.name));
   if (abroad) pushLog(s, nationText(abroad));
 
   for (const c of keepSeasonChampions(s)) pushLog(s, `🏆 ${c.cup === 'JINGU' ? `${c.year}年 明治神宮大会` : `${c.year}年 春のセンバツ`}は、${c.winner}（${c.winnerFrom}）が優勝しました`);
@@ -546,7 +563,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   if (result.stopReason) lines.push(`🛑 ${stopText[result.stopReason]}`);
   pushLog(s, `${dateKey(s.date)} ${result.daysAdvanced}日進行${result.stopReason ? '（' + stopText[result.stopReason] + '）' : ''}`);
   touch();
-  return { result, lines, event, injuries, rankUps, notices, learned, ...(newManager ? { newManager } : {}) };
+  return { result, lines, event, injuries, rankUps, notices, learned, ...(newManager ? { newManager } : {}), ...(coachChanges.length ? { coachChanges } : {}) };
 }
 
 /** 終わった公式戦の結果を大会につけて、保存する。first は自校が先攻（result の A）か */

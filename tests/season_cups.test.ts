@@ -10,7 +10,7 @@ import { runCup, senbatsuField, startSeason, topsOf, type CupRun, type SeasonWor
 import { createNewGame } from '../src/game/state';
 
 /** 自校は大会に入れない（新しい年度の4月5日の）世界。全国の大会の計算だけを確かめる */
-const world = (date: GameDate, seed = 'cups'): SeasonWorld => Object.assign(createNewGame(schoolsOf('鳥取県')[0], 'x', seed), { date, qualifier: undefined });
+const world = (date: GameDate, seed = 'cups'): SeasonWorld => Object.assign(createNewGame(schoolsOf('鳥取県')[0], null, seed), { date, qualifier: undefined });
 const END: GameDate = { year: 2027, month: 4, day: 5 };
 const names = PREFECTURES.map((p) => p.name);
 const teams = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: `t${i}` }));

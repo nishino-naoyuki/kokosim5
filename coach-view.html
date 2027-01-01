@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>監督の顔（デバッグ用）</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.5 "Yu Gothic UI", "Hiragino Sans", sans-serif; color: #16233f; background: #e8eef7; }
+      header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; background: #14264d; color: #fff; }
+      h1 { font-size: 18px; margin: 0; }
+      button, select { font: inherit; min-height: 34px; border: 1px solid #b4c1d8; border-radius: 7px; background: #fff; color: #16233f; padding: 3px 9px; }
+      #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
+      figure { margin: 0; border-radius: 8px; overflow: hidden; background: #fff; font-size: 13px; }
+      canvas { display: block; width: 100%; background: linear-gradient(#cfe2f8, #f0f6fd); }
+      figcaption { padding: 3px 6px 5px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>監督の顔</h1>
+      <label>並べるもの <select id="list"></select></label>
+      <button id="again">ほかの監督</button>
+      <label><input id="cap" type="checkbox" /> 帽子</label>
+    </header>
+    <div id="grid"></div>
+    <script type="module" src="/src/dev/coachView.ts"></script>
+  </body>
+</html>

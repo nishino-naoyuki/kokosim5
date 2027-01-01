@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const newGame = (seed = 'suspend'): GameState => {
-  setGame(createNewGame(schoolsOf('鳥取県')[0], '監督', seed));
+  setGame(createNewGame(schoolsOf('鳥取県')[0], null, seed));
   return game();
 };
 /** 夏の地方大会の、自校の初戦の日 */
@@ -255,7 +255,7 @@ describe('中断データの安全', () => {
     suspend();
     setGame(null);
     expect(store.has(KEY)).toBe(false);
-    startTrialGame(createNewGame(schoolsOf('鳥取県')[0], '監督', 'x'));
+    startTrialGame(createNewGame(schoolsOf('鳥取県')[0], null, 'x'));
     expect(canSuspend()).toBe(false);
   });
 });

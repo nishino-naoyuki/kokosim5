@@ -60,7 +60,7 @@ describe('確認用のゲーム', () => {
   it('セーブデータを書きも消しもしない', () => {
     const store = { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() };
     vi.stubGlobal('localStorage', store);
-    const made = createNewGame(allSchools()[0], '監督', 'debug');
+    const made = createNewGame(allSchools()[0], null, 'debug');
     startTrialGame(made);
     expect(game()).toBe(made);
     touch();

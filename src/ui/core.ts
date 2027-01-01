@@ -8,6 +8,8 @@ import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
 import { advanceGame, clubGame, game, applyTicket, isNationalView, monsterNews, setNationalView, type AdvanceReport } from '../game/state';
 import { isNationName } from '../core/nationTeam';
 import { awaitsNational, leadsNational, nationalHold, nationalToday } from '../game/national';
+import { coachChangeLines } from './coachLines';
+import { fameHeavy, tallyJobs } from '../game/fame';
 import { nationalAdvanceLines, NATIONAL_EVENT_TEXT } from './nationalLines';
 import { suspendedInfo } from '../game/suspend';
 import { awaitsChampion } from '../game/history';
@@ -22,7 +24,7 @@ import { shade } from './uniformSvg';
 import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
 import { currentManager, formerManager, managerImg, managerTitle, uniformOf } from './managerImg';
 
-export type ScreenId = 'title' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'stadiums' | 'national' | 'anthem';
+export type ScreenId = 'title' | 'coach' | 'profile' | 'setup' | 'entrance' | 'graduation' | 'main' | 'players' | 'training' | 'order' | 'facility' | 'records' | 'match' | 'cup' | 'bench' | 'schools' | 'stadiums' | 'national' | 'anthem';
 
 export type ActionFn = (el: HTMLElement, ev: Event) => void;
 export const actions: Record<string, ActionFn> = {};
@@ -99,6 +101,7 @@ export function navMenuHtml(active: string): string {
       ${japan ? `<button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>` : ''}
       <button data-act="guide-open"><i>📖</i><span><b>大会ガイド</b><small>展望・注目選手</small></span></button>
       <button data-act="open-stadiums"><i>🏟️</i><span><b>球場の編集</b><small>球場の名前を変える</small></span></button>
+      <button data-act="coach-edit"><i>🧢</i><span><b>監督</b><small>自分の名前と顔</small></span></button>
       <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
   </nav></div>`;
 }
@@ -288,6 +291,8 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   FAREWELL: () => [['監督、今日は3年生の引退式です。後輩たちも、みんなグラウンドに集まっています。', 'CALM'], [`いい式でしたね…。${game().date.month === 8 && game().date.day > 28 ? '' : '3年生は、8月の終わりまで練習に残って、後輩を手伝ってくれるそうです。'}`, 'TEARS'], ['新チームになるのは、9月1日です。それまで、教わることがたくさんありますね。', 'SMILE'], ...managerFarewell()],
   // あいさつは、行事の話より先に入れる（reportAdvance）
   NEW_MANAGER: () => [],
+  // 替わった監督の話は、reportAdvance で入れる
+  COACH_CHANGE: () => [],
   RETIREMENT: () => [...(!game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲陽園を目指しましょう！', 'SMILE']]) as EventLine[], ...managerFarewell()],
   SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
   SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
@@ -313,6 +318,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   const lines: EventLine[] = [];
   if (rep.newManager) lines.push(...managerGreeting());
   if (rep.event) lines.push(...(EVENT_TEXT[rep.event.kind]?.(s.date) ?? [esc(rep.event.label)]));
+  if (rep.coachChanges) lines.push(...coachChangeLines(s, rep.coachChanges));
   const news = rep.event?.kind === 'ENTRANCE' ? monsterNews(s, s.date.year, schoolFull) : null;
   if (news) lines.push([`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE']);
   // 日本代表の試合の日と前の日は、学校の大会ではなく代表の話をする
@@ -403,11 +409,21 @@ export function advanceBy(days: number): void {
     reportAdvance(rep);
     if (clubGame().funds > funds) sfx.play('money_in', { delaySec: 0.9, waitMs: 1000 });
   };
-  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days)) return run();
-  // 甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
+  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days) && !fameHeavy(s.date, days)) return run();
+  // 名声度の集計・甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
   // 先に知らせを出し、その間は画面を押せないようにする
-  openModal('<div class="modal-back"><div class="adv-wait">日程を進めています…</div></div>');
-  setTimeout(run, 60);
+  openModal('<div class="modal-back"><div class="adv-wait" role="status">日程を進めています…<b></b></div></div>');
+  // 名声度のために数える大会は多いので、1つずつ計算して、進み具合を出す
+  const jobs = tallyJobs(s, days);
+  let done = 0;
+  const step = () => {
+    const until = performance.now() + 50;
+    while (done < jobs.length && performance.now() < until) jobs[done++]();
+    const note = document.querySelector('.adv-wait b');
+    if (note && jobs.length) note.textContent = `全国の大会を数えています ${Math.floor((done / jobs.length) * 100)}%`;
+    setTimeout(done < jobs.length ? step : run, done < jobs.length ? 0 : 60);
+  };
+  setTimeout(step, 60);
 }
 
 export function toast(msg: string): void {

@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 const fresh = (prefecture = '愛知県', seed = 'national') => {
-  const s = createNewGame(schoolsOf(prefecture)[0], 'x', seed);
+  const s = createNewGame(schoolsOf(prefecture)[0], null, seed);
   s.quota.unlimited = true;
   s.assignments = Object.fromEntries(s.roster.map((p) => [p.id, 'REST' as const]));
   setGame(s);

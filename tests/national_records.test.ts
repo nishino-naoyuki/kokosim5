@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 const fresh = (date: GameDate): GameState => {
-  const s = createNewGame(schoolsOf('愛知県')[0], 'x', 'national');
+  const s = createNewGame(schoolsOf('愛知県')[0], null, 'national');
   s.date = date;
   setGame(s);
   return s;

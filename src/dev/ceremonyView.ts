@@ -33,7 +33,7 @@ import { schoolName } from '../ui/core';
 const query = new URLSearchParams(location.search);
 const kind = query.get('scene') ?? 'draw';
 const home = query.get('pref') ?? '鳥取県';
-const s = createNewGame(schoolsOf(home)[Number(query.get('school') ?? 0)], '西野', query.get('seed') ?? 'ceremony');
+const s = createNewGame(schoolsOf(home)[Number(query.get('school') ?? 0)], null, query.get('seed') ?? 'ceremony');
 
 const films = ['huddle', 'anthem', 'interview', 'sand', 'retire', 'freshmen'];
 if (films.includes(kind)) {

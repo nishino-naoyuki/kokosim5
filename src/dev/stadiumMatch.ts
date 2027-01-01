@@ -24,7 +24,7 @@ export function stadiumByName(list: readonly StadiumCatalogEntry[], name: string
  */
 export function createStadiumMatch(stadium: StadiumSpec, crowd?: number, seed?: string): { game: GameState; fixture: Fixture } {
   const [own, foe] = TEAMS.map(schoolOf);
-  const game = createNewGame(own, '監督', seed);
+  const game = createNewGame(own, null, seed);
   return { game, fixture: { ...createFixture(game, foe, stadium), crowd } };
 }
 

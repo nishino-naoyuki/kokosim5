@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const newGame = (): GameState => createNewGame(findSchool(allSchools()[0].id)!, '監督', 'forms-test');
+const newGame = (): GameState => createNewGame(findSchool(allSchools()[0].id)!, null, 'forms-test');
 const seedOf = (want: (f: string) => boolean): string => {
   for (let i = 0; ; i++) if (want(battingFormOf(`s${i}`))) return `s${i}`;
 };

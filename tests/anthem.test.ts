@@ -13,7 +13,7 @@ import { mouthOpen } from '../src/render/ceremony/anthemWorld';
 
 const file = (n: string) => fs.readFileSync(`public/koka/${n}`);
 const bytes = (n: string) => { const b = file(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
-const s = createNewGame(schoolsOf('鳥取県')[0], '西野', 'anthem');
+const s = createNewGame(schoolsOf('鳥取県')[0], null, 'anthem');
 const note = { title: '夏の鳥取大会', round: '決勝', final: true, foe: '青葉台', score: [5, 3] as [number, number], stadium: '阪神甲子園球場' };
 
 let engine: KokaEngine;

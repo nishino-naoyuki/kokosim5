@@ -163,7 +163,7 @@ describe('捕手のリード', () => {
 
 describe('前の版のセーブ', () => {
   it('リード・特性・球種の値を補い、読み直しても変わらない', () => {
-    setGame(createNewGame(schoolsOf('福岡県')[0], '監督', 'old'));
+    setGame(createNewGame(schoolsOf('福岡県')[0], null, 'old'));
     const raw = JSON.parse(store.get('kokosim5.save.v1')!);
     delete raw.traitsGiven;
     for (const p of raw.roster) {
@@ -187,7 +187,7 @@ describe('前の版のセーブ', () => {
   });
 
   it('みがく球種は、投げられる球だけを選べる', () => {
-    setGame(createNewGame(schoolsOf('福岡県')[0], '監督', 'polish'));
+    setGame(createNewGame(schoolsOf('福岡県')[0], null, 'polish'));
     const p = game().roster.find((x) => x.position === 'P')!;
     const known = pitchTypesOf(p)[1] as BreakingPitch;
     setPolish(p.id, known);

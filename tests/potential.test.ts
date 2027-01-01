@@ -69,7 +69,7 @@ describe('能力の限界と成長の速さ', () => {
 
   /** 試合をせず、標準の予定だけで years 年を進めたときの、入学式の前の総合 */
   function run(school: ReturnType<typeof allSchools>[number], seed: string, facilities: string[], years: number): number[] {
-    const s = createNewGame(school, '監督', seed);
+    const s = createNewGame(school, null, seed);
     const out = [powerTotal(powersOfRoster(s.roster, 'SUMMER'))];
     for (let y = 0; y < years; y++) {
       do {

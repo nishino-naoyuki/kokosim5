@@ -15,7 +15,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   };
-  setGame(createNewGame(school, '監督', 'curve'));
+  setGame(createNewGame(school, null, 'curve'));
 });
 const of = (grade: number, pitcher = false) => game().roster.find((p) => p.grade === grade && (p.position === 'P') === pitcher)!;
 const nowOf = (id: string) => {

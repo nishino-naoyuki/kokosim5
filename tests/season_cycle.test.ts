@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 const school = schoolsOf('鳥取県')[3];
 /** 7月の大会のあとから始めて、行事だけで進める */
 function start(date: GameState['date'], s = school): GameState {
-  const g = createNewGame(s, '監督', 'cycle');
+  const g = createNewGame(s, null, 'cycle');
   g.date = date;
   g.quota.unlimited = true;
   g.assignments = Object.fromEntries(g.roster.map((p) => [p.id, 'REST' as const]));
@@ -88,7 +88,7 @@ describe('自校の1年', () => {
 describe('画面に出す戦力', () => {
   it('監督就任の前に見せる戦力と、始めたときの自校の戦力が同じ', () => {
     for (const s of [school, createCustomSchool('青雲', '福岡県', false, DEFAULT_NEW_UNIFORM, '')]) {
-      const g = createNewGame(s, '監督', 'seed-x');
+      const g = createNewGame(s, null, 'seed-x');
       expect(strengthOf(g, s)).toEqual(startOf('seed-x', s, 2026).strength);
       // 新規高校は、割り振りどおりになるように調整した戦力から作る
       expect(strengthOf(g, s).powers).toEqual(opponentPowers('seed-x', g.school, { schoolYear: 2026, term: 'SUMMER' }));
@@ -119,7 +119,7 @@ describe('画面に出す戦力', () => {
 
 describe('背番号', () => {
   it('先発は守備位置の番号、控えは10番からで、同じ番号は無い', () => {
-    const { roster } = createNewGame(schoolsOf('福岡県')[3], '監督', 'jersey');
+    const { roster } = createNewGame(schoolsOf('福岡県')[3], null, 'jersey');
     const jersey = assignJerseys(roster);
     for (const l of buildLineup(roster)) expect(jersey[l.playerId]).toBe(POS_ALL.indexOf(l.pos) + 1);
     expect(Object.values(jersey).sort((a, b) => a - b)).toEqual(roster.map((_, i) => i + 1));

@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const custom = (d: Difficulty) => createCustomSchool('青雲', '福岡県', false, DEFAULT_NEW_UNIFORM, '', d);
 function start(d: Difficulty, seed = 'level'): GameState {
-  const g = createNewGame(custom(d), '監督', seed);
+  const g = createNewGame(custom(d), null, seed);
   g.quota.unlimited = true;
   setGame(g);
   return game();
@@ -32,7 +32,7 @@ const hurt = (p: Player, days: number) => (p.injury = { severity: 'MODERATE', to
 describe('新規高校の難易度', () => {
   it.each([['HARD', 500_000, 10, 'E'], ['NORMAL', 1_000_000, 30, 'D'], ['EASY', 1_000_000, 30, 'C']] as const)('%s：部費・部員・ランクが、どの種でも決めたとおり', (d, funds, members, rank) => {
     for (let i = 0; i < 40; i++) {
-      const g = createNewGame(custom(d), '監督', `seed-${i}`);
+      const g = createNewGame(custom(d), null, `seed-${i}`);
       expect([g.funds, g.roster.length, strengthOf(g, g.school).rank]).toEqual([funds, members, rank]);
       expect(g.roster.some((p) => p.position === 'P')).toBe(true);
       if (d === 'HARD') expect(g.roster.every((p) => p.grade === 1)).toBe(true);
@@ -49,13 +49,13 @@ describe('新規高校の難易度', () => {
     const wild = [{ batting: top, defense: 1, pitching: 1, running: rest }, { batting: 1, defense: top, pitching: rest, running: 1 }, { batting: rest, defense: 1, pitching: top, running: 1 }, { batting: 1, defense: rest, pitching: 1, running: top }];
     for (let i = 0; i < 60; i++) {
       const powers = i < 20 ? wild[i % 4] : splitTotal(points, new Rng(`split/${i}`));
-      const g = createNewGame(createCustomSchool('青雲', '福岡県', false, DEFAULT_NEW_UNIFORM, '', d, powers), '監督', `points-${i}`);
+      const g = createNewGame(createCustomSchool('青雲', '福岡県', false, DEFAULT_NEW_UNIFORM, '', d, powers), null, `points-${i}`);
       expect(strengthOf(g, g.school).powers).toEqual(powers);
     }
   });
   it('実在校の始まり方は変わらない', () => {
     const s = schoolsOf('福岡県')[3];
-    const g = createNewGame(s, '監督', 'real');
+    const g = createNewGame(s, null, 'real');
     expect(g.school).toBe(s);
     expect(g.roster).toHaveLength(30);
   });

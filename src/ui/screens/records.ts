@@ -23,6 +23,7 @@ import { calledText, type GameResult } from '../../core/matchSim';
 import { closeModal, go, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
 import { playerRankHtml, rankWaitHtml } from '../playerRankView';
 import { placeText, schoolById } from '../schoolPopup';
+import { coachRankHtml } from '../coachRankView';
 import { bindNationalRecords, nationalRecordsHtml, showFame } from '../nationalRecords';
 import { esc } from '../format';
 import { playedBox, simBoxRows } from '../simBox';
@@ -431,7 +432,9 @@ type Row = SchoolEntry & { now: Strength };
 let rankKey: 'total' | keyof SchoolEntry['powers'] = 'total';
 
 /** ランキングで見ているもの。高校・投手・打者・甲子園の勝利数 */
-let rankOf: 'SCHOOL' | 'WINS' | RankRole = 'SCHOOL';
+let rankOf: 'SCHOOL' | 'WINS' | 'COACH' | RankRole = 'SCHOOL';
+/** 確認用のページから、監督のランキングを開く */
+export function showCoachRanking(): void { rankOf = 'COACH'; }
 let winKey: WinKey = 'total';
 /** 勝利数を、学校ごとではなく都道府県ごとに見ているか */
 let winByPref = false;
@@ -440,11 +443,11 @@ function tabRanking(): string {
   const national = !byPref && rankScope === 'NATIONAL';
   const home = game().school.prefecture;
   const button = (act: string, on: boolean, v: string, label: string) => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" data-act="${act}" data-v="${v}">${label}</button>`;
-  const { own, body } = rankOf === 'SCHOOL' ? schoolRanking() : rankOf === 'WINS' ? winRanking() : playerRankHtml(rankOf, national ? null : rankScope);
+  const { own, body } = rankOf === 'SCHOOL' ? schoolRanking() : rankOf === 'WINS' ? winRanking() : rankOf === 'COACH' ? coachRankHtml(national ? null : rankScope) : playerRankHtml(rankOf, national ? null : rankScope);
   const prefs = `<select aria-label="都道府県のランキング" data-rec="rank" class="${national || byPref ? '' : 'on'}"><option value="NATIONAL" ${national || byPref ? 'selected' : ''}>都道府県を選ぶ</option>${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${PREFECTURES.filter((p) => p.block === bl)
     .map((p) => `<option value="${p.name}" ${!byPref && p.name === rankScope ? 'selected' : ''}>${p.name}（${schoolsOf(p.name).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
   return `<div class="rec-rank pr">
-    <div class="rec-rankbar"><div class="tabset pr-of">${([['SCHOOL', '高校'], ['P', '投手'], ['F', '打者'], ['WINS', '勝利数']] as const).map(([k, l]) => button('rec-rank-of', rankOf === k, k, l)).join('')}</div>
+    <div class="rec-rankbar"><div class="tabset pr-of">${([['SCHOOL', '高校'], ['P', '投手'], ['F', '打者'], ['WINS', '勝利数'], ['COACH', '監督']] as const).map(([k, l]) => button('rec-rank-of', rankOf === k, k, l)).join('')}</div>
       <div class="tabset pr-scope ${rankOf === 'WINS' ? 'three' : ''}">${button('rec-rank-scope', national, 'NATIONAL', '全国')}${button('rec-rank-scope', !byPref && rankScope === home, home, '自県')}${rankOf === 'WINS' ? button('rec-rank-scope', byPref, 'BY_PREF', '県別') : ''}</div>${prefs}${own ? `<span class="pr-own">${own}</span>` : ''}<button class="btn flip ${isNameFlipped() ? 'on' : ''}" data-act="name-flip" title="校名を反転" aria-label="校名を反転">⇄ 校名</button></div>
     ${body}
   </div>`;

@@ -8,6 +8,7 @@ import { seasonStrength, startOf, type Strength } from '../../game/strength';
 import { actions, go, registerActions, requestRender, toast, schoolFull, rowName, schoolName, managerGreeting, showEvent } from '../core';
 import { formatFacts } from '../cupFormatText';
 import { esc, yen } from '../format';
+import { forgetNewCoach, newCoach, startSteps } from './coach';
 import { autoNumberColor, uniformEditor } from '../uniformEditor';
 import { uniformFigureSvg, uniformMini } from '../uniformSvg';
 
@@ -166,11 +167,10 @@ const newReady = (): boolean => d.newName.trim().length > 0 && pointsLeft() === 
 export function renderSetup(): string {
   if (d.step === 2 && !currentSchool()) d.step = 1;
   const canNext = d.mode === 'REAL' ? !!pickedSchool() : newReady();
-  const steps = ['高校を決める', 'ユニフォーム', '監督就任'].map((l, i) => `<i class="${d.step === i + 1 ? 'on' : ''}">${'①②③'[i]} ${l}</i>`).join('<u>➜</u>');
-  return `<header class="cer-head su-head"><b>⚾ 監督就任</b><span class="su-steps">${steps}</span></header>
+  return `<header class="cer-head su-head"><b>⚾ 監督就任</b>${startSteps(d.step)}</header>
   <div class="cer-body su-body">${d.step === 2 ? step2() : d.mode === 'REAL' ? realSchool() : newSchool()}</div>
   <footer class="cer-foot">
-    ${d.step === 1 ? '<button class="btn" data-act="setup-reset">↺ リセット</button>' : '<button class="btn" data-act="setup-back">◀ 高校選びに戻る</button>'}
+    ${d.step === 1 ? '<button class="btn" data-act="go" data-to="coach">◀ 監督</button><button class="btn" data-act="setup-reset">↺ リセット</button>' : '<button class="btn" data-act="setup-back">◀ 高校選びに戻る</button>'}
     <span>${d.step === 2 ? `${esc(schoolFull(currentSchool()!.name))}（${esc(currentSchool()!.prefecture)}）　部員${membersOf(currentSchool()!)}` : ''}</span>
     ${d.step === 1 ? '<button class="btn" data-act="open-schools">✏️ 学校の編集</button>' : ''}
     ${hasSave() && d.step === 1 ? '<button class="btn" data-act="continue-game">セーブデータから続ける</button>' : ''}
@@ -268,9 +268,10 @@ registerActions({
     const uniform: UniformDesign = { ...d.uniform, numberColor: autoNumberColor(d.uniform) };
     const school = currentSchool();
     if (!school) return toast('学校を選んでください');
-    const state = createNewGame({ ...school, uniform }, '監督', d.worldSeed);
+    const state = createNewGame({ ...school, uniform }, newCoach(), d.worldSeed);
     setGame(state);
     d = freshDraft();
+    forgetNewCoach();
     go('entrance');
     const news = monsterNews(state, FRESHMEN_YEAR_START, schoolFull);
     showEvent([...managerGreeting(), ...(news ? [[`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE'] as const] : [])]);

@@ -1,8 +1,9 @@
 import { FAME_POINTS, FAME_REACHES } from '../core/fame';
 import { findSchool } from '../core/schools';
 import { U18_FORMAT, u18Dates, u18KindOf } from '../core/u18Cup';
+import { coachAt } from '../game/coach';
 import { ownFame } from '../game/fame';
-import { coachOf, nationalYears, u18Title, type NationalYear } from '../game/national';
+import { coachOf, nationalYears, PICK_DAY, u18Title, type NationalYear } from '../game/national';
 import { japanScore, roundsDone, type KeptCup, type KeptMan } from '../game/nationalKept';
 import { clubGame } from '../game/state';
 import { registerActions, requestRender, schoolName } from './core';
@@ -48,11 +49,11 @@ const pointsHtml = (): string => `<h4>1つの大会で入る点</h4><table class
   <tbody>${Object.values(FAME_POINTS).map((p) => `<tr><td>${p.label}</td><td>${p.win}</td>${FAME_REACHES.map(([r]) => `<td>${p[r]}</td>`).join('')}</tr>`).join('')}</tbody></table>
   <p class="rec-say">いちばん上の成績の点だけが入り、勝ち数の点を足します。9月1日に3分の1になって、次の年へ続きます。${AS_PREF}</p>`;
 const AS_PREF = '東京の秋と北海道の春・秋の本大会は、県大会の成績の点も入ります。';
-function rankHtml({ fame, mine, state }: NationalYear): string {
+function rankHtml({ year, fame, mine, state }: NationalYear): string {
   const own = clubGame().school;
   if (!fame) return state === 'SOON' ? '' : '<p class="rec-say">この年の名声度は、記録なし。</p>';
   const coach = coachOf({ fame }, mine, own.id);
-  return `<h4>夏8強の監督の名声度</h4><table class="tbl nr-fame"><tbody>${fame.map(([id, points, reach], i) => `<tr class="${id === own.id ? 'sel' : ''}"><td>${i + 1}</td><td class="nm">${id === own.id ? '<i class="nt-own">自校</i> ' : ''}${esc(schoolName((id === own.id ? own : findSchool(id))?.name ?? ''))}</td><td>${FAME_REACHES.find(([r]) => r === reach)![1]}</td><td><b>${points}</b>pt</td><td>${coach?.[0] === id ? '🌏 代表監督' : ''}</td></tr>`).join('')}</tbody></table>`;
+  return `<h4>夏8強の監督の名声度</h4><table class="tbl nr-fame"><tbody>${fame.map(([id, points, reach], i) => `<tr class="${id === own.id ? 'sel' : ''}"><td>${i + 1}</td><td class="nm">${id === own.id ? '<i class="nt-own">自校</i> ' : ''}${esc(schoolName((id === own.id ? own : findSchool(id))?.name ?? ''))}　${coach?.[0] === id ? '🌏 ' : ''}${esc(coachAt(clubGame(), id, { year, ...PICK_DAY })?.name ?? '')}</td><td>${FAME_REACHES.find(([r]) => r === reach)![1]}</td><td><b>${points}</b>pt</td></tr>`).join('')}</tbody></table>${coach ? '<p class="rec-say">🌏は、日本代表の監督です。</p>' : ''}`;
 }
 function fameHtml(y: NationalYear): string {
   const s = clubGame();

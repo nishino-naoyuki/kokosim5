@@ -9,7 +9,7 @@ import { createNewGame, type GameState } from '../src/game/state';
 
 /** 自校は鳥取。調べる大会には出ていない */
 function world(date: GameDate, pref = '鳥取県'): GameState {
-  const s = createNewGame(schoolsOf(pref)[0], 'x', 'guide');
+  const s = createNewGame(schoolsOf(pref)[0], null, 'guide');
   s.season = startSeason(s.date);
   s.date = date;
   return s;
@@ -64,7 +64,7 @@ describe('大会ガイド', () => {
     const play = async (open: boolean): Promise<string> => {
       vi.resetModules();
       const [state, season, guide, q, schools] = await Promise.all([import('../src/game/state'), import('../src/game/season'), import('../src/game/guide'), import('../src/game/qualifier'), import('../src/core/schools')]);
-      const s = state.createNewGame(schools.schoolsOf('鳥取県')[0], 'x', 'same');
+      const s = state.createNewGame(schools.schoolsOf('鳥取県')[0], null, 'same');
       s.season = season.startSeason(s.date);
       const area = q.summerAreas('佐賀県')[0];
       if (open) {

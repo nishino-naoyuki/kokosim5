@@ -22,7 +22,7 @@ const IRIS_BASE: Rgb = [74, 46, 32];
 export const SKINS = ['#fbdcc6', '#f7d2b4', '#f2c4a0', '#edbc97', '#e6b088', '#d99e74', '#cb8e65', '#b87a53'];
 export const HAIRS = ['#22242b', '#1a1b20', '#33261f', '#2c2624', '#1f2734', '#30211f'];
 const IRISES = ['#2a211d', '#4a2e20', '#273246', '#5d3a22', '#34353c', '#7a4f2c'];
-const INK = '#15161f';
+export const INK = '#15161f';
 
 /** 部品の置き方。長さは輪郭の画像での寸法 */
 export const FACE_FIT = {
@@ -92,6 +92,19 @@ export interface PortraitOptions {
   /** 服を描かない（全身の絵に載せる頭） */
   headOnly?: boolean;
   fit?: FaceFit;
+  /** 髪と眉の色。なければ、部品の番号の色 */
+  hairColor?: string;
+  /** 監督の顔で、重ねたり差し替えたりする絵（coachPortrait.ts） */
+  layers?: FaceLayers;
+}
+
+export interface FaceLayers {
+  /** 鼻や目を描いたあと、髪の前（しわ・ひげ） */
+  skin?: (ctx: CanvasRenderingContext2D, at: PortraitLayout) => void;
+  /** 髪。base を呼ぶと、髪の部品の絵を（渡した色で）描く。省くと、部品の絵だけ */
+  hair?: (ctx: CanvasRenderingContext2D, at: PortraitLayout, base: (to: CanvasRenderingContext2D, color?: string) => void) => void;
+  /** 髪のあと（眼鏡） */
+  front?: (ctx: CanvasRenderingContext2D, at: PortraitLayout) => void;
 }
 
 const store = new SheetStore((name) => `${import.meta.env.BASE_URL}faces/${name}.webp`);
@@ -273,10 +286,9 @@ function put(c: CanvasRenderingContext2D, img: HTMLCanvasElement, r: Rect, ax: n
 interface FaceLayout { fit: FaceFit; S: number; cx: number; eyeY: number; noseY: number; mouthY: number; gap: number }
 
 /** 鼻・口・目・眉・ほくろ */
-function drawFeatures(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, at: FaceLayout, mouthOverride?: number): void {
+function drawFeatures(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, at: FaceLayout, mouthOverride?: number, hair = HAIRS[p.hairColor]): void {
   const { fit, S, cx, eyeY, noseY, mouthY, gap } = at;
   const skin = SKINS[p.skin];
-  const hair = HAIRS[p.hairColor];
   const nose = NOSE_ATLAS[p.nose];
   put(ctx, part(sheets, 'noses', nose, 'SKIN', skin), nose, NOSE_X[p.nose], nose[1] + nose[3], cx, noseY, fit.noseScale * S);
   const mouthNo = mouthOverride ?? p.mouth;
@@ -303,7 +315,7 @@ function drawFeatures(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FacePart
   drawMark(ctx, p.mark, { cx, eyeY, noseY, mouthY, gap });
 }
 
-interface PortraitLayout extends FaceLayout { headH: number; crownY: number; toChin: number; w: number; chinY: number; hairTipY: number }
+export interface PortraitLayout extends FaceLayout { headH: number; crownY: number; toChin: number; w: number; chinY: number; hairTipY: number }
 
 /** 顔の各部の高さと幅 */
 function layoutOf(p: FaceParts, fit: FaceFit): PortraitLayout {
@@ -324,9 +336,9 @@ function layoutOf(p: FaceParts, fit: FaceFit): PortraitLayout {
 }
 
 /** 髪は、こめかみの幅と、頭のてっぺん〜耳の中ほどに合わせる */
-function drawHair(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, at: PortraitLayout): void {
+function drawHair(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, at: PortraitLayout, color = HAIRS[p.hairColor]): void {
   const h = HAIR_ATLAS[p.hair];
-  put(ctx, part(sheets, 'hairs', h, 'HAIR', HAIRS[p.hairColor]), h, HAIR_TIP_X[p.hair % 4], HAIR_TIP_Y[Math.floor(p.hair / 4)], at.cx, at.hairTipY,
+  put(ctx, part(sheets, 'hairs', h, 'HAIR', color), h, HAIR_TIP_X[p.hair % 4], HAIR_TIP_Y[Math.floor(p.hair / 4)], at.cx, at.hairTipY,
     (at.w / HAIR_HEAD_W) * at.fit.hairScale, (at.hairTipY - at.crownY + 4 * at.S) / HAIR_HEAD_H);
 }
 
@@ -454,7 +466,8 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
     ctx.stroke();
   }
 
-  drawFeatures(ctx, sheets, p, at, options.mouth);
+  drawFeatures(ctx, sheets, p, at, options.mouth, options.hairColor);
+  options.layers?.skin?.(ctx, at);
 
   const hat = headwear === 'NONE' ? null : HEADWEAR[headwear];
   const hatTop = crownY - fit.capLift * S;
@@ -467,8 +480,11 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
     ctx.rect(cx - (o.w * S) / 2 - 5, hatTop + (hat.side - hat.rect[1]) * hatScaleY - 12, o.w * S + 10, PORTRAIT_SIZE);
     ctx.clip();
   }
-  drawHair(ctx, sheets, p, at);
+  const base = (to: CanvasRenderingContext2D, color = options.hairColor) => drawHair(to, sheets, p, at, color);
+  if (options.layers?.hair) options.layers.hair(ctx, at, base);
+  else base(ctx);
   ctx.restore();
+  options.layers?.front?.(ctx, at);
 
   if (hat) {
     const sprite = part(sheets, 'headwear', hat.rect, 'CAP', options.capColor ?? '#1e3a8a');

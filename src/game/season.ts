@@ -1,7 +1,7 @@
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
 import { drawApart, drawLateSeeds, drawTwoDistricts, drawZones, leagueOf, leagueTable, redrawBlocks, separateZones, standings, type Entrant } from '../core/cupDraw';
-import { famePoints, fameYearOf, fameYearOfCup, type FameCup } from '../core/fame';
+import { famePoints, fameYearOf, fameYearOfCup, isBeforeChange, type FameCup } from '../core/fame';
 import type { Term } from '../core/opponents';
 import { schoolYearOf } from '../core/opponents';
 import type { Outing } from '../core/pitcherRest';
@@ -54,12 +54,29 @@ export interface SeasonState {
   senbatsu?: { year: number; ids: string[]; own: boolean };
 }
 
-/** 名声度の控え。監督は学校と1対1なので、学校IDで持つ */
+/**
+ * 名声度の控え。学校IDで持ち、点はその大会を戦った監督のものになる。
+ * 4月1日の交代より前の大会（fall）と後の大会（points）を分けておき、交代した学校では carry と fall を数えない（game/fame.ts の fameOf）。
+ * 大会の点は遅れて入ることがあるので、点を消すのではなく、数えるときに分ける
+ */
 export interface FameBook {
   /** year の年度の始まり（9月1日）に、前の年度から持ちこした点 */
   carry?: { year: number; points: Record<string, number> };
-  /** 名声度の年度 → 数え終えた大会（`種類/年度/県や地区`）と、全校の点。own は自校の大会ごとの点 */
-  years: Record<number, { cups: string[]; points: Record<string, number>; own: Record<string, number> }>;
+  /** 名声度の年度 → 数え終えた大会（`種類/年度/県や地区`）と、全校の点。own は自校の大会ごとの点。fall のない年は、監督が交代する前の版で数えた年 */
+  years: Record<number, FameYear>;
+  /** いちばん新しい集計。ランキングは、ここから出す */
+  table?: FameTable;
+}
+export interface FameYear {
+  cups: string[];
+  points: Record<string, number>;
+  fall?: Record<string, number>;
+  own: Record<string, number>;
+}
+/** 終わった大会がすべて入っている日の、全国の名声度（0点は省く） */
+export interface FameTable {
+  date: GameDate;
+  points: Record<string, number>;
 }
 
 export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince'>;
@@ -201,15 +218,19 @@ const missed = (w: SeasonWorld, kind: TopKind, area: string, year: number): bool
  * 終わった大会の点を、名声度の控えに足す。同じ大会は1度しか数えない。
  * 全国の大会はどれも、シードや出場校を決めるために1度は計算するので、そのついでに残す。あとから全部を計算し直さずに済む
  */
-export function noteFame(w: SeasonWorld, kind: FameCup, area: string, year: number, stages: readonly { main: boolean; sim: SimTournament }[]): void {
+export const noteFame = (w: SeasonWorld, kind: FameCup, area: string, year: number, stages: readonly { main: boolean; sim: SimTournament }[]): void =>
+  notePoints(w, kind, area, year, () => famePoints(kind, stages, fameAsPref(kind, area)));
+/** points は、まだ数えていないときだけ呼ぶ */
+export function notePoints(w: SeasonWorld, kind: FameCup, area: string, year: number, points: () => Iterable<readonly [id: string, points: number]>): void {
   const at = fameYearOfCup(kind, year);
   if (!w.season || at < fameYearOf(w.date)) return;
   const book = ((w.season.fame ??= { years: {} }).years[at] ??= { cups: [], points: {}, own: {} });
   const key = `${kind}/${year}/${area}`;
   if (book.cups.includes(key)) return;
   book.cups.push(key);
-  for (const [id, n] of famePoints(kind, stages, fameAsPref(kind, area))) {
-    book.points[id] = (book.points[id] ?? 0) + n;
+  const to = isBeforeChange(kind) ? (book.fall ??= {}) : book.points;
+  for (const [id, n] of points()) {
+    to[id] = (to[id] ?? 0) + n;
     if (id === w.school.id) book.own[key] = n;
   }
 }

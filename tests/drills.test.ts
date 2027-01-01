@@ -14,7 +14,7 @@ beforeEach(() => {
   (globalThis as { localStorage?: unknown }).localStorage = {
     getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k),
   };
-  setGame(createNewGame(schoolsOf('福岡県')[0], '監督', 'drills'));
+  setGame(createNewGame(schoolsOf('福岡県')[0], null, 'drills'));
 });
 const pitcher = (): Player => game().roster.find((p) => p.position === 'P')!;
 const fielder = (): Player => game().roster.find((p) => p.position === 'SS')!;

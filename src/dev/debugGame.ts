@@ -11,6 +11,7 @@
  * debug=friendly … 球場ビューの「試合をする」。両校のオーダーから、試合を通しで行う（seed を省くと、選手は毎回ちがう）
  * debug=national … 日本代表の画面。year=2026（アジア大会）・2027（世界大会）、stage=OFFER（依頼）・PICK（20人の選考）・CUP（大会）、day=8-29 で大会の途中から、
  *   tab=GAMES・TABLE・TEAM・RULES・PAST。cpu=1 で、別の監督の年
+ * debug=coach … 記録室の、監督の名声度のランキング。点は、戦力の順に付けた見本（大会は計算しない）。news=人数 で、4月1日の監督の交代のお知らせ
  * debug=nation … 外国の代表との練習試合。code=USA などの国の記号（data/nations.ts）、year で規則（アジア大会か世界大会）、name=球場名
  * debug=suspend … 試合を途中まで進めて中断した所から開く。読み込み直しても、その中断が残る（本当のセーブとは別の場所）
  *   official=1 で公式戦、pitches=球数、broken=1 で壊れたデータ、old=1 で前の版のデータ、reset=1 で中断を消して作り直す、title=1 でタイトルから
@@ -35,14 +36,15 @@ import { addFilm, endFilm, entranceKey } from '../game/films';
 import { sampleAnthem, sampleHero } from './filmSamples';
 import { startSeason } from '../game/season';
 import { showFame } from '../ui/nationalRecords';
+import { coachTurnsOver } from '../core/coach';
 import { ensureNational, nationPractice, TOKYO_DOME, trialNational } from '../game/national';
 import { createNewGame, game, setNationalView, startTrialGame, type GameState } from '../game/state';
 import { NATION } from '../data/nations';
 import { showNationalTab } from '../ui/screens/national';
-import { showRecordTab } from '../ui/screens/records';
+import { showCoachRanking, showRecordTab } from '../ui/screens/records';
 import type { MatchSpeed } from '../match/types';
 import { getAllStadiumCatalog } from '../render/stadium';
-import { actions, schoolName } from '../ui/core';
+import { actions, reportAdvance, schoolName } from '../ui/core';
 import { keepWav } from '../koka/store';
 import { pickTour } from '../ui/screens/records';
 import { openGuide, type GuidePage } from '../ui/tournamentGuide';
@@ -112,7 +114,7 @@ function openSuspendDemo(s: GameState): void {
 function openNational(kind: string): void {
   const year = Number(query.get('year') ?? 2026);
   const schools = allSchools().slice().sort((a, b) => b.total - a.total);
-  const s = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], '監督', query.get('seed') ?? 'debug');
+  const s = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], null, query.get('seed') ?? 'debug');
   const [month, day] = (query.get('day') ?? '8-23').split('-').map(Number);
   s.season = startSeason(s.date);
   s.date = { year, month, day };
@@ -155,10 +157,30 @@ function openNational(kind: string): void {
   location.hash = query.has('records') ? '#/records' : '#/national';
 }
 
+/** 監督のランキングと、4月1日の交代のお知らせ。点は見本で、全国の大会は計算しない */
+function openCoach(): void {
+  const schools = allSchools().slice().sort((a, b) => b.total - a.total);
+  const s = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], null, query.get('seed') ?? 'debug');
+  const date = { year: 2027, month: 4, day: 1 };
+  s.season = startSeason(s.date);
+  s.date = date;
+  const points = Object.fromEntries(schools.slice(0, 600).map((x, i) => [x.id, Math.round(360 / (1 + i / 30))]));
+  const changes = schools.slice(0, 100).filter((x) => x.id !== s.school.id && coachTurnsOver(s, x.id, date.year))
+    .map((x) => ({ schoolId: x.id, place: schools.indexOf(x) + 1, points: points[x.id] })).slice(0, Number(query.get('news') ?? 0));
+  for (const x of schools) if (x.id !== s.school.id && coachTurnsOver(s, x.id, date.year)) delete points[x.id];
+  s.season.fame = { years: {}, table: { date, points } };
+  endFilm(s, entranceKey(s));
+  startTrialGame(s);
+  showRecordTab('RANKING');
+  showCoachRanking();
+  location.hash = query.has('news') ? '#/main' : '#/records';
+  if (query.has('news')) setTimeout(() => reportAdvance({ result: { date, daysAdvanced: 1, stopReason: 'FIXED_EVENT' } as never, lines: [], injuries: [], rankUps: [], notices: [], learned: [], coachChanges: changes }), 600);
+}
+
 /** 日程の中で起きるできごとと、合宿の風景 */
 function openHappening(): void {
   const schools = allSchools().slice().sort((a, b) => b.total - a.total);
-  const s = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], '監督', query.get('seed') ?? 'debug');
+  const s = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], null, query.get('seed') ?? 'debug');
   s.funds = 2_000_000;
   endFilm(s, entranceKey(s));
   const camp = query.get('camp');
@@ -208,6 +230,11 @@ export async function startDebug(render: () => void): Promise<void> {
     render();
     return;
   }
+  if (kind === 'coach') {
+    openCoach();
+    render();
+    return;
+  }
   if (kind === 'national' || kind === 'nation') {
     openNational(kind);
     render();
@@ -216,7 +243,7 @@ export async function startDebug(render: () => void): Promise<void> {
   // 連続写真にして確かめる（shots=枚数、from・to=秒）
   const shots = query.has('shots') ? startShots(query) : null;
   const schools = allSchools().slice().sort((a, b) => b.total - a.total);
-  const start = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], '監督', query.get('seed') ?? 'debug');
+  const start = createNewGame(schools[Number(query.get('school') ?? 20)] ?? schools[0], null, query.get('seed') ?? 'debug');
   if (query.has('date')) {
     const [year, month, day] = query.get('date')!.split('-').map(Number);
     start.season = startSeason(start.date);

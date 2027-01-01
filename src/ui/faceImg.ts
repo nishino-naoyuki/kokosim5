@@ -1,6 +1,8 @@
+import { COACH_KEYS, type CoachParts } from '../core/coach';
 import { facePartsFromSeed } from '../core/faceParts';
 import { linesOf, type UniformPattern } from '../core/uniformLines';
 import type { Personality, Position, UniformDesign } from '../core/types';
+import { composeCoach } from '../render/coachPortrait';
 import { composeFace, loadFaceSheets, PORTRAIT_SIZE, type Headwear } from '../render/facePortrait';
 
 /**
@@ -52,16 +54,23 @@ const FRAME_BUDGET_MS = 12;
 const CACHE_MAX = 400;
 
 const done = new Map<string, string>();
-const waiting = new Map<string, Job>();
+const waiting = new Map<string, Painter>();
 let running = false;
+type Sheets = Awaited<ReturnType<typeof loadFaceSheets>>;
+/** 顔を描いて、画像の文字列にする */
+type Painter = (sheets: Sheets) => string;
 
-function draw(sheets: Awaited<ReturnType<typeof loadFaceSheets>>, j: Job): string {
+function draw(sheets: Sheets, j: Job): string {
   const face = composeFace(sheets, facePartsFromSeed(j.owner.faceSeed, j.owner), {
     headwear: j.headwear, capColor: j.cap, brimColor: j.brim, shirtColor: j.shirt, underColor: j.under, insignia: j.insignia, insigniaColor: j.ink?.[0], insigniaRim: j.ink?.[1], headOnly: j.crop === 'HEAD',
   });
-  const [x, y, side] = FACE_CROP[j.crop];
+  return cut(face, j.crop);
+}
+
+function cut(face: HTMLCanvasElement, crop: Crop): string {
+  const [x, y, side] = FACE_CROP[crop];
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = STORED_PX[j.crop];
+  canvas.width = canvas.height = STORED_PX[crop];
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(face, x, y, side, side, 0, 0, canvas.width, canvas.height);
@@ -83,12 +92,12 @@ async function run(): Promise<void> {
     const sheets = await loadFaceSheets();
     while (waiting.size) {
       const start = performance.now();
-      for (const [key, job] of waiting) {
+      for (const [key, paint] of waiting) {
         waiting.delete(key);
         const targets = document.querySelectorAll(`[data-face="${CSS.escape(key)}"]`);
         // もう画面にない顔は描かない
         if (!targets.length) continue;
-        const url = draw(sheets, job);
+        const url = paint(sheets);
         remember(key, url);
         for (const el of targets) el.setAttribute(el instanceof HTMLImageElement ? 'src' : 'href', url);
         if (performance.now() - start > FRAME_BUDGET_MS) break;
@@ -103,11 +112,11 @@ async function run(): Promise<void> {
   }
 }
 
-function request(job: Job): [key: string, url: string] {
-  const key = keyOf(job);
+const request = (job: Job): [key: string, url: string] => requestKey(keyOf(job), (sheets) => draw(sheets, job));
+function requestKey(key: string, paint: Painter): [key: string, url: string] {
   const hit = done.get(key);
   if (!hit) {
-    waiting.set(key, job);
+    waiting.set(key, paint);
     // 画面の文字列が差し込まれたあとに描く
     queueMicrotask(() => void run());
   }
@@ -136,6 +145,14 @@ function jobOf(owner: FaceOwner, look: Omit<FaceLook, 'size'>, crop: Crop): Job 
 /** 選手の顔。大きく出すときは肩まで、小さく出すときは顔だけを写す */
 export function faceImg(owner: FaceOwner, look: FaceLook): string {
   const [key, url] = request(jobOf(owner, look, look.size >= 100 ? 'BUST' : 'FACE'));
+  return `<img class="face" alt="" width="${look.size}" height="${look.size}" data-face="${attr(key)}" src="${url}">`;
+}
+
+/** 監督の顔。服は学校のユニフォームで、髪が見えるように帽子はかぶらない */
+export function coachImg(parts: CoachParts, look: Pick<FaceLook, 'size' | 'uniform'>): string {
+  const job = jobOf({ faceSeed: '' }, { ...look, headwear: 'NONE' }, look.size >= 100 ? 'BUST' : 'FACE');
+  const [key, url] = requestKey(`coach|${COACH_KEYS.map((k) => parts[k]).join()}|${keyOf(job)}`,
+    (sheets) => cut(composeCoach(sheets, parts, { shirtColor: job.shirt, underColor: job.under }), job.crop));
   return `<img class="face" alt="" width="${look.size}" height="${look.size}" data-face="${attr(key)}" src="${url}">`;
 }
 

@@ -12,6 +12,7 @@ import { voiceOf, weepers, type AnthemNote } from './anthem';
 import { squadFor } from './bench';
 import { dateKey } from '../core/calendar';
 import { leaderOf } from './ceremony';
+import { ownCoachTitle } from './coach';
 import { huddleKey, huddlePattern, huddleReason, type SandNote } from './films';
 import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, RETIRE_MANAGER, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
 import { createVoice } from './wordPool';
@@ -153,7 +154,7 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
   const m = managerOf(s);
   const look = managerPartsFromSeed(m.faceSeed);
   return {
-    school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: `${s.managerName}監督`,
+    school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: ownCoachTitle(s),
     seniors: [...rest, leader].map((player) => ({ player, name: full(player), record: careerText(s, player), leader: player === leader })),
     manager: {
       name: `${m.name.family} ${m.name.given}`, family: m.name.family, look,

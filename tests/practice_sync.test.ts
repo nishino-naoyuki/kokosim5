@@ -14,7 +14,7 @@ await import('../src/ui/screens/training');
 beforeEach(() => {
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
   setRenderHook(() => undefined);
-  setGame(createNewGame(schoolsOf('福岡県')[0], '監督', 'practice-sync'));
+  setGame(createNewGame(schoolsOf('福岡県')[0], null, 'practice-sync'));
 });
 
 /** 画面のボタンを押す */

@@ -10,7 +10,7 @@ import { createNewGame, type GameState } from '../src/game/state';
 import { PREFECTURE_STADIUMS } from '../src/render/stadium';
 
 let s: GameState;
-beforeEach(() => { s = createNewGame(schoolsOf('福岡県')[0], '監督', 'player-ranking'); });
+beforeEach(() => { s = createNewGame(schoolsOf('福岡県')[0], null, 'player-ranking'); });
 const PREF = '福岡県';
 
 describe('選手のランキング', () => {

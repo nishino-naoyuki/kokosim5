@@ -40,6 +40,7 @@ npx vite --port 5173
 | 開会式の映像 | <http://localhost:5173/ceremony-view.html?scene=opening> | 甲子園の開会式を見る |
 | 背番号渡しの映像 | <http://localhost:5173/ceremony-view.html?scene=number> | 夏の予選前の背番号渡しを見る |
 | 試合前の円陣 | <http://localhost:5173/ceremony-view.html?scene=huddle> | `pattern=SHOULDER`・`CLAP`・`CAPS`・`GROUND` で形、`reason=KOSHIEN`・`SENBATSU`・`FIRST`・`FINAL` で試合、`name=球場名の一部` で球場が変わる |
+| 監督の顔 | <http://localhost:5173/coach-view.html> | いろいろな監督の顔を並べる。`#list=hair` などで部品ごとの全種類、`#seed=文字` でもとの顔を変える |
 | 校歌作成 | <http://localhost:5173/?debug=screen#/anthem> | 校歌を作り、試聴・決定まで試す。本当のセーブは変わらない |
 | 勝ったあとの校歌 | <http://localhost:5173/ceremony-view.html?scene=anthem> | `final=1` で決勝（泣く選手あり）、`name=球場名の一部` で球場 |
 | 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
@@ -74,6 +75,7 @@ npx vite --port 5173
 | `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り。`&first=1` で自校が先攻。開始の場面は、両校がベンチ前から同時にダッシュし、「〇〇対〇〇」が出る（`&practice=1` の練習試合では、整列しない） |
 | `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
 | `?debug=national&records=1&cpu=1&year=2028&day=5-1` | 記録室の「日本代表」。`year` の前の年までの大会を計算しておく（奇数の年は自分が監督）。`&day=8-31` で大会の途中、`&old=1` で最初の年の控えを消し、「記録なし」の出方を見る。`&fame=1` で「名声度」を開く（`&year=2026&day=8-31` で夏8強の監督の順位も出る） |
+| `?debug=coach` | 記録室の、監督の名声度のランキング（[仕様書](./coach_specification.md)）。点は戦力の順に付けた見本で、大会は計算しない。`&news=1` で4月1日の交代のお知らせ（数字は人数の上限）、`&school=番号` で自校を変える |
 | `?debug=national` | 日本代表の画面（[仕様書](./national_team_specification.md)）。`&year=2026` でアジア大会、`2027` で世界大会。`&stage=OFFER` で監督の依頼、`PICK` で20人の選考、省くと大会。`&day=8-31` でその日から（それまでの試合は計算ずみ。日本の試合の日なら、そのまま戦える）、`&tab=GAMES`・`TABLE`・`TEAM`・`RULES`（大会の決まり）・`PAST`、`&cpu=1` で別の監督の年、`&wear=AWAY` で日本がビジターのユニフォーム |
 | `?debug=nation&code=USA` | 外国の代表との練習試合。日本代表は自動で選ぶ。`code` は国の記号（`USA`・`KOR`・`TPE`・`CUB`・`PHI` など。`src/data/nations.ts`）、`&name=球場名`（省くと東京ドーム）、`&year=2027` で世界大会の規則、`&wear=AWAY` で日本がビジター・相手がホームのユニフォーム |
 | `?debug=trigger-demo&pitch=FOUR_SEAM&hit=false&umpire=STRIKE_BOW` | 球審の動き（`STRIKE`・`STRIKE_MANJI` 卍・`STRIKE_PUNCH` 正拳突き・`STRIKE_BOW` 弓引き）。`umpire` を外すと、球種（`pitch`）と打球（`hit`）だけ |
@@ -119,14 +121,15 @@ npx vite --port 5173
 
 ## 3. ゲーム画面を直接開く
 
-セーブデータがあるときは、次のURLで画面を直接開けます。セーブデータがないときは、監督就任の画面になります。
+セーブデータがあるときは、次のURLで画面を直接開けます。セーブデータがないときは、監督の名前と顔を決める画面になります。
 
 | 画面 | URL | 画面 | URL |
 |---|---|---|---|
 | タイトル | <http://localhost:5173/#/title> | オーダー | <http://localhost:5173/#/order> |
 | 学校の編集 | <http://localhost:5173/#/schools> | 練習試合の見せ方 | <http://localhost:5173/?debug=match&practice=1> |
 | 球場の編集 | <http://localhost:5173/#/stadiums> | 球場の編集（確認用） | <http://localhost:5173/?debug=screen#/stadiums> |
-| 監督就任 | <http://localhost:5173/#/setup> | 部費・設備 | <http://localhost:5173/#/facility> |
+| 監督の名前と顔（はじめから） | <http://localhost:5173/#/coach> | 監督の名前と顔を変える | <http://localhost:5173/#/profile> |
+| 高校を選ぶ | <http://localhost:5173/#/setup> | 部費・設備 | <http://localhost:5173/#/facility> |
 | メイン | <http://localhost:5173/#/main> | 記録室 | <http://localhost:5173/#/records> |
 | 選手一覧 | <http://localhost:5173/#/players> | 試合 | <http://localhost:5173/#/match> |
 | 練習指示 | <http://localhost:5173/#/training> | 大会 | <http://localhost:5173/#/cup> |

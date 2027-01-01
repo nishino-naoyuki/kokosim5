@@ -32,7 +32,7 @@ describe('甲子園の勝利数', () => {
     expect(rows.map((r) => [r.id, r.total, r.rank])).toEqual([['X', 13, 1], ['Y', 2, 2], ['Z', 0, 3], ['W', 0, 3]]);
   });
   it('夏の甲子園が終わると1度だけ残り、49校で48勝。優勝校がいちばん多いか並ぶ', () => {
-    const s = createNewGame(schoolsOf('福岡県')[0], '監督', 'wins');
+    const s = createNewGame(schoolsOf('福岡県')[0], null, 'wins');
     setGame(s);
     keepKoshienWins(s);
     expect(s.koshienWins).toBeUndefined(); // 始めたときは0勝
@@ -64,7 +64,7 @@ describe('一覧から外した、硬式野球部のない学校', () => {
     expect(isUnlisted(old.id)).toBe(true);
     const area = homeArea(old);
     expect(area.schools.filter((s) => s.id === old.id)).toHaveLength(1);
-    setGame(createNewGame(old, '監督', 'retired'));
+    setGame(createNewGame(old, null, 'retired'));
     setGame(game());
     expect(loadSave()!.school.id).toBe(old.id);
   });

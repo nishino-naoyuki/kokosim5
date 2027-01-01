@@ -22,7 +22,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function start(day = 26): GameState {
-  const g = createNewGame(schoolsOf('鳥取県')[0], '監督', 'bench');
+  const g = createNewGame(schoolsOf('鳥取県')[0], null, 'bench');
   g.date = { year: 2026, month: 6, day };
   g.quota.unlimited = true;
   g.assignments = Object.fromEntries(g.roster.map((p) => [p.id, 'REST' as const]));

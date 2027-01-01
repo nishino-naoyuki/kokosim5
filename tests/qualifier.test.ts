@@ -30,7 +30,7 @@ const TOTTORI = schoolsOf('鳥取県');
 
 /** ケガや進行可能日数で止まらないゲーム。種はいつも同じ */
 function start(school: SchoolEntry = TOTTORI[0], date?: GameDate): GameState {
-  const s = createNewGame(school, '監督');
+  const s = createNewGame(school, null);
   s.worldSeed = 'cup-test';
   s.roster = createOpponentRoster('mine', school, 2026).map((p, i) => ({ ...p, id: `me${i}` }));
   s.assignments = Object.fromEntries(s.roster.map((p) => [p.id, 'REST' as const]));

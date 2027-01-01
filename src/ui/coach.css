@@ -1,0 +1,14 @@
+/* 監督の名前と顔を決める画面と、監督のランキング */
+.board.co-board { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); } .co-board > .bd-panel { padding: 8px; }
+.co-me { flex: 1; min-height: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 10px; }
+.co-face { width: 150px; height: 150px; border-radius: 12px; overflow: hidden; background: linear-gradient(#cfe2f8, #f0f6fd); } .co-face img { display: block; }
+.co-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .co-name label { display: grid; gap: 2px; font-size: var(--fs-body); font-weight: 800; color: #334155; }
+.co-name input { width: 100%; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid #b6c3d9; border-radius: 8px; background: #fff; color: var(--text); font-family: inherit; font-size: 18px; font-weight: 700; }
+.co-name .btn { min-height: 44px; padding: 0 4px; white-space: nowrap; } .co-any { flex: 0 0 44px; margin-bottom: 6px; }
+.co-parts { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 4px; align-content: start; }
+.co-row { display: grid; grid-template-columns: 78px 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 800; color: #334155; }
+.co-row b { overflow: hidden; text-align: center; color: var(--navy); line-height: 1.2; } .co-row small { display: block; font-size: var(--fs-note); font-weight: 600; color: #64748b; }
+.co-row button { height: 44px; border: 1px solid #1d3a6e; border-radius: 8px; background: #fff; color: #1d3a6e; font: inherit; }
+.co-list td { height: 50px; padding-block: 2px !important; } .co-list th:last-child { text-align: right; } .co-list td:first-child { width: 52px; } .co-list .co-who { display: flex; align-items: center; gap: 8px; text-align: left; } .co-list .co-who img { flex: none; border-radius: 8px; background: linear-gradient(#cfe2f8, #f0f6fd); }
+.co-list .co-who > div { display: flex; align-items: center; min-width: 0; } .co-list .co-who b { min-width: 8em; } .co-list .co-who span { margin: 0 0 0 6px; } .co-list td.pt { width: 110px; text-align: right; } .co-list td.pt b { font-size: 18px; }
+.sp-coach { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); font-weight: 800; color: #334155; } .sp-coach img { flex: none; border-radius: 8px; background: linear-gradient(#cfe2f8, #f0f6fd); } .sp-coach small { display: block; font-weight: 700; color: #64748b; }

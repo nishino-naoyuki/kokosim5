@@ -8,6 +8,7 @@ import { hasGame, setNationalView } from './game/state';
 import { preloadFaces } from './ui/faceImg';
 import { actions, setRenderHook, setSubScreen, type ScreenId } from './ui/core';
 import { renderBench } from './ui/screens/bench';
+import { bindCoach, renderCoach } from './ui/screens/coach';
 import { renderCup } from './ui/screens/cup';
 import { bindNational, renderNational } from './ui/screens/national';
 import { renderEntrance } from './ui/screens/entrance';
@@ -69,9 +70,9 @@ window.visualViewport?.addEventListener('resize', syncViewportStage);
 
 function currentScreen(): ScreenId {
   const raw = location.hash.replace(/^#\/?/, '') as ScreenId;
-  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'stadiums', 'national', 'anthem'];
+  const valid: ScreenId[] = ['title', 'coach', 'profile', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'stadiums', 'national', 'anthem'];
   if (!valid.includes(raw)) return 'title';
-  if (raw !== 'title' && raw !== 'setup' && raw !== 'schools' && raw !== 'stadiums' && !hasGame()) return 'setup';
+  if (!['title', 'coach', 'setup', 'schools', 'stadiums'].includes(raw) && !hasGame()) return 'coach';
   return raw;
 }
 
@@ -108,6 +109,11 @@ function draw(scr: ScreenId): void {
   switch (scr) {
     case 'title':
       app.innerHTML = renderTitle();
+      break;
+    case 'coach':
+    case 'profile':
+      app.innerHTML = renderCoach(scr === 'coach' ? 'NEW' : 'EDIT');
+      bindCoach(app);
       break;
     case 'setup':
       app.innerHTML = renderSetup();

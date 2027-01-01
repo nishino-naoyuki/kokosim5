@@ -1,5 +1,5 @@
 /* 記録室のランキング（高校・投手・打者）。横持ちのスマホで、横に送らなくても全部の列が見える幅にする */
-.pr > .rec-rankbar { gap: 8px; } .pr > .rec-rankbar .tabset.pr-of { flex: 0 0 252px; gap: 0; } .pr > .rec-rankbar .tabset.pr-scope { flex: 0 0 112px; } .pr > .rec-rankbar .tabset.pr-scope.three { flex-basis: 168px; }
+.pr > .rec-rankbar { gap: 8px; } .pr > .rec-rankbar .tabset.pr-of { flex: 0 0 300px; gap: 0; } .pr > .rec-rankbar .tabset.pr-scope { flex: 0 0 112px; } .pr > .rec-rankbar .tabset.pr-scope.three { flex-basis: 168px; }
 .rec-wins th:nth-child(n+3), .rec-wins td.wn { width: 17%; text-align: center; } .rec-wins td.wn { font-size: 18px; } .rec-wins tbody tr { height: 46px; }
 .pr-of button { flex: 1 1 0; border-radius: 0; } .pr-of button:first-child { border-radius: 8px 0 0 8px; } .pr-of button:last-child { border-radius: 0 8px 8px 0; }
 .pr > .rec-rankbar > select { flex: 0 1 170px; } .pr > .rec-rankbar > .pr-own { flex: 0 0 auto; white-space: nowrap; overflow: visible; } .pr > .rec-rankbar > .btn.flip { flex-shrink: 0; padding: 0 8px; }

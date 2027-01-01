@@ -71,7 +71,7 @@ describe('じゃんけん', () => {
   });
 
   it('セーブに残る', () => {
-    const s = createNewGame(schoolsOf('鳥取県')[0], 'x', 'toss');
+    const s = createNewGame(schoolsOf('鳥取県')[0], null, 'toss');
     setGame(s);
     throwHand(s, 'a', 'PAPER');
     touch();
@@ -92,7 +92,7 @@ describe('公式戦を、じゃんけんから結果の記録まで', () => {
   it.each([true, false])('自校が先攻=%s', (first) => {
     const tops = new Set<boolean>();
     for (const school of schools) {
-      const s = createNewGame(school, 'x', 'toss-cup');
+      const s = createNewGame(school, null, 'toss-cup');
       s.quota.unlimited = true;
       setGame(s);
       s.date = { year: 2026, month: 6, day: 25 };

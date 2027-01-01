@@ -8,7 +8,7 @@ import { createNewGame } from '../src/game/state';
 
 
 it('夏の甲子園のガイド：実際の49代表と組み合わせで書き、大会が終わっても変わらない', () => {
-  const s = createNewGame(schoolsOf('鳥取県')[0], 'x', 'guide-k');
+  const s = createNewGame(schoolsOf('鳥取県')[0], null, 'guide-k');
   s.season = startSeason(s.date);
   s.date = { year: 2026, month: 8, day: 2 };
   s.qualifier = undefined;

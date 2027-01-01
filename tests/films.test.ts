@@ -30,7 +30,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const school = schoolsOf('鳥取県')[0];
 function start(date?: GameDate) {
-  const g = createNewGame(school, '監督', 'films');
+  const g = createNewGame(school, null, 'films');
   g.quota.unlimited = true;
   g.assignments = Object.fromEntries(g.roster.map((p) => [p.id, 'REST' as const]));
   if (date) g.date = date;

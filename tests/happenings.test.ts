@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } });
 });
 const make = (seed = 'happen', date: GameDate = { year: 2026, month: 11, day: 12 }): GameState => {
-  const s = createNewGame(schoolsOf('福岡県')[3], '監督', seed);
+  const s = createNewGame(schoolsOf('福岡県')[3], null, seed);
   s.date = date;
   s.happen!.upto = dateKey(date);
   return s;

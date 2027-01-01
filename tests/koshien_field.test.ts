@@ -29,7 +29,7 @@ describe('甲子園の出場回数', () => {
   });
 
   it('抽選会を過ぎると、夏の49校が1度だけ残り、1年目は全校が初出場', () => {
-    const s = createNewGame(schoolsOf('福岡県')[0], '監督', 'field');
+    const s = createNewGame(schoolsOf('福岡県')[0], null, 'field');
     setGame(s);
     expect(awaitsField(s)).toBe(false);
     keepKoshienFields(s);

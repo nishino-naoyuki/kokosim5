@@ -89,7 +89,7 @@ describe('試合の名場面と記録', () => {
   });
 
   it('戦った試合を短く残し、読み直しても同じ', () => {
-    setGame(createNewGame(a, 'テスト', 'hist'));
+    setGame(createNewGame(a, null, 'hist'));
     const m = play(1);
     const r = gameResultOf(m);
     addPlayed(game(), {
@@ -109,7 +109,7 @@ describe('試合の名場面と記録', () => {
   });
 
   it('夏の甲子園が終わると、その年の優勝校が1度だけ残る', () => {
-    const s = createNewGame(a, 'テスト', 'hist');
+    const s = createNewGame(a, null, 'hist');
     s.date = { year: 2026, month: 8, day: 22 };
     s.quota.days = 99;
     setGame(s);

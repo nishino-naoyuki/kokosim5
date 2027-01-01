@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 const start = (prefecture: string, at = 0) => {
-  const s = createNewGame(schoolsOf(prefecture)[at], 'x', `year-${prefecture}`);
+  const s = createNewGame(schoolsOf(prefecture)[at], null, `year-${prefecture}`);
   s.quota.unlimited = true;
   s.assignments = Object.fromEntries(s.roster.map((p) => [p.id, 'REST' as const]));
   setGame(s);

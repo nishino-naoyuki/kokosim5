@@ -5,7 +5,7 @@ import { schoolsOf } from '../src/core/schools';
 import { createNewGame } from '../src/game/state';
 
 type Man = Parameters<typeof levelOf>[0];
-const base = createNewGame(schoolsOf('鳥取県')[0], 'x', 'guide-big').roster.find((p) => p.position !== 'P')!;
+const base = createNewGame(schoolsOf('鳥取県')[0], null, 'guide-big').roster.find((p) => p.position !== 'P')!;
 /** 能力をすべて v にした野手 */
 const man = (id: string, v: number): { player: Man } => ({ player: { ...base, id, abilities: Object.fromEntries(Object.keys(base.abilities).map((k) => [k, v])) } as unknown as Man });
 const crowd = (v: number) => Array.from({ length: 12 }, (_, i) => man(`c${i}`, v));

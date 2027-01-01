@@ -2,7 +2,7 @@ import type { GameDate } from './calendar';
 import type { SimTournament } from './tournamentSim';
 
 /**
- * 監督の名声度の点数（doc/national_team_specification.md の1章）。
+ * 監督の名声度の点数（doc/coach_specification.md の4章）。
  * 1つの大会では、到達したいちばん上の成績の点だけが入る。勝ち数の点は、予選も敗者復活戦も3位決定戦も1勝ずつ数える。
  */
 export type FameLevel = 'PREF' | 'AREA' | 'KOSHIEN';
@@ -25,6 +25,9 @@ export const fameLevelOf = (kind: FameCup): FameLevel =>
 /** 大会の年度（4月から）を、名声度の年度に直す */
 export const fameYearOfCup = (kind: FameCup, schoolYear: number): number =>
   (kind === 'SPRING' || kind === 'SPRING_AREA' || kind === 'SUMMER' || kind === 'KOSHIEN' ? schoolYear : schoolYear + 1);
+
+/** 監督が交代する4月1日より前に終わる大会か。選抜の決勝は3月31日 */
+export const isBeforeChange = (kind: FameCup): boolean => kind === 'AUTUMN' || kind === 'AUTUMN_AREA' || kind === 'JINGU' || kind === 'SENBATSU';
 
 /** 8強から上に残った学校と、いちばん上の成績。途中の大会なら、今の時点で決まっている分だけ */
 export function reachesOf({ bracket }: Pick<SimTournament, 'bracket'>): Map<string, FameReach> {

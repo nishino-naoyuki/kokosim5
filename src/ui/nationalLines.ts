@@ -1,6 +1,7 @@
 import { toUtc } from '../core/calendar';
 import { nationalCup, nationalHold, u18Title } from '../game/national';
 import { findSchool } from '../core/schools';
+import { coachAt } from '../game/coach';
 import { clubGame, type GameState } from '../game/state';
 import { schoolFull, type EventLine } from './core';
 import { esc } from './format';
@@ -19,7 +20,7 @@ export const NATIONAL_EVENT_TEXT: Record<string, (d: { year: number }) => EventL
     const mine = fame?.find(([id]) => id === s.school.id);
     if (!fame || !mine) return [];
     return [
-      [`監督、日本代表の監督が発表されました。<b>${esc(schoolFull(findSchool(fame[0][0])?.name ?? ''))}</b>の監督（名声度${fame[0][1]}pt）です。`, 'NORMAL'],
+      [`監督、日本代表の監督が発表されました。<b>${esc(schoolFull(findSchool(fame[0][0])?.name ?? ''))}</b>の<b>${esc(coachAt(s, fame[0][0], s.date)?.name ?? '')}</b>監督（名声度${fame[0][1]}pt）です。`, 'NORMAL'],
       [`うちの監督の名声度は<b>${mine[1]}pt</b>で、夏8強の監督の中で${fame.indexOf(mine) + 1}位でした。来年こそ選ばれましょう！`, 'SMILE'],
     ];
   },

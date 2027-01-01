@@ -51,6 +51,7 @@ export type SchoolEventKind =
   | 'FINAL_TEST'
   | 'FAREWELL' // 3年生の引退式（最後の夏の3日後。game/farewell.ts）
   | 'NEW_MANAGER' // 新しいマネージャーのあいさつ（3年生のマネージャーが引退した次の日。game/farewell.ts）
+  | 'COACH_CHANGE' // 相手校の監督の交代（4月1日。名声度TOP100の監督が替わった年だけ。game/fame.ts）
   | 'RETIREMENT' // 3年生引退・新チーム始動
   | 'SUMMER_CAMP' // 夏の合宿。自校の夏の大会が終わってから日が決まる（game/camp.ts）
   | 'SPORTS_FESTIVAL'

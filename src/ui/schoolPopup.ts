@@ -6,7 +6,11 @@ import { POWER_LABELS } from '../core/schoolPower';
 import { allSchools, findSchool, type SchoolEntry } from '../core/schools';
 import { yearsOf } from '../game/koshien';
 import { currentLineup } from '../game/lineup';
-import { assignJerseys, game } from '../game/state';
+import { coachAt } from '../game/coach';
+import { fameRanking } from '../game/fame';
+import { assignJerseys, clubGame, game } from '../game/state';
+import { coachImg } from './faceImg';
+import './coach.css';
 import { ownStatNote, ownStatRows, rivalStats } from '../game/playerStats';
 import { strengthOf } from '../game/strength';
 import { openModal, registerActions, schoolFull, schoolName } from './core';
@@ -42,12 +46,22 @@ export function openSchoolPopup(id: string): void {
     <div class="sp-body su-prev"><div class="su-bust">${uniformFigureSvg({ ...s.uniform, numberColor: s.uniform.numberColor ?? autoNumberColor(s.uniform) }, { mark: schoolName(s.name).slice(0, 4), headwear: 'CAP', face: { faceSeed: 'uniform-model-7', personality: 'MOODMAKER' }, crop: 'BUST', stage: false })}</div>
       <div class="su-info pane-scroll">
         <div class="su-rank"><b class="su-crest rk-${now.rank}">${now.rank}</b><span>総合 <b>${now.total}</b>/80<br>全国 <b>${nationalRank(s)}</b>位</span></div>
+        ${coachHtml(s)}
         ${POWER_LABELS.map(([k, l]) => `<div class="pw"><span>${l}</span><i>${Array.from({ length: 20 }, (_, i) => `<u class="${i < now.powers[k] ? 'on' : ''}"></u>`).join('')}</i><b>${now.powers[k]}</b></div>`).join('')}
         <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
           <dt>夏</dt><dd>${times('SUMMER')}</dd><dt>春</dt><dd>${times('SPRING')}</dd>${wins ? `<dt>優勝</dt><dd>甲陽園 <b>${wins}</b>回</dd>` : ''}</dl>
         <p class="su-src">甲陽園の出場回数は、このゲームを始めてからの分です。</p></div></div>
     <div class="sp-foot"><button class="btn primary" data-act="school-men" data-id="${esc(s.id)}">📋 部員を見る</button><button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>${s.id === w.school.id ? `<button class="btn" data-act="open-anthem" data-id="${esc(s.id)}">🎵 校歌作成</button>` : ''}</div>
   </div></div>`);
+}
+
+/** 監督の顔と名前。名声度は、いちばん新しい集計のもの */
+function coachHtml(s: SchoolEntry): string {
+  const w = clubGame();
+  const c = coachAt(w, s.id, w.date);
+  if (!c) return '';
+  const row = fameRanking(w)?.rows.find((r) => r.id === s.id);
+  return `<div class="sp-coach">${coachImg(c.face, { size: 48, uniform: s.uniform })}<span>監督　${esc(c.name)}<small>${row ? `名声度 ${row.points}pt・全国${row.place}位` : ''}</small></span></div>`;
 }
 
 /** 部員の一覧。相手校は、その学校と対戦するときと同じ名簿。playerId を渡すと、その部員を選んで開く */

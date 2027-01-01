@@ -354,12 +354,21 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       { name: '選手の顔ジェネレータ', url: '/face-generator.html' },
       { name: 'マネージャーの顔ジェネレータ', url: '/manager-generator.html' },
+      { name: '監督の顔（いろいろな顔を並べる）', url: '/coach-view.html', note: '#list=hair などで、1つの部品の全種類を並べる' },
+    ],
+  },
+  {
+    title: '監督', note: '名声度の点は見本（大会は計算しない）。セーブは変わらない',
+    pages: [
+      { name: '名声度のランキング', url: '/?debug=coach' },
+      { name: '4月1日の交代のお知らせ（1人）', url: '/?debug=coach&news=1' },
+      { name: '4月1日の交代のお知らせ（5人まで）', url: '/?debug=coach&news=5' },
     ],
   },
   {
     title: 'ゲームの各画面', note: '作りたてのチームで開く。セーブは変わらない',
     pages: each({
-      title: 'タイトル', setup: '監督就任', entrance: '入部式', main: 'メイン', players: '選手一覧', training: '練習指示', order: 'オーダー',
+      title: 'タイトル', coach: '監督の名前と顔（はじめから）', profile: '監督の名前と顔を変える', setup: '高校を選ぶ', entrance: '入部式', main: 'メイン', players: '選手一覧', training: '練習指示', order: 'オーダー',
       facility: '部費・設備', schools: '学校の編集', stadiums: '球場の編集', records: '記録室', cup: '大会', anthem: '校歌作成', match: '練習試合の相手選び',
     }, (id) => `/?debug=screen#/${id}`),
   },

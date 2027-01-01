@@ -29,7 +29,7 @@ describe('学校の編集', () => {
     setSchoolEdit(s.id, { name: undefined });
   });
   it('進んでいる大会にも、新しい校名が出る。勝敗は変わらない', () => {
-    const g = createNewGame(some, '監督', 'edit-test');
+    const g = createNewGame(some, null, 'edit-test');
     g.date = { year: 2026, month: 10, day: 20 };
     const names = () => runCup(g, 'AUTUMN', some.prefecture, 2026)?.stages.flatMap((s) => s.groups.flatMap((x) => x.sim.bracket.matches.flat())) ?? [];
     const before = names();
@@ -42,7 +42,7 @@ describe('学校の編集', () => {
     setSchoolEdit(foe.id, { name: undefined });
   });
   it('これまでの記録の校名も変わる', () => {
-    const g = createNewGame(some, '監督', 'edit-test');
+    const g = createNewGame(some, null, 'edit-test');
     g.champions = [{ year: 2026, winner: '旧校', winnerFrom: '福岡県', runnerUp: '旧校', runnerUpFrom: '東京都', score: '1 - 0', mine: false }];
     renameInHistory(g, '福岡県', '旧校', '新校');
     expect(g.champions[0]).toMatchObject({ winner: '新校', runnerUp: '旧校' });

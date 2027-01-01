@@ -14,7 +14,7 @@ import { advanceGame, createNewGame, finishOfficialMatch, game, setGame, type Ga
 const PREF = '佐賀県';
 const at = (s: GameState, date: GameDate): GameState => ({ ...s, date });
 const day = (month: number, d: number, year = 2026): GameDate => ({ year, month, day: d });
-const base = createNewGame(schoolsOf(PREF)[3], '監督', 'cups');
+const base = createNewGame(schoolsOf(PREF)[3], null, 'cups');
 const menOf = (s: GameState, x: SchoolEntry) => {
   const { schoolYear, term, months } = seasonOf(s.date);
   return createOpponentRoster(s.worldSeed, x, schoolYear, term, undefined, months);
@@ -84,7 +84,7 @@ describe('相手校の選手の成績は、どの画面から見ても同じ試�
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
     try {
-      const s = createNewGame(schoolsOf(PREF)[0], '監督', 'cups-own');
+      const s = createNewGame(schoolsOf(PREF)[0], null, 'cups-own');
       Object.assign(s, { date: day(6, 10) });
       s.quota.unlimited = true;
       setGame(s);
