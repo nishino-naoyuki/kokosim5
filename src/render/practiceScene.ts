@@ -292,12 +292,6 @@ export class PracticeScene {
     return [null, ...this.stations.keys(), ...[...this.items.keys()].map((id) => `item:${id}` as const)];
   }
 
-  /** 次の道具へ */
-  nextItem(): void {
-    const all = this.order().filter((f) => f?.startsWith('item:'));
-    if (all.length) this.select(all[(all.indexOf(this.focus) + 1) % all.length]);
-  }
-
   private item(f: PracticeFocus = this.focus): ItemView | null {
     return f?.startsWith('item:') ? this.items.get(f.slice(5)) ?? null : null;
   }

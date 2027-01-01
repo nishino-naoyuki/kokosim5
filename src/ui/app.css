@@ -194,12 +194,6 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .mg-text b { color: #c2410c; }
 .mg-go { flex-shrink: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--navy); color: #fff; font-size: var(--fs-ui); font-weight: 800; white-space: nowrap; }
 .hud-bar { position: absolute; left: 10px; right: 10px; bottom: 8px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.hud-groups { display: flex; gap: 5px; min-width: 0; }
-.hud-groups button { height: 44px; padding: 0 10px; border: 1px solid rgba(255,255,255,.45); border-radius: 999px; background: rgba(15,23,42,.72); color: #fff; font-size: var(--fs-ui); font-weight: 800; white-space: nowrap; }
-.hud-groups button b { margin-left: 5px; color: var(--gold-light); }
-.hud-groups button.on { background: #fff; color: var(--navy); border-color: #fff; }
-.hud-groups button.on b { color: #c2410c; }
-@container (max-width: 850px) { .hud-groups button { padding: 0 8px; } .hud-groups .ic { display: none; } }
 .cal { position: absolute; right: 10px; top: 8px; width: 186px; height: 92px; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 10px; background: rgba(15,23,42,.8); border: 1px solid rgba(255,255,255,.35); border-radius: 12px; color: #fff; text-align: center; z-index: 5; }
 .cal small { font-size: var(--fs-dense); font-weight: 700; color: var(--gold-light); }
 .cal .d { font-size: 20px; font-weight: 900; line-height: 1.2; }
@@ -2373,9 +2367,9 @@ table.tbl tr.sel { background: #dbeafe !important; }
   #app:has(.scene) .rail-home { display: none; }
   #app:has(> .m-foot) > .m-body { padding-right: 0; }
   .cal, .hud-now:not(.item), .hud-bar { right: calc(var(--rail) + 4px); }
-  /* 大会のボタンは「練習試合」の上に積み、練習のボタンが横に並ぶ場所を空ける */
+  /* 大会のボタンは「練習試合」の上に積む */
   .hud-bar > .cup-link { position: absolute; right: 0; bottom: 50px; }
-  .hud-bar > button { flex-shrink: 0; } .hud-groups { gap: 4px; overflow-x: auto; scrollbar-width: none; } .hud-groups button { flex-shrink: 0; min-width: 44px; padding: 0 6px; font-size: var(--fs-body); } .hud-groups button b { margin-left: 3px; }
+  .hud-bar > button { flex-shrink: 0; }
   /* 帯の分だけ横がせまくなるので、数の多いタブと選手名を少しつめる */
   .rec > .tabset button { padding: 4px 2px; font-size: var(--fs-dense); }
   .fc-filter .tabset { gap: 2px; } .fc-filter .tabset button { flex: 1 1 0; min-width: 0; font-size: 14px; letter-spacing: -.02em; }

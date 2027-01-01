@@ -15,7 +15,7 @@ import { CAMP_COURSES, CAMP_HARD, campDay, campOn } from '../../game/camp';
 import { suspendedInfo } from '../../game/suspend';
 import { registerActions, shell, schoolFull, schoolName } from '../core';
 import { heldText } from '../heldMatch';
-import { posGroup, MENU_ICON, MENU_META, MENU_ORDER, POS_LONG, esc, facilityImg, repLabel, yen } from '../format';
+import { posGroup, MENU_META, MENU_ORDER, POS_LONG, esc, facilityImg, repLabel, yen } from '../format';
 import { posFit } from '../lineupBoard';
 import type { ManagerMood } from '../../render/managerPortrait';
 import { managerImg, managerTitle } from '../managerImg';
@@ -113,15 +113,12 @@ function nextTip(): void {
 // ---------------------------------------------------------------------------
 // 画面
 // ---------------------------------------------------------------------------
-const MENU_SHORT: Record<TrainingMenu, string> = { BATTING: '打撃', BUNT: 'バント', INFIELD: '内野', OUTFIELD: '外野', PITCHING: '投手', PHYSICAL: '体力', REST: '休養' };
-
 export function renderMain(): string {
   const s = game();
   const held = suspendedInfo(s);
   rechargeQuota(s.quota, Date.now());
   const q = s.quota;
   const rep = Math.round(s.school.reputation);
-  const groups = practiceGroups();
   tips = managerTips();
   const face = tipFace();
   const camp = campOn(s, s.date);
@@ -143,11 +140,6 @@ export function renderMain(): string {
       <div class="mg-bubble pop" id="mg-tip">${tipHtml()}</div>
     </div>
     <div class="hud-bar">
-      <div class="hud-groups">
-        <button data-act="practice-focus" data-v=""><span class="ic">🏫 </span>全体</button>
-        ${MENU_ORDER.filter((m) => groups.get(m)!.length).map((m) => `<button data-act="practice-focus" data-v="${m}"><span class="ic">${MENU_ICON[m]} </span>${MENU_SHORT[m]}<b>${groups.get(m)!.length}</b></button>`).join('')}
-        ${camp ? Object.entries(CAMP_VIEWS).map(([id, v]) => `<button data-act="practice-focus" data-v="item:${id}"><span class="ic">${v.icon} </span>${v.label}</button>`).join('') : s.facilities.length ? `<button data-act="practice-item" data-v="item"><span class="ic">🧰 </span>道具<b>${s.facilities.length}</b></button>` : ''}
-      </div>
       <div class="hud-more"><button class="hud-anthem" data-act="open-anthem" title="校歌を作る">校歌</button><button class="hud-anthem" data-act="open-fame" title="監督の名声度">名声度 <b>${ownFame(s).total}</b></button></div>
       ${held
         ? `<button class="btn-playball held" data-act="resume-match"><small>中断中　${heldText(held)}</small>⚾ 試合の続きから ▶</button>`
@@ -182,7 +174,6 @@ let shownSchool = '';
 
 function showFocus(f: PracticeFocus, first: boolean): void {
   const campView = f?.startsWith('item:camp_') ? CAMP_VIEWS[f.slice(5) as keyof typeof CAMP_VIEWS] : undefined;
-  document.querySelectorAll<HTMLElement>('.hud-groups button').forEach((b) => b.classList.toggle('on', b.dataset.v === (campView ? f : f?.startsWith('item:') ? 'item' : f ?? '')));
   const now = document.getElementById('practice-now');
   if (!now) return;
   const item = f?.startsWith('item:') ? FACILITY_ITEMS.find((x) => x.id === f.slice(5)) : undefined;
@@ -250,6 +241,4 @@ export function releaseMain(): void {
 
 registerActions({
   'mg-next': () => nextTip(),
-  'practice-item': () => practice?.nextItem(),
-  'practice-focus': (el) => practice?.select((el.dataset.v || null) as PracticeFocus),
 });

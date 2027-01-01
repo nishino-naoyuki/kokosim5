@@ -74,7 +74,6 @@ export const MENU_META: Record<TrainingMenu, { title: string; sub: string; load:
   REST: { title: '休養・ケア', sub: 'ストレッチ＆疲労回復', load: 'なし', growth: '疲労が1日で約40%抜ける（けがはしない）', rest: true },
 };
 
-export const MENU_ICON: Record<TrainingMenu, string> = { BATTING: '💥', BUNT: '🏏', INFIELD: '🧤', OUTFIELD: '🏃', PITCHING: '🎯', PHYSICAL: '💪', REST: '🍵' };
 
 export const menuLabel = (m: TrainingMenu): string => MENU_LABELS[m];
 
