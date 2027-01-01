@@ -1,0 +1,12 @@
+/* 遊び方（tutorial.ts）。マネージャーの話（.ev-wrap）の上に、黒板を重ねる */
+.tut .ev-chara { right: 2%; }
+.tut-top { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 8px; }
+.tut-top span { margin-right: auto; padding: 6px 14px; border-radius: 8px; background: var(--navy); color: #fff; font-size: var(--fs-body); font-weight: 800; }
+.tut-top button { min-height: 44px; padding: 0 14px; border: 1px solid rgb(255 255 255 / .6); border-radius: 8px; background: rgb(8 15 35 / .78); color: #fff; font: 800 var(--fs-body) var(--font); }
+.tut-board { position: absolute; z-index: 1; top: 62px; left: 12px; width: min(470px, 66%); padding: 8px 14px 10px; border: 5px solid #8a5a34; border-radius: 6px; background: #20493a; color: #fff; box-shadow: 0 4px 14px rgb(0 0 0 / .4); }
+.tut-board > b { display: block; margin-bottom: 3px; color: #fde68a; font-size: var(--fs-ui); }
+.tut-board dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; margin: 0; font-size: var(--fs-body); line-height: 1.5; }
+.tut-board dt { color: #fff; font-weight: 900; white-space: nowrap; } .tut-board dd { margin: 0; color: #e7f2ec; } .tut-board dd b { color: #fff; }
+.tut .ev-msg { z-index: 2; }
+.tut-ask { display: flex; justify-content: flex-end; gap: 10px; }
+.tut-ask .btn { min-height: 44px; }

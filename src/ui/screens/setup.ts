@@ -5,6 +5,7 @@ import type { UniformDesign } from '../../core/types';
 import { cupNumber } from '../../game/qualifier';
 import { createNewGame, FRESHMEN_YEAR_START, hasSave, loadSave, monsterNews, newWorldSeed, setGame, startingFunds } from '../../game/state';
 import { seasonStrength, startOf, type Strength } from '../../game/strength';
+import '../tutorial';
 import { actions, go, registerActions, requestRender, toast, schoolFull, rowName, schoolName, managerGreeting, showEvent } from '../core';
 import { formatFacts } from '../cupFormatText';
 import { esc, yen } from '../format';
@@ -274,6 +275,6 @@ registerActions({
     forgetNewCoach();
     go('main');
     const news = monsterNews(state, FRESHMEN_YEAR_START, schoolFull);
-    showEvent([...managerGreeting(), ...(news ? [[`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE'] as const] : [])]);
+    showEvent([...managerGreeting(), ...(news ? [[`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE'] as const] : [])], 'tutorial');
   },
 });
