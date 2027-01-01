@@ -1,10 +1,10 @@
 import type { Play } from '../match/highlights';
 import { swingText } from '../match/highlights';
 import type { PaResultTile } from '../match/types';
-import { Rng } from '../core/rng';
 import type { BatLine, PitLine } from '../core/matchSim';
 import type { Player } from '../core/types';
-import { toneOf, type Tone } from './filmWords';
+import { toneOf } from './filmWords';
+import { ASKS, MORE_ANSWERS, type AnswerKey, type HeroTone } from './heroWords';
 import { createVoice, type Voice } from './wordPool';
 
 /**
@@ -109,8 +109,7 @@ export interface Talk { who: 'ASK' | 'HERO'; text: string }
 
 const HIT_NAME: Partial<Record<PaResultTile, string>> = { HIT: 'ヒット', '2B': 'ツーベース', '3B': 'スリーベース', HR: 'ホームラン', SAC_FLY: '犠牲フライ', BB: 'フォアボール', HBP: 'デッドボール', GROUNDOUT: '内野ゴロ', FC: '内野ゴロ', SAC_BUNT: 'スクイズ' };
 const hitName = (t: PaResultTile | undefined): string => HIT_NAME[t!] ?? '一打';
-/** お調子者は、受け答えも自分の調子 */
-type HeroTone = Tone | 'JOKE';
+/** お調子者（JOKE）は、受け答えも自分の調子 */
 type Said = Record<HeroTone, readonly string[]>;
 
 const A_WIN_HIT: Said = {
@@ -187,7 +186,7 @@ const A_CAPTAIN: Said = {
 };
 
 /** 答えの後に添えるひとこと。どの話の後にも続けられる。{ } には wordPool の言葉が入る */
-const A_MORE: Said = {
+export const A_MORE: Said = {
   HOT: [
     '{who}に、いいところを見せられました！', '毎日の{drill}は、うそをつきません！', '{who}の声、聞こえていました！', '今朝の{food}が、効きました！', '帰ったら、また{drill}をやります！', '{drill}を{num}か月、やり抜いてよかったです！',
     '{who}に、「見たか！」と言いたいです！', '{who}と食べた{food}の味を、思い出しました！', '{place}で{drill}をした日々が、力になりました！', '{who}に、{sweet}をおごってもらいます！',
@@ -205,9 +204,6 @@ const A_MORE: Said = {
     'お礼に、{animal}のものまねをします！　……時間がない？　残念です！', '秘密は、{luck}ことです！　{who}には内緒です！', '{body}が、朝からうずうずしていました！', '夢の中で、{animal}に{play}を習いました！', '次は、{thing}の横で待っていてください！', '{who}が言ってました。「お前は{food}と同じで、冷めてもいける」って！',
   ],
 };
-/** 冗談のあとで、聞き手が話を戻す言葉 */
-const ASK_BACK = ['（笑い）さて、', 'あ、ありがとうございます。では、', '（笑い）会場も沸いています。', 'げ、元気いっぱいですね。では、', '（笑い）なるほど。それでは、', 'ええと……続けますね。'] as const;
-
 /** 活躍を短く言う。「4打数3安打2打点」「9回を投げて1失点」 */
 export function deedText(h: HeroLine): string {
   if (h.pit) {
@@ -218,40 +214,53 @@ export function deedText(h: HeroLine): string {
   return `${b.ab}打数${b.h}安打${b.rbi ? `${b.rbi}打点` : ''}`;
 }
 
-const KEYS = new Map<Said, string>(Object.entries({ A_WIN_HIT, A_WIN_OTHER, A_HR, A_HITS, A_SHUTOUT, A_FULL, A_K, A_PITCH, A_TEAM, A_NEXT, A_CHAMP, A_CAPTAIN }).map(([k, v]) => [v, k]));
+const FIRST_ANSWERS: Record<AnswerKey, Said> = { A_WIN_HIT, A_WIN_OTHER, A_HR, A_HITS, A_SHUTOUT, A_FULL, A_K, A_PITCH, A_TEAM, A_NEXT, A_CHAMP, A_CAPTAIN };
+const TONES: readonly HeroTone[] = ['HOT', 'CALM', 'SOFT', 'JOKE'];
+/** 答えのすべて */
+export const ANSWERS = Object.fromEntries(Object.entries(FIRST_ANSWERS).map(([k, v]) => [k, Object.fromEntries(TONES.map((t) => [t, [...v[t], ...MORE_ANSWERS[k as AnswerKey][t]]]))])) as unknown as Record<AnswerKey, Said>;
 
+/** 字幕の2行に収まる長さ */
+const ONE_CUT = 66;
 /** 記録に合わせた質問と答え。どの話も、その試合で本当にあったことだけを聞く */
 export function heroTalk(note: HeroNote, line: HeroLine, p: Player, seed: string, role: 'HERO' | 'CAPTAIN' = 'HERO', voice: Voice = createVoice(undefined, seed)): Talk[] {
-  const rng = new Rng(`${seed}/hero/${p.id}/${role}`);
   const tone: HeroTone = p.personality === 'MOODMAKER' ? 'JOKE' : toneOf(p.personality);
   // 話の中身は場面ごとに、添えるひとことは口調ごとに、まだ使っていないものを順に出す
-  const say = (a: Said) => `${voice.say(`HERO/${KEYS.get(a)}/${tone}`, a[tone])}　${voice.say(`HERO/MORE/${tone}`, A_MORE[tone])}`;
+  const say = (a: AnswerKey) => `${voice.say(`HERO/${a}/${tone}`, ANSWERS[a][tone])}　${voice.say(`HERO/MORE/${tone}`, A_MORE[tone])}`;
   const name = p.name.family;
   const out: Talk[] = [];
-  const put = (q: string, a: string) => out.push({ who: 'ASK', text: tone === 'JOKE' && out.length ? rng.pick(ASK_BACK) + q : q }, { who: 'HERO', text: a });
+  const ask = (key: keyof typeof ASKS, n: Record<string, string | number> = {}) => voice.say(`ASK/${key}`, ASKS[key]).replace(/%([a-z]+)/g, (_, k: string) => `${({ name, round: note.round, next: note.next, deed: deedText(line), ...n } as Record<string, string | number | undefined>)[k] ?? ''}`);
+  const put = (q: string, a: AnswerKey) => out.push({ who: 'ASK', text: tone === 'JOKE' && out.length ? ask('BACK') + q : q }, { who: 'HERO', text: say(a) });
   const [mine, theirs] = note.score;
   if (role === 'CAPTAIN') {
-    put(`続いて、主将の${name}選手です。どんなチームでしたか？`, say(A_CAPTAIN));
+    put(ask('CAPTAIN'), 'A_CAPTAIN');
     return out;
   }
-  if (note.final) put(`放送席、放送席。優勝の立役者、${name}選手です。全国制覇、おめでとうございます！　今のお気持ちは？`, say(A_CHAMP));
+  if (note.final) put(ask('OPEN_FINAL'), 'A_CHAMP');
 
-  const about: [string, Said][] = [];
+  const about: [() => string, AnswerKey][] = [];
   if (line.pit) {
-    const { k, r, full } = line.pit;
-    if (full) about.push(r ? [`${line.pit.pitches}球を一人で投げ抜いて、${r}失点。粘りの投球でしたね。`, A_FULL] : [`最後まで、相手に1点も許しませんでした。いつから意識していましたか？`, A_SHUTOUT]);
-    if (k >= 6) about.push([`奪った三振は、${k}個。${rng.pick(['手ごたえはありましたか？', '調子はいかがでしたか？', '取りにいった三振ですか？'])}`, A_K]);
-    if (!full || about.length < 2) about.push([rng.pick(['どんなことを心がけて、マウンドに上がりましたか？', '今日の投球を、振り返ってください。', 'マウンドでは、何を考えていましたか？']), A_PITCH]);
+    const { k, r, full, pitches } = line.pit;
+    if (full) about.push(r ? [() => ask('FULL', { n: pitches, r }), 'A_FULL'] : [() => ask('SHUTOUT'), 'A_SHUTOUT']);
+    if (k >= 6) about.push([() => ask('K', { k }), 'A_K']);
+    if (!full || about.length < 2) about.push([() => ask('PITCH'), 'A_PITCH']);
   } else {
     const { winner: w, bat } = line;
-    if (w) about.push([`${w.inning}回の${w.swing === 'サヨナラ' ? 'サヨナラの' : w.swing ? `${w.swing}の` : ''}${hitName(w.tile)}。${rng.pick(['どんな気持ちで、打席に入りましたか？', '打席では、何を考えていましたか？', 'あの一打を、振り返ってください。', 'ねらっていた球でしたか？'])}`, w.tile === 'HR' ? A_HR : ['HIT', '2B', '3B'].includes(w.tile) ? A_WIN_HIT : A_WIN_OTHER]);
+    if (w) about.push([() => ask('WIN', { inning: w.inning, play: `${w.swing === 'サヨナラ' ? 'サヨナラの' : w.swing ? `${w.swing}の` : ''}${hitName(w.tile)}` }), w.tile === 'HR' ? 'A_HR' : ['HIT', '2B', '3B'].includes(w.tile) ? 'A_WIN_HIT' : 'A_WIN_OTHER']);
     const hr = bat!.turns.find((t) => t.tile === 'HR' && t.inning !== w?.inning);
-    if (hr) about.push([`${hr.inning}回には、${w?.tile === 'HR' ? 'もう1本' : ''}ホームランもありました。手ごたえは？`, A_HR]);
-    if (bat!.h >= 2) about.push([`今日は${bat!.h}安打${bat!.rbi ? `、${bat!.rbi}打点` : ''}。${rng.pick(['当たっていますね。', '打撃の調子が、よさそうです。', '好調の理由は、何でしょう？'])}`, A_HITS]);
-    if (!about.length && bat!.rbi) about.push([`${bat!.turns.find((t) => t.rbi)!.inning}回には、${hitName(bat!.turns.find((t) => t.rbi)!.tile)}で打点を挙げました。振り返っていかがですか？`, A_WIN_OTHER]);
-    if (!about.length) about.push([`${mine}対${theirs}。チーム全員でつかんだ勝利でしたね。`, A_TEAM]);
+    if (hr) about.push([() => ask('HR', { inning: hr.inning, play: 'ホームラン' }), 'A_HR']);
+    if (bat!.h >= 2) about.push([() => ask('HITS', { hits: `${bat!.h}安打${bat!.rbi ? `、${bat!.rbi}打点` : ''}` }), 'A_HITS']);
+    const run = bat!.turns.find((t) => t.rbi);
+    if (!about.length && run) about.push([() => ask('RUN', { inning: run.inning, play: hitName(run.tile) }), 'A_WIN_OTHER']);
+    if (!about.length) about.push([() => ask('TEAM', { score: `${mine}対${theirs}` }), 'A_TEAM']);
   }
-  about.slice(0, note.final ? 1 : 2).forEach(([q, a], i) => put(!i && !note.final ? `放送席、放送席。${note.round}を勝ち抜きました、${name}選手です。${deedText(line)}！　${q}` : q, say(a)));
-  if (!note.final) put(note.next ? `次は${note.next}です。${rng.pick(['意気込みをお願いします。', 'どんな試合をしたいですか？', '応援してくれる皆さんに、ひとことお願いします。'])}` : '最後に、応援してくれた皆さんへ、ひとことお願いします。', say(note.next ? A_NEXT : A_TEAM));
+  about.slice(0, note.final ? 1 : 2).forEach(([q, a], i) => {
+    if (i || note.final) return put(q(), a);
+    // 2行に収まらないときは、選手の紹介と質問を、別の場面に分ける
+    const [open, first] = [ask('OPEN'), q()];
+    const long = open.length + first.length > ONE_CUT;
+    put(long ? first : open + first, a);
+    if (long) out.unshift({ who: 'ASK', text: open.trimEnd() });
+  });
+  if (!note.final) put(ask(note.next ? 'NEXT' : 'THANKS'), note.next ? 'A_NEXT' : 'A_TEAM');
   return out;
 }

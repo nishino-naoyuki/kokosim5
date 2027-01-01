@@ -13,6 +13,8 @@ import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage'
 
 /** 大事な試合の前に、ベンチの前で組む円陣 */
 export interface HuddleShow {
+  /** 使った言葉の数。見終えたら控える */
+  said: Record<string, number>;
   title: string;
   sub: string;
   foe: string;

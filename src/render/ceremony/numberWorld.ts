@@ -27,6 +27,9 @@ export interface NumberShow {
   coach: string;
   /** 監督の顔 */
   coachFace: CoachParts;
+  /** 使った言葉の数。見終えたら控える */
+  said: Record<string, number>;
+  words: { /** 発表の前 */ open: string; /** 入れなかった3年生へ */ left?: string; /** 仲間から */ promise?: string };
   seed: string;
 }
 
@@ -152,7 +155,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
       cam: glide({ pos: [C.x + 9.5, 4.6, C.z + 9], look: [C.x, 0.9, C.z - 3], fov: 40 }, { pos: [C.x + 5.5, 3.0, C.z + 6.5], look: [C.x, 1.0, C.z - 3], fov: 40 }),
     },
     {
-      sec: 6, who: show.coach, text: '「夏を戦う20人を発表する。呼ばれた者は、大きな声で前へ」',
+      sec: 6, who: show.coach, text: `「${show.words.open}」`,
       tick: (t, dt) => { line(t, dt); coachIdle(); pose(coach, { ...STAND, spine: 0.03, head: 0.03 * Math.sin(t * 4.7), turn: 0.1 * Math.sin(t * 0.8) }); face.mouth(speaking(t, 3.4)); },
       cam: glide({ pos: [C.x - 1.6, 1.55, C.z - 4.4], look: [C.x + 0.3, 1.35, C.z], fov: 32 }, { pos: [C.x - 0.55, coachY, C.z - 2.0], look: [C.x + 0.06, coachY - 0.14, C.z], fov: 26 }),
     },
@@ -199,7 +202,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
   });
   if (show.left.length) {
     cuts.push({
-      sec: 7, who: show.coach, text: `「${show.left.map((p) => p.name.family).join('、')}。3年間、本当によくやった。スタンドから、一緒に戦ってくれ」`,
+      sec: 7, who: show.coach, text: `「${show.left.map((p) => p.name.family).join('、')}。${show.words.left}」`,
       enter: () => show.members.forEach((_, i) => taken.add(i)),
       tick: (t, dt) => {
         line(t, dt);
@@ -210,7 +213,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
         const m = men[show.members.length].at;
         return { pos: [mix(C.x, m.x, 0.34) + 0.5 * u, 1.6, mix(C.z, m.z, 0.34)], look: [m.x, 1.3, m.z], fov: 38 - 4 * u };
       },
-    }, artCut({ name: 'bench_out', y: [100, 60], zoom: [1.12, 1] }, { sec: 5.4, text: '「お前の分まで、戦ってくる」' }));
+    }, artCut({ name: 'bench_out', y: [100, 60], zoom: [1.12, 1] }, { sec: 5.4, text: `「${show.words.promise}」` }));
   }
   cuts.push({
     sec: 7, title: `この${show.members.length}人で、夏へ`, sub: `目指せ、甲陽園`, sound: 'CHEER',

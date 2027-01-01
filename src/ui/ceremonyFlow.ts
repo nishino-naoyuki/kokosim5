@@ -36,6 +36,8 @@ afterEvent.opening = (next) => {
 export function playNumbers(done: () => void): void {
   const show = numberShowOf(game(), schoolName);
   if (!show) return done();
+  addSaid(game(), show.said);
+  touch();
   play('背番号の発表', async () => (await import('../render/ceremony/numberWorld')).buildNumberWorld(show), done);
 }
 

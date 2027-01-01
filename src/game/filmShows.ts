@@ -15,10 +15,11 @@ import { dateKey } from '../core/calendar';
 import { leaderOf } from './ceremony';
 import { ownCoach, ownCoachTitle } from './coach';
 import { huddleKey, huddlePattern, huddleReason, type SandNote } from './films';
-import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, RETIRE_MANAGER, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
+import { freshmanWords, groupOf, huddleWords, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
 import { pressTalk } from './pressWords';
 import { nationUniform } from '../data/nationKits';
 import { u18Title } from './national';
+import { RETIRE_COACH, RETIRE_JUNIOR, RETIRE_LAST, RETIRE_MANAGER, SAND_LAST, SAND_NEXT } from './teamWords';
 import { createVoice } from './wordPool';
 import { heroTalk, telopLabel, inningsOf, type HeroLine, type HeroNote } from './hero';
 import { officialOf, totalsOf } from './history';
@@ -52,9 +53,10 @@ export function huddleShowOf(s: GameState, nameOf: NameOf, at: { stadium: Stadiu
 /** 場面の中身を決めて作る（確認用のページからも使う） */
 export function huddleOf(s: GameState, nameOf: NameOf, o: { reason: HuddleReason; title: string; foe: string; pattern: HuddlePattern; stadium: StadiumSpec; crowd?: number }): HuddleShow {
   const seed = `${s.worldSeed}/${huddleKey(s.date)}`;
+  const voice = createVoice(s.films?.said, s.worldSeed);
   return {
     title: o.title, sub: HUDDLE_SUB[o.reason], foe: nameOf(o.foe), school: nameOf(s.school.name), uniform: s.school.uniform, ...benchLine(s), jersey: s.jersey,
-    pattern: o.pattern, words: huddleWords(o.reason, o.pattern, seed), stadium: o.stadium, crowd: o.crowd, seed,
+    pattern: o.pattern, words: huddleWords(o.reason, o.pattern, voice, seed), stadium: o.stadium, crowd: o.crowd, seed, said: voice.used,
   };
 }
 
@@ -111,9 +113,10 @@ export function sandShowOf(s: GameState, note: SandNote, nameOf: NameOf): SandSh
   const { members, leader } = benchLine(s);
   if (!members.length) return null;
   const rng = new Rng(`${s.worldSeed}/${s.date.year}/${note.cup}/sand`);
+  const voice = createVoice(s.films?.said, s.worldSeed);
   // 夏の大会の3年生だけが、ここで終わる。春の選抜は、全員に夏がある
   const over = (p: Player) => note.cup === 'KOSHIEN' && p.grade === 3;
-  const line = (p: Player) => ({ player: p, text: `「${rng.pick((over(p) ? SAND_LAST : SAND_NEXT)[toneOf(p.personality)])}」`, last: over(p) });
+  const line = (p: Player) => ({ player: p, text: `「${voice.say(`SAND/${over(p) ? 'LAST' : 'NEXT'}/${toneOf(p.personality)}`, (over(p) ? SAND_LAST : SAND_NEXT)[toneOf(p.personality)])}」`, last: over(p) });
   const others = rng.shuffle(members.filter((p) => p !== leader));
   const young = others.find((p) => !over(p));
   const old = others.find((p) => over(p) && p !== young) ?? others.find((p) => p !== young);
@@ -121,7 +124,7 @@ export function sandShowOf(s: GameState, note: SandNote, nameOf: NameOf): SandSh
     manager: managerPartsFromSeed(managerOf(s).faceSeed),
     title: note.final ? '準優勝' : '甲陽園の土', sub: `${note.title} ${note.round}　${nameOf(s.school.name)} ${note.score[0]} - ${note.score[1]} ${nameOf(note.foe)}`, uniform: s.school.uniform, members, jersey: s.jersey,
     speakers: [leader, old, young].flatMap((p) => (p ? [line(p)] : [])), farewell: note.cup === 'KOSHIEN' && members.some((p) => p.grade === 3),
-    crowd: note.final ? 1 : undefined, seed: `${s.worldSeed}/${s.date.year}/sand`,
+    crowd: note.final ? 1 : undefined, seed: `${s.worldSeed}/${s.date.year}/sand`, said: voice.used,
   };
 }
 
@@ -152,6 +155,7 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
   if (!seniors.length) return null;
   const leader = leaderOf(seniors);
   const rng = new Rng(`${s.worldSeed}/${s.date.year}/retire`);
+  const voice = createVoice(s.films?.said, s.worldSeed);
   const rest = seniors.filter((p) => p !== leader).sort((a, b) => (s.jersey[a.id] ?? 99) - (s.jersey[b.id] ?? 99) || a.id.localeCompare(b.id));
   const junior = juniors.length ? rng.pick(juniors) : null;
   const summer = lastSummer(s);
@@ -162,10 +166,11 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
     seniors: [...rest, leader].map((player) => ({ player, name: full(player), record: careerText(s, player), leader: player === leader })),
     manager: {
       name: `${m.name.family} ${m.name.given}`, family: m.name.family, look,
-      leaving: m.grade === 3 ? new Rng(`${s.worldSeed}/${s.date.year}/retire/manager`).pick(RETIRE_MANAGER) : null,
+      leaving: m.grade === 3 ? `「${voice.say('RETIRE/MANAGER', RETIRE_MANAGER)}」` : null,
     },
-    juniors, junior: junior && { player: junior, text: rng.pick(RETIRE_JUNIOR[toneOf(junior.personality)]) },
-    speech: rng.pick(RETIRE_LAST[toneOf(leader.personality)]), stay: now.length > 0, seed: `${s.worldSeed}/${s.date.year}`,
+    juniors, junior: junior && { player: junior, text: `「${voice.say(`RETIRE/JUNIOR/${toneOf(junior.personality)}`, RETIRE_JUNIOR[toneOf(junior.personality)])}」` },
+    coachWords: voice.say('RETIRE/COACH', RETIRE_COACH),
+    speech: `「${voice.say(`RETIRE/LAST/${toneOf(leader.personality)}`, RETIRE_LAST[toneOf(leader.personality)])}」`, stay: now.length > 0, seed: `${s.worldSeed}/${s.date.year}`, said: voice.used,
   };
 }
 

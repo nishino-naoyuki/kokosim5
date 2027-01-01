@@ -105,7 +105,7 @@ describe('円陣を組む試合', () => {
   it('同じ形は続けず、形ごとに言葉がそろっている', () => {
     const s = start();
     for (const huddle of HUDDLE_PATTERNS) for (let day = 1; day < 20; day++) expect(huddlePattern({ ...s, films: { waiting: [], seen: [], huddle }, date: { year: 2026, month: 8, day } })).not.toBe(huddle);
-    for (const reason of ['KOSHIEN', 'SENBATSU', 'FIRST', 'FINAL'] as const) for (const p of HUDDLE_PATTERNS) expect(Object.values(huddleWords(reason, p, 'x')).every((t) => t.length > 1)).toBe(true);
+    for (const reason of ['KOSHIEN', 'SENBATSU', 'FIRST', 'FINAL'] as const) for (const p of HUDDLE_PATTERNS) expect(Object.values(huddleWords(reason, p, createVoice(undefined, 'x'), 'x')).every((t) => t.length > 1)).toBe(true);
   });
 });
 
@@ -230,7 +230,8 @@ describe('入学式の言葉', () => {
         heard.add(t.text);
         expect(t.text.length).toBeLessThanOrEqual(85);
       }
-      expect(Object.keys(voice.used).every((k) => k.endsWith('/JOKE'))).toBe(p.personality === 'MOODMAKER');
+      for (const t of talk.filter((x) => x.who === 'ASK')) expect(t.text.length, t.text).toBeLessThanOrEqual(70);
+      expect(Object.keys(voice.used).filter((k) => k.startsWith('HERO/')).every((k) => k.endsWith('/JOKE'))).toBe(p.personality === 'MOODMAKER');
     }
     expect(heard.size).toBe(total);
   });

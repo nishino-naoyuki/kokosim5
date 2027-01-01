@@ -31,11 +31,13 @@ function play(key: string, name: string, build: (() => Promise<CeremonyWorld>) |
   playCeremony(name, build, done);
 }
 
+/** 見終えたら、使った言葉を控える */
+const said = (show: { said: Record<string, number> } | null) => () => { if (show) addSaid(game(), show.said); };
 function buildOf(f: Film): { name: string; build: (() => Promise<CeremonyWorld>) | null; more?: () => void } {
   const s = game();
   if (f.kind === 'INTERVIEW') {
     const show = interviewShowOf(s, f.note, schoolName);
-    return { name: 'インタビュー', more: () => { if (show) addSaid(game(), show.said); }, build: show && (async () => (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(show)) };
+    return { name: 'インタビュー', more: said(show), build: show && (async () => (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(show)) };
   }
   if (f.kind === 'ANTHEM') {
     const show = anthemShowOf(s, f.note, schoolName);
@@ -50,10 +52,10 @@ function buildOf(f: Film): { name: string; build: (() => Promise<CeremonyWorld>)
   }
   if (f.kind === 'SAND') {
     const show = sandShowOf(s, f.note, schoolName);
-    return { name: '試合のあとの場面', build: show && (async () => (await import('../render/ceremony/sandWorld')).buildSandWorld(show)) };
+    return { name: '試合のあとの場面', more: said(show), build: show && (async () => (await import('../render/ceremony/sandWorld')).buildSandWorld(show)) };
   }
   const show = retireShowOf(s, schoolName);
-  return { name: '引退式', build: show && (async () => (await import('../render/ceremony/retireWorld')).buildRetireWorld(show)) };
+  return { name: '引退式', more: said(show), build: show && (async () => (await import('../render/ceremony/retireWorld')).buildRetireWorld(show)) };
 }
 
 /** 控えてある映像を順に流してから、next へ進む。無ければすぐに進む */
@@ -72,13 +74,13 @@ export function playHuddle(f: Fixture | null, next: () => void): void {
   const show = f && !filmSeen(s, key) ? huddleShowOf(s, schoolName, f) : null;
   if (!show) return next();
   if (playing()) return;
-  play(key, '円陣', async () => (await import('../render/ceremony/huddleWorld')).buildHuddleWorld(show), next, () => { s.films!.huddle = show.pattern; });
+  play(key, '円陣', async () => (await import('../render/ceremony/huddleWorld')).buildHuddleWorld(show), next, () => { s.films!.huddle = show.pattern; addSaid(s, show.said); });
 }
 
 function playEntrance(): void {
   const s = game();
   const show = freshmenShowOf(s, schoolName, (p) => `${HAND(p)}　${juniorTeam(p, s.school.prefecture)} 出身`);
-  play(entranceKey(s), '新入部員の紹介', show && (async () => (await import('../render/ceremony/freshmenWorld')).buildFreshmenWorld(show)), () => undefined, () => { if (show) addSaid(s, show.said); });
+  play(entranceKey(s), '新入部員の紹介', show && (async () => (await import('../render/ceremony/freshmenWorld')).buildFreshmenWorld(show)), () => undefined, said(show));
 }
 
 afterEvent.farewell = (next) => playWaiting(next);

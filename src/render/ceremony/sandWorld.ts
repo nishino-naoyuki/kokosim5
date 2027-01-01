@@ -12,6 +12,8 @@ import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage'
 
 /** 甲子園で敗れたあと、ベンチの前で土を集める */
 export interface SandShow {
+  /** 使った言葉の数。見終えたら控える */
+  said: Record<string, number>;
   /** マネージャーの顔と髪 */
   manager: ManagerParts;
   title: string;

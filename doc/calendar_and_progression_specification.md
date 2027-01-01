@@ -274,9 +274,9 @@
 - 県大会で優勝した年は、甲子園が終わってから引退式を行う。8月に空いた日がない年は、9月1日に行う。
 - 流すと決まった映像は `GameState.films.waiting` に入れて保存し、見終えるか飛ばした時に `seen` へ移す。途中でアプリを終えても、次に開いた時に流れ直す。この項目の無い古いセーブも、そのまま動く。
 - 円陣は試合開始の前に「見た」と記録するので、中断した試合を再開しても、もう一度は流れない。
-- **言葉が重ならない仕組み**（`src/game/wordPool.ts`）: 新入生のひとことと、インタビューの答えは、文の型に食べ物・場所・練習などの言葉を入れて増やし、並べ替えて前から1つずつ使う。使った数を `GameState.films.said` に残すので、使い切るまで同じ言葉は出ない。新入生は性格ごとに400通り以上、守備位置ごとに200通り以上ある。毎年10人が100年入っても、毎年11勝して100年インタビューを受けても重ならないことを、`tests/films.test.ts` で確かめている。
+- **言葉が重ならない仕組み**（`src/game/wordPool.ts`）: 新入生・円陣・背番号渡し・インタビュー（聞き手と選手）・土・引退式・記者会見の言葉は、文の型に食べ物・場所・練習などの言葉を入れて増やし、並べ替えて前から1つずつ使う。使った数を `GameState.films.said` に残すので、使い切るまで同じ言葉は出ない。新入生は性格ごとに400通り以上、守備位置ごとに200通り以上ある。毎年10人が100年入っても、毎年11勝して100年インタビューを受けても重ならないことを、`tests/films.test.ts` で確かめている。毎年すべての大会を勝ち抜いても20年は足りることを `tests/dialogue_list.test.ts` で確かめている。言葉の一覧は [dialogue_list.md](dialogue_list.md)。
 - 使った数は、映像を見終えたか飛ばした時に足す。途中で終えて見直すときは、同じ言葉のまま流れる。
-- 処理は `src/game/films.ts`・`farewell.ts`・`afterMatch.ts`、言葉は `filmWords.ts`・`hero.ts`、場面は `src/render/ceremony/` の `huddleWorld`・`interviewWorld`・`sandWorld`・`retireWorld`・`freshmenWorld`、流す処理は `src/ui/filmFlow.ts`。
+- 処理は `src/game/films.ts`・`farewell.ts`・`afterMatch.ts`、言葉は `filmWords.ts`・`teamWords.ts`・`hero.ts`・`heroWords.ts`、場面は `src/render/ceremony/` の `huddleWorld`・`interviewWorld`・`sandWorld`・`retireWorld`・`freshmenWorld`、流す処理は `src/ui/filmFlow.ts`。
 
 ### 5.4 春・秋・神宮・選抜の日程（実装済み：2026-12-26）
 

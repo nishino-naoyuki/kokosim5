@@ -6,6 +6,8 @@ import type { DrawShow, DrawTeam } from '../render/ceremony/drawWorld';
 import type { NumberShow } from '../render/ceremony/numberWorld';
 import type { OpeningShow } from '../render/ceremony/openingWorld';
 import { benchOf, squadFor } from './bench';
+import { NUMBER_LEFT, NUMBER_OPEN, NUMBER_PROMISE } from './teamWords';
+import { createVoice } from './wordPool';
 import { ownCoach, ownCoachTitle } from './coach';
 import { cupNumber, currentCup, type Qualifier } from './qualifier';
 import { seasonNumber } from './season';
@@ -89,12 +91,19 @@ export function numberShowOf(s: GameState, nameOf: (name: string) => string): Nu
   const ids = benchOf(s);
   if (!ids?.length) return null;
   const men = s.roster.filter((p) => ids.includes(p.id)).sort((a, b) => s.jersey[a.id] - s.jersey[b.id]);
+  const left = s.roster.filter((p) => p.grade === 3 && !ids.includes(p.id));
+  const voice = createVoice(s.films?.said, s.worldSeed);
   const main: Record<string, string> = { P: '投手', C: '捕手', '1B': '内野手', '2B': '内野手', '3B': '内野手', SS: '内野手', LF: '外野手', CF: '外野手', RF: '外野手' };
   return {
     manager: managerPartsFromSeed(managerOf(s).faceSeed),
     school: nameOf(s.school.name), uniform: s.school.uniform,
     members: men.map((player) => ({ player, number: s.jersey[player.id], role: s.jersey[player.id] <= 9 ? ROLES[s.jersey[player.id] - 1] : main[player.position] })),
-    left: s.roster.filter((p) => p.grade === 3 && !ids.includes(p.id)),
+    left,
     coach: ownCoachTitle(s), coachFace: ownCoach(s).face, seed: `${s.worldSeed}/${s.date.year}`,
+    words: {
+      open: voice.say('NUMBER/OPEN', NUMBER_OPEN).replace(/%n/g, `${men.length}`),
+      ...(left.length ? { left: voice.say('NUMBER/LEFT', NUMBER_LEFT), promise: voice.say('NUMBER/PROMISE', NUMBER_PROMISE) } : {}),
+    },
+    said: voice.used,
   };
 }

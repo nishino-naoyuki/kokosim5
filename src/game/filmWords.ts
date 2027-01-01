@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng';
 import type { Personality, Player, Position } from '../core/types';
+import { HUDDLE_CALL, HUDDLE_REPLY, HUDDLE_ROAR, HUDDLE_TALK } from './teamWords';
 import type { Voice } from './wordPool';
 
 // 行事の映像で、部員が話す言葉。どれもこのゲームのために書いたもの
@@ -111,23 +112,9 @@ export type HuddleReason = 'KOSHIEN' | 'SENBATSU' | 'FIRST' | 'FINAL';
 export const HUDDLE_PATTERNS = ['SHOULDER', 'CLAP', 'CAPS', 'GROUND'] as const;
 export type HuddlePattern = (typeof HUDDLE_PATTERNS)[number];
 
-const HUDDLE_TALK: Record<HuddleReason, readonly string[]> = {
-  KOSHIEN: ['あと一つだ。この一つのために、毎日やってきた。', '甲陽園は、目の前だ。でも、見るのは目の前の一球だけでいい。', 'スタンドを見ろ。みんなで行くぞ、甲陽園！'],
-  SENBATSU: ['ここを勝てば、春の甲陽園が見えてくる。迷わず行こう。', '冬を越す前に、春への切符をつかみ取ろう。', '新チームで始めた秋だ。ここまで来た力を、出し切ろう。'],
-  FIRST: ['ずっと来たかった場所だ。楽しもう。それが、いちばん強い。', '土も、空も、いつもの野球だ。いつもどおり行くぞ。', '最初の一歩だ。胸を張って、うちの野球を見せよう。'],
-  FINAL: ['泣いても笑っても、最後の一試合だ。いちばん長く、野球をしよう。', '日本一まで、あと一つ。ここにいる全員で、取りに行くぞ。', 'ここまで来られたのは、うちだけの力じゃない。全部背負って、勝とう。'],
-};
-/** [主将の呼びかけ, 全員の返事, 主将の締め] */
-const HUDDLE_CALL: Record<HuddlePattern, readonly (readonly [string, string, string])[]> = {
-  SHOULDER: [['一つになって、行くぞ！', 'おう！！', '勝つのは——うちだ！！'], ['隣の仲間を、信じるぞ！', 'おう！！', '最後まで——つなぐぞ！！']],
-  CLAP: [['声、出していくぞ！', 'よっしゃあ！！', '走って、守って——打ち勝つ！！'], ['準備はいいか！', 'いつでも来い！！', '先手を取るぞ——行くぞ！！']],
-  CAPS: [['この帽子に、誓うぞ！', '誓うぞ！！', '最後の一球まで——全力だ！！'], ['空を見ろ！　顔を上げろ！', 'おう！！', '今日の主役は——俺たちだ！！']],
-  GROUND: [['この土を踏みしめて——', 'ドン！　ドン！', '跳べ！　攻めるぞ——！！'], ['腹の底から、声を出せ！', 'うおおお——！！', '立ち上がれ——行くぞ！！']],
-};
-export function huddleWords(reason: HuddleReason, pattern: HuddlePattern, seed: string): { talk: string; call: string; reply: string; roar: string } {
-  const rng = new Rng(`${seed}/huddle`);
-  const [call, reply, roar] = rng.pick(HUDDLE_CALL[pattern]);
-  return { talk: rng.pick(HUDDLE_TALK[reason]), call, reply, roar };
+/** 話・呼びかけ・返事・締めを、別々の蔵から出す */
+export function huddleWords(reason: HuddleReason, pattern: HuddlePattern, voice: Voice, seed: string): { talk: string; call: string; reply: string; roar: string } {
+  return { talk: voice.say(`HUDDLE/${reason}`, HUDDLE_TALK[reason]), call: voice.say('HUDDLE/CALL', HUDDLE_CALL), reply: new Rng(`${seed}/huddle`).pick(HUDDLE_REPLY[pattern]), roar: voice.say('HUDDLE/ROAR', HUDDLE_ROAR) };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,39 +123,3 @@ export function huddleWords(reason: HuddleReason, pattern: HuddlePattern, seed: 
 export type Tone = 'HOT' | 'CALM' | 'SOFT';
 export const toneOf = (p: Personality): Tone =>
   p === 'HOTBLOODED' || p === 'COMPETITIVE' || p === 'MOODMAKER' ? 'HOT' : p === 'SHY' || p === 'MYPACE' || p === 'GENIUS' ? 'SOFT' : 'CALM';
-
-// ---------------------------------------------------------------------------
-// 甲子園の土
-// ---------------------------------------------------------------------------
-/** 最後の夏を終えた3年生 */
-export const SAND_LAST: Record<Tone, readonly string[]> = {
-  HOT: ['ちくしょう……。最高の仲間と、もう一試合やりたかった……！', '負けたけど、ここで野球ができた。一生の自慢だ！'],
-  CALM: ['この土の重さを、忘れない。ここまで来られて、よかった。', '悔しい。でも、みんなとここに立てたことは、誇りです。'],
-  SOFT: ['……終わっちゃったな。もう少しだけ、ここにいたいです。', 'この土、家族にも見せてあげたいな。……ありがとう。'],
-};
-/** 来年がある部員 */
-export const SAND_NEXT: Record<Tone, readonly string[]> = {
-  HOT: ['必ず戻ってきます。今度は、勝つために！', 'この悔しさは、来年ここで返します！'],
-  CALM: ['この景色を、目に焼き付けておきます。次は、もっと上へ。', '足りないものが、はっきり分かりました。練習します。'],
-  SOFT: ['次に来るときは、笑って帰りたいです。', 'また、ここで野球がしたい。……絶対に。'],
-};
-
-// ---------------------------------------------------------------------------
-// 引退式
-// ---------------------------------------------------------------------------
-export const RETIRE_LAST: Record<Tone, readonly string[]> = {
-  HOT: ['「きつい練習も、みんなとなら笑えました。最高の3年間でした！　後輩のみんな、俺たちの夏を越えていけ！」', '「負けず嫌いばかりの代で、毎日が勝負でした。あとは任せた。必ず、もっと上へ行ってくれ！」'],
-  CALM: ['「うまくいかない日のほうが、多かったです。それでも続けてこられたのは、仲間がいたからです。本当に、ありがとうございました」', '「この場所で学んだことは、野球だけではありません。次の夏を、スタンドから応援しています」'],
-  SOFT: ['「えっと……話すのは苦手ですが、みんなと野球ができて、幸せでした。ありがとう」', '「終わった気が、まだしません。明日も、ここに来てしまいそうです。……3年間、ありがとうございました」'],
-};
-/** 選手といっしょに引退する、3年生のマネージャー */
-export const RETIRE_MANAGER: readonly string[] = [
-  '「スコアブックに書いた名前、ぜんぶ覚えています。みんなの3年間を、いちばん近くで見られて、幸せでした！」',
-  '「洗っても落ちないユニフォームの土が、わたしの自慢です。……みんな、本当にかっこよかったよ！」',
-  '「お茶の量も、テーピングの癖も、次の子にちゃんと伝えます。わたしも、このチームの一員でいられて、よかったです」',
-];
-export const RETIRE_JUNIOR: Record<Tone, readonly string[]> = {
-  HOT: ['「先輩たちの夏を、俺たちが必ず越えてみせます！」'],
-  CALM: ['「先輩方に教わったことを、次の1年生にもつないでいきます」'],
-  SOFT: ['「先輩がいなくなるの、さびしいです……。でも、頑張ります」'],
-};

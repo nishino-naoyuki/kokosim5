@@ -26,6 +26,10 @@ export interface RetireShow {
   coach: string;
   /** 監督の顔 */
   coachFace: CoachParts;
+  /** 使った言葉の数。見終えたら控える */
+  said: Record<string, number>;
+  /** 監督が3年生へ話す言葉 */
+  coachWords: string;
   /** 主将が最後 */
   seniors: { player: Player; name: string; record: string; leader: boolean }[];
   /** leaving … 3年生のマネージャーが、いっしょに引退するときの言葉。引退しなければ null。look は顔と髪 */
@@ -175,7 +179,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
       cam: glide({ pos: [C.x + 8.6, 3.8, C.z + 7.2], look: [C.x, 1.0, C.z - 2.4], fov: 40 }, { pos: [C.x + 5.6, 2.8, C.z + 5.8], look: [C.x, 1.05, C.z - 2.6], fov: 38 }),
     },
     {
-      sec: 6.2, who: show.coach, text: `「${show.summer ? `${show.summer}。` : ''}君たちと戦えた夏を、誇りに思う。3年間、本当によくやった」`,
+      sec: 6.2, who: show.coach, text: `「${show.summer ? `${show.summer}。` : ''}${show.coachWords}」`,
       tick: (t) => { seniorsAt(t); juniorsAt(t); staff(t, true); },
       cam: glide({ pos: [K.x + 2.5, 1.65, LINE + 0.4], look: [K.x - 0.1, 1.3, K.z], fov: 34 }, { pos: [K.x + 1.45, coachY + 0.03, K.z - 1.0], look: [K.x - 0.02, coachY - 0.13, K.z], fov: 27 }),
     },
