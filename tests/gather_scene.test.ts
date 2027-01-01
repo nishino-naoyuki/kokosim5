@@ -146,6 +146,8 @@ describe('マウンドに集まる場面', () => {
 
 describe('試合の流れの中の、集まる場面', () => {
   type Done = () => void;
+  /** 相手校を選ぶ乱数（0〜1）。県内の強い順の8校から選ばれる */
+  const OPPONENT = 0;
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     Object.assign(window, { setTimeout, clearTimeout });
@@ -157,12 +159,27 @@ describe('試合の流れの中の、集まる場面', () => {
       get: (o, key: string) => o[key] ?? ((...args: unknown[]) => { (calls[key] ??= []).push(args); return false; }),
       set: (o, key: string, v) => { o[key] = v; return true; },
     });
+    // 相手校は Math.random で選ばれ、試合の運の種も相手校で決まる。固定して、毎回同じ試合にする
+    vi.spyOn(Math, 'random').mockReturnValue(OPPONENT);
     startTrialGame(createStadiumMatch(getAllStadiumCatalog()[0].spec, undefined, 'a').game);
     openDebugMatch({ opening: false, hold: true, speed: 1 });
     mountMatch3D(true);
     return calls;
   }
   const click = (act: string) => actions[act](document.body, { isTrusted: false } as Event);
+  /** 1球進める。伝令が先に出たら、それを見せ終えて戻る。cut が false なら、プレーのあとのカットは終わらせない */
+  async function step(calls: Record<string, unknown[][]>, cut = true): Promise<void> {
+    const count = (key: string) => calls[key]?.length ?? 0;
+    const [sent, thrown, shown] = ['playMessenger', 'playPitchAnimation', 'playShowcase'].map(count);
+    click('step-pitch');
+    if (count('playMessenger') > sent) return (calls.playMessenger.at(-1)![3] as Done)();
+    // 前の場面が終わらず、投げられないまま回り続けない
+    expect(count('playPitchAnimation')).toBe(thrown + 1);
+    await (calls.playPitchAnimation.at(-1)![1] as Done)();
+    await vi.advanceTimersByTimeAsync(500);
+    // 本塁でアウトになったときなどのカット
+    if (cut && count('playShowcase') > shown) (calls.playShowcase.at(-1)![1] as Done)();
+  }
   it('プレーの途中で出した伝令は、そのプレーが終わってから見せる', async () => {
     const calls = start();
     click('step-pitch');
@@ -193,9 +210,7 @@ describe('試合の流れの中の、集まる場面', () => {
     // 1球目から、画面にも7回裏・9回裏として見せる（投球の途中で変えると、1回表の球として扱われる）
     fake.before(getActiveMatch()!);
     for (let i = 0; i < 200 && !over(); i++) {
-      click('step-pitch');
-      await (calls.playPitchAnimation.at(-1)![1] as Done)();
-      await vi.advanceTimersByTimeAsync(500);
+      await step(calls);
       if (!over()) click('close-inning-board');
     }
     expect(over()).toBe(true);
@@ -217,10 +232,10 @@ describe('試合の流れの中の、集まる場面', () => {
       const { lineup } = m.isBottom ? m.teamB : m.teamA;
       Object.assign(m, { inning: 3, outs: 0, scoreA: 0, scoreB: 0, bases: { b1: null, b2: lineup[7], b3: lineup[8] } });
     };
+    // 1球目から3回の球にする（投球の途中で変えると、回が替わったことになり、得点板が出る）
+    fake.before(getActiveMatch()!);
     for (let i = 0; i < 200 && !calls.playShowcase; i++) {
-      click('step-pitch');
-      await (calls.playPitchAnimation.at(-1)![1] as Done)();
-      await vi.advanceTimersByTimeAsync(500);
+      await step(calls, false);
       if (!calls.playShowcase) click('close-inning-board');
     }
     expect(calls.playShowcase).toHaveLength(1);
