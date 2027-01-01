@@ -13,6 +13,8 @@
       #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
       figure { margin: 0; border-radius: 8px; overflow: hidden; background: #fff; font-size: 13px; }
       canvas { display: block; width: 100%; background: linear-gradient(#cfe2f8, #f0f6fd); }
+      body:has(#solid:checked) #grid { grid-template-columns: repeat(auto-fill, minmax(700px, 1fr)); }
+      figure.pair div { display: grid; grid-template-columns: repeat(4, 1fr); }
       figcaption { padding: 3px 6px 5px; }
     </style>
   </head>
@@ -22,6 +24,7 @@
       <label>並べるもの <select id="list"></select></label>
       <button id="again">ほかの監督</button>
       <label><input id="cap" type="checkbox" /> 帽子</label>
+      <label><input id="solid" type="checkbox" /> 3Dと並べる</label>
     </header>
     <div id="grid"></div>
     <script type="module" src="/src/dev/coachView.ts"></script>

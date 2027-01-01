@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import type { CoachParts } from '../../core/coach';
 import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
 import { createAnimeCelMaterial, createCelMesh } from '../celStyle';
+import { coachFace } from '../playerHead';
 import { createFielderAssetPool } from '../fielderRig';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
 import { seeded } from '../meshKit';
@@ -11,6 +13,7 @@ import { buildSky } from '../stadiumParts';
 import { playerStyle } from '../uniformStyle';
 import { createGirl, disposeScene, dressShirt, pose, SCHOOL_SHIRT, STAND } from './actors';
 import { arms, blend, createCast, createHandMic, faceY, mouthOf, gripOf, practiceWear } from './cast';
+import { createSingFace, speaking } from './singFace';
 import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage';
 
 /** 最後の夏を終えた3年生の引退式。学校のグラウンドで、後輩が見送る */
@@ -21,6 +24,8 @@ export interface RetireShow {
   summer: string;
   uniform: UniformDesign;
   coach: string;
+  /** 監督の顔 */
+  coachFace: CoachParts;
   /** 主将が最後 */
   seniors: { player: Player; name: string; record: string; leader: boolean }[];
   /** leaving … 3年生のマネージャーが、いっしょに引退するときの言葉。引退しなければ null。look は顔と髪 */
@@ -106,7 +111,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     rig.group.rotation.y = Math.PI;
     return { rig, player, x, z, wait: rnd() * 6 };
   });
-  const coach = staffWear.createFielder('BENCH', 0);
+  const coach = staffWear.createFielder('BENCH', 0, coachFace(show.coachFace));
   coach.bones.lElbowBone.children[2].children[0].visible = false;
   coach.bones.lElbowBone.children[2].add(coach.bones.rElbowBone.children[2].children[0].clone());
   // 監督とマネージャーは、列の左の端の先に立つ
@@ -135,7 +140,11 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     const k = Math.abs(Math.sin(t * 7 + m.wait * 0.3));
     pose(m.rig, clap ? { head: 0.02, ...arms([-0.85, mix(0.05, -0.42, k), 0.02, -1.15]) } : { ...STAND, head: 0.02 + 0.02 * Math.sin(t * 1.1 + m.wait) });
   });
+  pose(coach, STAND);
+  const coachY = faceY(coach);
+  const face = createSingFace(coach, coachFace(show.coachFace), false);
   const staff = (t: number, talking = false) => {
+    face.mouth(talking && speaking(t, 5.2));
     pose(coach, talking ? { spine: 0.03 + 0.02 * Math.sin(t * 2), head: 0.05 * Math.sin(t * 4.3), r: [-0.5 - 0.12 * Math.sin(t * 1.7), 0.1, 0.12, -0.9], l: [0.02, 0, 0.09, -0.1] } : { ...STAND, spine: 0.03 });
     if (leaving) girl.pray(Math.sin(t * 0.9) * 0.4, 0);
     else girl.pose(null, 0.55, 0.0, 1.2, 0.7);
@@ -168,7 +177,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     {
       sec: 6.2, who: show.coach, text: `「${show.summer ? `${show.summer}。` : ''}君たちと戦えた夏を、誇りに思う。3年間、本当によくやった」`,
       tick: (t) => { seniorsAt(t); juniorsAt(t); staff(t, true); },
-      cam: glide({ pos: [K.x + 2.5, 1.65, LINE + 0.4], look: [K.x - 0.1, 1.3, K.z], fov: 34 }, { pos: [K.x + 1.9, 1.6, LINE + 0.6], look: [K.x - 0.1, 1.35, K.z], fov: 32 }),
+      cam: glide({ pos: [K.x + 2.5, 1.65, LINE + 0.4], look: [K.x - 0.1, 1.3, K.z], fov: 34 }, { pos: [K.x + 1.45, coachY + 0.03, K.z - 1.0], look: [K.x - 0.02, coachY - 0.13, K.z], fov: 27 }),
     },
   ];
   // 1人ずつ、名前と3年間の記録。人数が多いほど短くして、全体を長くしない
@@ -273,6 +282,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
   return {
     scene, cuts, exposure: 1.05,
     dispose() {
+      face.dispose();
       shirts.dispose();
       practice.dispose();
       staffWear.dispose();

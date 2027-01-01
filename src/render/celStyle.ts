@@ -94,8 +94,8 @@ const CEL_FRAGMENT = `
     vec3 lin = uColor * tex.rgb;
     vec3 base = mix(lin * 12.92, 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lin));
 
-    // 帽子のつばが、ひたいに落とす影
-    if (vUv.y > uBrim) base *= vec3(0.80, 0.735, 0.73);
+    // 帽子のつばが、ひたいに落とす影。こめかみより後ろの髪にはかからない
+    if (vUv.y > uBrim + max(0.0, abs(vUv.x - 0.5) - 0.2) * 1.2 && abs(vUv.x - 0.5) < 0.25) base *= vec3(0.80, 0.735, 0.73);
 
     vec3 n = normalize(vN);
     vec3 v = normalize(vV);
@@ -412,7 +412,7 @@ export function createCelHeadGeometry(r: number, w = 40, h = 32): THREE.BufferGe
 export interface HeadShape {
   jaw: JawLine; half: number; chin: number; eyeY: number; crown: number;
   /** 帽子を取ったときの、髪のふくらみ。頭のてっぺんの高さと、左右の半分の幅 */
-  hair?: { crown: number; half: number; rough: number };
+  hair?: { crown: number; half: number; rough: number; /** 角刈りのように、上を平らに角ばらせる割合（0〜1） */ box?: number };
   relief: FaceRelief;
 }
 
@@ -441,8 +441,10 @@ export function headPoint(shape: HeadShape, yaw: number, polar: number, slope?: 
   if (t <= 0) {
     const rise = Math.max(0, Math.min(1, (sy + 0.1) / 0.55));
     const puff = shape.hair ? 1 + (shape.hair.half / shape.half - 1) * rise * rise * (3 - 2 * rise) : 1;
-    w = Math.pow(1 - Math.pow(Math.max(0, sy), 2.5), 1 / 2.5) * shape.half * puff;
+    const e = 2.5 + 4.5 * (shape.hair?.box ?? 0);
+    w = Math.pow(1 - Math.pow(Math.max(0, sy), e), 1 / e) * shape.half * puff;
     z *= puff;
+    if (e > 2.5 && sy > 0) z *= Math.pow(1 - Math.pow(sy, e), 1 / e) / Math.max(0.02, ring);
   }
   else {
     const at = Math.min(11.999, t * 12);
@@ -535,7 +537,7 @@ export function shapeCelHead(geo: THREE.BufferGeometry, shape: HeadShape | null)
     slope[0] = slope[1] = 0;
     const at = shape ? headPoint(shape, yaw, polar, slope) : eggPoint(sx, sy, sz);
     // くせ毛や立てた髪は、外側の線を波打たせる
-    const wave = shape?.hair && polar < 1.45 ? 1 + shape.hair.rough * Math.min(1, (1.45 - polar) * 3) * Math.sin(yaw * 7 + polar * 3) * Math.cos(polar * 8 + yaw * 2) : 1;
+    const wave = shape?.hair && polar < 1.45 ? 1 + shape.hair.rough * Math.min(1, (1.45 - polar) * 3, polar * 2) * Math.sin(yaw * 7 + polar * 3) * Math.cos(polar * 8 + yaw * 2) : 1;
     p.setXYZ(i, at[0] * r * wave, at[1] * r * wave, at[2] * r * wave);
     uv.setXY(i, 0.5 + (Math.sign(s) * toSheet(Math.abs(s === 0 ? 0 : yaw / Math.PI))) / 2, 1 - polar / Math.PI);
     // 主線のふくらむ向きは球のまま
@@ -810,7 +812,7 @@ export function clothSampling<T extends THREE.Texture>(tex: T): T {
 }
 
 type Pt = [number, number];
-function shape(ctx: CanvasRenderingContext2D, color: string, pts: Pt[]) {
+function shape(ctx: CanvasRenderingContext2D, color: string | CanvasGradient, pts: Pt[]) {
   ctx.fillStyle = color;
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -843,14 +845,32 @@ function hairFlow(ctx: CanvasRenderingContext2D, X: (dx: number) => number): voi
 }
 
 /** drawAnimeHead を、shapeCelHead で整えた頭に貼る割り当て（正面を広く取る）で描く */
-export function drawSpreadHead(ctx: CanvasRenderingContext2D, scale: number, mood: FaceMood, lookX = 0, own?: { skin: string; hair: string }): void {
+/** flow は毛の流れの色。top は後ろ髪の生え際の高さ（頭の絵の縦。0 がてっぺん、null は髪なし） */
+/** adult は監督の頭。耳の後ろまで髪を下ろし、毛の流れを全体に入れる */
+export interface HeadBase { skin: string; hair: string; adult?: boolean; /** えり足のほうの色（白髪） */ low?: string; flow?: string; top?: number | null }
+/** 監督の後ろ髪の、毛の流れ。てっぺんから、えり足へ */
+function adultFlow(ctx: CanvasRenderingContext2D, X: (dx: number) => number, color = '#4a454c', top = 0): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < 46; i++) {
+    const [x, y] = [100 + ((i * 0.7549) % 1) * 154, top + 14 + ((i * 0.5698) % 1) * (336 - top)];
+    if (x < 138 && y > 236) continue;
+    ctx.moveTo(X(x), y);
+    ctx.lineTo(X(x - 2 - (y / 340) * 3), Math.min(364, y + 22 + (i % 4) * 5));
+  }
+  ctx.stroke();
+}
+
+export function drawSpreadHead(ctx: CanvasRenderingContext2D, scale: number, mood: FaceMood, lookX = 0, own?: HeadBase): void {
   const flat = paintHeadCanvas(scale, (c) => drawAnimeHead(c, mood, lookX, own));
   spreadFront(ctx, flat, 512);
   flat.width = flat.height = 0;
 }
 
 /** own を渡すと、その肌と髪の色で、目・鼻・口のない頭を描く（目鼻は faceParts の部品を重ねる） */
-export function drawAnimeHead(ctx: CanvasRenderingContext2D, mood: FaceMood = 'FOCUS', lookX = 0, own?: { skin: string; hair: string }): void {
+export function drawAnimeHead(ctx: CanvasRenderingContext2D, mood: FaceMood = 'FOCUS', lookX = 0, own?: HeadBase): void {
   const skinHex = own?.skin ?? CEL_SKIN;
   const hairHex = own?.hair ?? CEL_HAIR;
   ctx.fillStyle = skinHex;
@@ -858,10 +878,18 @@ export function drawAnimeHead(ctx: CanvasRenderingContext2D, mood: FaceMood = 'F
 
   if (own) {
     // 前髪ともみあげは、あとで顔の絵から映す。ここでは、耳から後ろの髪だけを描く
-    for (const t of [-1, 1]) {
+    const top = own.top ?? 0;
+    let back: string | CanvasGradient = hairHex;
+    if (own.low) {
+      back = ctx.createLinearGradient(0, 110, 0, 300);
+      back.addColorStop(0, hairHex);
+      back.addColorStop(1, own.low);
+    }
+    for (const t of own.top === null ? [] : [-1, 1]) {
       const X = (dx: number) => 256 + t * dx;
-      shape(ctx, hairHex, [[X(96), 0], [X(95), 232], [X(100), 270], [X(107), 298], [X(117), 272], [X(138), 266], [X(146), 320], [X(158), 344], [X(180), 352], [X(210), 362], [X(256), 366], [X(256), 0]]);
-      hairFlow(ctx, X);
+      shape(ctx, back, own.adult ? [[X(top ? 99 : 84), top && top + 2], [X(top ? 99 : 90), 232], [X(96), 240], [X(100), 270], [X(107), 298], [X(117), 272], [X(134), 266], [X(139), 322], [X(145), 352], [X(160), 366], [X(200), 374], [X(256), 380], [X(256), top && top + 2], [X(226), top && top + 9], [X(200), top && top + 1], [X(170), top && top + 5], [X(140), top && top - 5], [X(112), top && top - 6]] : [[X(96), 0], [X(95), 232], [X(100), 270], [X(107), 298], [X(117), 272], [X(138), 266], [X(146), 320], [X(158), 344], [X(180), 352], [X(210), 362], [X(256), 366], [X(256), 0]]);
+      if (own.adult) adultFlow(ctx, X, own.flow, top);
+      else hairFlow(ctx, X);
     }
     return;
   }

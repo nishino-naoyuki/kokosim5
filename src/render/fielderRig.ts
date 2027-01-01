@@ -1,5 +1,6 @@
 import { TextureSlot } from './lightTexture';
 import { createCapMark } from './capMark';
+import { createCoachGlasses, createCoachTufts } from './coachHead';
 import { PlayerHead, type PlayerFace } from './playerHead';
 import type { UniformPattern } from '../core/types';
 import * as THREE from 'three';
@@ -819,6 +820,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const shirtPlainMat = createAnimeCelMaterial({ map: sleeveTex });
   const pantsMat = createAnimeCelMaterial({ map: pantsTex });
   const socksMat = createAnimeCelMaterial({ map: socksTex });
+  /** 監督の眼鏡 */
+  const extras: { dispose: () => void }[] = [];
   const heads: { head: PlayerHead; mats: THREE.ShaderMaterial[] }[] = [];
   const beltMat = createAnimeCelMaterial({ color: '#111827' });
   const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
@@ -989,6 +992,18 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const headMesh = createHeadMesh(head.attach(headGeo.clone()), headMat);
     headMesh.position.set(0, 0.062, 0);
     headBone.add(headMesh);
+    if (face?.coach?.glasses) {
+      const glasses = createCoachGlasses(face.coach, HEAD_R);
+      headMesh.add(glasses.group);
+      extras.push(glasses);
+    }
+    // 立てた髪の毛先は、帽子を取ったときだけ見える
+    const tufts = face?.coach ? createCoachTufts(face.coach, HEAD_R) : null;
+    if (tufts) {
+      tufts.group.visible = false;
+      headMesh.add(tufts.group);
+      extras.push(tufts);
+    }
 
     headBone.add(createCelMesh(earsGeo, earMat).translateY(0.062));
 
@@ -1007,6 +1022,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
         capOn = on;
         headMat.uniforms.uBrim.value = on ? BRIM_V : 2;
         head.setBare(!on);
+        if (tufts) tufts.group.visible = !on;
       },
     });
 
@@ -1207,6 +1223,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   function dispose() {
     for (const g of allGeos) g.dispose();
     torsoCurl.dispose();
+    for (const e of extras) e.dispose();
     for (const h of heads) {
       h.head.dispose();
       for (const m of h.mats) m.dispose();

@@ -5,6 +5,7 @@ import type { FreshmenShow } from '../render/ceremony/freshmenWorld';
 import type { HuddleShow } from '../render/ceremony/huddleWorld';
 import type { InterviewShow, Speaker } from '../render/ceremony/interviewWorld';
 import type { RetireShow } from '../render/ceremony/retireWorld';
+import type { PressShow } from '../render/ceremony/pressWorld';
 import type { SandShow } from '../render/ceremony/sandWorld';
 import type { AnthemShow } from '../render/ceremony/anthemWorld';
 import { getAllStadiumCatalog, STADIUMS, type StadiumSpec } from '../render/stadium';
@@ -12,9 +13,12 @@ import { voiceOf, weepers, type AnthemNote } from './anthem';
 import { squadFor } from './bench';
 import { dateKey } from '../core/calendar';
 import { leaderOf } from './ceremony';
-import { ownCoachTitle } from './coach';
+import { ownCoach, ownCoachTitle } from './coach';
 import { huddleKey, huddlePattern, huddleReason, type SandNote } from './films';
 import { freshmanWords, groupOf, huddleWords, RETIRE_JUNIOR, RETIRE_LAST, RETIRE_MANAGER, SAND_LAST, SAND_NEXT, toneOf, type HuddlePattern, type HuddleReason } from './filmWords';
+import { pressTalk } from './pressWords';
+import { nationUniform } from '../data/nationKits';
+import { u18Title } from './national';
 import { createVoice } from './wordPool';
 import { heroTalk, telopLabel, inningsOf, type HeroLine, type HeroNote } from './hero';
 import { officialOf, totalsOf } from './history';
@@ -154,7 +158,7 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
   const m = managerOf(s);
   const look = managerPartsFromSeed(m.faceSeed);
   return {
-    school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: ownCoachTitle(s),
+    school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: ownCoachTitle(s), coachFace: ownCoach(s).face,
     seniors: [...rest, leader].map((player) => ({ player, name: full(player), record: careerText(s, player), leader: player === leader })),
     manager: {
       name: `${m.name.family} ${m.name.given}`, family: m.name.family, look,
@@ -183,5 +187,31 @@ export function freshmenShowOf(s: GameState, nameOf: NameOf, about: (p: Player) 
     school: nameOf(s.school.name), year: s.date.year, uniform: s.school.uniform,
     men: men.map((player, i) => ({ player, name: full(player), role: ROLE_NAME[player.position], word: words[i], about: about(player) })),
     elders: s.roster.filter((p) => p.grade > 1).slice(0, 12), seed: `${s.worldSeed}/${s.date.year}`, said: voice.used,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 日本代表の監督の記者会見
+// ---------------------------------------------------------------------------
+const GRADES = ['', '1年', '2年', '3年'];
+/** 代表の20人を決めた直後の会見。決めていなければ null */
+export function pressShowOf(s: GameState, nameOf: NameOf): PressShow | null {
+  const team = s.national?.status === 'PICKED' ? s.national.team : undefined;
+  if (!team) return null;
+  const me = ownCoach(s);
+  // 名前を決める前のセーブでは、名前の所を「監督」にする
+  const name = s.coach ? me.name : '監督';
+  const voice = createVoice(s.films?.said, s.worldSeed);
+  const title = u18Title(s.national!.year);
+  const school = nameOf(s.school.name).replace(/高校$/, '');
+  return {
+    title, year: s.national!.year, coach: s.coach ? `${name} 監督` : '監督', face: me.face, uniform: nationUniform('JPN'),
+    talk: pressTalk(voice, { name, school, cup: title }),
+    members: [...team.roster].sort((a, b) => team.jersey[a.id] - team.jersey[b.id]).map((player) => {
+      const from = team.from[player.id];
+      const at = nameOf(from.school);
+      return { player, number: team.jersey[player.id], name: full(player), role: ROLE_NAME[player.position], school: /高校$|高等学校$/.test(at) ? at : `${at}高校`, prefecture: from.prefecture, grade: GRADES[player.grade] ?? '', own: from.schoolId === s.school.id };
+    }),
+    seed: `${s.worldSeed}/${s.national!.year}/press`, said: voice.used,
   };
 }

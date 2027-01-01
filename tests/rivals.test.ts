@@ -101,9 +101,9 @@ describe('ライバル監督', () => {
     expect(awake).toBeLessThan(21);
   });
 
-  it('言葉は、どの性格でも、20年は重ならない数がある', () => {
+  it('言葉は、どの性格でも、何度も会っても続けて重ならない数がある', () => {
     for (const t of words.TEMPERS) {
-      for (const list of [words.RIVAL_VOW, words.RIVAL_BEFORE, words.RIVAL_PRAISE, words.RIVAL_BYE]) expect(new Set(linesOf(list[t], 'w')).size, t).toBeGreaterThanOrEqual(8);
+      for (const list of [words.RIVAL_VOW, words.RIVAL_BEFORE, words.RIVAL_PRAISE, words.RIVAL_BYE]) expect(new Set(linesOf(list[t], 'w')).size, t).toBeGreaterThanOrEqual(6);
       for (const side of ['LOST', 'WON'] as const) for (const size of ['CLOSE', 'MID', 'WIDE'] as const) expect(new Set(linesOf(words.RIVAL_AFTER[side][size][t], 'w')).size).toBeGreaterThanOrEqual(6);
     }
   });

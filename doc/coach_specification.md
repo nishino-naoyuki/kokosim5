@@ -1,7 +1,7 @@
 # KokoSim 5 監督：名前・顔・交代・名声度の仕様書
 
 - **作成日**: 2027-01-01（実装済み）
-- **処理**: `src/core/coach.ts`（交代・名前・顔の部品）、`src/data/coachNames.ts`（名前の一覧）、`src/game/coach.ts`（自分の監督と、その日の監督）、`src/core/fame.ts`（点数の表）、`src/game/fame.ts`（加算と順位）、`src/game/fame.worker.ts`・`src/ui/fameKeeper.ts`（裏での計算）、`src/render/coachPortrait.ts`（顔の絵）
+- **処理**: `src/core/coach.ts`（交代・名前・顔の部品）、`src/data/coachNames.ts`（名前の一覧）、`src/game/coach.ts`（自分の監督と、その日の監督）、`src/core/fame.ts`（点数の表）、`src/game/fame.ts`（加算と順位）、`src/game/fame.worker.ts`・`src/ui/fameKeeper.ts`（裏での計算）、`src/render/coachPortrait.ts`（顔の絵）、`src/render/coachHead.ts`（3Dの頭。[直した記録](./coach_face_3d_log.md)）
 - **画面**: `src/ui/screens/coach.ts`（名前と顔を決める）、`src/ui/coachRankView.ts`（ランキング）、`src/ui/coachLines.ts`（交代のお知らせ）
 - **確かめるテスト**: `tests/coach.test.ts`・`coach_start.test.ts`・`coach_daily_spring.test.ts`・`coach_daily_autumn.test.ts`、点数は `tests/fame.test.ts`
 - **開いて確かめる**: [確認用アドレス](./debug_urls.md) の「監督」

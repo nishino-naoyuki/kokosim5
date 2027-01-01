@@ -144,6 +144,12 @@ function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, col
     // 白目・歯・舌は塗り替えない
     if (tint === 'IRIS' && !(r > g + 8 && r - b > 18 && r < 170)) continue;
     if (tint === 'MOUTH' && !(g > 125 && r - b > 45)) continue;
+    if (tint === 'HAIR' && to[0] > 0x50 && Math.abs(to[0] - to[2]) < 24) {
+      // 白髪は、元の絵の青みを残すと、ふちが紫になる。明るさだけを使う
+      const light = (r * 0.3 + g * 0.59 + b * 0.11) / (from[0] * 0.3 + from[1] * 0.59 + from[2] * 0.11);
+      for (let k = 0; k < 3; k++) d[i + k] = light < 1 ? to[k] * (0.35 + 0.65 * light) : Math.min(255, to[k] + (light - 1) * 26);
+      continue;
+    }
     for (let k = 0; k < 3; k++) {
       // 帽子は白い絵に学校の色を掛ける。黒い帽子でも明るい面が分かるように、少しだけ明るくする
       if (tint === 'CAP') d[i + k] = (d[i + k] / 255) * (to[k] * 0.93 + 18);
@@ -344,11 +350,11 @@ function drawHair(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, a
 
 const tones = new Map<string, string>();
 /** 髪の絵の平均の色。丸刈りは地肌が透けて明るいので、後ろ髪もこの色にそろえる */
-export function hairTone(sheets: Sheets, p: FaceParts): string {
-  const key = `${p.hair}/${p.hairColor}`;
+export function hairTone(sheets: Sheets, p: FaceParts, color = HAIRS[p.hairColor]): string {
+  const key = `${p.hair}/${color}`;
   const known = tones.get(key);
   if (known) return known;
-  const img = part(sheets, 'hairs', HAIR_ATLAS[p.hair], 'HAIR', HAIRS[p.hairColor]);
+  const img = part(sheets, 'hairs', HAIR_ATLAS[p.hair], 'HAIR', color);
   const d = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data;
   const sum = [0, 0, 0];
   let n = 0;
@@ -389,6 +395,14 @@ export type HeadExtra = (ctx: CanvasRenderingContext2D, at: { cx: number; eyeY: 
 
 /** bare … 帽子を取った頭 */
 export interface HeadDrawing { mouth?: number; extra?: HeadExtra; bare?: boolean }
+/** 監督の頭に描き足すもの。shape は帽子を取ったときの頭の形、bald は頭のてっぺんが肌か */
+export interface HeadOverlay {
+  hairColor: string;
+  shape: HeadShape;
+  bald: boolean;
+  skin: (ctx: CanvasRenderingContext2D, at: PortraitLayout) => void;
+  hair: (ctx: CanvasRenderingContext2D, at: PortraitLayout, base: (to: CanvasRenderingContext2D, color?: string) => void) => void;
+}
 
 /** 輪郭の絵から、ほおやこめかみの線だけを取り出す。面の色は、3Dの塗りに任せる */
 function faceLines(sheets: Sheets, p: FaceParts): HTMLCanvasElement {
@@ -407,24 +421,29 @@ function faceLines(sheets: Sheets, p: FaceParts): HTMLCanvasElement {
 }
 
 /** 首の太さ。標準の選手を1とする */
-export const neckWidthFor = (outline: number): number => {
+export const neckWidthFor = (outline: number, most = 1.24): number => {
   const o = OUTLINE_ATLAS[outline];
-  return Math.max(0.94, Math.min(1.24, 1 + ((o.neck / ((o.chin - o.b[1]) * FACE_FIT.eyeLevel)) * headShapeFor(outline).chin - 0.54) * 0.9));
+  return Math.max(0.94, Math.min(most, 1 + ((o.neck / ((o.chin - o.b[1]) * FACE_FIT.eyeLevel)) * headShapeFor(outline).chin - 0.54) * 0.9));
 };
 
+/** 3Dの頭に映す、顔の各部の高さと幅 */
+export const headLayout = (p: FaceParts): PortraitLayout => layoutOf(p, HEAD_FIT);
+
 /** 3Dの選手の頭の絵に、顔の絵と同じ部品の目鼻と髪を、正面から映す */
-export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, { mouth, extra, bare }: HeadDrawing = {}): void {
+export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, { mouth, extra, bare }: HeadDrawing = {}, own?: HeadOverlay): void {
   const at = layoutOf(p, HEAD_FIT);
-  const shape = headShapeFor(p.outline, bare ? p.hair : undefined, p.nose);
+  const shape = own?.shape ?? headShapeFor(p.outline, bare ? p.hair : undefined, p.nose);
   const eyeLine = at.chinY - at.toChin;
   const top = shape.hair ? eyeLine - ((shape.hair.crown - shape.eyeY) * at.toChin) / shape.chin : at.crownY - 4 * at.S;
-  projectFront(target, shape, { size: PORTRAIT_SIZE, cx: at.cx, eyeLine, toChin: at.toChin, top, hair: true }, (ctx) => {
+  projectFront(target, shape, { size: PORTRAIT_SIZE, cx: at.cx, eyeLine, toChin: at.toChin, top, hair: !own?.bald }, (ctx) => {
     const o = OUTLINE_ATLAS[p.outline];
     paintReliefShade(ctx, shape.relief, { cx: at.cx, eyeLine, toChin: at.toChin }, SKINS[p.skin]);
     ctx.save();
     // あごの線は、3Dの主線が描く
     ctx.beginPath();
-    ctx.rect(at.cx - at.w * 0.34, 0, at.w * 0.68, eyeLine + at.toChin * 0.25);
+    // 頭のてっぺんの線も、髪の少ない監督では髪に隠れないので使わない
+    const from = own ? (at.crownY + eyeLine) / 2 : 0;
+    ctx.rect(at.cx - at.w * 0.34, from, at.w * 0.68, eyeLine + at.toChin * 0.25 - from);
     // 輪郭の線を拾わないよう、あごの幅に合わせて内側だけを使う
     for (const side of [-1, 1]) {
       ctx.moveTo(at.cx, eyeLine + at.toChin * 0.25);
@@ -435,10 +454,12 @@ export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheet
     put(ctx, faceLines(sheets, p), o.b, o.cx, o.chin, at.cx, at.chinY, at.S);
     ctx.restore();
     // 細い線が縮んで薄くならないように、2度重ねる
-    drawFeatures(ctx, sheets, p, at, mouth);
-    drawFeatures(ctx, sheets, p, at, mouth);
+    drawFeatures(ctx, sheets, p, at, mouth, own?.hairColor);
+    drawFeatures(ctx, sheets, p, at, mouth, own?.hairColor);
+    own?.skin(ctx, at);
     extra?.(ctx, at);
-    drawHair(ctx, sheets, p, at);
+    if (own) own.hair(ctx, at, (to, color) => drawHair(to, sheets, p, at, color));
+    else drawHair(ctx, sheets, p, at);
   });
 }
 

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { BufferGeometry, ShaderMaterial } from 'three';
 import { facePartsFromSeed, type FaceParts, type FaceTraits } from '../core/faceParts';
+import type { CoachParts } from '../core/coach';
 import type { PlayerForms } from '../core/types';
 import { CEL_SKIN, clothSampling, drawSpreadHead, paintHeadCanvas, shapeCelHead, type FaceMood } from './celStyle';
 import { drawHeadFeatures, hairTone, headShapeFor, loadFaceSheets, neckWidthFor, SKINS, type HeadDrawing } from './facePortrait';
+import { coachHeadShape, drawCoachHead } from './coachHead';
 import { holdLightly } from './lightTexture';
 
 /** 顔を決めるもの（選手のデータをそのまま渡せる） */
@@ -11,6 +13,8 @@ export interface PlayerFace extends FaceTraits {
   faceSeed: string;
   /** 監督が変えたフォーム */
   forms?: PlayerForms;
+  /** 監督。渡すと、選手の顔ではなく、この部品の顔になる */
+  coach?: CoachParts;
 }
 
 /** 食いしばった口の番号（FACE_OPTIONS.mouth） */
@@ -32,13 +36,21 @@ export function drawOwnHead(ctx: CanvasRenderingContext2D, scale: number, parts:
   drawHeadFeatures(ctx, sheets, parts, drawing);
 }
 
+/** 選手か監督の顔の、頭の絵 */
+export function drawFaceHead(ctx: CanvasRenderingContext2D, scale: number, face: PlayerFace, sheets: Sheets, drawing: HeadDrawing, change?: Partial<FaceParts>): void {
+  if (face.coach) drawCoachHead(ctx, scale, face.coach, sheets, drawing);
+  else drawOwnHead(ctx, scale, { ...facePartsFromSeed(face.faceSeed, face), ...change }, sheets, drawing);
+}
+/** 監督の顔を、選手の顔と同じ所へ渡せる形にする */
+export const coachFace = (coach: CoachParts): PlayerFace => ({ faceSeed: 'coach', coach });
+
 interface HeadLook { mood: FaceMood; lookX: number; scale: number; bare?: boolean }
 
 /** 共通の顔（face なし）か、選手の顔を描く */
 function paintHead({ mood, lookX, scale, bare }: HeadLook, face: PlayerFace | null, sheets: Sheets | null): HTMLCanvasElement {
   return paintHeadCanvas(scale, (ctx) => {
     if (!face || !sheets) return drawSpreadHead(ctx, scale, mood, lookX);
-    drawOwnHead(ctx, scale, facePartsFromSeed(face.faceSeed, face), sheets, { mouth: mood === 'CLENCH' ? CLENCHED_MOUTH : undefined, bare });
+    drawFaceHead(ctx, scale, face, sheets, { mouth: mood === 'CLENCH' ? CLENCHED_MOUTH : undefined, bare });
   });
 }
 
@@ -126,7 +138,7 @@ class HeadTexture {
   }
 }
 
-const keyOf = (face: PlayerFace): string => [face.faceSeed, face.position, face.personality].join('|');
+const keyOf = (face: PlayerFace): string => [face.faceSeed, face.position, face.personality, face.coach ? Object.values(face.coach).join('.') : ''].join('|');
 
 /**
  * 3Dの選手1人分の顔と肌の色。画面に出す顔の絵と同じ部品を、頭の絵に描き込む。
@@ -182,15 +194,16 @@ export class PlayerHead {
   }
 
   private fitNeck(): void {
-    const w = this.outline === null ? 1 : neckWidthFor(this.outline);
+    const w = this.outline === null ? 1 : neckWidthFor(this.outline, this.face?.coach ? 1.42 : undefined);
     for (const o of this.neck) o.scale.set(w, 1, (1 + w) / 2);
   }
 
   private reshape(): void {
-    const parts = this.face ? facePartsFromSeed(this.face.faceSeed, this.face) : null;
+    const coach = this.face?.coach;
+    const parts = coach ?? (this.face ? facePartsFromSeed(this.face.faceSeed, this.face) : null);
     this.outline = parts?.outline ?? null;
     this.fitNeck();
-    if (this.geometry) shapeCelHead(this.geometry, parts && headShapeFor(parts.outline, this.bare ? parts.hair : undefined, parts.nose));
+    if (this.geometry) shapeCelHead(this.geometry, coach ? coachHeadShape(coach, this.bare) : parts && headShapeFor(parts.outline, this.bare ? parts.hair : undefined, parts.nose));
   }
 
   private paint(): void {
@@ -248,7 +261,7 @@ export class PlayerHead {
       this.painted = true;
       return;
     }
-    this.skinMat.uniforms.uColor.value.set(SKINS[facePartsFromSeed(face.faceSeed, face).skin]);
+    this.skinMat.uniforms.uColor.value.set(SKINS[(face.coach ?? facePartsFromSeed(face.faceSeed, face)).skin]);
     this.paint();
     if (this.next?.key === key) this.dropNext();
   }

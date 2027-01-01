@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Player } from '../../core/types';
+import type { PlayerFace } from '../playerHead';
 import { createAnimeCelMaterial, createCelGripGeometry, createCelMesh, createCelTube } from '../celStyle';
 import { createFielderAssetPool, type AnimatedFielder3D } from '../fielderRig';
 import type { PlayerStyleOptions } from '../matchPlayers';
@@ -12,7 +12,7 @@ import { ease, mix, type Shot } from './stage';
 // 円陣・土・インタビュー・引退式・入学式で共通に使う、人の動きと場所
 
 export interface Cast {
-  add: (player: Player | undefined, jersey: number, bare?: boolean) => AnimatedFielder3D;
+  add: (player: PlayerFace | undefined, jersey: number, bare?: boolean) => AnimatedFielder3D;
   dispose: () => void;
 }
 /** 素手の部員を作る。bare は無帽 */

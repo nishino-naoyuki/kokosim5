@@ -10,13 +10,15 @@ type Sheets = Awaited<ReturnType<typeof loadFaceSheets>>;
 type Ctx = CanvasRenderingContext2D;
 
 /** 髪の色。「横だけ白髪」は黒に白を重ねる。眉は、髪ほど白くしない */
-const HAIR_TONES = ['#22242b', '#3a2b22', '#2a2c33', '#54565d', '#868a91', '#cfd2d6'];
-const BROW_TONES = ['#22242b', '#33261f', '#2a2c33', '#3c3e45', '#5c6067', '#8f9399'];
+export const HAIR_TONES = ['#22242b', '#3a2b22', '#2a2c33', '#54565d', '#868a91', '#cfd2d6'];
+export const BROW_TONES = ['#22242b', '#33261f', '#2a2c33', '#3c3e45', '#5c6067', '#8f9399'];
 /** 選手の髪の絵を使う髪型の、その番号。無いものは SHAPES で描く */
-const BASE_HAIR: readonly (number | null)[] = [0, 1, 4, 3, 5, 6, 8, null, null, null, null, null, null];
+export const BASE_HAIR: readonly (number | null)[] = [0, 1, 4, 3, 5, 6, 8, null, null, null, null, null, null];
 
 const shade = (hex: string, k: number, a = 1): string => `rgba(${[1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)))).join(',')},${a})`;
 const mix = (hex: string, to: number, t: number): string => `rgb(${[1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(v + (to - v) * t); }).join(',')})`;
+/** 線の色を、濃さだけ変える */
+const faded = (line: string, a: number): string => `rgba(${line.match(/[\d.]+/g)!.slice(0, 3).join(',')},${a})`;
 
 /** 頭に合わせた座標で描く。x は -1〜1 がこめかみ、y は 0 が頭のてっぺん、1 が目の高さ */
 function grid(at: PortraitLayout): { X: (x: number) => number; Y: (y: number) => number } {
@@ -75,7 +77,11 @@ const SHAPES: Readonly<Record<number, HairShape>> = {
   11: { body: SIDES(0.5, 0.88), flow: SIDE_FLOW(0.52) },
 };
 
-function paintHair(ctx: Ctx, at: PortraitLayout, h: HairShape, color: string): void {
+/** 3Dの頭に映すとき、髪の外側のふちに当たる所の内側。外側の線は3Dの主線が描くので、ここより外は髪の色でうめる */
+const INSIDE = 'M-.95 1.3 L-.95 .5 L-.86 .25 L-.72 .05 L.72 .05 L.86 .25 L.95 .5 L.95 1.3 Z';
+/** 生え際が後退した髪は、頭の丸みで前髪が細くつぶれるので、3Dでは額の髪を下まで残す */
+const LOWER = (d: string): string => d.replace(/(-?)\.84 \.2 (-?)\.66 \.12/g, '$1.84 .3 $2.66 .24').replace(/(-?)\.5 \.08/g, '$1.5 .2').replace(/(-?)\.44 \.2 (-?)\.3 \.23/g, '$1.44 .31 $2.3 .34').replace('-.12 .26 .12 .26 .3 .23', '-.12 .37 .12 .37 .3 .34').replace('.44 .2 .5 .2 .66 .12 C.84 .2', '.44 .31 .5 .2 .66 .24 C.84 .3');
+function paintHair(ctx: Ctx, at: PortraitLayout, h: HairShape, color: string, solid: boolean): void {
   const { S } = at;
   ctx.lineJoin = ctx.lineCap = 'round';
   for (const d of h.thin ?? []) {
@@ -84,7 +90,19 @@ function paintHair(ctx: Ctx, at: PortraitLayout, h: HairShape, color: string): v
     ctx.lineWidth = 3.4 * S;
     ctx.stroke(line);
   }
-  const body = shape(at, h.body);
+  const body = shape(at, solid && h === SHAPES[9] ? LOWER(h.body) : h.body);
+  const inside = shape(at, INSIDE);
+  if (solid) {
+    const outside = new Path2D();
+    outside.rect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+    outside.addPath(inside);
+    ctx.save();
+    ctx.clip(outside, 'evenodd');
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 26 * S;
+    ctx.stroke(body);
+    ctx.restore();
+  }
   ctx.fillStyle = color;
   ctx.fill(body);
   ctx.save();
@@ -95,43 +113,67 @@ function paintHair(ctx: Ctx, at: PortraitLayout, h: HairShape, color: string): v
   dark.addColorStop(0, shade(color, 0.6, 0));
   dark.addColorStop(0.5, shade(color, 0.6, 0.6));
   ctx.fillStyle = dark;
-  ctx.fillRect(X(0), Y(-0.3), X(1.2) - X(0), Y(1.3) - Y(-0.3));
+  if (!solid) ctx.fillRect(X(0), Y(-0.3), X(1.2) - X(0), Y(1.3) - Y(-0.3));
   if (h.shine) {
     ctx.fillStyle = mix(color, 255, 0.3);
     ctx.fill(shape(at, h.shine));
   }
+  // 立体の頭では、絵の端ほど横へ引き伸ばされて線が太くにじむので、端へ行くほど薄くする
+  const thin = (line: string, side: number): string | CanvasGradient => {
+    if (!solid) return line;
+    const g = ctx.createLinearGradient(X(-1), 0, X(1), 0);
+    for (const s of [-1, 1]) for (const [x, a] of [[0.9, side], [0.55, 1]]) g.addColorStop((1 + s * x) / 2, faded(line, a));
+    return g;
+  };
   for (const [i, d] of h.flow.entries()) {
-    ctx.strokeStyle = i % 2 ? mix(color, 255, 0.22) : shade(color, 0.5);
+    // 横だけの髪は、耳の上で大きく引き伸ばされるので、明るい線を入れない
+    if (solid && i % 2 && !h.flow[0].startsWith('M0 ') && !h.shine) continue;
+    ctx.strokeStyle = thin(i % 2 ? mix(color, 255, 0.22) : shade(color, 0.5), 0);
     ctx.lineWidth = (i % 2 ? 2 : 2.8) * S;
     ctx.stroke(shape(at, d));
   }
   ctx.restore();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 4.2 * S;
+  ctx.strokeStyle = solid ? thin(shade(color, 0.34), 0.25) : INK;
+  ctx.lineWidth = (solid ? 3.2 : 4.2) * S;
+  if (solid) ctx.clip(inside);
   ctx.stroke(body);
 }
 
 /** 髪を1枚に描いてから、白髪を重ねて顔に載せる */
-function drawCoachHair(ctx: Ctx, at: PortraitLayout, p: CoachParts, base: (to: Ctx, color: string) => void): void {
+export function drawCoachHair(ctx: Ctx, at: PortraitLayout, p: CoachParts, base: (to: Ctx, color: string) => void, solid = false): void {
   const own = SHAPES[p.hair];
   if (!own && BASE_HAIR[p.hair] === null) return;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = PORTRAIT_SIZE;
   const c = canvas.getContext('2d')!;
-  if (own) paintHair(c, at, own, HAIR_TONES[p.hairColor]);
+  if (own) c.save();
+  if (own) paintHair(c, at, own, HAIR_TONES[p.hairColor], solid);
   else base(c, HAIR_TONES[p.hairColor]);
+  // solid のときに付けた切り抜きを外す
+  if (own) c.restore();
   const { X, Y } = grid(at);
   c.globalCompositeOperation = 'source-atop';
   if (p.hairColor === 2) {
     // 耳の上から白くなる
+    const white = document.createElement('canvas');
+    white.width = white.height = PORTRAIT_SIZE;
+    const w = white.getContext('2d')!;
     for (const s of [-1, 1]) {
-      const g = c.createLinearGradient(X(s * 1.08), 0, X(s * 0.66), 0);
+      const g = w.createLinearGradient(X(s * 1.08), 0, X(s * 0.66), 0);
       g.addColorStop(0, 'rgba(196,200,206,.7)');
       g.addColorStop(0.45, 'rgba(170,174,182,.5)');
       g.addColorStop(1, 'rgba(150,154,162,0)');
-      c.fillStyle = g;
-      c.fillRect(Math.min(X(0), X(s * 1.3)), Y(0.16), Math.abs(X(1.3) - X(0)), Y(1.3) - Y(0.16));
+      w.fillStyle = g;
+      w.fillRect(Math.min(X(0), X(s * 1.3)), 0, Math.abs(X(1.3) - X(0)), PORTRAIT_SIZE);
     }
+    // 上へ行くほど黒くする
+    const fade = w.createLinearGradient(0, Y(0.08), 0, Y(0.5));
+    fade.addColorStop(0, 'rgba(0,0,0,0)');
+    fade.addColorStop(1, '#000');
+    w.globalCompositeOperation = 'destination-in';
+    w.fillStyle = fade;
+    w.fillRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+    c.drawImage(white, 0, 0);
   } else if (p.hairColor === 3) {
     // 白い毛を、筋にしてまぜる。短い髪では細かい点になる
     c.lineCap = 'round';
@@ -152,7 +194,7 @@ function drawCoachHair(ctx: Ctx, at: PortraitLayout, p: CoachParts, base: (to: C
 }
 
 /** しわ・ひげ */
-function drawAge(ctx: Ctx, at: PortraitLayout, p: CoachParts): void {
+export function drawAge(ctx: Ctx, at: PortraitLayout, p: CoachParts): void {
   const { cx, eyeY, noseY, mouthY, gap, S, w, chinY } = at;
   const skin = SKINS[p.skin];
   const unit = at.toChin / 100;
@@ -311,7 +353,7 @@ function drawAge(ctx: Ctx, at: PortraitLayout, p: CoachParts): void {
   ctx.restore();
 }
 
-function drawMole(ctx: Ctx, at: PortraitLayout, mark: number): void {
+export function drawMole(ctx: Ctx, at: PortraitLayout, mark: number): void {
   if (mark !== 4) return;
   const { cx, gap, noseY, S } = at;
   ctx.lineCap = 'round';
@@ -325,13 +367,18 @@ function drawMole(ctx: Ctx, at: PortraitLayout, mark: number): void {
   }
 }
 
+/** 眼鏡の色・ふちの太さ・レンズの半分の大きさ（顔の絵の長さ）。2Dと3Dで同じ寸法を使う */
+export function glassesSpec(kind: number): { color: string; thick: number; round: boolean; hw: number; hh: number } {
+  const round = kind === 3;
+  const [hw, hh] = round ? [34, 31] : kind === 2 ? [39, 24] : [40, 27];
+  return { color: ['', '#1b1d26', '#8b93a1', '#8b93a1', '#1b1d26', '#6b3f22', '#2a2320'][kind], thick: [0, 7, 4, 4, 7, 6.5, 5][kind], round, hw, hh };
+}
 function drawGlasses(ctx: Ctx, at: PortraitLayout, kind: number): void {
   if (!kind) return;
   const { cx, eyeY, gap, S, w } = at;
-  const color = ['', '#1b1d26', '#8b93a1', '#8b93a1', '#1b1d26', '#6b3f22', '#2a2320'][kind];
-  const thick = [0, 7, 4, 4, 7, 6.5, 5][kind] * S;
-  const round = kind === 3;
-  const [hw, hh] = round ? [34 * S, 31 * S] : kind === 2 ? [39 * S, 24 * S] : [40 * S, 27 * S];
+  const spec = glassesSpec(kind);
+  const { color, round } = spec;
+  const [thick, hw, hh] = [spec.thick * S, spec.hw * S, spec.hh * S];
   const y = eyeY + 3 * S;
   const lens = (s: number): Path2D => {
     const path = new Path2D();
@@ -395,7 +442,7 @@ function drawGlasses(ctx: Ctx, at: PortraitLayout, kind: number): void {
 }
 
 /** 選手の部品の番号に直す。目は小さめにして、若く見えないようにする */
-const faceOf = (p: CoachParts): FaceParts => ({
+export const faceOf = (p: CoachParts): FaceParts => ({
   outline: p.outline, eye: p.eye, eyeSize: 0, eyeGap: 2, eyeHeight: 1, brow: p.brow, browAngle: p.browAngle, nose: p.nose, mouth: p.mouth,
   hair: BASE_HAIR[p.hair] ?? 0, skin: p.skin, hairColor: 0, iris: 1, mark: p.mark === 4 ? 0 : p.mark,
 });

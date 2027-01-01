@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { facePartsFromSeed } from '../../core/faceParts';
-import type { Player } from '../../core/types';
 import { createHeadTexture } from '../celStyle';
 import { loadFaceSheets } from '../facePortrait';
-import { drawOwnHead } from '../playerHead';
+import { drawFaceHead, type PlayerFace } from '../playerHead';
 import type { AnimatedFielder3D } from '../fielderRig';
 
 /** 歌っている口と、泣いている顔。頭の絵を、場面の間だけ差し替える */
@@ -63,7 +61,10 @@ function paintTears(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-export function createSingFace(rig: AnimatedFielder3D, player: Player, crying: boolean): SingFace {
+/** しゃべるときの口。開け閉めの間合いに、むらを付ける */
+export const speaking = (t: number, sec: number): boolean => t < sec && Math.sin(t * 11) + Math.sin(t * 17.3) > -0.1;
+
+export function createSingFace(rig: AnimatedFielder3D, player: PlayerFace, crying: boolean): SingFace {
   const mat = ((rig.bones.headBone.children[0] as THREE.Group).children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
   const calm = mat.uniforms.uMap.value as THREE.Texture;
   let closed: THREE.CanvasTexture | null = null;
@@ -71,12 +72,10 @@ export function createSingFace(rig: AnimatedFielder3D, player: Player, crying: b
   let gone = false;
   let singing = false;
   const put = () => { mat.uniforms.uMap.value = (singing ? open : closed) ?? calm; };
-  const parts = facePartsFromSeed(player.faceSeed, player);
-  const face = crying ? { ...parts, eye: CLOSED_EYES, brow: SAD_BROW } : parts;
   void loadFaceSheets().then((sheets) => {
     if (gone) return;
     const draw = (sing: boolean) => createHeadTexture(1, (ctx) => {
-      drawOwnHead(ctx, 1, face, sheets, { mouth: sing ? SMALL_MOUTH : undefined, bare: !rig.bones.headBone.children.at(-1)!.visible, extra: (c, at) => {
+      drawFaceHead(ctx, 1, player, sheets, { mouth: sing ? SMALL_MOUTH : undefined, bare: !rig.bones.headBone.children.at(-1)!.visible, extra: (c, at) => {
         /** 下の絵の (256, from) を、顔の絵の高さ to に置く */
         const on = (from: number, to: number, draw: (c: CanvasRenderingContext2D) => void) => {
           c.save();
@@ -88,7 +87,7 @@ export function createSingFace(rig: AnimatedFielder3D, player: Player, crying: b
         };
         if (crying) on(EYE_Y, at.eyeY, paintTears);
         if (sing) on(MOUTH_Y, at.mouthY, paintMouth);
-      } });
+      } }, crying ? { eye: CLOSED_EYES, brow: SAD_BROW } : undefined);
     });
     open = draw(true);
     if (crying) closed = draw(false);

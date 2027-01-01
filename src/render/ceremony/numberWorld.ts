@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import type { CoachParts } from '../../core/coach';
 import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
+import { coachFace } from '../playerHead';
 import { createFielderAssetPool, type AnimatedFielder3D } from '../fielderRig';
 import { catchHand, throwHand } from '../practiceItems';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
@@ -9,6 +11,8 @@ import { PRACTICE_STADIUMS } from '../stadium';
 import { buildSky } from '../stadiumParts';
 import { playerStyle } from '../uniformStyle';
 import { createGirl, createNumberCloth, disposeScene, HOLD_OUT, pose, receivePose, STAND } from './actors';
+import { faceY } from './cast';
+import { createSingFace, speaking } from './singFace';
 import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage';
 
 /** 背番号を渡す場面。members は背番号の順 */
@@ -21,6 +25,8 @@ export interface NumberShow {
   /** ベンチに入れなかった3年生 */
   left: Player[];
   coach: string;
+  /** 監督の顔 */
+  coachFace: CoachParts;
   seed: string;
 }
 
@@ -65,7 +71,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     scene.add(rig.group, cloth);
     men.push({ rig, at, cloth, wait: rnd() * 6 });
   });
-  const coach = staffWear.createFielder('BENCH', 0);
+  const coach = staffWear.createFielder('BENCH', 0, coachFace(show.coachFace));
   coach.bones.lElbowBone.children[2].children[0].visible = false;
   coach.bones.lElbowBone.children[2].add(coach.bones.rElbowBone.children[2].children[0].clone());
   coach.group.position.set(C.x, 0.02, C.z);
@@ -115,10 +121,14 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     cloth.translateY(-0.13);
     cloth.translateZ(0.045);
   };
-  const coachIdle = () => { pose(coach, { ...STAND, spine: 0.03 }); girl.pose(null, 0.55, 0.05, 1.1); };
+  pose(coach, STAND);
+  const coachY = faceY(coach);
+  const face = createSingFace(coach, coachFace(show.coachFace), false);
+  const coachIdle = () => { face.mouth(false); pose(coach, { ...STAND, spine: 0.03 }); girl.pose(null, 0.55, 0.05, 1.1); };
 
   /** 監督の前で受け取って礼をする。t は前に立ってからの秒 */
   const receive = (i: number, t: number) => {
+    face.mouth(false);
     const m = men[i];
     m.rig.group.position.set(front.x, 0.02, front.z);
     m.rig.group.rotation.y = 0;
@@ -143,8 +153,8 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     },
     {
       sec: 6, who: show.coach, text: '「夏を戦う20人を発表する。呼ばれた者は、大きな声で前へ」',
-      tick: (t, dt) => { line(t, dt); coachIdle(); },
-      cam: glide({ pos: [C.x - 1.6, 1.55, C.z - 4.4], look: [C.x + 0.3, 1.35, C.z], fov: 32 }, { pos: [C.x - 0.7, 1.55, C.z - 3.4], look: [C.x + 0.2, 1.4, C.z], fov: 30 }),
+      tick: (t, dt) => { line(t, dt); coachIdle(); pose(coach, { ...STAND, spine: 0.03, head: 0.03 * Math.sin(t * 4.7), turn: 0.1 * Math.sin(t * 0.8) }); face.mouth(speaking(t, 3.4)); },
+      cam: glide({ pos: [C.x - 1.6, 1.55, C.z - 4.4], look: [C.x + 0.3, 1.35, C.z], fov: 32 }, { pos: [C.x - 0.55, coachY, C.z - 2.0], look: [C.x + 0.06, coachY - 0.14, C.z], fov: 26 }),
     },
   ];
   show.members.forEach(({ player: p, number, role }, i) => {
@@ -158,6 +168,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
         tick: (t, dt) => {
           line(t, dt, i);
           coachIdle();
+          face.mouth(speaking(t, 1.1));
           const m = men[i];
           const w = ease((t - 0.9) / 1.9);
           m.rig.group.position.set(mix(from.x, front.x, w), 0.02, mix(from.z, front.z, w));
@@ -169,6 +180,8 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     }
     const side = i % 2 ? -1 : 1;
     const close = i % 3 === 2;
+    // ときどき、受け取る部員の肩ごしに、渡す監督の顔を見せる
+    const over = !full && i % 6 === 4;
     const sec = full ? 4.6 : number < 10 ? 2.9 : 2.4;
     cuts.push({
       sec, plate, ...(full ? { text: '「はいっ！」', who: p.name.family } : {}), sound: full ? ['HAI', 'APPLAUSE'] : undefined,
@@ -177,7 +190,9 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
         receive(i, full ? t : t + 0.35);
         if (t > sec - 0.3) taken.add(i);
       },
-      cam: close
+      cam: over
+        ? glide({ pos: [front.x - 0.62, coachY + 0.1, front.z - 1.15], look: [C.x + 0.05, coachY - 0.16, C.z], fov: 33 }, { pos: [front.x - 0.54, coachY + 0.08, front.z - 1.0], look: [C.x + 0.04, coachY - 0.15, C.z], fov: 31 })
+        : close
         ? glide({ pos: [front.x + side * 1.15, 1.6, C.z + 0.5], look: [front.x, 1.26, front.z + 0.15], fov: 35 }, { pos: [front.x + side * 1.05, 1.58, C.z + 0.4], look: [front.x, 1.29, front.z + 0.1], fov: 32 })
         : glide({ pos: [front.x + side * 2.3, 1.5, C.z + 0.1], look: [C.x, 1.22, C.z - 0.6], fov: 36 }, { pos: [front.x + side * 2.0, 1.45, C.z + 0.35], look: [front.x, 1.25, front.z + 0.2], fov: 33 }),
     });
@@ -206,6 +221,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
   return {
     scene, cuts, exposure: 1.05,
     dispose() {
+      face.dispose();
       practice.dispose();
       staffWear.dispose();
       girl.dispose();
