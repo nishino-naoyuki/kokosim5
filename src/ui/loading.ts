@@ -73,7 +73,9 @@ const BALL = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20
 
 export const loadingHtml = (label = 'ロード中'): string => {
   const { frames, width, height, stepSec, crossSec, flip } = walker;
+  // 1回目は画面の中から始まるので、走る距離が短い分だけ短くして、速さをそろえる（横720pxのとき）
+  const first = +(crossSec * 0.76).toFixed(2);
   return `<div class="ld" role="status"><p>${label}<i>・</i><i>・</i><i>・</i></p>
-    <div class="ld-road"><div class="ld-walk" style="animation-duration:${crossSec}s"><div class="ld-ball"><u></u><div><span>${BALL}</span></div></div><div class="ld-frame" style="width:${width}px;height:${height}px${flip ? ';transform:scaleX(-1)' : ''}">
+    <div class="ld-road"><div class="ld-walk" style="animation-duration:${first}s,${crossSec}s;animation-delay:0s,${first}s"><div class="ld-ball"><u></u><div><span>${BALL}</span></div></div><div class="ld-frame" style="width:${width}px;height:${height}px${flip ? ';transform:scaleX(-1)' : ''}">
       <img src="${url}" alt="" decoding="sync" style="width:${width * frames}px;height:${height}px;animation-duration:${stepSec}s;animation-timing-function:steps(${frames})"></div></div></div></div>`;
 };

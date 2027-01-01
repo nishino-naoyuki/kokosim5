@@ -4,7 +4,9 @@
 .ld-road { border-bottom: 3px solid rgba(245, 183, 60, .7); }
 /* 絵の用意ができるまでは、ボールも出さない（startLoading が on を付ける） */
 .ld-walk:not(.on) { visibility: hidden; animation-play-state: paused !important; }
-.ld-walk { display: flex; align-items: flex-end; width: max-content; will-change: transform; animation: ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
+.ld-walk { display: flex; align-items: flex-end; width: max-content; will-change: transform; animation: ld-enter linear, ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
+/* 1回目だけは、ボールもキャラクターも全身が見える右端から始める。読み込みが短くても、ボールだけで終わらない */
+@keyframes ld-enter { from { transform: translateX(calc(100cqw - 100% - 12px)); } to { transform: translateX(-100%); } }
 @keyframes ld-cross { from { transform: translateX(100cqw); } to { transform: translateX(-100%); } }
 @keyframes ld-step { to { transform: translateX(-100%); } }
 @keyframes ld-dot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
