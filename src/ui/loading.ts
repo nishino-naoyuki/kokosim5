@@ -1,6 +1,6 @@
 /**
- * 「ロード中・・・」の画面。キャラクターが右から左へ歩く。
- * 重い準備で画面の処理が止まっていても歩き続けるよう、動きは transform だけで作る（loading.css）。
+ * 「ロード中・・・」の画面。キャラクターが右から左へ走る。
+ * 重い準備で画面の処理が止まっていても走り続けるよう、動きは transform だけで作る（loading.css）。
  *
  * キャラクターを変えるには、public/loading/ に「左向きのコマを横1列に並べた絵」（png・webp・svg）を置き、
  * WALKERS に足して、WALKER をその名前にする。絵が右向きなら flip を付ける。
@@ -23,9 +23,9 @@ interface Walker {
   flip?: boolean;
 }
 const WALKERS = {
-  dog: { src: 'loading/dog.svg', frames: 8, width: 135, height: 105, stepSec: 0.8, crossSec: 7 },
+  dog: { src: 'loading/dog.webp', frames: 8, width: 134, height: 120, stepSec: 0.56, crossSec: 4 },
 } satisfies Record<string, Walker>;
-/** いま歩かせるキャラクター */
+/** いま走らせるキャラクター */
 const WALKER: keyof typeof WALKERS = 'dog';
 
 const walker: Walker = WALKERS[WALKER];
