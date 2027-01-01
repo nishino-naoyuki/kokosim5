@@ -5,6 +5,7 @@
  *   date=2026-11-20 … その日の大会が終わった所から開く。tour=AUTUMN_AREA などと area=九州 で、記録室の大会を選ぶ
  *   guide=SENBATSU などで、大会ガイドを開く。area=県や地区、stage=PRE・MAIN（秋の県大会）、page=BLOCK・BIG・MEN・SCHOOLS（開くページ。BIG は、特集のある年だけ）
  *   film=1 で、入学式の映像を流す（付けなければ流さない）。film=RETIRE・SAND・INTERVIEW で、控えてある映像をその画面で流す
+ * debug=rival … ライバル監督。when=before・after・newyear、win=0 で負けた試合のあと
  * debug=happening … 日程の中で起きるできごと。id=LOTTERY など（コンマで並べると、小さなできごとのまとめ）、choice=選択肢の記号、seed=種
  *   camp=SUMMER・WINTER で、合宿の2日目のメイン画面。course=RUN・BAT・DEF・ALL、load=LIGHT・NORMAL・HARD
  * debug=match・opening … 練習試合を、投球画面・開始の場面から始める（自動で投げる）
@@ -25,7 +26,8 @@
  * 共通: name=球場名（一部でもよい。一覧ページの「球場」で選ぶと入る）、crowd=客の入り（0〜1）、speed=1・2・4…（省くと1倍）、school=学校の番号
  */
 import { startShots } from './shots';
-import { answer, fireById, HAPPENING_BY_ID } from '../game/happenings/engine';
+import { noteAfter, talkBefore } from '../game/rivals';
+import { answer, fireById, HAPPENING_BY_ID, visitNewYear } from '../game/happenings/engine';
 import type { Gift } from '../game/happenings/types';
 import { beginCamp, type CampCourse, type CampLoad } from '../game/camp';
 import { allSchools } from '../core/schools';
@@ -207,6 +209,32 @@ function openHappening(): void {
   }
   location.hash = '#/main';
 }
+/** ライバル監督。when=before（3度目の試合の前）・after（試合のあと）・newyear（正月のあいさつ）。win=0 で負けた試合、seed=種で監督の性格が変わる */
+function openRival(): void {
+  const schools = allSchools().slice().sort((a, b) => b.total - a.total);
+  const s = createNewGame(schools[Number(query.get('school') ?? 20)], null, query.get('seed') ?? 'debug');
+  endFilm(s, entranceKey(s));
+  const foe = schools[Number(query.get('foe') ?? 3)];
+  const when = query.get('when') ?? 'before';
+  s.date = when === 'newyear' ? { year: 2027, month: 1, day: 2 } : { year: 2026, month: 6, day: 20 };
+  const bat = s.roster.find((p) => p.position !== 'P')!;
+  const played = (day: number, me: number, them: number) => ({
+    date: `2026-05-${day}`, level: 'PRACTICE' as const, title: '練習試合', stadium: '', first: false, foeId: foe.id, best: [], pit: [],
+    me: { name: s.school.name, line: [], runs: me, hits: 8, errors: 0 }, foe: { name: foe.name, line: [], runs: them, hits: 6, errors: 1 },
+    bat: [[bat.id, bat.name.family, 4, 4, 3, 1, 1, 3, 0, 0] as [string, string, number, number, number, number, number, number, number, number]],
+  });
+  s.history = [played(10, 3, 5), played(17, 6, 4)];
+  startTrialGame(s);
+  const won = query.get('win') !== '0';
+  const talk = talkBefore(s, foe.id, true)!;
+  if (when !== 'before') s.history.push({ ...played(24, won ? 5 : 2, won ? 4 : 9), date: '2026-06-20' });
+  if (when === 'after') noteAfter(s, foe.id, true);
+  else if (when === 'newyear') visitNewYear(s, s.date);
+  else s.rivals!.talk = talk;
+  const card = s.happen?.waiting.at(-1);
+  if (card && query.has('choice')) answer(s, card.key, query.get('choice')!);
+  location.hash = '#/main';
+}
 /** できごとを試す月（決まった時期のもの） */
 const MONTH_OF: Record<string, number> = {
   LOTTERY: 12, DRAW: 12, TEST: 12, XMAS: 12, YEAR_END: 12, NEW_YEAR: 1, SENBATSU: 1, SETSUBUN: 2, VALENTINE: 2, GUN: 2, FESTIVAL: 11, OB_P: 1, OB_B: 2, OB_GIFT: 11, COLD: 1, FALL: 11, HELP: 11,
@@ -227,6 +255,11 @@ export async function startDebug(render: () => void): Promise<void> {
   }
   if (kind === 'happening') {
     openHappening();
+    render();
+    return;
+  }
+  if (kind === 'rival') {
+    openRival();
     render();
     return;
   }

@@ -1,0 +1,12 @@
+.rv-wrap { position: fixed; inset: 0; z-index: 70; overflow: hidden; background: linear-gradient(#bfe3ff, #7fb7e2 55%, #b98d5a 55%, #8f6a3e); }
+.rv-wrap.rival-after { background: linear-gradient(#ffd9a8, #f0a066 55%, #a87b4b 55%, #7a5730); }
+.rv-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .rv-pic[hidden] { display: none; }
+.rv-tag { position: absolute; left: 10px; top: 10px; padding: 4px 14px; border-radius: 999px; background: rgba(15, 23, 42, .78); color: #fff; font-size: var(--fs-body); font-weight: 800; }
+.rv-skip { position: absolute; right: 10px; top: 8px; z-index: 2; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 999px; background: rgba(15, 23, 42, .78); color: #fff; font: inherit; font-size: var(--fs-body); font-weight: 800; }
+.rv-men { position: absolute; left: 0; right: 0; bottom: 104px; display: flex; justify-content: space-between; padding: 0 8%; }
+.rv-men figure { display: grid; justify-items: center; margin: 0; filter: brightness(.72); transition: filter .15s, transform .15s; } .rv-men figure.on { filter: none; transform: translateY(-6px); }
+.rv-men img { border: 4px solid #fff; border-radius: 18px; background: linear-gradient(#cfe2f8, #f0f6fd); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.rv-men figcaption { margin-top: -16px; padding: 2px 14px; border-radius: 10px; background: var(--navy); color: #fff; line-height: 1.15; text-align: center; white-space: nowrap; z-index: 1; } .rv-men figcaption small { display: block; font-size: var(--fs-note); opacity: .9; }
+.rv-msg { position: absolute; left: 10px; right: 10px; bottom: 8px; min-height: 84px; padding: 12px 34px 8px 16px; border: 3px solid var(--navy); border-radius: 14px; background: rgba(255, 255, 255, .97); }
+.rv-msg span { position: absolute; top: -16px; left: 14px; padding: 2px 14px; border-radius: 999px; background: var(--navy); color: #fff; font-size: var(--fs-body); font-weight: 800; } .rv-msg.foe span { left: auto; right: 14px; background: #b91c1c; }
+.rv-msg p { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--text); } .rv-msg i { position: absolute; right: 12px; bottom: 6px; font-style: normal; color: var(--navy); }

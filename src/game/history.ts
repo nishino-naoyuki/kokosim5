@@ -47,6 +47,8 @@ export interface PlayedMatch {
   first: boolean;
   me: Side;
   foe: Side;
+  /** 相手の学校。この控えを始める前の試合にはない */
+  foeId?: string;
   bat: BatRow[];
   pit: PitRow[];
   /** 名場面（起きた順） */

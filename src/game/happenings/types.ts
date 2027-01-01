@@ -6,6 +6,7 @@ import type { AbilityKey, Player } from '../../core/types';
 import type { Alumnus } from '../alumni';
 import type { GameState } from '../state';
 import type { ArtName } from './art';
+import type { RivalFace } from '../rivals';
 import type { Said } from '../wordPool';
 
 /** 日程を進める中で起きるできごと（季節・部員・お金・卒業生など）。進め方は engine.ts */
@@ -30,6 +31,8 @@ export interface Card {
   result?: { text: string; chips: Chip[]; art?: ArtName };
   /** お礼や寄付の額・順位など */
   gift?: Gift;
+  /** あいさつに来たライバル監督 */
+  rival?: RivalFace;
 }
 
 /** 商店街からの寄付の予定 */
@@ -87,6 +90,7 @@ export interface Fx {
   men: Player[];
   ob?: Alumnus;
   gift?: Gift;
+  rival?: RivalFace;
   say: (lines: readonly string[]) => void;
   up: (p: Player, key: AbilityKey, amount: number) => void;
   /** 全員（または list）の能力。札は1枚にまとめる */
@@ -101,6 +105,8 @@ export interface Fx {
   pitch: (p: Player, type: BreakingPitch) => void;
   /** 特性を付ける・消す */
   trait: (p: Player, id: TraitId, on: boolean) => void;
+  /** 覚醒。限界も能力も、いっしょに上がる */
+  awake: (p: Player, keys: readonly AbilityKey[], amount: number) => void;
   /** 知らせだけの札 */
   note: (text: string) => void;
   /** 結果の絵を差し替える */

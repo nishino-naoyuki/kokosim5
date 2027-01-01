@@ -9,6 +9,8 @@ import { keepAlumni, pickAlumnus, type Alumnus } from '../alumni';
 import { campOn } from '../camp';
 import { planGifts } from '../donation';
 import { awayWithNational, nationalBusy } from '../national';
+import { newYearRival, rivalFace, temperOf } from '../rivals';
+import { RIVAL_NEW_YEAR, sayer } from '../rivalWords';
 import { currentCup, nextOfficial } from '../qualifier';
 import type { GameState } from '../state';
 import { HAPPENING_BY_ID, HAPPENINGS } from './list';
@@ -160,7 +162,7 @@ function resolve(s: GameState, card: Card, def: Happening, choice?: Choice): voi
     if (n) add(`${name} ${what === 'condition' ? `調子${n > 0 ? '↑' : '↓'}` : `疲労${n > 0 ? '+' : '−'}${Math.abs(n)}`}`, (what === 'condition') === n > 0 ? 'up' : 'down');
   };
   const fx: Fx = {
-    s, date, who, men: menAt(s, date), rng: new Rng(`${s.worldSeed}/happen/${card.key}/${choice?.id ?? 'run'}`), ob: card.ob, gift: card.gift,
+    s, date, who, men: menAt(s, date), rng: new Rng(`${s.worldSeed}/happen/${card.key}/${choice?.id ?? 'run'}`), ob: card.ob, gift: card.gift, rival: card.rival,
     // 言いかえのない1文（卒業生の紹介など）は、使った数を数えない
     say: (lines) => { texts.push(lines.length === 1 && !/[[{]/.test(lines[0]) ? named(lines[0], who, card.ob) : say(s, `${card.id}/${choice?.id ?? ''}/${lines[0].slice(0, 12)}`, lines, who, card.ob)); },
     up: (p, key, amount) => {
@@ -200,6 +202,15 @@ function resolve(s: GameState, card: Card, def: Happening, choice?: Choice): voi
     trait: (p, id, on) => {
       p.traits = on ? [...traitsOf(p), id] : traitsOf(p).filter((t) => t !== id);
       add(`${p.name.family} 特性「${traitDef(id).name}」${on ? 'が付いた' : 'が消えた'}`, 'up');
+    },
+    awake: (p, keys, amount) => {
+      add(`${p.name.family}が覚醒！`, 'up');
+      for (const k of keys) {
+        const before = p.abilities[k];
+        if (p.potential) p.potential[k] = Math.min(99, p.potential[k] + amount);
+        p.abilities[k] = Math.max(before, Math.min(p.potential?.[k] ?? 99, before + amount));
+        add(`${p.name.family} ${ABILITY_LABELS[k]} ${signed(p.abilities[k] - before)}`, 'up');
+      }
     },
     note: (text) => add(text, 'info'),
     art: (name) => { result.art = name; },
@@ -263,7 +274,7 @@ function fire(s: GameState, key: string, date: GameDate, def: Happening, who: Pl
   const ob = def.ob ? pickAlumnus(s, rng.fork('ob'), def.ob, h.lastOb) : undefined;
   if (ob) h.lastOb = ob.id;
   const card: Card = { key, id: def.id, date: dateKey(date), who: who.map((p) => p.id), ...(ob ? { ob } : {}), ...more, open: '' };
-  card.open = say(s, `${def.id}/open`, def.open, who, ob);
+  card.open = more.open ? named(more.open, who, ob) : say(s, `${def.id}/open`, def.open, who, ob);
   h.last[def.id] = schoolYearOf(date);
   const stop = !!def.choices || !!def.stop;
   if (!def.choices) resolve(s, card, def);
@@ -305,7 +316,7 @@ export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
   h.upto = today;
   h.boosts = h.boosts.filter((b) => b.until >= today);
   const year = schoolYearOf(date);
-  for (const slot of yearPlan(s.worldSeed, year)) if (slot.date === today) h.late.push({ key: slot.key, group: slot.group, tries: 0 });
+  for (const slot of yearPlan(s.worldSeed, year)) if (slot.date === today && !(slot.group === 'NEW_YEAR' && h.last.RIVAL_NEW_YEAR === year)) h.late.push({ key: slot.key, group: slot.group, tries: 0 });
 
   const camp = campOn(s, date);
   if (camp && toUtc(date) === toUtc(addDays(parseDate(camp.from), CAMP_NIGHT - 1))) h.late.unshift({ key: `${camp.key}/night`, group: camp.kind === 'SUMMER' ? 'CAMP_SUMMER' : 'CAMP_WINTER', tries: 0 });
@@ -318,6 +329,8 @@ export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
     wait(h, () => true);
     return fire(s, `gift/${gift.key}`, date, HAPPENING_BY_ID.get(`GIFT_${gift.kind}`)!, [], new Rng(`${s.worldSeed}/happen/${gift.key}`), { gift });
   }
+  // 正月の2日に、ライバル監督があいさつに来る。来た年は、ほかの正月のできごとは起きない
+  if (date.month === 1 && date.day === 2 && visitNewYear(s, date)) return true;
   let pause = false;
   let done = false;
   wait(h, (item) => {
@@ -333,6 +346,15 @@ export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
     return false;
   });
   return pause;
+}
+/** ライバル監督の、正月のあいさつ。来る人がいなければ false */
+export function visitNewYear(s: GameState, date: GameDate): boolean {
+  const r = newYearRival(s);
+  const rival = r && rivalFace(s, r.id);
+  if (!r || !rival) return false;
+  const open = sayer(s.rivals!.said, s.worldSeed)('new-year', RIVAL_NEW_YEAR[temperOf(s, r)]).replace(/<ライバル>/g, `«${rival.name}»`);
+  s.happen!.late = s.happen!.late.filter((x) => x.group !== 'NEW_YEAR');
+  return fireById(s, 'RIVAL_NEW_YEAR', date, undefined, { rival, open });
 }
 export const parseDate = (key: string): GameDate => { const [year, month, day] = key.split('-').map(Number); return { year, month, day }; };
 

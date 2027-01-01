@@ -113,6 +113,8 @@ import { pickHighlights, playText, swingText, whenText } from '../../match/highl
 import { addPlayed, batRows, pitRows } from '../../game/history';
 import { announceCupResult } from './cup';
 import { announceNational } from './national';
+import { noteAfter } from '../../game/rivals';
+import { rivalBefore } from '../rivalTalk';
 import { chooseTurn, throwHand, tossOf, type Hand } from '../../game/toss';
 import { playHuddle, playWaiting } from '../filmFlow';
 import { victorySvg } from '../brush';
@@ -1994,11 +1996,12 @@ function settleMatch(m: LiveMatchState): void {
   const box = first ? result.boxA : result.boxB;
   addPlayed(game(), {
     level, first, title: billingLabel(f.billing), stadium: m.stadium.name,
-    me: first ? a : b, foe: first ? b : a,
+    me: first ? a : b, foe: first ? b : a, foeId: f.opponent.id,
     bat: batRows(box, nameOf), pit: pitRows(box, nameOf, m.book.top),
     box: { me: packBox(rows[first ? 0 : 1].bat, rows[first ? 0 : 1].pit), foe: packBox(rows[first ? 1 : 0].bat, rows[first ? 1 : 0].pit) },
     best: pickHighlights(m.book.plays, 4).map((p) => `${whenText(p)}　${playText(p, tileLabel)}`),
   });
+  noteAfter(game(), f.opponent.id, isOfficial(f));
   // 公式戦に勝てば、校歌を歌う
   const song = isOfficial(f) && anthemFilm(game(), game().date, {
     title: f.billing.kind === 'TOURNAMENT' ? f.billing.tournament : '', round: m.roundName, final: m.roundName === FINAL_ROUND, foe: f.opponent.name,
@@ -4428,7 +4431,8 @@ registerActions({
   'start-playball': () => {
     if (heldByMatch()) return;
     if (game().club) return startExhibitionMatch();
-    playHuddle(currentFixture(), () => startExhibitionMatch());
+    const f = currentFixture();
+    rivalBefore(f, isOfficial(f), () => playHuddle(f, () => startExhibitionMatch()));
   },
 
   // タイトルの「つづきから」。試合の途中なら、そこから始めるかをたずねる

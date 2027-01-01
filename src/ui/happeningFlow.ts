@@ -1,14 +1,16 @@
 import './happening.css';
 import { sfx } from '../audio/sfx';
 import { answer, canChoose, HAPPENING_BY_ID, parseDate } from '../game/happenings/engine';
-import { ARTS, type ArtName } from '../game/happenings/art';
+import { artFiles, ARTS, type ArtName } from '../game/happenings/art';
 import type { Card, Choice } from '../game/happenings/types';
 import { named } from '../game/happenings/words';
 import { CAMP_COURSES, CAMP_HARD, type CampCourse, type CampLoad } from '../game/camp';
 import { clubGame, hasGame, touch } from '../game/state';
 import type { Player } from '../core/types';
 import { advanceHold, modalHost, registerActions, requestRender, type ScreenId } from './core';
-import { faceImg } from './faceImg';
+import { coachImg, faceImg } from './faceImg';
+import { findSchool } from '../core/schools';
+import { showRivalAfter } from './rivalTalk';
 import { esc, yen } from './format';
 import { managerImg } from './managerImg';
 
@@ -21,6 +23,7 @@ const BASE = import.meta.env?.BASE_URL ?? '/';
 /** 1度読めなかった絵は、開き直すまで探さない */
 const missing = new Set<string>();
 const rich = (text: string): string => esc(text).replace(/«/g, '<b>').replace(/»/g, '</b>');
+export const loadEventArt = loadArt;
 const jp = (key: string): string => { const d = parseDate(key); return `${d.month}月${d.day}日`; };
 const castOf = (card: Card): Player[] => { const s = clubGame(); return card.who.flatMap((id) => s.roster.find((p) => p.id === id) ?? []); };
 
@@ -28,6 +31,7 @@ function facesHtml(card: Card): string {
   const s = clubGame();
   const who = castOf(card).map((p) => ({ name: p.name.family, img: faceImg(p, { size: 88, uniform: s.school.uniform }) }));
   if (card.ob) who.unshift({ name: `${card.ob.family}（OB）`, img: faceImg(card.ob, { size: 88, headwear: 'NONE' }) });
+  if (card.rival) who.unshift({ name: `${card.rival.name}監督`, img: coachImg(card.rival.face, { size: 88, uniform: findSchool(card.rival.id)?.uniform }) });
   if (!who.length) who.push({ name: '', img: managerImg('JERSEY', card.result ? 'JOY' : 'SMILE', 'FACE') });
   return who.slice(0, 3).map((x) => `<figure>${x.img}${x.name ? `<figcaption>${esc(x.name)}</figcaption>` : ''}</figure>`).join('');
 }
@@ -42,10 +46,10 @@ function artHtml(card: Card): string {
 function loadArt(root: HTMLElement): void {
   root.querySelectorAll<HTMLImageElement>('.hp-pic').forEach((img) => {
     const name = img.dataset.art!;
-    const kinds = ['jpg', 'png'];
+    const files = artFiles(name as ArtName).flatMap((f) => [`${f}.jpg`, `${f}.png`]);
     const next = () => {
-      const ext = kinds.shift();
-      if (ext) img.src = `${BASE}events/${name}.${ext}`;
+      const file = files.shift();
+      if (file) img.src = `${BASE}events/${file}`;
       else { missing.add(name); img.remove(); }
     };
     img.onload = () => { img.hidden = false; };
@@ -118,6 +122,8 @@ function soundOf(list: readonly Card[]): void {
 
 /** 見せるものがあれば出して true */
 export function showHappenings(): boolean {
+  // 試合のあとの、ライバル監督との話が先
+  if (showRivalAfter()) return true;
   const h = clubGame().happen;
   if (!h) return false;
   // 先に、止まる前に起きていた小さなできごとを見せる

@@ -33,5 +33,11 @@ export const ARTS = {
   rain: { label: '雨上がりのグラウンド', tone: 'sky' },
   equipment: { label: '道具の手入れ', tone: 'warm' },
   spring: { label: '桜の下の練習', tone: 'spring' },
-} as const satisfies Record<string, { label: string; tone: Tone }>;
+  'rival-before': { label: 'ライバル監督と、試合の前', tone: 'sky', until: 'rain' },
+  'rival-after': { label: 'ライバル監督と、試合のあと', tone: 'warm', until: 'rain' },
+  'rival-new-year': { label: 'ライバル監督の、正月のあいさつ', tone: 'gold', until: 'new-year' },
+} as const satisfies Record<string, Art>;
+/** until は、絵が届くまで代わりに出す絵 */
+interface Art { label: string; tone: Tone; until?: string }
+export const artFiles = (name: ArtName): string[] => { const { until }: Art = ARTS[name]; return until ? [name, until] : [name]; };
 export type ArtName = keyof typeof ARTS;

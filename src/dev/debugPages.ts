@@ -17,7 +17,7 @@ const PLAYS = ['homeOut', 'homeSafe', 'homeInfield', 'tagUpOut', 'double', 'trip
 const DEFENSE = ['overhead', 'gap', 'runCatch', 'ofDive', 'ofMiss', 'ifDive', 'ifMiss', 'ifDeflect', 'homeWide'];
 
 /** 日程の中で起きるできごと。それぞれ、起きた日のメイン画面から始まる */
-const HAPPEN_PAGES: DebugPage[] = HAPPENINGS.map((h) => ({ name: `${h.icon} ${h.title}`, url: `/?debug=happening&id=${h.id}`, note: h.choices ? '選ぶもの' : h.stop ? '止まるもの' : '小さなできごと' }));
+const HAPPEN_PAGES: DebugPage[] = HAPPENINGS.filter((h) => h.group !== 'RIVAL').map((h) => ({ name: `${h.icon} ${h.title}`, url: `/?debug=happening&id=${h.id}`, note: h.choices ? '選ぶもの' : h.stop ? '止まるもの' : '小さなできごと' }));
 
 const showName = (cuts: ShowCut[]): string => cuts.map((c) => SHOW_NAMES[c]).join('→');
 
@@ -27,6 +27,16 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       { name: '夏の合宿（2日目）', url: '/?debug=happening&camp=SUMMER' },
       { name: '冬の合宿（2日目）', url: '/?debug=happening&camp=WINTER&course=RUN&load=HARD' },
+    ],
+  },
+  {
+    title: 'ライバル監督', note: '同じ年度に3度対戦した監督。seed= を変えると、性格と言葉が変わる',
+    pages: [
+      { name: '3度目の試合の前', url: '/?debug=rival&when=before' },
+      { name: '試合のあと（勝ち）', url: '/?debug=rival&when=after' },
+      { name: '試合のあと（負け）', url: '/?debug=rival&when=after&win=0' },
+      { name: '正月のあいさつ', url: '/?debug=rival&when=newyear' },
+      { name: '正月のあいさつ（打者を見てもらった結果）', url: '/?debug=rival&when=newyear&choice=BAT' },
     ],
   },
   {

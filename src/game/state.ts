@@ -38,6 +38,7 @@ import { awayWithNational, coachOf, ensureNational, nationalBusy, nationalCup, n
 import { changeText, coachText, nationText } from './nationalText';
 import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach';
 import { bringRecruits, rollInvites, type PracticeInvite } from './famePower';
+import type { RivalState } from './rivals';
 import { refreshFame, turnFameDay, type CoachChange } from './fame';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
@@ -74,6 +75,8 @@ export interface GameState {
   growthLog?: Record<string, [number, number[]][]>;
   facilities: string[];
   scout: ScoutTier;
+  /** ライバル監督（game/rivals.ts） */
+  rivals?: RivalState;
   /** 名声を聞いた学校からの、練習試合の依頼（game/famePower.ts） */
   invites?: PracticeInvite[];
   /** 今年度の入部式を表示済みか */
