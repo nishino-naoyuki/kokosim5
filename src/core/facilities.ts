@@ -74,7 +74,7 @@ export const FACILITY_ITEMS: readonly FacilityItem[] = [
   },
   {
     id: 'black_soil',
-    name: '大志園黒土ブレンド（補充）',
+    name: '由子園黒土ブレンド（補充）',
     kana: 'こうしえんくろつちぶれんど',
     category: 'GROUND',
     price: 600_000,

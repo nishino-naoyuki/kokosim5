@@ -65,7 +65,7 @@ export function paintJinguFace(c: CanvasRenderingContext2D, W: number, H: number
     const [x0, w] = [W * x, W * 0.112];
     c.fillStyle = '#f4f7f8';
     c.fillRect(x0, H * 0.03, w, H * 0.16);
-    text('明慈', x0 + w / 2, H * 0.115, W * 0.04, '#1c57a5');
+    text('明治', x0 + w / 2, H * 0.115, W * 0.04, '#1c57a5');
     c.fillStyle = '#1f9fdc';
     c.fillRect(x0, H * 0.19, w, H * 0.78);
     [...'全力応援'].forEach((ch, i) => text(ch, x0 + w / 2, H * (0.29 + i * 0.19), W * 0.074, '#ffffff'));
@@ -182,7 +182,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   for (const [x, tall] of [[-10.2, 7.5], [0, 10.5], [10.2, 7.5]] as const) m.beam([x, top, F - 2.2], [x, top + tall, F - 2.2], 0.14, 0xe1e4e5);
   m.beam([-14, top + 1.1, F - 2.8], [14, top + 1.1, F - 2.8], 0.07, 0xaeb3b6);
   for (let i = 0; i <= 10; i++) m.beam([-14 + i * 2.8, top, F - 2.8], [-14 + i * 2.8, top + 1.1, F - 2.8], 0.07, 0xaeb3b6);
-  sign(g, 5.4, 1.7, [-4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '明慈の杜', { size: 0.62 });
+  sign(g, 5.4, 1.7, [-4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '明治新呂', { size: 0.62 });
   sign(g, 5.4, 1.7, [4.75, top + 1.7, crown + 0.43], 0, '#d3d7d9', '#23292d', '野球場', { size: 0.62 });
   const dial = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), new THREE.MeshBasicMaterial({ map: canvasTexture(256, 256, (c) => clock(c, 128)) }));
   dial.position.set(0, top + 2.15, crown + 0.63);
@@ -193,7 +193,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   m.box([0, 9.4, row - 0.7], 43.6, 0.4, 1.6, 0, 0x5d6165);
   m.box([0, 9.6, row - 1.4], 43.6, 4.5, 0.4, 0, 0x33383c);
   sign(g, 14.6, 4.3, [-14.45, 12, row], 0, '#d0282d', '#ffffff', 'フェアプレー', { size: 0.5 });
-  sign(g, 13.3, 2.7, [0, 11.2, row], 0, '#4fb4dc', '#ffffff', '明慈の杜外苑', { size: 0.62 });
+  sign(g, 13.3, 2.7, [0, 11.2, row], 0, '#4fb4dc', '#ffffff', '明治新呂外苑', { size: 0.62 });
   sign(g, 14.8, 4.3, [14.4, 12, row], 0, '#f5c21b', '#23201a', '全力プレー', { size: 0.5 });
 
   // 看板の段の手前の、灰色の平らな屋根の建物
@@ -206,7 +206,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   for (const x of [-15.2, -8.7, 8.7, 15.2]) m.box([x, 0, -134.4], 0.35, 8.4, 0.3, 0, 0x262b2f);
   const before = [
     sign(g, 16.4, 5.3, [0, 4.5, -134.2], 0, '#f1f3f2', '#1d4a94', stadiumName(JINGU), { size: 0.42 }),
-    sign(g, 6.1, 4.2, [-11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '明慈', { size: 0.5 }),
+    sign(g, 6.1, 4.2, [-11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '明治', { size: 0.5 }),
     sign(g, 6.1, 4.2, [11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '東京', { size: 0.5 }),
   ];
   // その手前の、カメラ席と低い通路

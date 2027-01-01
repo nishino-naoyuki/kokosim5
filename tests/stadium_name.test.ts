@@ -30,13 +30,13 @@ describe('画面に出す球場名', () => {
   });
 
   it('新しい名前でも、本当の名前でも探せる', () => {
-    for (const word of ['大志園', '甲子園']) expect(findStadiums(catalog, '', word).map((i) => catalog[i].spec.name)).toContain('阪神甲子園球場');
+    for (const word of ['由子園', '甲子園']) expect(findStadiums(catalog, '', word).map((i) => catalog[i].spec.name)).toContain('阪神甲子園球場');
   });
 });
 
 describe('大会名', () => {
   it('前のセーブの題名と日記は、新しい名前になる。球場をひく名前と校名は変えない', () => {
-    expect(renameCups('夏の甲子園 決勝／春の甲子園／阪神甲子園球場／甲子園南')).toBe('夏の大志園 決勝／春の大志園／阪神甲子園球場／甲子園南');
+    expect(renameCups('夏の甲子園 決勝／春の大志園／阪神甲子園球場／甲子園南')).toBe('夏の由子園 決勝／春の由子園／阪神甲子園球場／甲子園南');
   });
 
   it('画面に出す文字に「甲子園」が残っていない（球場をひく名前と、コメントを除く）', () => {

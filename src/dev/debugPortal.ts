@@ -21,7 +21,7 @@ const stadiums = [...new Map(getAllStadiumCatalog().map((e) => [e.spec.name, e])
 function listStadiums(word: string, picked: string): void {
   const hit = new Set(findStadiums(stadiums, '', word));
   const shown = stadiums.filter((e, i) => hit.has(i) || (word !== '' && tourPrefecture(e).includes(word)) || e.spec.name === picked);
-  stadium.innerHTML = '<option value="">ページごとの球場（ふつうは大志園）</option>' + [...new Set(shown.map((e) => e.category))]
+  stadium.innerHTML = '<option value="">ページごとの球場（ふつうは由子園）</option>' + [...new Set(shown.map((e) => e.category))]
     .map((c) => `<optgroup label="${c}">${shown.filter((e) => e.category === c).map((e) => `<option value="${e.spec.name}">${e.prefecture}：${stadiumName(e.spec)}</option>`).join('')}</optgroup>`).join('');
   stadium.value = picked;
   // 残してあった球場が、もう一覧にないとき

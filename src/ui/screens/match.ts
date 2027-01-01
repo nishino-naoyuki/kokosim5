@@ -884,8 +884,8 @@ const DEV_STADIUM_CHOICES: { key: string; shortLabel: string; spec: StadiumSpec 
   { key: 'practiceA', shortLabel: '練習A (90/120)', spec: PRACTICE_STADIUMS.practiceA },
   { key: 'practiceB', shortLabel: '練習B (85/118)', spec: PRACTICE_STADIUMS.practiceB },
   { key: 'schoolGround', shortLabel: '学校G (88/116)', spec: PRACTICE_STADIUMS.schoolGround },
-  { key: 'koshien', shortLabel: '大志園 (95/118)', spec: STADIUMS.koshien },
-  { key: 'jingu', shortLabel: '明慈の杜 (97.5/120)', spec: STADIUMS.jingu },
+  { key: 'koshien', shortLabel: '由子園 (95/118)', spec: STADIUMS.koshien },
+  { key: 'jingu', shortLabel: '明治新呂 (97.5/120)', spec: STADIUMS.jingu },
   { key: 'rareWeird', shortLabel: '変形 (L100/R70)', spec: PRACTICE_STADIUMS.rareWeird },
   { key: 'rarePrison', shortLabel: '狭高塀 (70/100)', spec: PRACTICE_STADIUMS.rarePrison },
   { key: 'rareDeep', shortLabel: '広大 (120/126)', spec: PRACTICE_STADIUMS.rareDeep },
@@ -4719,7 +4719,7 @@ registerActions({
       sfx.playMittCatch(SAMPLE_KMH);
     }
     requestRender();
-    toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（大志園効果音）');
+    toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（由子園効果音）');
   },
 
   'open-stadium-viewer': () => {

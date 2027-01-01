@@ -176,7 +176,7 @@ function openHappening(): void {
   }
   if (def?.group === 'TRAIT_WORK' || def?.group === 'RICH') s.roster[0].traits = ['RICH', 'FRAIL', s.roster[0].position === 'P' ? 'JAM_DOWN' : 'WHIFF'];
   for (const id of ids) {
-    const gift: Gift | undefined = id.startsWith('GIFT_') ? { key: id, date: '', kind: id.slice(5) as Gift['kind'], title: id === 'GIFT_PREF' ? '秋季県大会' : id === 'GIFT_KOSHIEN_ENTRY' ? '夏の大志園' : '春のセンバツ', place: id === 'GIFT_PREF' ? 4 : id === 'GIFT_NATIONAL' ? 2 : 0, amount: 300_000 } : undefined;
+    const gift: Gift | undefined = id.startsWith('GIFT_') ? { key: id, date: '', kind: id.slice(5) as Gift['kind'], title: id === 'GIFT_PREF' ? '秋季県大会' : id === 'GIFT_KOSHIEN_ENTRY' ? '夏の由子園' : '春のセンバツ', place: id === 'GIFT_PREF' ? 4 : id === 'GIFT_NATIONAL' ? 2 : 0, amount: 300_000 } : undefined;
     if (!fireById(s, id, s.date, undefined, { gift })) throw new Error(`できごと「${id}」は、起こせませんでした`);
     const card = s.happen!.waiting.at(-1);
     if (card && query.has('choice')) answer(s, card.key, query.get('choice')!);
@@ -230,7 +230,7 @@ export async function startDebug(render: () => void): Promise<void> {
   if (query.has('bench')) ensureBench(start);
   const film = query.get('film');
   if (film === 'RETIRE') addFilm(start, { kind: 'RETIRE', key: 'debug' });
-  else if (film === 'SAND') addFilm(start, { kind: 'SAND', key: 'debug', note: { cup: 'KOSHIEN', title: '夏の大志園', round: '2回戦', final: false, foe: '青葉台', score: [3, 4] } });
+  else if (film === 'SAND') addFilm(start, { kind: 'SAND', key: 'debug', note: { cup: 'KOSHIEN', title: '夏の由子園', round: '2回戦', final: false, foe: '青葉台', score: [3, 4] } });
   else if (film === 'INTERVIEW') addFilm(start, { kind: 'INTERVIEW', key: 'debug', note: sampleHero(start, false, false) });
   else if (!film) endFilm(start, entranceKey(start));
   if (query.has('anthem')) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
 import { seeded } from '../meshKit';
@@ -11,6 +12,8 @@ import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage'
 
 /** 甲子園で敗れたあと、ベンチの前で土を集める */
 export interface SandShow {
+  /** マネージャーの顔と髪 */
+  manager: ManagerParts;
   title: string;
   sub: string;
   uniform: UniformDesign;
@@ -76,7 +79,7 @@ export function buildSandWorld(show: SandShow): CeremonyWorld {
     rig.group.rotation.y = (rnd() - 0.5) * 0.5;
     return { rig, wait: rnd() * 6 };
   });
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager });
   girl.group.position.set((front.length / 2) * 1.02 + 0.5, 0.02, -0.2);
   girl.group.rotation.y = -0.5;
   const own = createSandBag();
@@ -143,7 +146,7 @@ export function buildSandWorld(show: SandShow): CeremonyWorld {
   }
   cuts.push(
     { sec: 6, text: show.farewell ? '3年生の夏が、終わった。' : '必ず、ここへ戻ってくる。', sound: 'APPLAUSE', enter: () => { speaker = -1; }, tick, cam: glide(shot([0.5, 2.0, -3.6], [0.3, 0.7, 3], 44), shot([0.4, 2.9, -4.2], [0, 1.7, 14], 48)) },
-    artCut({ name: 'sand_bag', y: [60, 40], zoom: [1.1, 1] }, { sec: 5, text: show.farewell ? 'ありがとう、大志園。' : 'この土は、まだ家には飾らない。' }),
+    artCut({ name: 'sand_bag', y: [60, 40], zoom: [1.1, 1] }, { sec: 5, text: show.farewell ? 'ありがとう、由子園。' : 'この土は、まだ家には飾らない。' }),
   );
   return {
     scene, cuts, exposure: 1.08,

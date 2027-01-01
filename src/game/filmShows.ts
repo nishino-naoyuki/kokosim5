@@ -36,7 +36,7 @@ function benchLine(s: GameState): { members: Player[]; leader: Player } {
 // ---------------------------------------------------------------------------
 // 円陣
 // ---------------------------------------------------------------------------
-const HUDDLE_SUB: Record<HuddleReason, string> = { KOSHIEN: '勝てば、大志園', SENBATSU: '勝てば、春の大志園が見える', FIRST: '大志園、初戦', FINAL: '日本一をかけて' };
+const HUDDLE_SUB: Record<HuddleReason, string> = { KOSHIEN: '勝てば、由子園', SENBATSU: '勝てば、春の由子園が見える', FIRST: '由子園、初戦', FINAL: '日本一をかけて' };
 
 /** 今日の試合の前に組む円陣。組まない試合なら null */
 export function huddleShowOf(s: GameState, nameOf: NameOf, at: { stadium: StadiumSpec; crowd?: number }): HuddleShow | null {
@@ -113,7 +113,8 @@ export function sandShowOf(s: GameState, note: SandNote, nameOf: NameOf): SandSh
   const young = others.find((p) => !over(p));
   const old = others.find((p) => over(p) && p !== young) ?? others.find((p) => p !== young);
   return {
-    title: note.final ? '準優勝' : '大志園の土', sub: `${note.title} ${note.round}　${nameOf(s.school.name)} ${note.score[0]} - ${note.score[1]} ${nameOf(note.foe)}`, uniform: s.school.uniform, members, jersey: s.jersey,
+    manager: managerPartsFromSeed(managerOf(s).faceSeed),
+    title: note.final ? '準優勝' : '由子園の土', sub: `${note.title} ${note.round}　${nameOf(s.school.name)} ${note.score[0]} - ${note.score[1]} ${nameOf(note.foe)}`, uniform: s.school.uniform, members, jersey: s.jersey,
     speakers: [leader, old, young].flatMap((p) => (p ? [line(p)] : [])), farewell: note.cup === 'KOSHIEN' && members.some((p) => p.grade === 3),
     crowd: note.final ? 1 : undefined, seed: `${s.worldSeed}/${s.date.year}/sand`,
   };
@@ -135,7 +136,7 @@ function lastSummer(s: GameState): string {
   const cup = currentKoshien(s) ?? currentQualifier(s);
   const m = cup?.path.filter((x) => x.score).at(-1);
   if (!cup || !m) return '';
-  return cup.status === 'CHAMPION' ? (cup.kind === 'KOSHIEN' ? '夏の大志園 優勝' : `${cup.title} 優勝`) : `${cup.title} ${m.name === '決勝' ? '準優勝' : m.name}`;
+  return cup.status === 'CHAMPION' ? (cup.kind === 'KOSHIEN' ? '夏の由子園 優勝' : `${cup.title} 優勝`) : `${cup.title} ${m.name === '決勝' ? '準優勝' : m.name}`;
 }
 
 /** 3年生がいなければ null。9月に入って引退したあとに見るときは、引退した3年生で作る */
@@ -155,7 +156,7 @@ export function retireShowOf(s: GameState, nameOf: NameOf): RetireShow | null {
     school: nameOf(s.school.name), year: s.date.year, summer, uniform: s.school.uniform, coach: `${s.managerName}監督`,
     seniors: [...rest, leader].map((player) => ({ player, name: full(player), record: careerText(s, player), leader: player === leader })),
     manager: {
-      name: `${m.name.family} ${m.name.given}`, family: m.name.family, hair: look.hairColor, short: look.hairBack < 2,
+      name: `${m.name.family} ${m.name.given}`, family: m.name.family, look,
       leaving: m.grade === 3 ? new Rng(`${s.worldSeed}/${s.date.year}/retire/manager`).pick(RETIRE_MANAGER) : null,
     },
     juniors, junior: junior && { player: junior, text: rng.pick(RETIRE_JUNIOR[toneOf(junior.personality)]) },
@@ -177,6 +178,7 @@ export function freshmenShowOf(s: GameState, nameOf: NameOf, about: (p: Player) 
   const voice = createVoice(s.films?.said, s.worldSeed);
   const words = freshmanWords(men, voice, `${s.worldSeed}/${s.date.year}`);
   return {
+    manager: managerPartsFromSeed(managerOf(s).faceSeed),
     school: nameOf(s.school.name), year: s.date.year, uniform: s.school.uniform,
     men: men.map((player, i) => ({ player, name: full(player), role: ROLE_NAME[player.position], word: words[i], about: about(player) })),
     elders: s.roster.filter((p) => p.grade > 1).slice(0, 12), seed: `${s.worldSeed}/${s.date.year}`, said: voice.used,

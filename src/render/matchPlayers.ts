@@ -22,7 +22,7 @@ import { shownPitching } from './playerForms';
 import {
   CEL_LEATHER,
   CEL_SHOE,
-  CEL_SKIN,
+  CAP, createEarMaterial, HEAD_ON_NECK, PLAYER_FACE, createHeadMesh, createCelCollarGeometry, CEL_SKIN,
   NECK_CURL_RAD,
   TORSO_CURL_M,
   createAnimeCelMaterial,
@@ -199,9 +199,9 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const lineHex = numToHex(curAccentColor);
 
   const torsoTexRightSlot = new TextureSlot();
-  let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, true);
+  let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, true, 0.46, underHex);
   const torsoTexLeftSlot = new TextureSlot();
-  let torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false);
+  let torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, 0.46, underHex);
   const sleeveTexSlot = new TextureSlot();
   let sleeveTex = sleeveTexSlot.use(createSleeveTexture, shirtHex, lineHex, curUniformPattern);
   const pantsTexSlot = new TextureSlot();
@@ -222,7 +222,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const head = new PlayerHead(skinMat);
   head.set(options.face);
   const neckMat = createNeckMaterial(skinMat);
-  const headMat = createAnimeCelMaterial({ map: head.focus, face: true });
+  const headMat = createAnimeCelMaterial({ map: head.focus, ...PLAYER_FACE });
   const beltMat = createAnimeCelMaterial({ color: '#18181b' });
   const gloveMat = createAnimeCelMaterial({ color: CEL_LEATHER });
   const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
@@ -322,7 +322,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   spineBone.add(rShoulderCap, lShoulderCap);
 
   // アンダーシャツのハイネック襟元
-  const collarGeo = createCelTube([[-0.04, 0.074], [0.0, 0.064], [0.034, 0.0605]], 24, 6);
+  const collarGeo = createCelCollarGeometry(24);
   const collarMesh = createCelMesh(collarGeo, underMat);
   collarMesh.position.set(0, 0.44, 0);
   spineBone.add(collarMesh);
@@ -335,7 +335,7 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   /** 首の角度の直しを着せる（付け根から tilt だけ傾け、up だけ伸ばす） */
   function tiltNeck(tilt: THREE.Quaternion, up: number, curlRad: number): void {
     neckBone.rotation.set(curlRad, 0, 0);
-    headBone.position.set(0, 0.08 + up, 0);
+    headBone.position.set(0, HEAD_ON_NECK + up, 0);
     neckBone.position.set(0, 0.45 - NECK_ROOT, 0).applyQuaternion(tilt).y += NECK_ROOT;
     neckBone.quaternion.premultiply(tilt);
   }
@@ -344,30 +344,31 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
   const neckMesh = createCelMesh(neckGeo, neckMat);
   neckMesh.position.set(0, 0.035, 0);
   neckBone.add(neckMesh);
+  head.attachNeck(neckMesh, collarMesh);
 
   const headBone = new THREE.Group();
-  headBone.position.set(0, 0.08, 0);
+  headBone.position.set(0, HEAD_ON_NECK, 0);
   neckBone.add(headBone);
 
   // 頭部（u=0.5 が +Z 正面＝顔）
   const HEAD_R = 0.106;
   const headGeo = head.attach(createCelHeadGeometry(HEAD_R));
-  const headMesh = createCelMesh(headGeo, headMat);
+  const headMesh = createHeadMesh(headGeo, headMat);
   headMesh.position.set(0, 0.062, 0);
   headBone.add(headMesh);
-  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), createEarMaterial(skinMat));
   ears.position.copy(headMesh.position);
   headBone.add(ears);
 
   // 野球帽：眉のすぐ上まで被り、後ろを少し下げる
   const capGroup = new THREE.Group();
-  capGroup.position.set(0, 0.094, -0.004);
+  capGroup.position.set(0, CAP.y, -0.004);
   capGroup.rotation.x = -0.09;
-  const crownMesh = createCelMesh(createCelCrownGeometry(HEAD_R, 0.108), capMat);
-  const visorMesh = createCelMesh(createCelVisorGeometry(HEAD_R, 0.074), visorMat);
+  const crownMesh = createCelMesh(createCelCrownGeometry(HEAD_R, CAP.height), capMat);
+  const visorMesh = createCelMesh(createCelVisorGeometry(HEAD_R, CAP.visor), visorMat);
   const capBtn = createCelMesh(new THREE.SphereGeometry(0.010, 12, 8), visorMat);
-  capBtn.position.set(0, 0.108, 0);
-  const capMark = createCapMark(HEAD_R, 0.108);
+  capBtn.position.set(0, CAP.height, 0);
+  const capMark = createCapMark(HEAD_R, CAP.height);
   capMark.set(curUniformPattern);
   capGroup.add(crownMesh, visorMesh, capBtn, capMark.mesh());
   headBone.add(capGroup);
@@ -720,8 +721,8 @@ export function create3DPitcherRig(options: PlayerStyleOptions): AnimatedPitcher
     visorMat.uniforms.uColor.value.set(numToHex(curVisorColor ?? curCapColor));
     underMat.uniforms.uColor.value.set(uHex);
 
-    torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, true);
-    torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, false);
+    torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, true, 0.46, uHex);
+    torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, false, 0.46, uHex);
     const isLefty = currentThrows === 'L';
     torsoMat.uniforms.uMap.value = isLefty ? torsoTexLeft : torsoTexRight;
 
@@ -964,7 +965,7 @@ export function createRealisticOfficial(
 
     const HEAD_R = 0.106;
     const headMesh = createCelMesh(createCelHeadGeometry(HEAD_R), umpHeadMat);
-    const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+    const ears = createCelMesh(createCelEarsGeometry(HEAD_R), createEarMaterial(skinMat));
     ears.position.set(0, 0.06, 0);
     headBone.add(ears);
     headMesh.position.set(0, 0.06, 0);
@@ -1327,7 +1328,7 @@ export function createRealisticOfficial(
   const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
 
   const catcherHead = new PlayerHead(skinMat);
-  const catcherHeadMat = createAnimeCelMaterial({ map: catcherHead.focus, face: true });
+  const catcherHeadMat = createAnimeCelMaterial({ map: catcherHead.focus, ...PLAYER_FACE });
 
   // 1. 地面落ち影
   const shadowMesh = new THREE.Mesh(
@@ -1465,8 +1466,8 @@ export function createRealisticOfficial(
   headBone.add(neckMesh);
 
   const HEAD_R = 0.106;
-  const headMesh = createCelMesh(catcherHead.attach(createCelHeadGeometry(HEAD_R)), catcherHeadMat);
-  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), skinMat);
+  const headMesh = createHeadMesh(catcherHead.attach(createCelHeadGeometry(HEAD_R)), catcherHeadMat);
+  const ears = createCelMesh(createCelEarsGeometry(HEAD_R), createEarMaterial(skinMat));
   ears.position.set(0, 0.062, 0);
   headBone.add(ears);
   headMesh.position.set(0, 0.062, 0);

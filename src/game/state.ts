@@ -525,7 +525,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   keepKoshienFields(s);
   const summer = keepChampion(s);
   keepKoshienWins(s);
-  if (summer) pushLog(s, `🏆 ${summer.year}年 夏の大志園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
+  if (summer) pushLog(s, `🏆 ${summer.year}年 夏の由子園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
 
   const abroad = ensureNational(s);
   if (abroad) pushLog(s, nationText(abroad));
@@ -556,7 +556,7 @@ export function finishOfficialMatch(result: GameResult, first = false): boolean 
   if (done) pushLog(s, nationText(done));
   const [mine, foe] = first ? [result.scoreA, result.scoreB] : [result.scoreB, result.scoreA];
   pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${mine > foe ? '○' : '●'} ${mine}-${foe} ${due.match.opponent.name}`);
-  if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の大志園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
+  if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の由子園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
   touch();
   return true;

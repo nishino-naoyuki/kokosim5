@@ -121,7 +121,7 @@ export const MILESTONES: readonly Milestone[] = [
   { month: 5, day: 3, label: '春季県大会' },
   { month: 5, day: 23, label: '春季地区大会' },
   { month: 7, day: 13, label: '夏の地方予選' },
-  { month: 8, day: 5, label: '夏の大志園' },
+  { month: 8, day: 5, label: '夏の由子園' },
   { month: 9, day: 5, label: '秋季県大会' },
   { month: 10, day: 17, label: '秋季地区大会' },
   { month: 11, day: 15, label: '明治神宮大会' },

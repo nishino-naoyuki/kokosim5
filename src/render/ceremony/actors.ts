@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { ManagerParts } from '../../core/manager';
+import { createManagerHead } from '../managerHead';
 import { CEL_SKIN, createAnimeCelMaterial, createCelHeadGeometry, createCelMesh, createCelTube, drawAnimeHead } from '../celStyle';
 import type { AnimatedFielder3D, FielderRigBones } from '../fielderRig';
 import type { PlayerStyleOptions } from '../matchPlayers';
@@ -84,7 +86,8 @@ function createShirtCollar(): THREE.BufferGeometry {
 export function dressShirt(f: AnimatedFielder3D): void {
   const { headBone, spineBone, rShoulderBone, lShoulderBone, rElbowBone, lElbowBone } = f.bones;
   const neck = headBone.parent!;
-  const skin = (neck.children[0].children[0] as THREE.Mesh).material;
+  // 首の材質は、あごの影に入る色（いつも暗い）なので、腕には手と同じ材質を使う
+  const skin = (rElbowBone.children[2].children[0].children[0] as THREE.Mesh).material;
   const paint = (o: THREE.Object3D) => { (o.children[0] as THREE.Mesh).material = skin; };
   for (const s of [rShoulderBone, lShoulderBone]) paint(s.children[1]);
   for (const e of [rElbowBone, lElbowBone]) {
@@ -92,7 +95,7 @@ export function dressShirt(f: AnimatedFielder3D): void {
     paint(e.children[1]);
   }
   const under = spineBone.children[spineBone.children.indexOf(neck) - 1];
-  paint(under);
+  (under.children[0] as THREE.Mesh).material = (neck.children[0].children[0] as THREE.Mesh).material;
   // 首の付け根の輪は、衿の中に隠す
   under.scale.set(0.86, 1, 0.86);
   const collar = createCelMesh(createShirtCollar(), createAnimeCelMaterial({ color: '#fdfdfd' }));
@@ -196,8 +199,8 @@ const girlFace = (hair: string, bangs = false): THREE.CanvasTexture => canvasTex
   c.stroke();
 });
 
-/** praying は、大写しに耐える形（前髪・えり・組んだ両手）で、目を閉じて祈る。awake を足すと、目を開けてほほえむ */
-export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; awake?: boolean; short?: boolean; ribbon?: string }): GirlRig {
+/** manager を渡すと、そのマネージャーの顔と髪にする。praying は、大写しに耐える形（前髪・えり・組んだ両手）で、目を閉じて祈る。awake を足すと、目を開けてほほえむ */
+export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; awake?: boolean; short?: boolean; ribbon?: string; manager?: ManagerParts }): GirlRig {
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -214,7 +217,8 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     mesh.position.y = y;
     return mesh;
   };
-  const [skin, top, skirt, hair, white, shoe] = [mat(CEL_SKIN, true), mat(o.top), mat(o.skirt), mat(o.hair), mat('#ffffff'), mat('#2a1d18')];
+  const own = o.manager ? createManagerHead(o.manager, 0.102, o.awake ? 'SMILE' : o.praying ? 'CALM' : 'NORMAL') : null;
+  const [skin, top, skirt, hair, white, shoe] = [mat(own?.skin ?? CEL_SKIN, true), mat(o.top), mat(o.skirt), mat(o.hair), mat('#ffffff'), mat('#2a1d18')];
   const body = new THREE.Group();
   body.position.y = 0.83;
   group.add(body);
@@ -224,34 +228,38 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
   body.add(tube([[0.42, 0.043], [0.52, 0.04]], skin, 0));
   const hands = new THREE.Group();
   const head = new THREE.Group();
-  head.position.y = o.praying ? 0.572 : 0.6;
+  head.position.y = o.praying ? (own ? 0.592 : 0.572) : 0.6;
   if (o.praying) head.scale.setScalar(1.24);
   body.add(head);
-  const headGeo = createCelHeadGeometry(0.102, 26, 22);
-  geos.push(headGeo);
-  const faceTex = o.praying && !o.awake ? prayFace(o.hair) : girlFace(o.hair, o.praying);
-  const face = createAnimeCelMaterial({ map: faceTex, face: true });
-  mats.push(face);
-  head.add(createCelMesh(headGeo, face));
-  // 髪：頭の後ろを包み、肩の下まで
-  const back = createCelHeadGeometry(0.113, 22, 18);
-  back.translate(0, 0.012, -0.02);
-  geos.push(back);
-  head.add(createCelMesh(back, hair));
-  const fringe = new THREE.SphereGeometry(0.112, 20, 8, 0, Math.PI * 2, 0, 1.12);
-  fringe.translate(0, 0.012, 0.004);
-  geos.push(fringe);
-  head.add(createCelMesh(fringe, hair));
-  const tail = tube([[-0.3, 0.018], [-0.2, 0.05], [-0.06, 0.07], [0.04, 0.055]], hair, -0.05, 0.62);
-  tail.position.z = -0.085;
-  if (!o.short) head.add(tail);
-  if (o.praying && !o.short) {
-    // 耳の前に下ろした髪
-    for (const s of [-1, 1]) {
-      const lock = tube([[-0.13, 0.004], [-0.09, 0.013], [0.0, 0.021], [0.06, 0.016]], hair, 0, 0.75);
-      lock.position.set(s * 0.099, -0.012, 0.028);
-      lock.rotation.z = s * -0.07;
-      head.add(lock);
+  let faceTex: THREE.Texture | null = null;
+  if (own) head.add(own.group);
+  else {
+    const headGeo = createCelHeadGeometry(0.102, 26, 22);
+    geos.push(headGeo);
+    faceTex = o.praying && !o.awake ? prayFace(o.hair) : girlFace(o.hair, o.praying);
+    const face = createAnimeCelMaterial({ map: faceTex, face: true });
+    mats.push(face);
+    head.add(createCelMesh(headGeo, face));
+    // 髪：頭の後ろを包み、肩の下まで
+    const back = createCelHeadGeometry(0.113, 22, 18);
+    back.translate(0, 0.012, -0.02);
+    geos.push(back);
+    head.add(createCelMesh(back, hair));
+    const fringe = new THREE.SphereGeometry(0.112, 20, 8, 0, Math.PI * 2, 0, 1.12);
+    fringe.translate(0, 0.012, 0.004);
+    geos.push(fringe);
+    head.add(createCelMesh(fringe, hair));
+    const tail = tube([[-0.3, 0.018], [-0.2, 0.05], [-0.06, 0.07], [0.04, 0.055]], hair, -0.05, 0.62);
+    tail.position.z = -0.085;
+    if (!o.short) head.add(tail);
+    if (o.praying && !o.short) {
+      // 耳の前に下ろした髪
+      for (const s of [-1, 1]) {
+        const lock = tube([[-0.13, 0.004], [-0.09, 0.013], [0.0, 0.021], [0.06, 0.016]], hair, 0, 0.75);
+        lock.position.set(s * 0.099, -0.012, 0.028);
+        lock.rotation.z = s * -0.07;
+        head.add(lock);
+      }
     }
   }
   if (o.praying) {
@@ -290,7 +298,30 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     }
     body.add(hands);
   }
-  if (o.ribbon) {
+  if (o.ribbon && own) {
+    // 立ち絵の制服と同じ、ちょう結びのリボン
+    const bow = new THREE.Group();
+    const cloth = mat(o.ribbon);
+    for (const s of [-1, 1]) {
+      const wing = new THREE.ConeGeometry(0.026, 0.056, 12);
+      wing.scale(1, 1, 0.45);
+      const ribbonEnd = createCelTube([[-0.075, 0.011], [0, 0.005]], 8, 2);
+      ribbonEnd.scale(1, 1, 0.3);
+      geos.push(wing, ribbonEnd);
+      const w = createCelMesh(wing, cloth);
+      w.position.set(s * 0.03, 0.002, 0);
+      w.rotation.z = s * (Math.PI / 2 + 0.12);
+      const e = createCelMesh(ribbonEnd, cloth);
+      e.rotation.z = s * 0.3;
+      bow.add(w, e);
+    }
+    const tie = new THREE.SphereGeometry(0.011, 10, 8);
+    geos.push(tie);
+    bow.add(createCelMesh(tie, cloth));
+    bow.position.set(0, 0.372, 0.112);
+    bow.rotation.x = -0.12;
+    body.add(bow);
+  } else if (o.ribbon) {
     const ribbon = new THREE.OctahedronGeometry(0.034);
     ribbon.scale(1.5, 1, 0.5);
     geos.push(ribbon);
@@ -315,10 +346,10 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.135, 0.365, 0);
-    shoulder.add(tube([[-0.1, 0.05], [0, 0.056], [0.03, 0.046], [0.05, 0.022], [0.056, 0.001]], top, 0), tube([[-0.22, 0.032], [-0.08, 0.036]], skin, 0));
+    shoulder.add(tube([[-0.1, 0.032], [-0.0995, 0.05], [0, 0.056], [0.03, 0.046], [0.05, 0.022], [0.056, 0.001]], top, 0), tube([[-0.253, 0.001], [-0.247, 0.016], [-0.235, 0.027], [-0.22, 0.032], [-0.08, 0.036]], skin, 0));
     const elbow = new THREE.Group();
     elbow.position.y = -0.22;
-    elbow.add(tube([[-0.2, 0.024], [0, 0.032]], skin, 0), tube([[-0.285, 0.001], [-0.278, 0.018], [-0.25, 0.034], [-0.22, 0.034], [-0.19, 0.026]], o.hat ? white : skin, 0));
+    elbow.add(tube([[-0.2, 0.024], [0, 0.032], [0.015, 0.027], [0.027, 0.016], [0.033, 0.001]], skin, 0), tube([[-0.285, 0.001], [-0.278, 0.018], [-0.25, 0.034], [-0.22, 0.034], [-0.19, 0.026]], o.hat ? white : skin, 0));
     shoulder.add(elbow);
     body.add(shoulder);
     arms.push({ shoulder, elbow, side });
@@ -361,7 +392,8 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     dispose() {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
-      faceTex.dispose();
+      faceTex?.dispose();
+      own?.dispose();
     },
   };
 }

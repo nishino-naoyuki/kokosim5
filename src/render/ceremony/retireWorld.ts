@@ -1,9 +1,9 @@
 import * as THREE from 'three';
+import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
 import { createAnimeCelMaterial, createCelMesh } from '../celStyle';
 import { createFielderAssetPool } from '../fielderRig';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
-import { MANAGER_HAIRS } from '../managerPortrait';
 import { seeded } from '../meshKit';
 import { buildBallFence, type BodyPose } from '../practiceItems';
 import { PRACTICE_STADIUMS } from '../stadium';
@@ -23,8 +23,8 @@ export interface RetireShow {
   coach: string;
   /** 主将が最後 */
   seniors: { player: Player; name: string; record: string; leader: boolean }[];
-  /** leaving … 3年生のマネージャーが、いっしょに引退するときの言葉。引退しなければ null。hair は髪の色の番号 */
-  manager: { name: string; family: string; hair: number; short: boolean; leaving: string | null };
+  /** leaving … 3年生のマネージャーが、いっしょに引退するときの言葉。引退しなければ null。look は顔と髪 */
+  manager: { name: string; family: string; look: ManagerParts; leaving: string | null };
   juniors: Player[];
   junior: { player: Player; text: string } | null;
   speech: string;
@@ -114,7 +114,7 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
   coach.group.position.set(K.x, 0.02, K.z);
   coach.group.rotation.y = Math.PI - 0.9;
   const { leaving } = show.manager;
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: MANAGER_HAIRS[show.manager.hair], vest: false, short: show.manager.short, ...(leaving ? { praying: true, awake: true, ribbon: '#9f1d2c' } : {}) });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager.look, ...(leaving ? { praying: true, awake: true, ribbon: '#2b3f68' } : {}) });
   // 引退する3年生のマネージャーは、選手と同じ列の左の端に並ぶ
   const G = leaving ? { x: C.x - ((n + 1) / 2) * GAP, z: LINE, turn: 0 } : { x: K.x - 1, z: K.z + 0.3, turn: Math.PI - 0.9 };
   girl.group.position.set(G.x, 0.02, G.z);

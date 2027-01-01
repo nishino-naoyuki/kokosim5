@@ -240,7 +240,7 @@ describe('入学式の言葉', () => {
 });
 
 describe('甲子園の試合のあと', () => {
-  const cupOf = (won: boolean, last = false) => ({ kind: 'KOSHIEN', year: 2026, title: '夏の大志園', next: won && !last ? { name: '3回戦' } : null, sim: { bracket: { rounds: 6 } }, path: [{ round: last ? 5 : 1, name: last ? '決勝' : '2回戦', opponent: { name: '青葉台' }, score: { mine: won ? 5 : 2, theirs: 3, won } }] }) as unknown as Qualifier;
+  const cupOf = (won: boolean, last = false) => ({ kind: 'KOSHIEN', year: 2026, title: '夏の由子園', next: won && !last ? { name: '3回戦' } : null, sim: { bracket: { rounds: 6 } }, path: [{ round: last ? 5 : 1, name: last ? '決勝' : '2回戦', opponent: { name: '青葉台' }, score: { mine: won ? 5 : 2, theirs: 3, won } }] }) as unknown as Qualifier;
   function rowsOf(s: ReturnType<typeof start>) {
     const [ace] = s.roster.filter((p) => p.position === 'P');
     const [star, other] = s.roster.filter((p) => p.position !== 'P');

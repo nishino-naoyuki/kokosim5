@@ -565,7 +565,7 @@ function buildSchoolhouse(spec: StadiumSpec): THREE.Group {
     p.position.set(x, H - 4.9, front + 1.62);
     g.add(p);
   };
-  banner(tower.x - tower.w / 2 - 3.9, '目指せ大志園', '#f8f6ee', '#c01f2b');
+  banner(tower.x - tower.w / 2 - 3.9, '目指せ由子園', '#f8f6ee', '#c01f2b');
   banner(tower.x - tower.w / 2 - 6.4, '祝県大会出場　陸上競技部', '#1d3f86', '#ffffff');
   banner(wings[1].x0 + 28, '文武両道', '#f8f6ee', '#1b2b52');
   const sign = textPlate(4.6, 0.9, '#3a666c', '#f6f4ea', '体育館', false);

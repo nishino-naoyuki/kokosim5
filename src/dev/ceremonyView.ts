@@ -64,7 +64,7 @@ playCeremony('映像', async () => {
     const pattern = (query.get('pattern') ?? HUDDLE_PATTERNS[0]) as HuddlePattern;
     const reason = (query.get('reason') ?? 'FINAL') as HuddleReason;
     const name = query.get('name');
-    const title = { KOSHIEN: `夏の${home}大会 決勝`, SENBATSU: '秋季地区大会 準決勝', FIRST: '夏の大志園 1回戦', FINAL: '夏の大志園 決勝' }[reason];
+    const title = { KOSHIEN: `夏の${home}大会 決勝`, SENBATSU: '秋季地区大会 準決勝', FIRST: '夏の由子園 1回戦', FINAL: '夏の由子園 決勝' }[reason];
     return (await import('../render/ceremony/huddleWorld')).buildHuddleWorld(huddleOf(s, schoolName, { reason, title, foe: '青葉台', pattern, stadium: name ? stadiumByName(getAllStadiumCatalog(), name) : STADIUMS.koshien }));
   }
   const final = query.get('final') === '1';
@@ -79,7 +79,7 @@ playCeremony('映像', async () => {
   if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);
   if (kind === 'sand') {
     const spring = query.get('cup') === 'SENBATSU';
-    return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の大志園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);
+    return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の由子園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);
   }
   if (kind === 'retire' && query.get('manager') === '1') s.startYear -= 2;
   if (kind === 'retire') return (await import('../render/ceremony/retireWorld')).buildRetireWorld(retireShowOf(s, schoolName)!);
