@@ -71,6 +71,8 @@ export interface AnimatedBatter3D {
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
   /** いまの打者の顔を描き終えたか */
   isFaceReady: () => boolean;
+  /** 次の打者の顔を、先に描いておく */
+  prepareFace: (face: NonNullable<PlayerStyleOptions['face']>) => Promise<void>;
   getBatImpactWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
   dispose: () => void;
 }
@@ -2042,6 +2044,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     },
     setUniform: updateUniform,
     isFaceReady: () => playerHead.ready,
+    prepareFace: (face) => playerHead.prepare(face),
     getBatImpactWorldPosition: (targetVec: THREE.Vector3) => {
       return targetVec.set(targetPlateX, targetPlateY, 0.18);
     },

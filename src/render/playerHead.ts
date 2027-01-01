@@ -66,6 +66,14 @@ function artOf(id: string, look: HeadLook, face: PlayerFace | null, sheets: Shee
   return art;
 }
 
+/** 使う人がいなくなった絵は捨てる */
+function dropUser(id: string, art: HeadArt, user: THREE.Texture): void {
+  art.users.delete(user);
+  if (art.users.size) return;
+  art.release();
+  if (arts.get(id) === art) arts.delete(id);
+}
+
 /** 1人が持つ頭の絵の枠。材質に渡したまま、中の絵だけを差し替える */
 class HeadTexture {
   readonly tex = clothSampling(new THREE.Texture());
@@ -75,10 +83,28 @@ class HeadTexture {
     this.show('', null, null);
   }
 
+  private idOf(key: string, face: PlayerFace | null, bare: boolean): string {
+    const { mood, lookX, scale } = this.look;
+    return [mood, face ? 0 : lookX, scale, key, face && bare ? 'BARE' : ''].join('|');
+  }
+
+  /** もう描いてあるか */
+  has(key: string, face: PlayerFace, bare: boolean): boolean {
+    return arts.has(this.idOf(key, face, bare));
+  }
+
+  /** 先に描いて、取っておく。戻り値を呼ぶと手放す */
+  reserve(key: string, face: PlayerFace, sheets: Sheets, bare: boolean): () => void {
+    const id = this.idOf(key, face, bare);
+    const art = artOf(id, { ...this.look, bare }, face, sheets);
+    const holder = new THREE.Texture();
+    art.users.add(holder);
+    return () => dropUser(id, art, holder);
+  }
+
   show(key: string, face: PlayerFace | null, sheets: Sheets | null, bare = false): void {
     const look = { ...this.look, bare };
-    const { mood, lookX, scale } = look;
-    const id = [mood, face ? 0 : lookX, scale, key, face && bare ? 'BARE' : ''].join('|');
+    const id = this.idOf(key, face, bare);
     if (id === this.id) return;
     const art = artOf(id, look, face, sheets);
     this.leave();
@@ -90,19 +116,17 @@ class HeadTexture {
     this.tex.version++;
   }
 
-  /** いまの絵から離れる。使う人がいなくなった絵は捨てる */
+  /** いまの絵から離れる */
   leave(): void {
     this.tex.dispose();
     const art = arts.get(this.id);
     if (!art) return;
-    art.users.delete(this.tex);
-    if (!art.users.size) {
-      art.release();
-      arts.delete(this.id);
-    }
+    dropUser(this.id, art, this.tex);
     this.id = '';
   }
 }
+
+const keyOf = (face: PlayerFace): string => [face.faceSeed, face.position, face.personality].join('|');
 
 /**
  * 3Dの選手1人分の顔と肌の色。画面に出す顔の絵と同じ部品を、頭の絵に描き込む。
@@ -115,6 +139,8 @@ export class PlayerHead {
   private key = '';
   private painted = true;
   private disposed = false;
+  /** 次に出る選手の、先に描いておく顔（1人ぶん） */
+  private next: { key: string; done: Promise<void>; drop: (() => void)[] } | null = null;
   private face: PlayerFace | undefined;
   private outline: number | null = null;
   private bare = false;
@@ -122,7 +148,8 @@ export class PlayerHead {
   private neck: THREE.Object3D[] = [];
 
   constructor(private readonly skinMat: ShaderMaterial, options: { clench?: boolean; lookX?: number; scale?: number } = {}) {
-    const { clench, lookX = 0, scale = 2 } = options;
+    // 512×512。倍の1024にしても、いちばん寄ったアップで見分けがつかず、メモリだけ4倍になる
+    const { clench, lookX = 0, scale = 1 } = options;
     this.faces = (clench ? ['FOCUS', 'CLENCH'] as const : ['FOCUS'] as const).map((mood) => new HeadTexture({ mood, lookX, scale }));
     this.focus = this.faces[0].tex;
     this.clench = this.faces[1]?.tex ?? null;
@@ -169,6 +196,12 @@ export class PlayerHead {
   private paint(): void {
     const { face, key, bare } = this;
     if (!face) return;
+    if (this.faces.every((f) => f.has(key, face, bare))) {
+      // もう描いてあるので、その場で替えられる
+      for (const f of this.faces) f.show(key, face, null, bare);
+      this.painted = true;
+      return;
+    }
     this.painted = false;
     const stale = () => this.disposed || this.key !== key || this.bare !== bare;
     void loadFaceSheets().then((sheets) => {
@@ -184,8 +217,27 @@ export class PlayerHead {
     });
   }
 
+  /** 次に出る選手の顔を、先に描いておく。取っておくのは1人ぶんだけで、次に呼ぶか、その選手が出ると手放す */
+  prepare(face: PlayerFace): Promise<void> {
+    const key = keyOf(face);
+    if (key === this.key && this.painted) return Promise.resolve();
+    if (this.next?.key === key) return this.next.done;
+    this.dropNext();
+    const next = { key, done: Promise.resolve(), drop: [] as (() => void)[] };
+    this.next = next;
+    next.done = loadFaceSheets().then((sheets) => {
+      if (this.next === next) next.drop = this.faces.map((f) => f.reserve(key, face, sheets, this.bare));
+    }).catch(() => { if (this.next === next) this.next = null; });
+    return next.done;
+  }
+
+  private dropNext(): void {
+    this.next?.drop.forEach((f) => f());
+    this.next = null;
+  }
+
   set(face: PlayerFace | undefined): void {
-    const key = face ? [face.faceSeed, face.position, face.personality].join('|') : '';
+    const key = face ? keyOf(face) : '';
     if (key === this.key) return;
     this.key = key;
     this.face = face;
@@ -198,10 +250,12 @@ export class PlayerHead {
     }
     this.skinMat.uniforms.uColor.value.set(SKINS[facePartsFromSeed(face.faceSeed, face).skin]);
     this.paint();
+    if (this.next?.key === key) this.dropNext();
   }
 
   dispose(): void {
     this.disposed = true;
+    this.dropNext();
     for (const f of this.faces) f.leave();
     this.geometry?.dispose();
   }

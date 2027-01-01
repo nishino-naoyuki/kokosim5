@@ -210,6 +210,30 @@ describe('試合の流れの中の、集まる場面', () => {
     click('step-pitch');
     expect(calls.playPitchAnimation).toHaveLength(2);
   });
+  it('TV中継で打者が替わるときは、投球画面へ戻さず、次の打者の顔を描いてからつなぐ', async () => {
+    const calls = start();
+    const up = () => {
+      const m = getActiveMatch()!;
+      const t = m.isBottom ? m.teamB : m.teamA;
+      return t.lineup[t.currentBatterIndex % t.lineup.length].id;
+    };
+    const seen = { same: 0, next: 0 };
+    for (let i = 0; i < 30; i++) {
+      const thrown = calls.playPitchAnimation?.length ?? 0;
+      const before = up();
+      const prepared = calls.prepareBatterFace?.length ?? 0;
+      await step(calls);
+      if (calls.playPitchAnimation.length > thrown) {
+        const changed = up() !== before;
+        seen[changed ? 'next' : 'same']++;
+        expect((calls.playPitchAnimation.at(-1)![4] as { holdEnd: boolean }).holdEnd).toBe(changed);
+        if (changed) expect((calls.prepareBatterFace.at(-1)![0] as { id: string }).id).toBe(up());
+        else expect(calls.prepareBatterFace?.length ?? 0).toBe(prepared);
+      }
+      click('close-inning-board');
+    }
+    expect(Math.min(seen.same, seen.next)).toBeGreaterThan(2);
+  });
   for (const [name, scoreB, gathers] of [['リードを広げて決めたコールドでは、得点板だけで終わらず集まる', 6, 1], ['サヨナラは、本塁で喜んだあとなので集まらない', 0, 0]] as const) it(name, async () => {
     const calls = start();
     let over = () => false;

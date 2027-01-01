@@ -1,5 +1,4 @@
 import { stadiumName } from '../../render/stadiumName';
-import { loadFaceSheets } from '../../render/facePortrait';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
 import { batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
@@ -785,10 +784,17 @@ function setBatterCaptionVisible(on: boolean): void {
   document.getElementById('tv-batter-caption')?.classList.toggle('visible', on);
 }
 
-const batterUp = (m: LiveMatchState): Player => {
+/** いまの打者。after=1 なら、その次の打者 */
+const batterUp = (m: LiveMatchState, after = 0): Player => {
   const team = m.isBottom ? m.teamB : m.teamA;
-  return team.lineup[team.currentBatterIndex % team.lineup.length];
+  return team.lineup[(team.currentBatterIndex + after) % team.lineup.length];
 };
+
+/** TV中継のアップに備えて、打者の顔を先に描く。描けなくても、FACE_WAIT_MS で先へ進む */
+async function prepareBatter(p: Player): Promise<void> {
+  if (!match3d || currentInPlayCameraStyle !== 'TV_BROADCAST') return;
+  await Promise.race([match3d.prepareBatterFace(p), new Promise((r) => setTimeout(r, FACE_WAIT_MS))]);
+}
 
 /** 打者の顔が描けるのを待ち始めた時刻と、その打席。画面が固まらないよう、長くても FACE_WAIT_MS で始める */
 let faceWait = { key: '', since: 0 };
@@ -818,7 +824,11 @@ function runBatterIntroIfNeeded(): boolean {
   }
   introducedPlateAppearance = key;
   if (currentInPlayCameraStyle !== 'TV_BROADCAST') return false;
-  match3d.playBatterIntro(() => setBatterCaptionVisible(false));
+  match3d.playBatterIntro(() => {
+    setBatterCaptionVisible(false);
+    // アップのあと、投球を待つ間に、次の打者の顔を描いておく
+    if (activeMatch && !activeMatch.isGameOver) void prepareBatter(batterUp(activeMatch, 1));
+  });
   setBatterCaptionVisible(true);
   return true;
 }
@@ -4457,11 +4467,11 @@ registerActions({
     if (!riggedRng) manageCpuTactics(activeMatch, matchRng);
     const prevBases = { ...activeMatch.bases };
     const outcome = stepPitch(activeMatch, riggedRng ?? matchRng);
-    // 次の打者の顔を、アップになる前に描けるよう、プレーの間に部品を開いておく
-    if (batterUp(activeMatch).id !== curBatter.id) void loadFaceSheets().catch(() => undefined);
     riggedRng = null;
-    // チェンジと試合終了では、投球の画面へ戻さず、そのまま次の画面へつなぐ
-    const holdEnd = activeMatch.isGameOver || activeMatch.inning !== prevInning || activeMatch.isBottom !== prevIsBottom;
+    const sideOver = activeMatch.isGameOver || activeMatch.inning !== prevInning || activeMatch.isBottom !== prevIsBottom;
+    // チェンジと試合終了では、投球の画面へ戻さず、そのまま次の画面へつなぐ。TV中継で打者が替わるときも、前の打者の投球画面をはさまずにアップへつなぐ
+    const nextUp = !activeMatch.isGameOver && batterUp(activeMatch).id !== curBatter.id ? batterUp(activeMatch) : null;
+    const holdEnd = sideOver || (nextUp !== null && currentInPlayCameraStyle === 'TV_BROADCAST');
     settleMatch(activeMatch);
     // 結果を画面に出す前に残す。途中でアプリを閉じても、この1球は投げ直せない
     saveMatch();
@@ -4490,6 +4500,7 @@ registerActions({
             await pendingCalloutPromise;
             pendingCalloutPromise = null;
           }
+          if (nextUp) await prepareBatter(nextUp);
           // チェンジのスコア表を出し終えるまで、次の投球は受け付けない
           setTimeout(() => playShowcaseAfter(activeMatch!, outcome, { isBottom: prevIsBottom, batterId: curBatter.id, bases: prevBases }, () => {
             isAnimating = false;
@@ -4551,7 +4562,7 @@ registerActions({
         {
           ...(isImportantFinalOut ? { isFinalOut: true } : {}),
           holdEnd,
-          strikeout: strikeoutScene(before, outcome, holdEnd, Math.random),
+          strikeout: strikeoutScene(before, outcome, sideOver, Math.random),
           ...playCallbacks(),
         }
       );

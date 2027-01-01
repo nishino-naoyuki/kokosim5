@@ -190,7 +190,7 @@ const GATHER_MATES = 6;
 
 export interface PitchAnimationOptions {
   isFinalOut?: boolean;
-  /** プレーが終わっても、その場面のまま止めておく（チェンジ・試合終了）。続けて settlePlay を呼ぶ */
+  /** プレーが終わっても、その場面のまま止めておく（チェンジ・試合終了・次の打者のアップへつなぐとき）。続けて settlePlay を呼ぶ */
   holdEnd?: boolean;
   /** 打球結果（捕球アウト・送球アウト・安打・柵越え・ファウル着弾）または投球判定（ミット捕球後の審判の間）が実際に確定した瞬間のコールバック */
   onPlayResolved?: (outcome: PitchOutcome) => void;
@@ -395,6 +395,8 @@ export interface Match3DScene {
   isBatterIntroActive: () => boolean;
   /** いまの打者の顔を描き終えたか。描くまでは、前の打者の顔が残っている */
   isBatterFaceReady: () => boolean;
+  /** 次の打者の顔を、先に描いておく */
+  prepareBatterFace: (face: PlayerFace) => Promise<void>;
   /** 緊迫の場面の寄りを、続けて見せる（TV中継）。投球が始まると打ち切る */
   /** teams を渡すと、ベンチと応援団のカットも出せる */
   playTension: (cuts: TensionCut[], isBottom: boolean, teams?: Omit<ShowcaseShow, 'cuts' | 'base'>) => void;
@@ -3501,7 +3503,7 @@ export function initMatch3D(
     return at;
   }
   let holdEnd = false;
-  /** プレーの終わり。チェンジのときは、次の画面に替わるまで今の場面を見せ続ける */
+  /** プレーの終わり。チェンジや打者が替わるときは、次の画面に替わるまで今の場面を見せ続ける */
   function endPlay(toPitchView: boolean) {
     if (holdEnd) return;
     if (toPitchView) setCameraMode('PITCH_VIEW');
@@ -7105,6 +7107,7 @@ export function initMatch3D(
     playBatterIntro,
     isBatterIntroActive: () => introSec !== null,
     isBatterFaceReady: () => batter.isFaceReady(),
+    prepareBatterFace: (face: PlayerFace) => batter.prepareFace(face),
     playTension,
     isTensionActive: () => tension !== null,
     playOpening,
