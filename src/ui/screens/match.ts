@@ -665,7 +665,6 @@ function announceMessenger(m: LiveMatchState): boolean {
     return true;
   }
   syncMatch3DRunnerFromState();
-  sfx.playAnnounceChime();
   showMessenger(m, sent.team, sent.attacking, sent);
   requestRender();
   return true;
@@ -685,7 +684,6 @@ function announceChanges(m: LiveMatchState): boolean {
       if (activeMatch !== m || !match3d) break;
       changeScene = v;
       requestRender();
-      sfx.playAnnounceChime();
       const card = document.querySelector('.chg-card')?.getBoundingClientRect();
       const screen = document.querySelector('.change-scene')?.getBoundingClientRect();
       const footer = card && screen?.height ? Math.min(0.5, (screen.bottom - card.top) / screen.height) : 0;

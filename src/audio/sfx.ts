@@ -842,26 +842,6 @@ class SoundEngine {
     });
   }
 
-  /** 場内アナウンスの前の、4つの音 */
-  playAnnounceChime(): void {
-    this.runWithContext((ctx) => {
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
-        const at = ctx.currentTime + i * 0.17;
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, at);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.13, at + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
-        osc.connect(g);
-        g.connect(this.output(ctx));
-        osc.start(at);
-        osc.stop(at + 0.62);
-      });
-    });
-  }
-
   /**
    * 6. 審判・判定コール（テレビ中継風の控えめなアタックトーン）
    */
