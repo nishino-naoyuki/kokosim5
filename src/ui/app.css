@@ -2402,3 +2402,9 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .gq-modal { width: min(560px, 100%); } .gq-body { padding: 10px 12px; } .gq-body p { margin: 10px 0 0; }
 .gq-pick { display: flex; gap: 8px; } .gq-pick button { flex: 1 1 0; min-width: 0; min-height: 84px; padding: 6px; border: 2px solid #b6c3d9; border-radius: 10px; background: #fff; color: var(--text); } .gq-pick b { display: block; font-size: 18px; } .gq-pick small { display: block; line-height: 1.35; }
 .gq-pick button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
+
+/* 球場ビューの試合で流す応援歌（タイム → システム） */
+.song-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.song-pick button { display: grid; align-content: center; min-height: 44px; padding: 3px 4px; border: 1px solid #b6c3d9; border-radius: 8px; background: #fff; color: var(--text); font-family: inherit; }
+.song-pick b { font-size: var(--fs-body); } .song-pick small { color: #475569; font-size: var(--fs-note); font-weight: 600; white-space: nowrap; }
+.song-pick button.on { background: var(--navy); border-color: var(--navy); color: #fff; } .song-pick button.on small { color: #dbeafe; }

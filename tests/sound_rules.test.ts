@@ -1,7 +1,26 @@
+import { CHEER_SONGS, pickSong, type SongKey } from '../src/audio/cheerSongs';
 import { volumeKindOf } from '../src/audio/sfx';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { batQualityOf, callVoiceOf, catcherCaught, cheerLoopOf, mittKeyOf, standReactionOf, uiSoundOf } from '../src/audio/soundRules';
+
+describe('応援歌', () => {
+  it('同じ打席なら同じ曲、次の打席は前と違う曲で、10曲とも流れる', () => {
+    let last: SongKey | null = null;
+    const heard = new Set<SongKey>();
+    for (let i = 0; i < 200; i++) {
+      const k = pickSong(`m/${i}`, last);
+      expect(k).toBe(pickSong(`m/${i}`, last));
+      expect(k).not.toBe(last);
+      heard.add((last = k));
+    }
+    expect(heard.size).toBe(10);
+  });
+  it('音量は「応援」で変わり、設定に曲がある', () => {
+    const config = JSON.parse(readFileSync('public/sound/sound_config.json', 'utf8'));
+    for (const { key } of CHEER_SONGS) expect([volumeKindOf(key), config[key]?.loop?.length]).toEqual(['CHEER', 2]);
+  });
+});
 
 describe('効果音の使い分け', () => {
   it('捕球音は、99.9→100、139.9→140、149.9→150km/hで切り替わる', () => {
@@ -30,7 +49,7 @@ describe('効果音の使い分け', () => {
   });
   it('設定した音声ファイルが全部あり、音量と頭のとばしが範囲に収まる', () => {
     const config = Object.entries(JSON.parse(readFileSync('public/sound/sound_config.json', 'utf8')) as Record<string, string | { file: string; volume: number; start?: number }>);
-    expect(config).toHaveLength(60);
+    expect(config).toHaveLength(70);
     for (const [key, v] of config) {
       const e = typeof v === 'string' ? { file: v, volume: 1 } : v;
       expect(existsSync(`public/sound/${e.file}`), key).toBe(true);

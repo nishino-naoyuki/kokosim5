@@ -8,7 +8,8 @@ import { BATTING_FORM_NAMES, BATTING_FORMS, isSpecialBattingForm, type BattingFo
 import { playerStyle } from '../../render/uniformStyle';
 import type { ScoreboardData } from '../../render/stadiumParts';
 import { sfx, type VolumeKind } from '../../audio/sfx';
-import { loadingHtml, readyLoading } from '../loading';
+import { CHEER_SONGS, pickSong, type SongChoice, type SongKey } from '../../audio/cheerSongs';
+import { loadingHtml, startLoading } from '../loading';
 import { abilityRank, calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity } from '../../core/abilities';
 import { subPositions } from '../../core/aptitude';
 import { calcFielderThrowMetrics, calcThrowScatterSigma } from '../../core/fieldingPhysics';
@@ -395,8 +396,31 @@ function updateStand(): void {
   const v = m && on && matchScreenState === 'LIVE_3D' && !inningChangeBoard && !gameSet && !closing && (!m.isGameOver || isAnimating) ? viewOf(m) : null;
   const key = v && cheerLoopOf(v.bases);
   const level = v ? size * (isMyAttack(v) ? 1 : 0.7) : 0;
-  for (const k of ['cheer_drum', 'cheer_chance'] as const) sfx.setLoop(k, k === key ? level : 0);
+  const song = m && matchScreenState === 'LIVE_3D' && !inningChangeBoard && !gameSet && !closing && !isStadiumViewerOpen() && m.speed !== 'FAST' && (!m.isGameOver || isAnimating) ? songOf(viewOf(m)) : null;
+  for (const k of ['cheer_drum', 'cheer_chance'] as const) sfx.setLoop(k, k === key && !song ? level : 0);
+  const at = song && viewOf(m!);
+  // 得点圏に走者がいるときは、少し大きくする
+  sfx.setSong(song, at ? size * (isMyAttack(at) || freePlay() ? 1 : 0.7) * (at.bases.b2 || at.bases.b3 ? 1.2 : 1) : 0);
 }
+
+/** 球場ビューの「試合をする」か。応援歌を自分で選べる */
+const freePlay = (): boolean => viewerUrl !== null;
+/** 球場ビューの試合で流す曲 */
+let songChoice: SongChoice = 'RANDOM';
+/** いまの打席と、その曲。打者が替わるまで変えない */
+let songNow: { atBat: string; key: SongKey } | null = null;
+/** いまの打席の応援歌。甲子園大会は打者ごとに選び、球場ビューの試合は選んだ曲。ほかの試合は無し（今までの太鼓） */
+function songOf(m: LiveMatchState): SongKey | null {
+  const pick = freePlay() ? songChoice : fixture?.koshien && !isPractice() ? 'RANDOM' : 'DRUM';
+  if (pick === 'DRUM') return null;
+  if (pick !== 'RANDOM') return pick;
+  const t = m.isBottom ? m.teamB : m.teamA;
+  const atBat = `${m.matchId}/${m.inning}/${m.isBottom}/${t.currentBatterIndex}`;
+  if (songNow?.atBat !== atBat) songNow = { atBat, key: pickSong(atBat, songNow?.key) };
+  return songNow.key;
+}
+const songHtml = (): string => `<div class="song-pick">${([['RANDOM', 'おまかせ', '打者ごとに替わる'], ['DRUM', '曲なし', ''], ...CHEER_SONGS.map((s, i) => [s.key, `${i + 1}. ${s.label}`, ''])] as const)
+  .map(([v, label, note]) => `<button class="${v === songChoice ? 'on' : ''}" data-act="song-pick" data-val="${v}" aria-pressed="${v === songChoice}"><b>${label}</b>${note ? `<small>${note}</small>` : ''}</button>`).join('')}</div>`;
 
 /** 判定のあとの、スタンドの拍手・ため息・どよめき（公式戦だけ） */
 function standReacts(o: PitchOutcome): void {
@@ -939,6 +963,7 @@ const DEFENSE_SHIFT_LABELS: Record<DefenseShift, string> = {
   FORWARD: '前進守備',
   DOUBLE_PLAY: '併殺シフト',
   DEEP_OUTFIELD: '長打警戒',
+  SHALLOW_OUTFIELD: '外野前進',
   BUNT_DEFENSE: 'バント警戒',
 };
 
@@ -2322,7 +2347,7 @@ function playOpeningScene(m: LiveMatchState): void {
 }
 
 /**
- * 画面左下のミニ球場ダイヤモンドSVG（公認野球規則の寸法比率 ＆ 全5種守備シフト完全準拠）
+ * 画面左下のミニ球場ダイヤモンドSVG（公認野球規則の寸法比率 ＆ 全6種の守備シフトに準拠）
  * - 本塁(105, 140), 1塁(132, 113), 2塁(105, 86), 3塁(78, 113), マウンド(105, 114.5)
  * - 内野ダート境界（グラスライン）: マウンド中心・半径42（2塁ベース後方 y=72.5 まで広がる実寸比率）
  */
@@ -2370,6 +2395,11 @@ function renderMiniDiamondSvg(shift: DefenseShift, bases: LiveBases): string {
     posLF = { x: 50, y: 39 };
     posCF = { x: 105, y: 21 };
     posRF = { x: 160, y: 39 };
+  } else if (shift === 'SHALLOW_OUTFIELD') {
+    // 外野前進（二塁走者の生還阻止）: 外野3人だけが浅く守る。内野は定位置のまま
+    posLF = { x: 66, y: 62 };
+    posCF = { x: 105, y: 48 };
+    posRF = { x: 144, y: 62 };
   } else if (shift === 'BUNT_DEFENSE') {
     // ⑤ バント警戒（バント・スクイズ阻止）: 1B・3Bが内野芝生内側へ猛チャージ、2Bが一塁カバー、SSが二塁（二塁走者時は三塁）カバー
     pos1B = { x: 119, y: 121 };
@@ -2938,7 +2968,7 @@ export function renderMatchScreen(): string {
     .map((t) => `<div class="tv-pa-tile ${t.kind}">${t.label}</div>`)
     .join('');
 
-  // 4. 左下：ミニ球場カード（守備シフト5種表示）
+  // 4. 左下：ミニ球場カード（守備シフト6種表示）
   const shiftText = DEFENSE_SHIFT_LABELS[shownShift(m)] || '通常シフト';
   // 5. 右下に出す、いま効いている指示
   const pills: [cls: string, text: string][] = [];
@@ -3481,14 +3511,15 @@ export function renderMatchScreen(): string {
             </div>
           </div>
 
-          <!-- 守備シフト5種 確認切替 -->
+          <!-- 守備シフト6種 確認切替 -->
           <div style="background:rgba(30,41,59,0.85);padding:6px 8px;border-radius:6px;border:1px solid #334155">
-            <div class="dev-section-title">🛡️ 守備シフト表示切替 (全5種テスト):</div>
-            <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:4px">
+            <div class="dev-section-title">🛡️ 守備シフト表示切替 (全6種テスト):</div>
+            <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-top:4px">
               <button data-act="set-shift" data-val="NORMAL" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'NORMAL' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'NORMAL' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">通常</button>
               <button data-act="set-shift" data-val="FORWARD" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'FORWARD' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'FORWARD' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">前進守備</button>
               <button data-act="set-shift" data-val="DOUBLE_PLAY" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'DOUBLE_PLAY' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'DOUBLE_PLAY' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">併殺</button>
               <button data-act="set-shift" data-val="DEEP_OUTFIELD" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'DEEP_OUTFIELD' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'DEEP_OUTFIELD' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">長打警戒</button>
+              <button data-act="set-shift" data-val="SHALLOW_OUTFIELD" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'SHALLOW_OUTFIELD' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'SHALLOW_OUTFIELD' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">外野前進</button>
               <button data-act="set-shift" data-val="BUNT_DEFENSE" style="padding:4px 2px;border-radius:4px;border:1px solid ${m.defenseShift === 'BUNT_DEFENSE' ? '#38bdf8' : '#475569'};background:${m.defenseShift === 'BUNT_DEFENSE' ? '#0369a1' : '#0f172a'};color:#fff;cursor:pointer;font-size:10px;font-weight:700">バント警戒</button>
             </div>
           </div>
@@ -3575,12 +3606,13 @@ ${smallBallHtml(live, batting)}
               </div>` },
 ]
               : [
-{ key: 'main', label: '🛡️ 守備陣形', html: `<h4 class="t-head">守備陣形シフト（全5種）</h4>
+{ key: 'main', label: '🛡️ 守備陣形', html: `<h4 class="t-head">守備陣形シフト（全6種）</h4>
               <div class="t-grid">
                 <button class="btn-tac ${live.defenseShift === 'NORMAL' ? 'on' : ''}" data-act="set-shift" data-val="NORMAL">定位置<small>通常バランス</small></button>
                 <button class="btn-tac ${live.defenseShift === 'FORWARD' ? 'on' : ''}" data-act="set-shift" data-val="FORWARD">前進守備<small>本塁生還阻止</small></button>
                 <button class="btn-tac ${live.defenseShift === 'DOUBLE_PLAY' ? 'on' : ''}" data-act="set-shift" data-val="DOUBLE_PLAY">併殺シフト<small>二遊間ゲッツー</small></button>
                 <button class="btn-tac ${live.defenseShift === 'DEEP_OUTFIELD' ? 'on' : ''}" data-act="set-shift" data-val="DEEP_OUTFIELD">長打警戒<small>外野深め後退</small></button>
+                <button class="btn-tac ${live.defenseShift === 'SHALLOW_OUTFIELD' ? 'on' : ''}" data-act="set-shift" data-val="SHALLOW_OUTFIELD">外野前進<small>二塁走者の生還阻止</small></button>
                 <button class="btn-tac ${live.defenseShift === 'BUNT_DEFENSE' ? 'on' : ''}" data-act="set-shift" data-val="BUNT_DEFENSE">バント警戒<small>一・三塁猛前進</small></button>
               </div>` },
 { key: 'sub', label: '⚾ バッテリー', html: `<h4 class="t-head">バッテリー戦術</h4>
@@ -3654,7 +3686,7 @@ function timeMenuHtml(m: LiveMatchState): string {
           card('FIELD', '🛡️', '守備交代', '守備固め・守備位置の入れ替え'),
         ]),
     `<button data-act="toggle-tactics-drawer"><i>${attacking ? '📋' : '🧤'}</i><b>作戦</b><small>${attacking ? 'サイン' : '守備陣形・バッテリー'}・伝令</small></button>`,
-    card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・画質・速さ'),
+    card('SYSTEM', '⚙️', 'システム', freePlay() ? '応援歌・音量・文字の表示・カメラ・速さ' : '音量・文字の表示・カメラ・画質・速さ'),
   ];
   const now = messengerTarget(m, mine);
   const info: [string, string][] = [
@@ -3848,6 +3880,7 @@ function timeSystemHtml(m: LiveMatchState): string {
   const muted = sfx.getMuted();
   return `<div class="time-system">
     ${tabbed('time-system', [
+      ...(freePlay() ? [{ key: 'song', label: '応援歌', html: `<div class="pane-scroll">${songHtml()}<p>攻撃の間、ずっと流れます。大きさは「音量」の「応援」で変えられます。</p></div>` }] : []),
       { key: 'sound', label: '🔊 音量', html: `<div class="pane-scroll">
 ${VOLUME_ROWS.map(([kind, label, note]) => {
         const v = Math.round(sfx.getVolume(kind) * 100);
@@ -3858,7 +3891,7 @@ ${VOLUME_ROWS.map(([kind, label, note]) => {
       { key: 'camera', label: '🎥 カメラ', html: `<div class="pane-scroll">${renderCameraSettingsHtml()}</div>` },
       { key: 'graphics', label: '🖥️ 画質', html: `<div class="pane-scroll">${graphicsPickHtml()}<p>カクつくときは、下げてください。</p></div>` },
       { key: 'speed', label: '⏩ 速さ', html: `<div class="pane-scroll">${renderSpeedSettingsHtml(m)}</div>` },
-    ])}
+    ].map((p) => (freePlay() ? { ...p, label: p.label.replace(/^\S+ /, '') } : p)))}
     <div class="sys-view"><div class="bd-head">${cameraLabel()}</div><div><div id="match-canvas-host" class="match-canvas-host"></div></div></div>
   </div>`;
 }
@@ -4050,11 +4083,11 @@ const nextPaint = (): Promise<void> => new Promise((done) => {
 
 /** 読み込み画面を出してから3D画面を作り、最初の絵が描けたら読み込み画面を消す */
 async function loadMatch3D(m: LiveMatchState, container: HTMLElement): Promise<void> {
-  showMatchLoading(container);
+  const shown = showMatchLoading(container);
   if (loadingMatch === m) return; // 待つ間に描き直された。作るのは1度だけ
   loadingMatch = m;
   stopAutoPlay();
-  await Promise.race([readyLoading(), new Promise((r) => setTimeout(r, 600))]);
+  await startLoading(shown);
   await nextPaint();
   await nextPaint();
   if (loadingMatch !== m) return;
@@ -5558,6 +5591,12 @@ registerActions({
     isTacticsDrawerOpen = false;
     requestRender();
     toast(`🏃 三塁走者へ「${THIRD_ORDERS.find(([v]) => v === activeMatch!.thirdRunner)![1]}」の指示を出しました`);
+  },
+
+  'song-pick': (el) => {
+    songChoice = el.dataset.val as SongChoice;
+    updateStand();
+    requestRender();
   },
 
   'set-shift': (el) => {

@@ -65,6 +65,7 @@ const chance = (key: string): number => (hash32(key) % 1000) / 1000;
 /**
  * 相手校が守るときの隊形。点差・回・アウト・走者で決める。打者1人の間は、走者とアウトが変わらなければ変えない（試合の乱数は使わない）
  *  - 1点もやれない終盤とサヨナラの場面では前進守備。序盤や点差のあるときは、1点より併殺とアウトを取りにいく
+ *  - 二死二塁で、その走者がかえるとサヨナラか勝ち越しの場面では、長打力のない打者に外野前進をしく（単打で本塁へ返さない）
  *  - 終盤にリードしていて走者がいなければ、外野を下げて長打を防ぐ
  */
 export function planCpuShift(m: LiveMatchState, defense: LiveTeam, batter: Player): DefenseShift {
@@ -92,6 +93,7 @@ export function planCpuShift(m: LiveMatchState, defense: LiveTeam, batter: Playe
     return r < p ? 'DOUBLE_PLAY' : 'NORMAL';
   }
   const slugger = batter.abilities.power >= 58;
+  if (b2 && !b3 && outs === 2 && lead === 0 && inning >= 9 && !slugger && r < (lastChance ? 0.9 : 0.5)) return 'SHALLOW_OUTFIELD';
   if (inning >= 8 && lead >= 0 && lead <= 2 && !b2 && !b3 && (outs === 2 || !b1) && (slugger ? r < 0.8 : r < 0.3)) return 'DEEP_OUTFIELD';
   return 'NORMAL';
 }

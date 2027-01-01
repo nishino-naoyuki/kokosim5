@@ -497,7 +497,7 @@ export function rushForBunt(align: Record<DefenseRole, [number, number, number]>
 }
 
 /**
- * 球場スペックと守備シフト（通常・前進・併殺・長打警戒・バント警戒）に応じた
+ * 球場スペックと守備シフト（通常・前進・併殺・長打警戒・外野前進・バント警戒）に応じた
  * 全9ポジションの実寸初期配置座標 (x, y, z) を算出する。
  * 試合エンジンと3Dレンダラの双方が同一関数を参照することで座標のズレをゼロにする。
  */
@@ -533,6 +533,8 @@ export function computeDefenseAlignmentPositions(
     pos3B = [-16.8, 0.02, -20.5];
   } else if (shift === 'DEEP_OUTFIELD') {
     outDepthScale = 1.11;
+  } else if (shift === 'SHALLOW_OUTFIELD') {
+    outDepthScale = 0.84;
   } else if (shift === 'BUNT_DEFENSE') {
     pos1B = [12.8, 0.02, -13.2];
     pos3B = [-12.2, 0.02, -12.6];

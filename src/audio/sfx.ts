@@ -8,11 +8,12 @@
  */
 
 import { mittKeyOf, type BatContactQuality, type CallVoiceKey, type MittKey, type UiSoundKey } from './soundRules';
+import { CHEER_SONGS, type SongKey } from './cheerSongs';
 
 /** 長い音。鳴り終わりを待たずに試合が進み、試合を離れるときは消していく */
 export type LongSoundKey = 'siren' | 'crowd';
 /** くり返し流す音。消音や、別のタブへ移っている間は止め、戻ったら続ける */
-export type LoopSoundKey = 'crowd_ambient' | 'cheer_drum' | 'cheer_chance' | 'cicada' | 'footsteps' | 'march';
+export type LoopSoundKey = 'crowd_ambient' | 'cheer_drum' | 'cheer_chance' | 'cicada' | 'footsteps' | 'march' | SongKey;
 export type SoundKey =
   | MittKey
   | LongSoundKey
@@ -35,7 +36,7 @@ export type SoundKey =
 export const VOLUME_KINDS = ['VOICE', 'EFFECT', 'CHEER'] as const;
 export type VolumeKind = (typeof VOLUME_KINDS)[number];
 const CHEER_KEYS: ReadonlySet<SoundKey> = new Set<SoundKey>([
-  'crowd', 'crowd_oh', 'crowd_short', 'crowd_sigh', 'crowd_gasp', 'crowd_ambient', 'applause', 'cheer_drum', 'cheer_chance',
+  'crowd', 'crowd_oh', 'crowd_short', 'crowd_sigh', 'crowd_gasp', 'crowd_ambient', 'applause', 'cheer_drum', 'cheer_chance', ...CHEER_SONGS.map((s) => s.key),
 ]);
 /** その音が、どの音量で鳴るか */
 export const volumeKindOf = (key: SoundKey): VolumeKind =>
@@ -85,7 +86,9 @@ const MATCH_KEYS: readonly SoundKey[] = [
   'net_hit', 'glove_miss', 'high_five', 'ump_play', 'ump_strike', 'ump_strikeout', 'ump_ball', 'ump_foul', 'ump_out', 'ump_safe', 'ump_game', 'voice_mine', 'voice_backhome', 'voice_thanks', 'voice_onegai', 'voice_roar',
 ];
 /** 使い終えたら手放す、大きな音 */
-const HEAVY_KEYS: readonly SoundKey[] = ['crowd_ambient', 'cheer_drum', 'cheer_chance', 'cicada', 'march'];
+const HEAVY_KEYS: readonly SoundKey[] = ['crowd_ambient', 'cheer_drum', 'cheer_chance', 'cicada', 'march', ...CHEER_SONGS.map((s) => s.key)];
+/** 読んだまま残しておく応援歌の数。10曲を全部残すと、スマホのメモリーを50MBほど使う */
+const SONGS_KEPT = 3;
 /** 大きさを変えるとき・消すときの長さ (s) */
 const LOOP_FADE_SEC = 0.6;
 /** 長い音の読み込みを待つ限度 (ms)。これより遅れたら、場面とずれるので鳴らさない */
@@ -138,6 +141,8 @@ class SoundEngine {
   private failed = new Set<SoundKey>();
   /** くり返し流している音。now は、実際に鳴っているもの */
   private loops = new Map<LoopSoundKey, { gain: number; now?: Playing }>();
+  /** 読んである応援歌。新しい順 */
+  private songs: SongKey[] = [];
   /** 試合・式典で鳴らした1回だけの音。場面を離れるときに消していく */
   private shots = new Set<Playing>();
   private channels: Partial<Record<'CALL' | 'UI' | 'CHEER', { turn: number; now?: Playing }>> = {};
@@ -422,6 +427,7 @@ class SoundEngine {
   /** 試合や式典の画面を離れた。音を消していき、大きな音のメモリーを空ける */
   leaveScene(): void {
     this.stopLong();
+    this.songs = [];
     for (const k of HEAVY_KEYS) {
       this.wanted.delete(k);
       delete this.customBuffers[k];
@@ -452,6 +458,20 @@ class SoundEngine {
       };
     };
     this.runWithContext(start);
+  }
+
+  /** いま流す応援歌。null なら止める。前に流した曲は、いくつかだけ残して手放す */
+  setSong(song: SongKey | null, gain = 1): void {
+    for (const { key } of CHEER_SONGS) if (key !== song) this.setLoop(key, 0);
+    if (!song) return;
+    if (this.songs[0] !== song) {
+      this.songs = [song, ...this.songs.filter((k) => k !== song)];
+      for (const old of this.songs.splice(SONGS_KEPT)) {
+        this.wanted.delete(old);
+        delete this.customBuffers[old];
+      }
+    }
+    this.setLoop(song, gain);
   }
 
   /** くり返す音の大きさを決める。0 で消していく。同じ大きさで何度呼んでもよい */

@@ -43,6 +43,7 @@ export type DefenseShift =
   | 'HALFWAY' // 中間守備（定位置の指示でも、併殺を狙える場面では二遊間がここまで寄る。engine.ts の shiftNow）
   | 'DOUBLE_PLAY' // 併殺シフト（ゲッツー重視）
   | 'DEEP_OUTFIELD' // 外野長打警戒（頭上越え阻止）
+  | 'SHALLOW_OUTFIELD' // 外野前進（二塁走者を本塁で刺す・浅いフライを捕る。頭上は空く）
   | 'BUNT_DEFENSE'; // バント警戒（バント・スクイズ阻止）
 
 /**

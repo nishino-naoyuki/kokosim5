@@ -277,7 +277,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
   },
   {
     title: '守備の位置取り',
-    pages: each({ NORMAL: '定位置', FORWARD: '前進守備', DOUBLE_PLAY: '併殺', DEEP_OUTFIELD: '長打警戒', BUNT_DEFENSE: 'バント警戒' }, (id) => `/?debug=set-shift&val=${id}`),
+    pages: each({ NORMAL: '定位置', FORWARD: '前進守備', DOUBLE_PLAY: '併殺', DEEP_OUTFIELD: '長打警戒', SHALLOW_OUTFIELD: '外野前進', BUNT_DEFENSE: 'バント警戒' }, (id) => `/?debug=set-shift&val=${id}`),
   },
   {
     title: '試合を通しで見る', note: '練習試合を始める。セーブは変わらない',
