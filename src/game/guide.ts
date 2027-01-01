@@ -469,13 +469,10 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   // 出場回数は、この大会までの分。まだ残していなければ、この大会を足して数える
   const held: KoshienField[] = [...(w.koshienFields ?? []).filter((f) => !(f.cup === cup && f.year >= cupYear)), { cup, year: cupYear, ids: teams.map((t) => t.id) }];
   const ids = kind === 'SENBATSU' ? w.season?.senbatsu?.ids ?? [] : [];
-  /** 始める前の10年間の回数（学校データの「近年」）も足す。近年に出ている学校を「初出場」と書かないため */
-  const entry = (t: Team): string => {
-    const text = entryText(held, cup, cupYear, t.id);
-    const before = Number(new RegExp(`${cup === 'SUMMER' ? '夏の甲陽園' : 'センバツ'}(\\d+)回`).exec(t.school.note)?.[1] ?? 0);
-    if (!before) return text;
-    return text === '初出場' ? `近年${before + 1}回目の出場` : text.replace(/(\d+)回目$/, (_, n: string) => `${Number(n) + before}回目`);
-  };
+  /** ゲームを始めてからの回数だけを数える。第1回大会は、全校が初出場 */
+  const entry = (t: Team): string => entryText(held, cup, cupYear, t.id);
+  /** 第1回の甲子園・選抜。全校が初出場なので、1校ずつの記事には書かない */
+  const firstCup = !held.some((f) => f.cup === cup && f.year < cupYear);
   // --- 選手 ---
   const guideMan = (t: Team, player: NotedMan): GuideMan => ({ school: t.id, player, role: player.position === 'P' ? 'P' : 'F', ...manText(player), record: '' });
   const pick = (role: 'P' | 'F', max: number): GuideMan[] => {
@@ -502,7 +499,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
     const again = kind === 'SUMMER' && list.some((x) => x.startsWith('昨夏') && x.endsWith('優勝') && !x.endsWith('準優勝'));
     return [
       place ? `${place}で出場権をつかんだ。` : '',
-      isGrand(kind) ? `${entry(t)}${entry(t).endsWith('出場') ? '' : 'の出場'}。`.replace('初出場の出場', '初出場') : '',
+      isGrand(kind) && !firstCup ? `${entry(t)}${entry(t).endsWith('出場') ? '' : 'の出場'}。`.replace('初出場の出場', '初出場') : '',
       won ? `${won}実績がある。` : '',
       list.length > 1 ? `${pastAnd(list[0])}、${pastEnd(list[1])}。` : list.length ? `${pastEnd(list[0])}。` : '',
       again ? '夏の連覇がかかる。' : '',
@@ -513,7 +510,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   /** 1校の紹介。校名で始める */
   const portrait = (t: Team): string => {
     const past = story(t);
-    return `${at(t.id)}は${past ? `${/^(初出場|近年|\d)/.test(past) ? '' : '、'}${past}` : `、${words.trait(t, true)}チーム。`}${t.powers.batting > t.powers.pitching ? `${words.batting(t)}${words.pitching(t)}` : `${words.pitching(t)}${words.batting(t)}`}${words.rest(t)}`;
+    return `${at(t.id)}は${past ? `${/^(初出場|\d)/.test(past) ? '' : '、'}${past}` : `、${words.trait(t, true)}チーム。`}${t.powers.batting > t.powers.pitching ? `${words.batting(t)}${words.pitching(t)}` : `${words.pitching(t)}${words.batting(t)}`}${words.rest(t)}`;
   };
 
   // --- 有力校 ---
@@ -524,7 +521,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   const markOf = (t: Team, mark: Mark['mark'], label: string): Mark => {
     const p = t.men.find((x) => x.position === 'P');
     const f = t.men.find((x) => x.position !== 'P');
-    return { mark, label, id: t.id, past: [placeOf(t), isGrand(kind) ? entry(t) : '', ...pastOf(t)].filter(Boolean).join('・'), men: [p, f].flatMap((x) => (x ? [whole(x)] : [])) };
+    return { mark, label, id: t.id, past: [placeOf(t), isGrand(kind) && !firstCup ? entry(t) : '', ...pastOf(t)].filter(Boolean).join('・'), men: [p, f].flatMap((x) => (x ? [whole(x)] : [])) };
   };
   const marks: Mark[] = [
     ...top.map((t, i) => markOf(t, i === 0 ? '◎' : i === 1 ? '○' : '▲', i === 0 ? '本命' : i === 1 ? '対抗' : '有力')),
@@ -667,10 +664,10 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   const grand = isGrand(kind);
   const summer = kind === 'KOSHIEN';
   const opening = !grand ? '' : summer
-    ? say('OS', ['白球を追う夏が、今年も甲陽園にやってくる。', '地方大会を勝ち抜いた代表校が、いよいよ聖地に集う。', '照りつける日差しと、アルプスの大声援。高校野球がいちばん熱くなる季節が来た。', '全国の頂点を決める戦いが、間もなく幕を開ける。'])
-    : say('OW', ['春の訪れを告げる大会が、甲陽園に帰ってくる。', '冬を越えて力をつけた選手たちが、聖地の土を踏む。', '新しい季節の幕開けは、やはり甲陽園から。', '長い冬の練習の成果が、いよいよ試される。']);
+    ? say('OS', [firstCup ? '白球を追う夏が、いよいよ甲陽園にやってくる。' : '白球を追う夏が、今年も甲陽園にやってくる。', '地方大会を勝ち抜いた代表校が、いよいよ聖地に集う。', '照りつける日差しと、アルプスの大声援。高校野球がいちばん熱くなる季節が来た。', '全国の頂点を決める戦いが、間もなく幕を開ける。'])
+    : say('OW', [firstCup ? '春の訪れを告げる大会が、甲陽園で始まる。' : '春の訪れを告げる大会が、甲陽園に帰ってくる。', '冬を越えて力をつけた選手たちが、聖地の土を踏む。', '新しい季節の幕開けは、やはり甲陽園から。', '長い冬の練習の成果が、いよいよ試される。']);
   const fresh = grand ? teams.filter((t) => entry(t) === '初出場').sort((a, b) => a.id.localeCompare(b.id)) : [];
-  // 学校データの「近年」は10年分なので、数が多い年は、記事にはしない
+  // 数が多い年（第1回は全校）は、記事にはしない
   const freshText = !fresh.length || fresh.length > 4 ? '' : say('NW', [`初出場は${fresh.map((t) => at(t.id)).join('、')}。初めての聖地で、新しい歴史をつくれるか。`, `初めて甲陽園の土を踏むのは${fresh.map((t) => at(t.id)).join('、')}。思い切りの良さで、旋風を起こしたい。`]);
   const everyone = teams.flatMap((t) => t.men.map((player) => ({ t, player })));
   const found = grand ? bigOf(everyone, summer ? 'SUMMER' : 'SPRING') : null;

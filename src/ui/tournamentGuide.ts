@@ -297,7 +297,7 @@ function schoolCard(s: SchoolPage): string {
   return `<section class="gd-school ${s.id === game().school.id ? 'mine' : ''}" id="gd-${esc(s.id)}">
     <header>${uniformMini(x.uniform, 58)}<div><span>${esc(s.from)}${guide?.ref.kind === 'KOSHIEN' ? '代表' : ''}・${x.isPublic ? '公立' : '私立'}</span><h3>${esc(schoolFull(x.name))}</h3><em>${esc(s.entry)}</em></div></header>
     <div class="gd-cols"><div><p>${text(s.text)}</p>
-      <dl><dt>投手</dt><dd>${text(s.pitching)}</dd><dt>打線</dt><dd>${text(s.batting)}</dd><dt>初戦</dt><dd>${text(s.first)}</dd>${guide?.ref.kind === 'KOSHIEN' ? `<dt>予選</dt><dd data-road="${esc(s.id)}">${esc(s.road)}</dd>` : ''}${x.note ? `<dt>近年</dt><dd>${esc(x.note)}</dd>` : ''}</dl></div>
+      <dl><dt>投手</dt><dd>${text(s.pitching)}</dd><dt>打線</dt><dd>${text(s.batting)}</dd><dt>初戦</dt><dd>${text(s.first)}</dd>${guide?.ref.kind === 'KOSHIEN' ? `<dt>予選</dt><dd data-road="${esc(s.id)}">${esc(s.road)}</dd>` : ''}</dl></div>
       <div class="gd-key">${s.men.map((m) => `<div>${faceImg(asPlayer(m), { size: 56, uniform: x.uniform, insignia: schoolName(x.name)[0] })}<div><b>${fullName(asPlayer(m))}</b><span>${m.player.grade}年・${POS_JA[m.player.position]}　${esc(m.tag)}</span>${record(m)}</div></div>`).join('')}</div></div></section>`;
 }
 
@@ -306,8 +306,7 @@ function schoolsHtml(g: Guide): string {
   if (!blocks.includes(block)) block = g.schools.find((s) => s.id === game().school.id)?.block ?? blocks[0];
   return `<article><h1>出場${g.teams}校の紹介</h1>
     <div class="gd-pick">${blocks.map((b) => `<button class="${b === block ? 'on' : ''}" aria-pressed="${b === block}" data-act="guide-block" data-v="${b}">${b}<small>${g.schools.filter((s) => s.block === b).length}</small></button>`).join('')}</div>
-    ${g.schools.filter((s) => s.block === block).map(schoolCard).join('')}
-    <p class="gd-note">出場回数は、ゲームを始める前の10年間からの数です。「近年」は、始める前の10年間の成績です。</p></article>`;
+    ${g.schools.filter((s) => s.block === block).map(schoolCard).join('')}</article>`;
 }
 
 /** 記事への入口のボタン。kind を省くと、いちばん新しい記事を開く */

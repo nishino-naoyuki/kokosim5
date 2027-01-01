@@ -306,6 +306,8 @@ export interface Match3DScene {
   batterMesh: THREE.Group;
   catcherMesh: THREE.Group;
   umpireMesh: THREE.Group;
+  /** まだ描いていないものを、先にグラフィック側へ送る。読み込み画面を出している間に呼ぶ */
+  warm: () => void;
   setCameraMode: (mode: CameraViewMode) => void;
   getCameraMode: () => CameraViewMode;
   setPitcherForm: (form: PitchingFormType) => void;
@@ -2266,7 +2268,8 @@ export function initMatch3D(
 
   /**
    * 隠れている選手と、いま映っていない球場の側を、画面の隅の1点にだけ先に描いておく。
-   * 打った瞬間に初めて描くと、形や絵をまとめて送るので画面が一瞬止まる。この直後に、いつもの画を上から描く
+   * 打った瞬間に初めて描くと、形や絵をまとめて送るので画面が一瞬止まる。この直後に、いつもの画を上から描く。
+   * 試合の初めは、読み込み画面の裏で呼ぶ（開始の場面が終わって投球の画面に替わるときに止まらないように）
    */
   function warmScene() {
     coldSince = null;
@@ -7115,6 +7118,7 @@ export function initMatch3D(
     settlePlay,
     playMessenger,
     playSubstitution,
+    warm: warmScene,
     skipSubstitution: () => { subSkipped = true; },
     playGameSet,
     skipGameSet: () => { gameSetSkipped = true; },

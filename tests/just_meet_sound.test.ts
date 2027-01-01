@@ -150,3 +150,27 @@ describe('くり返す音と、審判の声', () => {
     expect(clock.sources).toHaveLength(n);
   });
 });
+
+describe('音量の設定', () => {
+  const saved = new Map<string, string>();
+  beforeEach(() => {
+    saved.clear();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const load = async () => {
+    vi.resetModules();
+    return (await import('../src/audio/sfx')).sfx;
+  };
+  it('1つだけ変えても、ほかの種類は変わらない。次に開いても残る', async () => {
+    (await load()).setVolume('CHEER', 0.2);
+    const sfx = await load();
+    expect((['VOICE', 'EFFECT', 'CHEER'] as const).map((k) => sfx.getVolume(k))).toEqual([1, 1, 0.2]);
+  });
+  it('音量が1つだった前の設定は、3つとも同じ音量で引き継ぐ', async () => {
+    saved.set('kokosim5.sound.v1', JSON.stringify({ volume: 0.4, muted: true }));
+    const sfx = await load();
+    expect((['VOICE', 'EFFECT', 'CHEER'] as const).map((k) => sfx.getVolume(k))).toEqual([0.4, 0.4, 0.4]);
+    expect(sfx.getMuted()).toBe(true);
+  });
+});

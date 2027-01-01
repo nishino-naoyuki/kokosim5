@@ -1616,8 +1616,9 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .time-system > .tabbed > .tabpane:not([hidden]) { flex: 1; min-height: 0; display: flex; }
 .sys-view { display: flex; flex-direction: column; min-height: 0; border: 1.5px solid #cbd5e1; border-radius: 9px; background: #000; overflow: hidden; }
 .sys-view .bd-head { margin: 0; } .sys-view > div:last-child { position: relative; flex: 1; min-height: 0; }
-.vol-row { display: flex; align-items: center; gap: 12px; min-height: 60px; font-size: var(--fs-ui); font-weight: 800; }
-.vol-row input { flex: 1; min-width: 0; height: 44px; accent-color: #2563eb; } .vol-row b { flex: 0 0 36px; font-size: var(--fs-lead); text-align: right; }
+.vol-row { display: flex; align-items: center; gap: 10px; min-height: 52px; }
+.vol-row label { flex: 0 0 auto; min-width: 118px; display: flex; flex-direction: column; line-height: 1.25; } .vol-row label b { font-size: var(--fs-ui); font-weight: 800; } .vol-row small { color: #475569; }
+.vol-row input { flex: 1; min-width: 0; height: 44px; accent-color: #2563eb; } .vol-row output { flex: 0 0 36px; font-size: var(--fs-lead); font-weight: 800; text-align: right; } .vol-row .btn { min-width: 44px; min-height: 44px; }
 .sub-main-grid.run { grid-template-columns: minmax(0, .95fr) minmax(0, 1.1fr) minmax(0, 1.35fr); }
 .sub-group { flex: 0 0 auto; padding: 4px 6px 0; font-size: var(--fs-dense); font-weight: 700; color: #1e3a8a; }
 .sub-lost { flex: 0 1 auto; font-size: var(--fs-dense); font-weight: 700; color: #b45309; }
@@ -2176,7 +2177,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .bk-side { display: flex; flex-direction: column; align-items: center; min-width: 0; opacity: .75; } .bk-side.win { opacity: 1; } .bk-side b { max-width: 100%; font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bk-side.win b { color: #fde047; } .bk-side span { font-size: var(--fs-body); }
 .rec-rankbar > .btn.flip { margin-left: auto; min-height: 44px; } .rec-rankbar .tabset { flex: 0 0 300px; }
 .rec-ranklist th button { min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; } .rec-ranklist th button.on { color: #c2410c; }
-.rec-ranklist td.hi { color: #c2410c; font-weight: 900; } .rec-ranklist td.key { background: #fffbeb; font-weight: 900; } .rec-ranklist .rk-monster { margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: #7f1d1d; color: #fff; }
+.rec-ranklist td.hi { color: #c2410c; font-weight: 900; } .rec-ranklist td.key { background: #fffbeb; font-weight: 900; } .rec-ranklist .rk-monster { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #7f1d1d; color: #fff; }
 .bk-side span { line-height: 1.25; }
 .rec-rankbar > select { flex: 0 1 200px; min-width: 0; min-height: 44px; font-size: var(--fs-ui); font-weight: 700; } .rec-rankbar > select.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); } .rec-rankbar .tabset { flex: 0 0 236px; } .rec-rankbar > span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
@@ -2202,10 +2203,8 @@ table.tbl tr.sel { background: #dbeafe !important; }
 
 .opening-screen { cursor: pointer; }
 /* 試合の3D画面を作る間の、読み込み画面。作る間は処理が止まるので、止まらない transform だけで動かす */
-.match-loading, .opening-screen > .match-loading { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(180deg, #0f2347, #0b3b2a); color: #fff; font-size: 22px; font-weight: 900; transition: opacity .25s ease-out; }
+.match-loading, .opening-screen > .match-loading { position: absolute; inset: 0; z-index: 60; transition: opacity .25s ease-out; }
 .match-loading.done { opacity: 0; pointer-events: none; }
-.ml-ball { font-size: 54px; line-height: 1; will-change: transform; animation: ml-spin 1.1s linear infinite; }
-@keyframes ml-spin { to { transform: rotate(360deg); } }
 .opening-screen > :not(.match-canvas-host) { position: absolute; z-index: 5; color: #fff; }
 /* 球場ビューから始めた試合の「この試合を終わる」。回の終わりの画面（20）より上、作戦の画面（50）より下 */
 .koshien-match-screen .end-match { min-height: 44px; border-color: rgba(255, 255, 255, .6); background: rgba(15, 23, 42, .82); color: #fff; }

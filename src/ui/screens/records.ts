@@ -429,7 +429,6 @@ function tabChampions(): string {
 
 type Row = SchoolEntry & { now: Strength };
 let rankKey: 'total' | keyof SchoolEntry['powers'] = 'total';
-const stars = (n: number): string => `<span class="st5" aria-label="安定度${n}">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 
 /** ランキングで見ているもの。高校・投手・打者・甲子園の勝利数 */
 let rankOf: 'SCHOOL' | 'WINS' | RankRole = 'SCHOOL';
@@ -496,17 +495,17 @@ function schoolRanking(): { own: string; body: string } {
   const monsters = activeMonsters(s.worldSeed, season);
   const remark = (x: Row) => {
     const m = monsters.get(x.id);
-    return `${m ? `<b class="rk-monster">🔥怪物${m.kind === 'PITCHER' ? '投手' : '打者'}（${m.grade}年）</b>` : ''}${esc(x.note)}`;
+    return m ? `<b class="rk-monster">🔥怪物${m.kind === 'PITCHER' ? '投手' : '打者'}（${m.grade}年）</b>` : '';
   };
   const natlRank = new Map(everyone.map((x, i) => [x.id, i + 1]));
   const ranked = national ? everyone : everyone.filter((x) => x.prefecture === rankScope);
   const mine = ranked.findIndex((x) => x.id === s.school.id);
   const val = (n: number, key: string) => `<td class="${n >= 17 ? 'hi' : ''} ${rankKey === key ? 'key' : ''}">${n}</td>`;
-  const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<button data-act="open-school" data-id="${esc(x.id)}">${esc(schoolName(x.name))}</button><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span></td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}<td>${stars(x.steadiness)}</td><td class="nt">${remark(x)}</td></tr>`;
+  const row = (x: Row, i: number) => `<tr class="${i === mine ? 'sel' : ''}"><td><b>${i + 1}</b></td><td class="nm">${uniformMini(x.uniform, 40)}<button data-act="open-school" data-id="${esc(x.id)}">${esc(schoolName(x.name))}</button><span>${national ? esc(x.prefecture.replace(/[都府県]$/, '')) : `全国${natlRank.get(x.id)}位`}</span>${remark(x)}</td><td class="${rankKey === 'total' ? 'key' : ''}"><b class="rk rk-${x.now.rank}">${x.now.rank}</b>${x.now.total}</td>${POWER_LABELS.map(([k]) => val(x.now.powers[k], k)).join('')}</tr>`;
   const head = (k: typeof rankKey, label: string) => `<th><button class="${rankKey === k ? 'on' : ''}" data-act="rec-rank-key" data-v="${k}">${label}${rankKey === k ? '▼' : ''}</button></th>`;
   return {
     own: mine >= 0 ? `自校 <b>${mine + 1}位</b>` : '',
-    body: `<div class="pane-scroll rec-ranklist"><table class="tbl"><thead><tr><th>順位</th><th>高校</th>${head('total', '総合')}${POWER_LABELS.map(([k, l]) => head(k, l)).join('')}<th>安定度</th><th>この10年</th></tr></thead>
+    body: `<div class="pane-scroll rec-ranklist"><table class="tbl"><thead><tr><th>順位</th><th>高校</th>${head('total', '総合')}${POWER_LABELS.map(([k, l]) => head(k, l)).join('')}</tr></thead>
       <tbody>${(national ? ranked.slice(0, 100) : ranked).map(row).join('')}${national && mine >= 100 ? row(ranked[mine], mine) : ''}</tbody></table></div>`,
   };
 }

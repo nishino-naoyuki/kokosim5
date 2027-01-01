@@ -75,7 +75,6 @@ function opponentDetail(sel: SchoolEntry | null): string {
   const [p, mine] = [now(sel), now(me)];
   return `<div class="su-school"><span class="su-crest rk-${p.rank}">${p.rank}</span><div><b>${esc(schoolFull(sel.name))}</b>
       <span>${esc(sel.prefecture)}・${esc(sel.district)}・${kind(sel)}</span></div>${uniformMini(sel.uniform, 56)}</div>
-    ${sel.note ? `<p class="rec-say">「${esc(sel.note)}」</p>` : ''}
     ${POWER_LABELS.map(([k, l]) => powerRow(l, p.powers[k], mine.powers[k])).join('')}
     <div class="su-facts"><span>総合 <b>${p.total}</b>/80</span><span>${gapText(p.total, mine.total)}</span></div>`;
 }

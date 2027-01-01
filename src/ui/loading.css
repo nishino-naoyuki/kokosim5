@@ -1,8 +1,16 @@
-/* 「ロード中・・・」：キャラクターが右から左へ走る（ui/loading.ts） */
+/* 「ロード中・・・」：跳ねるボールを、キャラクターが右から左へ追いかける（ui/loading.ts） */
 .ld { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; overflow: hidden; container-type: inline-size; background: radial-gradient(circle at 50% 40%, #17305e 0%, #0b1730 78%); color: #fff; }
 .ld p { margin: 0; text-align: center; font-size: 24px; font-weight: 800; letter-spacing: .08em; } .ld p i { font-style: normal; animation: ld-dot 1.2s infinite; } .ld p i:nth-child(2) { animation-delay: .2s; } .ld p i:nth-child(3) { animation-delay: .4s; }
 .ld-road { border-bottom: 3px solid rgba(245, 183, 60, .7); }
-.ld-walk { width: max-content; will-change: transform; animation: ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
+.ld-walk { display: flex; align-items: flex-end; width: max-content; will-change: transform; animation: ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
 @keyframes ld-cross { from { transform: translateX(100cqw); } to { transform: translateX(-100%); } }
 @keyframes ld-step { to { transform: translateX(-100%); } }
 @keyframes ld-dot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
+/* ボール：逃げたり追いつかれそうになったりしながら（ld-ball）、跳ねて（div）、回る（span）。u は地面の影 */
+.ld-ball { position: relative; width: 34px; height: 34px; margin-right: 44px; will-change: transform; animation: ld-tease 2s ease-in-out infinite alternate; }
+.ld-ball div { will-change: transform; animation: ld-bounce .36s cubic-bezier(.2, .6, .4, 1) infinite alternate; } .ld-ball span { display: block; will-change: transform; animation: ld-spin .9s linear infinite; } .ld-ball svg { display: block; width: 34px; height: 34px; }
+.ld-ball u { position: absolute; left: 3px; bottom: -3px; width: 28px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, .45); will-change: transform; animation: ld-shade .36s cubic-bezier(.2, .6, .4, 1) infinite alternate; }
+@keyframes ld-tease { from { transform: translateX(-26px); } to { transform: translateX(22px); } }
+@keyframes ld-bounce { from { transform: translateY(0); } to { transform: translateY(-74px); } }
+@keyframes ld-spin { to { transform: rotate(-360deg); } }
+@keyframes ld-shade { from { transform: scale(1); opacity: 1; } to { transform: scale(.5); opacity: .4; } }

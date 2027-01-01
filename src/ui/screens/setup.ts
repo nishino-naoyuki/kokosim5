@@ -122,8 +122,7 @@ function preview(): string {
         <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
           <dt>部費</dt><dd>${yen(startingFunds(s))}</dd><dt>部員</dt><dd>${membersOf(s)}</dd>
           <dt>大会</dt><dd>第${cupNumber(FRESHMEN_YEAR_START)}回 ${esc(['北海道', '東京都'].includes(s.prefecture) ? s.district : s.prefecture)}夏季大会</dd></dl>
-        ${s.note ? `<p class="rec-say">「${esc(s.note)}」</p>` : ''}
-        <p class="su-src">戦力は、${FRESHMEN_YEAR_START}年4月の部員の平均です。${custom ? '' : `<br>${s.basis === 'RECORD' ? '部員は、2017〜2026年の戦績をもとに作っています。' : '上位の戦績が見つからないため、部員の強さは推定です。'}<br>${s.uniformKnown ? 'ユニフォームは、実際の配色をもとにしています。' : 'ユニフォームは、資料が見つからず推定です。'}`}</p>
+        <p class="su-src">戦力は、${FRESHMEN_YEAR_START}年4月の部員の平均です。${custom ? '' : `<br>${s.uniformKnown ? 'ユニフォームは、実際の配色をもとにしています。' : 'ユニフォームは、資料が見つからず推定です。'}`}</p>
         ${custom ? '' : `<button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>`}
       </div></div></div>`;
 }

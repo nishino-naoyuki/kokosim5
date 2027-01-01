@@ -31,8 +31,18 @@ export type SoundKey =
   | 'crowd_oh'
   | 'fence_hit';
 
-/** start は、ファイルの頭の無音をとばす秒 */
-export type SoundConfigEntry = string | { file: string; volume?: number; start?: number };
+/** 音量を分けて決める単位。音声（審判・選手の声）、効果音、応援（歓声・鳴り物・校歌） */
+export const VOLUME_KINDS = ['VOICE', 'EFFECT', 'CHEER'] as const;
+export type VolumeKind = (typeof VOLUME_KINDS)[number];
+const CHEER_KEYS: ReadonlySet<SoundKey> = new Set<SoundKey>([
+  'crowd', 'crowd_oh', 'crowd_short', 'crowd_sigh', 'crowd_gasp', 'crowd_ambient', 'applause', 'cheer_drum', 'cheer_chance',
+]);
+/** その音が、どの音量で鳴るか */
+export const volumeKindOf = (key: SoundKey): VolumeKind =>
+  CHEER_KEYS.has(key) ? 'CHEER' : /^(ump|voice)_|^victory_shout$/.test(key) ? 'VOICE' : 'EFFECT';
+
+/** start は、ファイルの頭の無音をとばす秒。loop は、くり返す所の［始まりの秒, 長さの秒］（scripts/compress_sounds.mjs が書く） */
+export type SoundConfigEntry = string | { file: string; volume?: number; start?: number; loop?: [number, number] };
 export type SoundConfigMap = Partial<Record<SoundKey, SoundConfigEntry>>;
 
 interface Playing { src: AudioBufferSourceNode; gain: GainNode }
@@ -50,6 +60,7 @@ interface LoadedCustomSound {
   buffer: AudioBuffer;
   volume: number;
   start: number;
+  loop?: [number, number];
 }
 
 export interface PlayOptions {
@@ -60,7 +71,7 @@ export interface PlayOptions {
   /** まだ読めていないとき、待つ限度 (ms)。これより遅れたら、場面とずれるので鳴らさない */
   waitMs?: number;
   /** 同じ口の音は重ねず、前の音を止めてから鳴らす（審判の声など） */
-  channel?: 'CALL' | 'UI';
+  channel?: 'CALL' | 'UI' | 'CHEER';
 }
 
 /** 最初に押したときに、先に読んでおく音。ほかは、使う画面に入ってから読む（スマホのメモリーと通信を抑える） */
@@ -103,9 +114,9 @@ function normalizeSoundUrl(file: string): string {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
-  /** 全体の音量 0〜1 */
-  private volume = 1;
-  private master: GainNode | null = null;
+  /** 種類ごとの音量 0〜1 */
+  private volumes: Record<VolumeKind, number> = { VOICE: 1, EFFECT: 1, CHEER: 1 };
+  private masters: Partial<Record<VolumeKind, GainNode>> = {};
   private configLoaded = false;
   private configLoadingPromise: Promise<void> | null = null;
   private customConfig: SoundConfigMap = {};
@@ -129,7 +140,7 @@ class SoundEngine {
   private loops = new Map<LoopSoundKey, { gain: number; now?: Playing }>();
   /** 試合・式典で鳴らした1回だけの音。場面を離れるときに消していく */
   private shots = new Set<Playing>();
-  private channels: Partial<Record<'CALL' | 'UI', { turn: number; now?: Playing }>> = {};
+  private channels: Partial<Record<'CALL' | 'UI' | 'CHEER', { turn: number; now?: Playing }>> = {};
 
   constructor() {
     this.loadSettings();
@@ -264,11 +275,11 @@ class SoundEngine {
       if (!url) continue;
       const volume = typeof entry === 'object' && typeof entry.volume === 'number' ? Math.max(0, Math.min(2, entry.volume)) : 1.0;
       const start = typeof entry === 'object' && typeof entry.start === 'number' ? Math.max(0, entry.start) : 0;
-      void this.fetchAndDecode(key, url, volume, start);
+      void this.fetchAndDecode(key, url, volume, start, typeof entry === 'object' ? entry.loop : undefined);
     }
   }
 
-  private async fetchAndDecode(key: SoundKey, url: string, volume: number, start: number): Promise<void> {
+  private async fetchAndDecode(key: SoundKey, url: string, volume: number, start: number, loop?: [number, number]): Promise<void> {
     const ctx = this.ctx;
     if (!ctx) return;
     this.loadingKeys.add(key);
@@ -281,7 +292,7 @@ class SoundEngine {
       }
       const arrBuf = await res.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
-      if (this.wanted.has(key)) this.customBuffers[key] = { buffer: decoded, volume, start };
+      if (this.wanted.has(key)) this.customBuffers[key] = { buffer: decoded, volume, start, loop };
     } catch {
       this.failed.add(key);
       // デコード失敗時はデフォルト合成音へフォールバック
@@ -311,27 +322,37 @@ class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(loaded.volume * level, ctx.currentTime);
     src.connect(gain);
-    gain.connect(this.output(ctx));
+    gain.connect(this.output(ctx, volumeKindOf(key)));
     if (loop) src.loop = true;
-    if (loaded.start) src.start(at, loaded.start);
+    if (loop && loaded.loop) {
+      const [from, sec] = loaded.loop;
+      src.loopStart = from;
+      src.loopEnd = from + sec;
+      src.start(at, from);
+    } else if (loaded.start) src.start(at, loaded.start);
     else src.start(at);
     return { src, gain };
   }
 
-  /** すべての音が通る、全体の音量のつまみ */
-  private output(ctx: AudioContext): AudioNode {
-    if (!this.master) {
-      this.master = ctx.createGain();
-      this.master.gain.value = this.volume;
-      this.master.connect(ctx.destination);
+  /** その種類の音がすべて通る、音量のつまみ */
+  private output(ctx: AudioContext, kind: VolumeKind = 'EFFECT'): AudioNode {
+    let node = this.masters[kind];
+    if (!node) {
+      node = this.masters[kind] = ctx.createGain();
+      node.gain.value = this.volumes[kind];
+      node.connect(ctx.destination);
     }
-    return this.master;
+    return node;
   }
 
   private loadSettings(): void {
     try {
-      const v = JSON.parse(localStorage.getItem(SOUND_SETTINGS_KEY) ?? '{}') as { volume?: unknown; muted?: unknown };
-      if (typeof v.volume === 'number') this.volume = Math.max(0, Math.min(1, v.volume));
+      const v = JSON.parse(localStorage.getItem(SOUND_SETTINGS_KEY) ?? '{}') as { volume?: unknown; volumes?: Partial<Record<VolumeKind, unknown>>; muted?: unknown };
+      for (const k of VOLUME_KINDS) {
+        // 音量が1つだった前のバージョンの設定は、3つとも同じ音量にして引き継ぐ
+        const n = v.volumes?.[k] ?? v.volume;
+        if (typeof n === 'number') this.volumes[k] = Math.max(0, Math.min(1, n));
+      }
       this.isMuted = v.muted === true;
     } catch {
       // 読めない環境では、既定の音量で始める
@@ -340,21 +361,30 @@ class SoundEngine {
 
   private saveSettings(): void {
     try {
-      localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify({ volume: this.volume, muted: this.isMuted }));
+      localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify({ volumes: this.volumes, muted: this.isMuted }));
     } catch {
       // 保存できない環境では、その場の設定だけ使う
     }
   }
 
-  public getVolume(): number {
-    return this.volume;
+  public getVolume(kind: VolumeKind): number {
+    return this.volumes[kind];
   }
 
-  /** 全体の音量を 0〜1 で変える。次回も同じ音量で始まる */
-  public setVolume(volume: number): void {
-    this.volume = Math.max(0, Math.min(1, volume));
-    if (this.master) this.master.gain.value = this.volume;
+  /** 種類ごとの音量を 0〜1 で変える。次回も同じ音量で始まる */
+  public setVolume(kind: VolumeKind, volume: number): void {
+    this.volumes[kind] = Math.max(0, Math.min(1, volume));
+    const node = this.masters[kind];
+    if (node) node.gain.value = this.volumes[kind];
     this.saveSettings();
+  }
+
+  /** 音量を確かめるために、その種類の音を1つ鳴らす */
+  public playSample(kind: VolumeKind): void {
+    this.unlock();
+    if (kind === 'VOICE') this.play('ump_strike', { channel: 'CALL', waitMs: 1500 });
+    else if (kind === 'CHEER') this.play('applause', { channel: 'CHEER', waitMs: 1500 });
+    else this.playMittCatch(145);
   }
 
   public setMuted(muted: boolean): void {
@@ -509,7 +539,7 @@ class SoundEngine {
       const gain = ctx.createGain();
       gain.gain.value = loaded.volume;
       src.connect(gain);
-      gain.connect(this.output(ctx));
+      gain.connect(this.output(ctx, volumeKindOf(key)));
       const now = { src, gain };
       this.playing.set(key, now);
       // 同じ打球で大歓声になったら、どよめきは引っこめる
@@ -610,7 +640,7 @@ class SoundEngine {
       const gain = ctx!.createGain();
       gain.gain.value = this.isMuted ? 0 : 1;
       src.connect(gain);
-      gain.connect(this.output(ctx!));
+      gain.connect(this.output(ctx!, 'CHEER'));
       src.start(0, Math.max(0, from));
       now = { src, gain };
     };
@@ -913,7 +943,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
       noise.connect(voice);
       voice.connect(gain);
-      gain.connect(this.output(ctx));
+      gain.connect(this.output(ctx, 'CHEER'));
       noise.start(now);
     });
   }

@@ -7,7 +7,8 @@ import type { ShowyStrike } from '../../render/matchPlayers';
 import { BATTING_FORM_NAMES, BATTING_FORMS, isSpecialBattingForm, type BattingFormId } from '../../core/battingForm';
 import { playerStyle } from '../../render/uniformStyle';
 import type { ScoreboardData } from '../../render/stadiumParts';
-import { sfx } from '../../audio/sfx';
+import { sfx, type VolumeKind } from '../../audio/sfx';
+import { loadingHtml, readyLoading } from '../loading';
 import { abilityRank, calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity } from '../../core/abilities';
 import { subPositions } from '../../core/aptitude';
 import { calcFielderThrowMetrics, calcThrowScatterSigma } from '../../core/fieldingPhysics';
@@ -3837,14 +3838,20 @@ function displaySettingsHtml(): string {
     ${pick('文字の大きさ', 'size', SIZES)}${pick('文字の場所', 'place', PLACES)}`;
 }
 
+const VOLUME_ROWS: readonly (readonly [VolumeKind, string, string])[] = [
+  ['VOICE', '音声', '審判・選手の声'], ['EFFECT', '効果音', '打球・捕球・ボタン'], ['CHEER', '応援', '歓声・鳴り物・校歌'],
+];
+
 function timeSystemHtml(m: LiveMatchState): string {
   const muted = sfx.getMuted();
-  const volume = Math.round(sfx.getVolume() * 100);
   return `<div class="time-system">
     ${tabbed('time-system', [
       { key: 'sound', label: '🔊 音量', html: `<div class="pane-scroll">
-        <label class="vol-row" for="sound-volume"><span>音量</span><input type="range" id="sound-volume" min="0" max="100" step="5" value="${volume}"><b id="sound-volume-val">${volume}</b></label>
-        <div class="speed-row"><button class="btn" data-act="toggle-sound" aria-pressed="${muted}">${muted ? '🔇 消音中（押すと音を出す）' : '🔊 消音にする'}</button><button class="btn" data-act="test-sound" ${muted ? 'disabled' : ''}>♪ ためしに鳴らす</button></div></div>` },
+${VOLUME_ROWS.map(([kind, label, note]) => {
+        const v = Math.round(sfx.getVolume(kind) * 100);
+        return `<div class="vol-row"><label for="sound-${kind}"><b>${label}</b><small>${note}</small></label><input type="range" id="sound-${kind}" data-volume="${kind}" min="0" max="100" step="5" value="${v}"><output for="sound-${kind}">${v}</output><button class="btn" data-act="test-sound" data-kind="${kind}" aria-label="${label}をためしに鳴らす" ${muted ? 'disabled' : ''}>♪</button></div>`;
+      }).join('')}
+        <div class="speed-row"><button class="btn" data-act="toggle-sound" aria-pressed="${muted}">${muted ? '🔇 消音中（押すと音を出す）' : '🔊 消音にする'}</button></div></div>` },
       { key: 'display', label: '💬 表示', html: `<div class="pane-scroll">${displaySettingsHtml()}</div>` },
       { key: 'camera', label: '🎥 カメラ', html: `<div class="pane-scroll">${renderCameraSettingsHtml()}</div>` },
       { key: 'graphics', label: '🖥️ 画質', html: `<div class="pane-scroll">${graphicsPickHtml()}<p>カクつくときは、下げてください。</p></div>` },
@@ -3854,17 +3861,16 @@ function timeSystemHtml(m: LiveMatchState): string {
   </div>`;
 }
 
-/** 音量を確かめるときに鳴らす捕球音の球速 */
-const SAMPLE_KMH = 145;
 function bindVolumeSlider(): void {
-  const slider = document.getElementById('sound-volume') as HTMLInputElement | null;
-  slider?.addEventListener('input', () => {
-    sfx.setVolume(Number(slider.value) / 100);
-    const val = document.getElementById('sound-volume-val');
-    if (val) val.textContent = slider.value;
+  document.querySelectorAll<HTMLInputElement>('input[data-volume]').forEach((slider) => {
+    const kind = slider.dataset.volume as VolumeKind;
+    slider.addEventListener('input', () => {
+      sfx.setVolume(kind, Number(slider.value) / 100);
+      (slider.nextElementSibling as HTMLOutputElement).value = slider.value;
+    });
+    // 離したら、今の音量で鳴らして確かめる
+    slider.addEventListener('change', () => sfx.playSample(kind));
   });
-  // 離したら、今の音量で鳴らして確かめる
-  slider?.addEventListener('change', () => sfx.playMittCatch(SAMPLE_KMH));
 }
 
 // ---------------------------------------------------------------------------
@@ -4029,8 +4035,7 @@ let loadingMatch: LiveMatchState | null = null;
 function showMatchLoading(container: HTMLElement): HTMLElement {
   const el = document.createElement('div');
   el.className = 'match-loading';
-  el.setAttribute('role', 'status');
-  el.innerHTML = '<div class="ml-ball">⚾</div><b>球場を準備しています…</b>';
+  el.innerHTML = loadingHtml('球場を準備しています');
   container.parentElement!.append(el);
   return el;
 }
@@ -4047,12 +4052,16 @@ async function loadMatch3D(m: LiveMatchState, container: HTMLElement): Promise<v
   if (loadingMatch === m) return; // 待つ間に描き直された。作るのは1度だけ
   loadingMatch = m;
   stopAutoPlay();
+  await Promise.race([readyLoading(), new Promise((r) => setTimeout(r, 600))]);
   await nextPaint();
   await nextPaint();
   if (loadingMatch !== m) return;
   try {
     // 待つ間に試合をやめた・別の画面へ移ったときは作らない。戻ってきたときに、あらためて作る
-    if (activeMatch === m && document.getElementById('match-canvas-host')) mountMatch3D(true);
+    if (activeMatch === m && document.getElementById('match-canvas-host')) {
+      mountMatch3D(true);
+      match3d?.warm();
+    }
   } catch (e) {
     console.error(e);
   }
@@ -4821,16 +4830,12 @@ registerActions({
     );
   },
 
-  'test-sound': () => {
-    sfx.unlock();
-    sfx.playMittCatch(SAMPLE_KMH);
-  },
+  'test-sound': (el) => sfx.playSample((el.dataset.kind ?? 'EFFECT') as VolumeKind),
 
   'toggle-sound': () => {
     const isMuted = sfx.toggleMute();
     if (!isMuted) {
-      sfx.unlock();
-      sfx.playMittCatch(SAMPLE_KMH);
+      sfx.playSample('EFFECT');
     }
     requestRender();
     toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（甲陽園効果音）');

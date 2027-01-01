@@ -1,3 +1,4 @@
+import { volumeKindOf } from '../src/audio/sfx';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { batQualityOf, callVoiceOf, catcherCaught, cheerLoopOf, mittKeyOf, standReactionOf, uiSoundOf } from '../src/audio/soundRules';
@@ -36,6 +37,11 @@ describe('効果音の使い分け', () => {
       expect(e.volume > 0 && e.volume <= 1, key).toBe(true);
       expect((('start' in e && e.start) || 0) < 0.2, key).toBe(true);
     }
+  });
+  it('音量は、音声・効果音・応援の3つに分かれる', () => {
+    expect((['ump_strike', 'ump_game', 'voice_mine', 'victory_shout'] as const).map(volumeKindOf)).toEqual(['VOICE', 'VOICE', 'VOICE', 'VOICE']);
+    expect((['crowd', 'crowd_ambient', 'cheer_drum', 'applause', 'crowd_sigh'] as const).map(volumeKindOf)).toEqual(['CHEER', 'CHEER', 'CHEER', 'CHEER', 'CHEER']);
+    expect((['bat_normal', 'mitt_lt100', 'ui_ok', 'slide', 'siren'] as const).map(volumeKindOf)).toEqual(['EFFECT', 'EFFECT', 'EFFECT', 'EFFECT', 'EFFECT']);
   });
   it('審判の声は判定と同じ。死球・本塁打・申告敬遠・エンタイトル二塁打では出さない', () => {
     expect(['STRIKE', 'SWINGING_STRIKE', 'STRIKEOUT', 'BALL', 'WALK', 'FOUL', 'OUT', 'SAFE'].map((k) => callVoiceOf(k)))
