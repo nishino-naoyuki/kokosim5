@@ -11,7 +11,7 @@ import type { BodyPose } from '../practiceItems';
 import { createPeople, disposeScene, pose, STAND, SUIT, type Person } from './actors';
 import { blend, createCast, createHandMic, createMic, mouthOf } from './cast';
 import { createSingFace, speaking } from './singFace';
-import { ease, glide, type CeremonyWorld, type Cut, type Shot } from './stage';
+import { artCut, ease, glide, type CeremonyWorld, type Cut, type Shot } from './stage';
 import { dressSuit } from './suit';
 
 /** 日本代表の監督の記者会見。スーツの監督があいさつし、20人を1人ずつ読み上げる */
@@ -285,7 +285,7 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
     tick: (t) => { body(LEAN, t, t < text.length * 0.07 + 0.6 ? 1 : 0); flash(t, rate); }, cam: glide(a, b), ...more,
   });
 
-  const cuts: Cut[] = [{
+  const cuts: Cut[] = [artCut({ name: 'press_room', y: [100, 65], zoom: [1, 1.08] }, { sec: 4.6, text: 'カメラの列が、だれもいない演台を見つめています。' }), {
     sec: 5.4, title: '日本代表 監督就任会見', sub: show.title, sound: 'SHUTTER', enter: () => { hideAsker(); paper(false); showCard(-1); },
     tick: (t) => {
       // 一礼してから、演台に手を置く

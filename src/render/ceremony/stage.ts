@@ -9,7 +9,7 @@ export interface Shot {
 }
 
 /** 差し込む一枚絵（public/ceremony）。元の画像は ceremony_parts */
-export type ArtName = 'number_table' | 'draw_box' | 'trumpets' | 'number_sewing' | 'flag_hands' | 'cap_chest' | 'bench_out' | 'draw_seats'
+export type ArtName = 'number_table' | 'press_room' | 'draw_box' | 'trumpets' | 'number_sewing' | 'flag_hands' | 'cap_chest' | 'bench_out' | 'draw_seats'
   | 'huddle_sky' | 'sand_hands' | 'sand_bag' | 'retire_flowers' | 'retire_glove' | 'freshmen_sakura';
 
 export interface Art {
