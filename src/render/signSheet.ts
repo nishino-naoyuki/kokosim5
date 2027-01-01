@@ -23,8 +23,8 @@ export interface SignStyle {
 }
 
 const [W, H] = [4096, 2048];
-/** 絵の細かさ。半分まで下げると、外野フェンスに寄ったとき、画数の多い字がにじむ */
-const SIGN_SCALE = 0.75;
+/** 絵の細かさ。外野フェンスに寄ると画数の多い字が少しにじむが、メモリを優先して半分にする */
+const SIGN_SCALE = 0.5;
 
 /** たくさんの看板を1枚の絵にまとめて、1回の描画で出す */
 export class SignSheet {
