@@ -1040,6 +1040,9 @@ function stripeCloth(ctx: CanvasRenderingContext2D, kind: StripeKind, color: str
   }
 }
 
+/** 胴体の絵の細かさ（1 で 512×512）。背番号ごとに1枚いるので小さくする。倍にしても、アップの背番号と胸で見分けがつかない */
+const JERSEY_SCALE = 1;
+
 /**
  * ユニフォームの胴体（createCelTorsoGeometry 用）。x=0/512 が胸の正面、x=256 が背中。
  * @param mirrored 左右反転したリグに貼るとき、背番号が裏返らないように逆向きに描く
@@ -1054,7 +1057,7 @@ export function createJerseyTorsoTexture(
   numberAspect = 0.46,
   underHex?: string,
 ): THREE.CanvasTexture {
-  return paint(512, 512, 2, (ctx) => {
+  return paint(512, 512, JERSEY_SCALE, (ctx) => {
     ctx.fillStyle = shirtHex;
     ctx.fillRect(0, 0, 512, 512);
     const l = linesOf(pattern);

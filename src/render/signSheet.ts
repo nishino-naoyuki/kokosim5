@@ -23,6 +23,8 @@ export interface SignStyle {
 }
 
 const [W, H] = [4096, 2048];
+/** 絵の細かさ。半分まで下げると、外野フェンスに寄ったとき、画数の多い字がにじむ */
+const SIGN_SCALE = 0.75;
 
 /** たくさんの看板を1枚の絵にまとめて、1回の描画で出す */
 export class SignSheet {
@@ -114,7 +116,10 @@ export class SignSheet {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    const map = stillTexture(W, high, (c) => { for (const m of this.marks) this.draw(c, ...m); });
+    const map = stillTexture(W * SIGN_SCALE, high * SIGN_SCALE, (c) => {
+      c.scale(SIGN_SCALE, SIGN_SCALE);
+      for (const m of this.marks) this.draw(c, ...m);
+    });
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
     return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4 }));

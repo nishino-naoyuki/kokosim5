@@ -912,10 +912,14 @@ function scrap(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void
   return canvas;
 }
 
+/** れんがの壁の絵の細かさ。プレー中は見えない外側なので、半分にする */
+const BRICK_SCALE = 0.5;
+
 /** ツタのからむれんがの壁。白い枠の深い窓が2段、足もとに緑の扉のアーチ。30m で1枚 */
 function brickTexture(ivy: number, doorways: boolean, rnd: () => number): THREE.CanvasTexture {
   const [W, H, M] = [2560, 1024, 2560 / 30];
-  const tex = canvasTexture(W, H, (c) => {
+  const tex = canvasTexture(W * BRICK_SCALE, H * BRICK_SCALE, (c) => {
+    c.scale(BRICK_SCALE, BRICK_SCALE);
     c.fillStyle = '#a5835d';
     c.fillRect(0, 0, W, H);
     const bricks = scrap(480, 280, (b) => {
