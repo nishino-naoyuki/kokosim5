@@ -5,6 +5,7 @@
  * - ゲームの中（PlayerEditor を渡す。src/ui/formScreen.ts）：選手 1 人のフォーム
  */
 import * as THREE from 'three';
+import { addZoomButtons, attachPinch, createOrbit } from './formOrbit';
 
 export type Hands = 'R' | 'L';
 export type Values<J extends string> = Partial<Record<J, number[]>>;
@@ -108,9 +109,9 @@ export function createFormStage(a: StageSpec, view: HTMLElement) {
   ground.position.copy(a.center).setY(-0.004);
   scene.add(ground, ...a.scenery, a.group);
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
-  /** 見る向き（横の角度・見下ろす角度）と距離 */
-  const orbit = { yaw: 0, pitch: 0, dist: 5 };
-  const zoom = (k: number) => { orbit.dist = Math.max(1.6, Math.min(12, orbit.dist * k)); };
+  const orbit = createOrbit(camera, a.center);
+  let onPinch: () => void = () => undefined;
+  attachPinch(view, orbit, () => onPinch());
   // 指の動きは movementX に出ない機種があるので、前の位置との差で回す
   let last: { x: number; y: number } | null = null;
   const canvas = renderer.domElement;
@@ -120,13 +121,13 @@ export function createFormStage(a: StageSpec, view: HTMLElement) {
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!last || !canvas.hasPointerCapture(e.pointerId)) return;
-    orbit.yaw -= (e.clientX - last.x) * 0.008;
-    orbit.pitch = Math.max(-0.1, Math.min(1.55, orbit.pitch + (e.clientY - last.y) * 0.008));
+    orbit.turn(e.clientX - last.x, e.clientY - last.y);
     last = { x: e.clientX, y: e.clientY };
   });
   view.addEventListener('wheel', (e) => {
     e.preventDefault();
-    zoom(Math.exp(e.deltaY * 0.001));
+    const r = view.getBoundingClientRect();
+    orbit.zoomAt(Math.exp(e.deltaY * 0.001), ((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
   }, { passive: false });
   const resize = new ResizeObserver(() => {
     if (!view.clientWidth || !view.clientHeight) return;
@@ -138,19 +139,14 @@ export function createFormStage(a: StageSpec, view: HTMLElement) {
   });
   resize.observe(view);
   return {
-    scene, camera, zoom,
+    scene, camera, orbit,
+    /** 2本の指の操作が始まったときに呼ぶ */
+    onPinch(fn: () => void): void { onPinch = fn; },
     setView(i: number, hands: Hands): void {
       const d = new THREE.Vector3(...a.views[i][1](hands)).normalize();
-      orbit.yaw = Math.atan2(d.x, d.z);
-      orbit.pitch = Math.min(1.55, Math.asin(d.y));
-      orbit.dist = a.distance(d);
+      orbit.look(Math.atan2(d.x, d.z), Math.min(1.55, Math.asin(d.y)), a.distance(d));
     },
-    placeCamera(): void {
-      const { yaw, pitch, dist } = orbit;
-      camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist).add(a.center);
-      camera.lookAt(a.center);
-      camera.updateMatrixWorld();
-    },
+    placeCamera: orbit.place,
     render: () => renderer.render(scene, camera),
     dispose(): void {
       resize.disconnect();
@@ -236,7 +232,6 @@ const playerPage = <F extends string, J extends string>(a: FormEditorSpec<F, J>,
       <div class="fe-pane" data-pane="fix"><h2 id="frame-name"></h2><div id="pick"></div><div id="values"></div></div>
       <div class="fe-pane" data-pane="look" hidden>
         <div id="views"></div>
-        <div class="bar"><button id="zoom-in">＋ 大きく</button><button id="zoom-out">－ 小さく</button></div>
         <label>再生の速さ <select id="speed">${SPEEDS}</select></label>
         <button id="original">元の形を見る</button>
         <label class="dots"><input id="dots" type="checkbox" checked /> つまむ丸を表示</label>
@@ -329,7 +324,7 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
     [...$('views').children].forEach((b, k) => b.classList.toggle('on', k === i));
   }
   VIEWS.forEach(([name], i) => $('views').append(el('button', { textContent: name, onclick: () => setView(i) })));
-  $('views').append(el('span', { className: 'note', textContent: player ? '選手のまわりをなぞると、回して見られます。' : '背景をドラッグで回転、ホイールで拡大' }));
+  $('views').append(el('span', { className: 'note', textContent: player ? '選手のまわりをなぞると回せます。2本の指で、拡大と、見る所の移動ができます。' : '背景をドラッグで回転、ホイールで拡大' }));
 
   // コマの絵は、小さな別の画面に描いて写す
   const thumb = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -350,7 +345,7 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
   // 指では小さな丸を狙いにくいので、触れた所にいちばん近い関節をつかむ
   if (player) {
     view.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('#warn')) return;
+      if ((e.target as HTMLElement).closest('#warn, .fe-zoom')) return;
       let best: [J, HTMLButtonElement] | null = null;
       let near = 26;
       for (const [id, b] of handles) {
@@ -364,6 +359,16 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
       startDrag(e, ...best);
     }, { capture: true });
   }
+
+  /** つかんでいる関節を放す */
+  let letGo: (() => void) | null = null;
+  // 1本目の指が関節に触れていても、2本目が触れたら拡大の操作。つかんで動いた分は、なかったことにする
+  stage.onPinch(() => {
+    if (!letGo) return;
+    letGo();
+    edits = JSON.parse(committed) as Edits<F, J>;
+    refresh(false);
+  });
 
   const ray = new THREE.Raycaster();
   function startDrag(e: PointerEvent, id: J, b: HTMLButtonElement): void {
@@ -393,12 +398,18 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
       show();
       drawValues();
     };
-    const end = () => {
+    const release = () => {
       b.removeEventListener('pointermove', move);
       b.removeEventListener('pointerup', end);
       b.removeEventListener('pointercancel', end);
+      letGo = null;
+    };
+    const end = () => {
+      release();
       commit();
     };
+    letGo?.();
+    letGo = release;
     b.addEventListener('pointermove', move);
     b.addEventListener('pointerup', end);
     b.addEventListener('pointercancel', end);
@@ -723,8 +734,8 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
   if (player) {
     $('back').onclick = player.onBack;
     root.querySelector('h1')!.textContent = player.who;
-    $('zoom-in').onclick = () => stage.zoom(1 / 1.2);
-    $('zoom-out').onclick = () => stage.zoom(1.2);
+    // 直せるときは、選んでいる関節へ寄る
+    addZoomButtons(view, stage.orbit, () => (onFrame() === undefined || playing || showOriginal ? null : jointWorld(joint)));
     const tabs = root.querySelectorAll<HTMLElement>('.fe-side [role=tab]');
     tabs.forEach((tab) => {
       tab.onclick = () => {

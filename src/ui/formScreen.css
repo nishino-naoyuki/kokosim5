@@ -14,6 +14,8 @@
 .form-screen main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 6px; padding: 6px; }
 .form-screen #view { position: relative; min-height: 0; border-radius: 9px; overflow: hidden; background: #9fc58a; touch-action: none; }
 .form-screen #view > canvas { display: block; width: 100%; height: 100%; }
+.form-screen .fe-zoom { position: absolute; right: 6px; bottom: 6px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
+.form-screen .fe-zoom button { width: 44px; padding: 0; border-color: #fff9; background: #14264dd9; color: #fff; font-size: 22px; touch-action: manipulation; }
 .form-screen .bar { display: flex; flex-wrap: wrap; gap: 6px; }
 .form-screen .bar > button { flex: 1 1 auto; }
 

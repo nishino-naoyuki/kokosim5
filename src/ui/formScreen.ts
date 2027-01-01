@@ -7,6 +7,7 @@ import { BATTING_FORM_NAMES, isSpecialBattingForm } from '../core/battingForm';
 import type { Player, PlayerForms } from '../core/types';
 import { battingFormSpec } from '../dev/battingFormEditor';
 import { createFormStage, startFormEditor, type FormEditorHandle, type FormEditorSpec, type Hands } from '../dev/formEditor';
+import { addZoomButtons } from '../dev/formOrbit';
 import { pitchFormSpec } from '../dev/pitchFormEditor';
 import { game, touch } from '../game/state';
 import type { PitchingFormType } from '../render/matchPlayers';
@@ -133,6 +134,7 @@ export function openFormScreen(playerId: string): void {
   /** 3D の選手を、くり返し動かす */
   function play<F extends string, J extends string>(spec: FormEditorSpec<F, J>, form: F): () => void {
     const stage = createFormStage(spec, root.querySelector<HTMLElement>('#view')!);
+    addZoomButtons(root.querySelector<HTMLElement>('#view')!, stage.orbit);
     const views = root.querySelector<HTMLSelectElement>('[data-fs=view]')!;
     const speed = root.querySelector<HTMLSelectElement>('[data-fs=speed]')!;
     const side = root.querySelector<HTMLSelectElement>('[data-fs=hands]');
@@ -154,6 +156,7 @@ export function openFormScreen(playerId: string): void {
       last = now;
       if (ms > spec.totalMs + REST_MS * Number(speed.value)) ms = 0;
       spec.setPhase(spec.fromMs(Math.min(ms, spec.totalMs)));
+      stage.orbit.follow(spec.thumbCenter(form, hands, spec.fromMs(Math.min(ms, spec.totalMs))));
       stage.placeCamera();
       stage.render();
       id = requestAnimationFrame(loop);
