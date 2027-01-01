@@ -1,3 +1,4 @@
+import { sfx } from '../../audio/sfx';
 import * as THREE from 'three';
 import type { Player } from '../../core/types';
 import { computeDefenseAlignmentPositions } from '../../core/fieldingPhysics';
@@ -259,9 +260,15 @@ export class ShowcaseScene {
     const line = team.bench.slice(0, 5).map((p, i) => this.man(team, 'BENCH', p, at(i, 0.9), at(i, 3), true));
     const hero = this.man(team, 'BENCH', team.bench[5] ?? team.bench[0], at(-1.4, 1.75), at(3, 1.75), true);
     const eye = at(7.4, 3.4);
+    let clapped = 0;
     return {
       update: (t, dtSec) => {
         const now = -1.4 + t * 2.7;
+        // 1人ずつ、手が合うところで鳴らす
+        if (clapped < line.length && now >= clapped) {
+          clapped++;
+          sfx.play('high_five');
+        }
         const p = at(now, 1.75);
         hero.group.position.set(p.x, 0.02, p.z);
         hero.setMotion({ mode: 'SPRINT', speedMps: 2.6, dtSec });

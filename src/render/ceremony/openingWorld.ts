@@ -210,27 +210,27 @@ export function buildOpeningWorld(show: OpeningShow): CeremonyWorld {
     },
     artCut({ name: 'trumpets', y: [45, 12], zoom: [1, 1.1] }, { sec: 4.2, text: 'ファンファーレが、甲陽園の空に響く。', sound: 'APPLAUSE' }),
     {
-      sec: 6, text: '行進曲にのって、代表校の入場です。', sound: 'APPLAUSE', ...walkFrom(9, -42),
+      sec: 6, text: '行進曲にのって、代表校の入場です。', sound: 'APPLAUSE', loop: 'march', ...walkFrom(9, -42),
       cam: (u) => ({ pos: [mix(-1.6, -0.2, u), 1.35, -29], look: [7.4, mix(1.9, 1.75, u), -43], fov: 33 }),
     },
     {
-      sec: 6.5, who: '場内アナウンス', text: `「${own.prefecture}代表、<b>${own.name}高校</b>」`, sound: 'CHEER', ...walkFrom(9, -34),
+      sec: 6.5, who: '場内アナウンス', text: `「${own.prefecture}代表、<b>${own.name}高校</b>」`, sound: 'CHEER', loop: 'march', ...walkFrom(9, -34),
       cam: (u) => ({ pos: [8.1 + 0.5 * u, 1.35, mix(-27.6, -22.2, u)], look: [9, 1.42, mix(-36, -29, u)], fov: 33 }),
     },
     {
-      sec: 6, plate: { main: `${own.name}高校`, sub: `主将 ${captain.name.family} ${captain.name.given}（${captain.grade}年）` }, ...walkFrom(9, -30),
+      sec: 6, plate: { main: `${own.name}高校`, sub: `主将 ${captain.name.family} ${captain.name.given}（${captain.grade}年）` }, loop: 'march', ...walkFrom(9, -30),
       cam: (u) => { const z = -30 + MARCH_MPS * 6 * u; return { pos: [6.0 - 0.4 * u, 1.5, z + 0.3], look: [9.1, 1.42, z - 2.7], fov: 36 }; },
     },
     {
-      sec: 6, text: '腕を振り、胸を張って。', ...walkFrom(9, -28),
+      sec: 6, text: '腕を振り、胸を張って。', loop: 'march', ...walkFrom(9, -28),
       cam: (u) => { const z = -28 + MARCH_MPS * 6 * u; return { pos: [13.6 - 0.7 * u, 2.3, z - 2.4 - 1.4 * u], look: [8.8, 1.0, z - 6.4], fov: 40 }; },
     },
     {
-      sec: 6, sound: 'APPLAUSE', ...walkFrom(9, -30),
+      sec: 6, sound: 'APPLAUSE', loop: 'march', ...walkFrom(9, -30),
       cam: (u) => { const z = -30 + MARCH_MPS * 6 * u; return { pos: [9.6, 3.2 + 1.8 * u, z - 16 + u], look: [8.4, 1.2, z + 10], fov: 44 }; },
     },
     {
-      sec: 8, text: `全${n}校が、いっせいに前へ――。`, sound: 'CHEER',
+      sec: 8, text: `全${n}校が、いっせいに前へ――。`, sound: 'CHEER', loop: 'march',
       enter: () => { only('LINES'); lines.position.z = -66; clock = 0; allPeople.set(0, 1); },
       tick: (t, dt) => {
         clock += dt;
@@ -250,7 +250,7 @@ export function buildOpeningWorld(show: OpeningShow): CeremonyWorld {
       cam: glide({ pos: [5.4, 2.0, -3.2], look: [0, 1.7, -15], fov: 40 }, { pos: [3.4, 1.7, -5.8], look: [0, 1.65, -14], fov: 36 }),
     },
     {
-      sec: 6.5, who: `${lead.name.family}主将`, text: '「<b>宣誓！</b>　私たち選手一同は、野球ができる喜びと、支えてくださったすべての方への感謝を胸に」', sound: 'CARD',
+      sec: 6.5, who: `${lead.name.family}主将`, text: '「<b>宣誓！</b>　私たち選手一同は、野球ができる喜びと、支えてくださったすべての方への感謝を胸に」',
       tick: (t) => { const k = ease(t / 0.45); pose(speaker, { head: -0.1 * k, spine: -0.03, r: [-2.86 * k, 0, 0.09, -0.06], l: [0.02, 0, 0.09, -0.1] }); },
       cam: glide({ pos: [1.7, 1.5, -10.2], look: [0, 1.86, -13], fov: 36 }, { pos: [1.0, 1.62, -10.6], look: [0, 1.88, -13], fov: 33 }),
     },

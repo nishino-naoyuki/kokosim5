@@ -1,6 +1,6 @@
 import { stadiumName } from '../../render/stadiumName';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
-import { batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
+import { cheerLoopOf, standReactionOf, batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
 import { CHEER_SCENES, makeCheerScene } from '../cheerScenes';
 import type { ShowyStrike } from '../../render/matchPlayers';
@@ -378,6 +378,47 @@ function cheerFor(m: LiveMatchState | null, level: number, big = level >= 2): vo
   else sfx.playCheer(level, speedRate(m?.speed));
 }
 
+/** スタンドや場面の音を出す試合か。練習試合と高速では出さない */
+const isStaged = (m: LiveMatchState | null): boolean => !!m && !isPractice() && m.speed !== 'FAST';
+
+/** 球場のざわめき・応援・セミの声を、いまの場面に合わせる。何度呼んでもよい */
+function updateStand(): void {
+  const m = activeMatch;
+  const on = isStaged(m) && (matchScreenState === 'LIVE_3D' || isOpening()) && !isStadiumViewerOpen();
+  // 客が少ないほど小さい。がらがらでも、少しは聞こえる
+  const size = 0.35 + 0.65 * Math.sqrt(Math.max(0, Math.min(1, debugCrowd ?? fixture?.crowd ?? 0.5)));
+  sfx.setLoop('crowd_ambient', on ? size : 0);
+  sfx.setLoop('cicada', on && [7, 8].includes(game().date.month) ? 1 : 0);
+  // 応援は攻撃の間だけ。プレーの途中は投げる前の走者で決め、結果を先に知らせない
+  const v = m && on && matchScreenState === 'LIVE_3D' && !inningChangeBoard && !gameSet && !closing && (!m.isGameOver || isAnimating) ? viewOf(m) : null;
+  const key = v && cheerLoopOf(v.bases);
+  const level = v ? size * (isMyAttack(v) ? 1 : 0.7) : 0;
+  for (const k of ['cheer_drum', 'cheer_chance'] as const) sfx.setLoop(k, k === key ? level : 0);
+}
+
+/** 判定のあとの、スタンドの拍手・ため息・どよめき（公式戦だけ） */
+function standReacts(o: PitchOutcome): void {
+  const m = demoScene ?? activeMatch;
+  if (!m || !isStaged(m)) return;
+  const v = heldView ? { ...m, ...heldView } : m;
+  const r = standReactionOf(o, { mine: isMyAttack(v), chance: Boolean(v.bases.b2 || v.bases.b3) });
+  if (r) sfx.play(r.key, { gain: r.gain, delaySec: 0.3 });
+}
+
+/** もう勝敗のジングルを鳴らした試合 */
+let jingled: LiveMatchState | null = null;
+/** 結果の画面が初めて見えたとき（式典が残っていれば、そのあと）に、1回だけ鳴らす */
+function playResultJingle(): void {
+  const m = activeMatch;
+  if (!m?.isGameOver || jingled === m || matchScreenState !== 'RESULT') return;
+  setTimeout(() => {
+    if (activeMatch !== m || jingled === m || matchScreenState !== 'RESULT' || document.querySelector('.ceremony')) return;
+    jingled = m;
+    const mine = m.teamA.isPlayerTeam ? m.teamA : m.teamB;
+    if (m.winnerTeamId) sfx.play(m.winnerTeamId === mine.id ? 'jingle_win' : 'jingle_lose', { waitMs: 2000 });
+  }, 80);
+}
+
 /** 勝ったチームの喜びと「ゲームセット」を見せてから onEnd へ。walkOff は、直前にもう喜んでいる試合 */
 function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void): void {
   const called = calledText(m.lineScoreA.length, rulesOf(m).innings);
@@ -400,6 +441,8 @@ function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
   closeTime();
   // サヨナラなら、得点したときにもう大歓声を鳴らしている
   cheerFor(m, final ? 3 : 2, final && !walkOff);
+  if ((final || walkOff) && isStaged(m)) sfx.play('victory_shout', { delaySec: 0.4 });
+  updateStand();
   requestRender();
   if (board || !match3d) {
     window.setTimeout(finish, 3200 / Math.min(3, speedRate(m.speed)));
@@ -489,8 +532,16 @@ function playClosingScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
     winner: winner === m.teamA ? 'A' : 'B', walkOff, weepers: final || walkOff ? 5 : 2,
   }, {
     onLine: () => undefined,
-    onCall: show('call'),
-    onBow: show('bow'),
+    onCall: () => {
+      show('call')();
+      sfx.play('ump_game', { channel: 'CALL' });
+    },
+    onBow: () => {
+      show('bow')();
+      sfx.play('voice_thanks');
+      // 甲子園大会では、終わりの挨拶に合わせてサイレンが鳴る
+      if (hasSiren(m)) sfx.playLong('siren');
+    },
     onEnd: () => {
       closing = null;
       isAnimating = false;
@@ -567,6 +618,7 @@ function startAutoPlay(): void {
 function autoPlayTick(): void {
   const m = activeMatch;
   if (!m || matchScreenState !== 'LIVE_3D' || debugHold) return;
+  updateStand();
   const holds = pitchHolds(m);
   if (timeCalled && !holds.playing && !holds.changing) {
     if (!m.isGameOver) openTime('MENU');
@@ -684,6 +736,7 @@ function announceChanges(m: LiveMatchState): boolean {
       if (activeMatch !== m || !match3d) break;
       changeScene = v;
       requestRender();
+      if (i === 0 && isStaged(m)) sfx.play('applause', { gain: 0.7 });
       const card = document.querySelector('.chg-card')?.getBoundingClientRect();
       const screen = document.querySelector('.change-scene')?.getBoundingClientRect();
       const footer = card && screen?.height ? Math.min(0.5, (screen.bottom - card.top) / screen.height) : 0;
@@ -1665,6 +1718,8 @@ async function showScoreCallout(): Promise<void> {
   if (!isHomerunCard) updateTrackingCardDOM(false); // 喜ぶ選手を隠さない
   if (!homerunCheered) cheerFor(m, level);
   if (!m) return;
+  // 相手に点が入ったら、自校のスタンドからため息がもれる
+  if (isStaged(m) && !isMyAttack(heldView ? { ...m, ...heldView } : m)) sfx.play('crowd_sigh', { gain: 0.8, delaySec: 0.5 });
   const { inning, isBottom } = heldView ?? m;
   await calloutOverlay.showScore({
     teamAName: m.teamA.name, teamBName: m.teamB.name, scoreA: m.scoreA, scoreB: m.scoreB, inning, isBottom, durationMs: level > 1 ? 3400 : 2400,
@@ -1724,6 +1779,10 @@ function triggerContactFeedback(outcome: PitchOutcome): void {
   } else {
     if (swingHeard(outcome)) sfx.playSwingWhoosh();
     if (catcherCaught(outcome)) sfx.playMittCatch(outcome.speedKmh);
+    if (outcome.ballResult === 'DEADBALL') {
+      sfx.play('hit_by_pitch');
+      if (isStaged(demoScene ?? activeMatch)) sfx.play('crowd_gasp', { delaySec: 0.15 });
+    }
   }
 
   // 2. スピードガン（Radar Gun）表示 - ボールがホームに到達した瞬間に計測値を表示
@@ -1782,7 +1841,8 @@ async function triggerResolvedCallout(outcome: PitchOutcome): Promise<void> {
     cheerFor(demoScene ?? activeMatch, 2);
     homerunCheered = true;
   }
-  if (call) await calloutOverlay.showCallout(call.kind, { mainText: call.main, subText: half && (half.appeal ? appealCallText(half) : APPEAL_TITLE) });
+  standReacts(outcome);
+  if (call) await calloutOverlay.showCallout(call.kind, { quiet: outcome.description.includes('敬遠'), mainText: call.main, subText: half && (half.appeal ? appealCallText(half) : APPEAL_TITLE) });
   else {
     sfx.playCallChime('HIT');
     await calloutOverlay.pause(900);
@@ -2036,7 +2096,7 @@ function clearMatch(): void {
     inningChangeAutoTimer = null;
   }
   inningChangeBoard = null;
-  sfx.stopLong();
+  sfx.leaveScene();
   waitingMoves = null;
   waitingMessenger = null;
   messengerScene = null;
@@ -2244,11 +2304,15 @@ function playOpeningScene(m: LiveMatchState): void {
       requestRender();
     },
     onLineUp: () => document.getElementById('op-versus')?.classList.add('show'),
-    onBow: () => document.getElementById('op-greet')?.classList.add('show'),
+    onBow: () => {
+      document.getElementById('op-greet')?.classList.add('show');
+      sfx.play('voice_onegai');
+    },
     onEnd: () => {
       matchScreenState = 'LIVE_3D';
       requestRender();
       startAutoPlay();
+      if (m.speed !== 'FAST') sfx.play('ump_play', { channel: 'CALL' });
       // プレイボールのサイレン。甲子園大会だけで、1試合に1回
       if (m.speed !== 'FAST' && hasSiren(m)) sfx.playLong('siren');
     },
@@ -4003,6 +4067,9 @@ async function loadMatch3D(m: LiveMatchState, container: HTMLElement): Promise<v
 
 /** 3Dキャンバスの初期化マウント（既存の3Dシーンがあれば破棄せずDOM再接続で高速＆アニメ継続） */
 export function mountMatch3D(loaded = false): void {
+  if (activeMatch && !activeMatch.isGameOver) sfx.enterMatch();
+  updateStand();
+  playResultJingle();
   // 球場を見ている間は3D画面を貸し出している。閉じたときに描き直して戻す
   if (!activeMatch) bindOpponentScreen();
   if (!match3d && !loaded && activeMatch && (matchScreenState === 'LIVE_3D' || isOpening()) && !isStadiumViewerOpen()) {

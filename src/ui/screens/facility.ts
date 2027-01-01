@@ -1,3 +1,4 @@
+import { sfx } from '../../audio/sfx';
 import { FACILITY_ITEMS, MAX_GROWTH_BONUS, effectRows, effectText, growthPreview, type FacilityCategory, type FacilityItem } from '../../core/facilities';
 import { SCOUT_TABLE, type ScoutTier } from '../../core/newcomers';
 import { game, touch } from '../../game/state';
@@ -146,7 +147,11 @@ registerActions({
     const it = FACILITY_ITEMS.find((x) => x.id === el.dataset.id);
     if (!it?.effect) return;
     if (s.facilities.includes(it.id)) return;
-    if (s.funds < it.price) return toast('部費が足りません');
+    if (s.funds < it.price) {
+      sfx.play('ui_error', { channel: 'UI' });
+      return toast('部費が足りません');
+    }
+    sfx.play('buy', { waitMs: 1000 });
     s.funds -= it.price;
     s.facilities.push(it.id);
     s.log.unshift(`📦 設備「${it.name}」を導入しました（-${yen(it.price)}）`);
@@ -172,7 +177,11 @@ registerActions({
     const s = game();
     const tier = el.dataset.tier as ScoutTier;
     const cost = SCOUT_TABLE[tier].annualCost;
-    if (cost > 0 && s.funds < cost) return toast('スカウト契約に必要な部費が足りません');
+    if (cost > 0 && s.funds < cost) {
+      sfx.play('ui_error', { channel: 'UI' });
+      return toast('スカウト契約に必要な部費が足りません');
+    }
+    sfx.play(cost > 0 ? 'buy' : 'ui_ok', { waitMs: 1000 });
     if (cost > 0) s.funds -= cost;
     s.scout = tier;
     s.log.unshift(`🕴️ 「${SCOUT_TABLE[tier].label}」と年間契約を締結しました`);

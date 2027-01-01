@@ -1,4 +1,5 @@
 import { GRAPHICS, GRAPHICS_LEVELS, graphicsLevel, setGraphicsLevel, type GraphicsLevel } from '../render/graphicsQuality';
+import { sfx } from '../audio/sfx';
 import { gameName, isNameFlipped, swapHead } from '../core/schoolNames';
 import { masterNames, onSchoolEdit } from '../core/schoolEdits';
 import { dateKey, type GameDate } from '../core/calendar';
@@ -322,6 +323,7 @@ export function reportAdvance(rep: AdvanceReport): void {
       later = { lines: lines.slice(1), to: 'national' };
       return showEvent(lines.slice(0, 1), rep.event.kind === 'FAREWELL' ? 'farewell' : 'opening');
     }
+    sfx.play('event', { delaySec: 0.25 });
     return showEvent(lines, 'national');
   }
   const next = r.stopReason === 'OFFICIAL_MATCH' ? currentCup(s)?.next : null;
@@ -342,6 +344,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   const ups = rep.rankUps.slice(0, 3).map((u) => `${esc(u.name)}くんの${ABILITY_LABELS[u.ability]}が<b>${u.rank}</b>`);
   const upText = ups.length ? `${ups.join('、')}に上がりました！${rep.rankUps.length > 3 ? `（ほか${rep.rankUps.length - 3}件）` : ''}` : '';
   if (lines.length) {
+    sfx.play(rep.learned.length ? 'trait_get' : 'event', { delaySec: 0.25, waitMs: 1000 });
     if (upText) lines.push([`練習の成果です。${upText}`, 'JOY']);
     // 合宿は、動きやすいジャージで
     const camp = rep.event?.kind === 'SUMMER_CAMP' || rep.event?.kind === 'WINTER_CAMP';
@@ -359,6 +362,7 @@ export function reportAdvance(rep: AdvanceReport): void {
 
 /** 能力のランクが上がった知らせ。押さなくても消える */
 function growthCard(html: string): void {
+  sfx.play('level_up', { delaySec: 0.25 });
   const stage = document.getElementById('viewport-stage') ?? document.body;
   stage.querySelectorAll('.growth-card').forEach((e) => e.remove());
   const el = document.createElement('div');
@@ -391,10 +395,13 @@ export function advanceBy(days: number): void {
   rechargeQuota(s.quota, Date.now());
   if (!s.quota.unlimited && s.quota.days <= 0) return openAdvancePanel('進行可能日数がなくなりました。少し待つか、チケットを使うと進められます。');
   const run = () => {
+    const { funds } = clubGame();
+    sfx.play('day_next');
     const rep = advanceGame(days);
     closeModal();
     requestRender();
     reportAdvance(rep);
+    if (clubGame().funds > funds) sfx.play('money_in', { delaySec: 0.9, waitMs: 1000 });
   };
   if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days)) return run();
   // 甲子園の抽選・秋の地区大会の抽選・選抜の選考と優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。

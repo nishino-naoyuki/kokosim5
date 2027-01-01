@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { batQualityOf, catcherCaught, mittKeyOf } from '../src/audio/soundRules';
+import { batQualityOf, callVoiceOf, catcherCaught, cheerLoopOf, mittKeyOf, standReactionOf, uiSoundOf } from '../src/audio/soundRules';
 
 describe('効果音の使い分け', () => {
   it('捕球音は、99.9→100、139.9→140、149.9→150km/hで切り替わる', () => {
@@ -27,9 +27,37 @@ describe('効果音の使い分け', () => {
     expect(catcherCaught({ ballResult: 'BALL', tracking: { loose: [{}] } as never })).toBe(false);
     expect(catcherCaught({ ballResult: 'BALL' })).toBe(true);
   });
-  it('設定した10個の音声ファイルがある', () => {
-    const files = Object.values(JSON.parse(readFileSync('public/sound/sound_config.json', 'utf8')) as Record<string, string>).filter(Boolean);
-    expect(files).toHaveLength(10);
-    for (const f of files) expect(existsSync(`public/sound/${f}`), f).toBe(true);
+  it('設定した音声ファイルが全部あり、音量と頭のとばしが範囲に収まる', () => {
+    const config = Object.entries(JSON.parse(readFileSync('public/sound/sound_config.json', 'utf8')) as Record<string, string | { file: string; volume: number; start?: number }>);
+    expect(config).toHaveLength(60);
+    for (const [key, v] of config) {
+      const e = typeof v === 'string' ? { file: v, volume: 1 } : v;
+      expect(existsSync(`public/sound/${e.file}`), key).toBe(true);
+      expect(e.volume > 0 && e.volume <= 1, key).toBe(true);
+      expect((('start' in e && e.start) || 0) < 0.2, key).toBe(true);
+    }
+  });
+  it('審判の声は判定と同じ。死球・本塁打・申告敬遠・エンタイトル二塁打では出さない', () => {
+    expect(['STRIKE', 'SWINGING_STRIKE', 'STRIKEOUT', 'BALL', 'WALK', 'FOUL', 'OUT', 'SAFE'].map((k) => callVoiceOf(k)))
+      .toEqual(['ump_strike', 'ump_strike', 'ump_strikeout', 'ump_ball', 'ump_ball', 'ump_foul', 'ump_out', 'ump_safe']);
+    expect([callVoiceOf('DEADBALL'), callVoiceOf('HOMERUN'), callVoiceOf('WALK', '申告敬遠'), callVoiceOf('SAFE', 'エンタイトル二塁打')]).toEqual([null, null, null, null]);
+  });
+  it('スタンドは、自校の凡退にため息、相手の三振に拍手。点の入ったプレーは歓声にまかせる', () => {
+    const out = { ballResult: 'IN_PLAY', inPlayOutcome: 'GROUNDOUT', outsAdded: 1, runsScored: 0 } as const;
+    const k = { ballResult: 'SWINGING_STRIKE', outsAdded: 1, runsScored: 0 } as const;
+    expect(standReactionOf(out, { mine: true, chance: true })).toEqual({ key: 'crowd_sigh', gain: 1 });
+    expect(standReactionOf(out, { mine: true, chance: false })!.gain).toBeLessThan(1);
+    expect(standReactionOf(out, { mine: false, chance: true })).toBeNull();
+    expect(standReactionOf(k, { mine: false, chance: false })!.key).toBe('applause');
+    expect(standReactionOf({ ...out, runsScored: 1 }, { mine: true, chance: true })).toBeNull();
+    expect(standReactionOf({ ballResult: 'IN_PLAY', inPlayOutcome: 'ERROR', outsAdded: 0, runsScored: 0 }, { mine: true, chance: false })!.key).toBe('crowd_gasp');
+  });
+  it('応援は、得点圏に走者がいると強くなる', () => {
+    expect([cheerLoopOf({}), cheerLoopOf({ b2: {} }), cheerLoopOf({ b3: {} })]).toEqual(['cheer_drum', 'cheer_chance', 'cheer_chance']);
+  });
+  it('画面の音は、戻る・切り替え・決定・選べないで変わり、試合を進める操作では鳴らさない', () => {
+    expect([uiSoundOf('close-modal'), uiSoundOf('setup-back'), uiSoundOf('go'), uiSoundOf('ui-tab'), uiSoundOf('bench-decide'), uiSoundOf(undefined), uiSoundOf('go', true)])
+      .toEqual(['ui_back', 'ui_back', 'ui_page', 'ui_page', 'ui_ok', 'ui_ok', 'ui_error']);
+    for (const act of ['step-pitch', 'skip-closing', 'opening-next', 'close-modal-bg', 'advance', 'fac-buy']) expect(uiSoundOf(act), act).toBeNull();
   });
 });

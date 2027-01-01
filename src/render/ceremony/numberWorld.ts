@@ -136,7 +136,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
   const cuts: Cut[] = [
     artCut({ name: 'number_table', y: [15, 100], zoom: [1, 1.05] }, { sec: 5, text: '夏の大会を前に、真新しい背番号が用意されました。' }),
     {
-      sec: 6, title: '背番号発表', sub: `${show.school}高校　夏の大会`,
+      sec: 6, loop: 'cicada', title: '背番号発表', sub: `${show.school}高校　夏の大会`,
       enter: () => taken.clear(),
       tick: (t, dt) => { line(t, dt); coachIdle(); },
       cam: glide({ pos: [C.x + 9.5, 4.6, C.z + 9], look: [C.x, 0.9, C.z - 3], fov: 40 }, { pos: [C.x + 5.5, 3.0, C.z + 6.5], look: [C.x, 1.0, C.z - 3], fov: 40 }),
@@ -171,7 +171,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     const close = i % 3 === 2;
     const sec = full ? 4.6 : number < 10 ? 2.9 : 2.4;
     cuts.push({
-      sec, plate, ...(full ? { text: '「はいっ！」', who: p.name.family } : {}), sound: full ? 'APPLAUSE' : undefined,
+      sec, plate, ...(full ? { text: '「はいっ！」', who: p.name.family } : {}), sound: full ? ['HAI', 'APPLAUSE'] : undefined,
       tick: (t, dt) => {
         line(t, dt, i);
         receive(i, full ? t : t + 0.35);

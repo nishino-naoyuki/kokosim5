@@ -7,13 +7,23 @@
  * - 未設定や読み込み失敗時は自動的にデフォルト合成音へフォールバック
  */
 
-import { mittKeyOf, type BatContactQuality, type MittKey } from './soundRules';
+import { mittKeyOf, type BatContactQuality, type CallVoiceKey, type MittKey, type UiSoundKey } from './soundRules';
 
 /** 長い音。鳴り終わりを待たずに試合が進み、試合を離れるときは消していく */
 export type LongSoundKey = 'siren' | 'crowd';
+/** くり返し流す音。消音や、別のタブへ移っている間は止め、戻ったら続ける */
+export type LoopSoundKey = 'crowd_ambient' | 'cheer_drum' | 'cheer_chance' | 'cicada' | 'footsteps' | 'march';
 export type SoundKey =
   | MittKey
   | LongSoundKey
+  | LoopSoundKey
+  | CallVoiceKey
+  | UiSoundKey
+  | 'ball_bounce' | 'swing' | 'slide' | 'base_step' | 'hit_by_pitch' | 'net_hit' | 'glove_miss' | 'high_five'
+  | 'crowd_short' | 'applause' | 'crowd_sigh' | 'crowd_gasp' | 'victory_shout'
+  | 'ump_play' | 'ump_game' | 'voice_mine' | 'voice_backhome' | 'voice_thanks' | 'voice_onegai' | 'voice_hai' | 'voice_roar'
+  | 'whistle' | 'card' | 'camera_shutter'
+  | 'day_next' | 'level_up' | 'trait_get' | 'buy' | 'money_in' | 'event' | 'jingle_win' | 'jingle_lose'
   | 'fielder_catch'
   | 'bat_just_meet'
   | 'bat_normal'
@@ -21,7 +31,8 @@ export type SoundKey =
   | 'crowd_oh'
   | 'fence_hit';
 
-export type SoundConfigEntry = string | { file: string; volume?: number };
+/** start は、ファイルの頭の無音をとばす秒 */
+export type SoundConfigEntry = string | { file: string; volume?: number; start?: number };
 export type SoundConfigMap = Partial<Record<SoundKey, SoundConfigEntry>>;
 
 interface Playing { src: AudioBufferSourceNode; gain: GainNode }
@@ -38,11 +49,34 @@ export interface MusicHandle {
 interface LoadedCustomSound {
   buffer: AudioBuffer;
   volume: number;
+  start: number;
 }
 
+export interface PlayOptions {
+  /** 設定の音量にかける大きさ */
+  gain?: number;
+  /** 鳴らすまでの秒 */
+  delaySec?: number;
+  /** まだ読めていないとき、待つ限度 (ms)。これより遅れたら、場面とずれるので鳴らさない */
+  waitMs?: number;
+  /** 同じ口の音は重ねず、前の音を止めてから鳴らす（審判の声など） */
+  channel?: 'CALL' | 'UI';
+}
+
+/** 最初に押したときに、先に読んでおく音。ほかは、使う画面に入ってから読む（スマホのメモリーと通信を抑える） */
 const SOUND_KEYS: readonly SoundKey[] = [
   'siren', 'crowd', 'mitt_lt100', 'mitt_100_139', 'mitt_140_149', 'mitt_150_179', 'fielder_catch', 'bat_just_meet', 'bat_normal', 'bat_weak', 'crowd_oh', 'fence_hit',
+  'ui_ok', 'ui_back', 'ui_error', 'ui_page', 'day_next', 'event', 'level_up',
 ];
+/** 試合の画面に入ったら読む音 */
+const MATCH_KEYS: readonly SoundKey[] = [
+  'crowd_ambient', 'cheer_drum', 'cheer_chance', 'crowd_short', 'applause', 'crowd_sigh', 'crowd_gasp', 'ball_bounce', 'swing', 'slide', 'base_step', 'footsteps', 'hit_by_pitch',
+  'net_hit', 'glove_miss', 'high_five', 'ump_play', 'ump_strike', 'ump_strikeout', 'ump_ball', 'ump_foul', 'ump_out', 'ump_safe', 'ump_game', 'voice_mine', 'voice_backhome', 'voice_thanks', 'voice_onegai', 'voice_roar',
+];
+/** 使い終えたら手放す、大きな音 */
+const HEAVY_KEYS: readonly SoundKey[] = ['crowd_ambient', 'cheer_drum', 'cheer_chance', 'cicada', 'march'];
+/** 大きさを変えるとき・消すときの長さ (s) */
+const LOOP_FADE_SEC = 0.6;
 /** 長い音の読み込みを待つ限度 (ms)。これより遅れたら、場面とずれるので鳴らさない */
 const LONG_WAIT_MS = 2500;
 const FADE_SEC = 0.5;
@@ -87,6 +121,15 @@ class SoundEngine {
   private music: (MusicHandle & { hide: (hidden: boolean) => void; mute: () => void }) | null = null;
   /** 長い音を止めた回数。読み込みを待っている間に止められたら、鳴らさない */
   private stops = 0;
+  /** 読んでおく音 */
+  private wanted = new Set<SoundKey>(SOUND_KEYS);
+  /** 読めなかった音。何度も取りに行かない */
+  private failed = new Set<SoundKey>();
+  /** くり返し流している音。now は、実際に鳴っているもの */
+  private loops = new Map<LoopSoundKey, { gain: number; now?: Playing }>();
+  /** 試合・式典で鳴らした1回だけの音。場面を離れるときに消していく */
+  private shots = new Set<Playing>();
+  private channels: Partial<Record<'CALL' | 'UI', { turn: number; now?: Playing }>> = {};
 
   constructor() {
     this.loadSettings();
@@ -103,7 +146,8 @@ class SoundEngine {
       window.addEventListener('touchstart', onGesture, { passive: true });
       // ほかのアプリやタブへ移ったら、サイレンや歓声だけが残らないようにする
       document.addEventListener?.('visibilitychange', () => {
-        if (document.hidden) this.stopLong();
+        if (document.hidden) this.silence();
+        else this.wakeLoops();
         this.music?.hide(document.hidden);
       });
     }
@@ -207,33 +251,39 @@ class SoundEngine {
     this.customConfig = {};
     this.customBuffers = {};
     this.loadingKeys.clear();
+    this.failed.clear();
     await this.loadSoundConfig();
   }
 
   private preloadConfiguredBuffers(): void {
-    for (const key of SOUND_KEYS) {
-      if (this.customBuffers[key] || this.loadingKeys.has(key)) continue;
+    for (const key of this.wanted) {
+      if (this.customBuffers[key] || this.loadingKeys.has(key) || this.failed.has(key)) continue;
       const entry = this.customConfig[key];
       const file = typeof entry === 'string' ? entry : entry?.file ?? '';
       const url = normalizeSoundUrl(file);
       if (!url) continue;
       const volume = typeof entry === 'object' && typeof entry.volume === 'number' ? Math.max(0, Math.min(2, entry.volume)) : 1.0;
-      void this.fetchAndDecode(key, url, volume);
+      const start = typeof entry === 'object' && typeof entry.start === 'number' ? Math.max(0, entry.start) : 0;
+      void this.fetchAndDecode(key, url, volume, start);
     }
   }
 
-  private async fetchAndDecode(key: SoundKey, url: string, volume: number): Promise<void> {
+  private async fetchAndDecode(key: SoundKey, url: string, volume: number, start: number): Promise<void> {
     const ctx = this.ctx;
     if (!ctx) return;
     this.loadingKeys.add(key);
     try {
       // 音声ファイルを差し替えたとき、前の音が残らないよう、変わっていないかを確かめてから使う
       const res = await fetch(url, { cache: 'no-cache' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        this.failed.add(key);
+        return;
+      }
       const arrBuf = await res.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
-      this.customBuffers[key] = { buffer: decoded, volume };
+      if (this.wanted.has(key)) this.customBuffers[key] = { buffer: decoded, volume, start };
     } catch {
+      this.failed.add(key);
       // デコード失敗時はデフォルト合成音へフォールバック
     } finally {
       this.loadingKeys.delete(key);
@@ -241,15 +291,16 @@ class SoundEngine {
   }
 
   /** カスタム音声がロード済みなら再生して true を返す */
-  private playCustomIfReady(ctx: AudioContext, key: SoundKey): boolean {
-    return this.startCustom(ctx, key, ctx.currentTime) !== null;
+  private playCustomIfReady(ctx: AudioContext, key: SoundKey, level = 1): boolean {
+    return this.startCustom(ctx, key, ctx.currentTime, level) !== null;
   }
 
   /** カスタム音声を、音声の時計の at 秒に鳴らす。まだ読めていなければ null */
-  private startCustom(ctx: AudioContext, key: SoundKey, at: number): Playing | null {
+  private startCustom(ctx: AudioContext, key: SoundKey, at: number, level = 1, loop = false): Playing | null {
     const loaded = this.customBuffers[key];
     if (!loaded) {
       // 未ロードだが設定がある場合は次回以降のためロードを開始
+      this.wanted.add(key);
       if (this.configLoaded) {
         this.preloadConfiguredBuffers();
       }
@@ -258,10 +309,12 @@ class SoundEngine {
     const src = ctx.createBufferSource();
     src.buffer = loaded.buffer;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(loaded.volume, ctx.currentTime);
+    gain.gain.setValueAtTime(loaded.volume * level, ctx.currentTime);
     src.connect(gain);
     gain.connect(this.output(ctx));
-    src.start(at);
+    if (loop) src.loop = true;
+    if (loaded.start) src.start(at, loaded.start);
+    else src.start(at);
     return { src, gain };
   }
 
@@ -306,7 +359,8 @@ class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
-    if (muted) this.stopLong(0.03);
+    if (muted) this.silence(0.03);
+    else this.wakeLoops();
     this.music?.mute();
     this.saveSettings();
   }
@@ -318,6 +372,123 @@ class SoundEngine {
 
   public getMuted(): boolean {
     return this.isMuted;
+  }
+
+  /** 設定にファイルがあり、読めなかったものではないか */
+  private hasFile(key: SoundKey): boolean {
+    return !this.configLoaded || (!this.failed.has(key) && !!this.customConfig[key]);
+  }
+
+  private load(keys: readonly SoundKey[]): void {
+    for (const k of keys) this.wanted.add(k);
+    if (this.ctx && this.configLoaded) this.preloadConfiguredBuffers();
+  }
+
+  /** 試合の画面に入った。試合で使う音を読んでおく */
+  enterMatch(): void {
+    this.load(MATCH_KEYS);
+  }
+
+  /** 試合や式典の画面を離れた。音を消していき、大きな音のメモリーを空ける */
+  leaveScene(): void {
+    this.stopLong();
+    for (const k of HEAVY_KEYS) {
+      this.wanted.delete(k);
+      delete this.customBuffers[k];
+    }
+  }
+
+  /** 1回だけ鳴らす。ファイルがなければ鳴らさない */
+  play(key: SoundKey, { gain = 1, delaySec = 0, waitMs = 350, channel }: PlayOptions = {}): void {
+    const [asked, stops] = [performance.now(), this.stops];
+    const line = channel && (this.channels[channel] ??= { turn: 0 });
+    const turn = line ? ++line.turn : 0;
+    const start = (ctx: AudioContext) => {
+      // 画面の音は、試合の音を消すときも残す
+      if (this.isMuted || (channel !== 'UI' && stops !== this.stops) || (line && line.turn !== turn) || !this.hasFile(key)) return;
+      if (!this.customBuffers[key]) {
+        this.load([key]);
+        if (performance.now() - asked < waitMs) setTimeout(() => start(ctx), 50);
+        return;
+      }
+      if (line?.now) this.fadeOut(line.now, 0.04);
+      const now = this.startCustom(ctx, key, ctx.currentTime + delaySec, gain);
+      if (!now) return;
+      if (line) line.now = now;
+      if (channel !== 'UI') this.shots.add(now);
+      now.src.onended = () => {
+        this.shots.delete(now);
+        if (line?.now === now) line.now = undefined;
+      };
+    };
+    this.runWithContext(start);
+  }
+
+  /** くり返す音の大きさを決める。0 で消していく。同じ大きさで何度呼んでもよい */
+  setLoop(key: LoopSoundKey, gain: number, fadeSec = LOOP_FADE_SEC): void {
+    const loop = this.loops.get(key);
+    if (gain <= 0) {
+      if (!loop) return;
+      this.loops.delete(key);
+      if (loop.now) this.fadeOut(loop.now, fadeSec);
+      return;
+    }
+    if (!loop) {
+      this.loops.set(key, { gain });
+      this.startLoop(key);
+      return;
+    }
+    if (Math.abs(loop.gain - gain) < 0.01) return;
+    loop.gain = gain;
+    const loaded = this.customBuffers[key];
+    if (loop.now && loaded && this.ctx) {
+      const g = loop.now.gain.gain;
+      g.setValueAtTime(g.value, this.ctx.currentTime);
+      g.linearRampToValueAtTime(loaded.volume * gain, this.ctx.currentTime + fadeSec);
+    }
+  }
+
+  private startLoop(key: LoopSoundKey): void {
+    const loop = this.loops.get(key);
+    if (!loop) return;
+    const start = (ctx: AudioContext) => {
+      if (this.loops.get(key) !== loop || loop.now || this.isMuted || (typeof document !== 'undefined' && document.hidden) || !this.hasFile(key)) return;
+      const loaded = this.customBuffers[key];
+      if (!loaded) {
+        this.load([key]);
+        setTimeout(() => start(ctx), 200);
+        return;
+      }
+      const now = this.startCustom(ctx, key, ctx.currentTime, 0, true)!;
+      now.gain.gain.linearRampToValueAtTime(loaded.volume * loop.gain, ctx.currentTime + LOOP_FADE_SEC);
+      loop.now = now;
+    };
+    this.runWithContext(start);
+  }
+
+  private wakeLoops(): void {
+    for (const key of this.loops.keys()) this.startLoop(key);
+  }
+
+  private fadeOut({ src, gain }: Playing, fadeSec: number): void {
+    if (!this.ctx) return;
+    try {
+      const at = this.ctx.currentTime;
+      gain.gain.setValueAtTime(gain.gain.value, at);
+      gain.gain.linearRampToValueAtTime(0, at + fadeSec);
+      src.stop(at + fadeSec);
+    } catch {
+      // 止められなくても、試合は続ける
+    }
+  }
+
+  /** 審判の声。ファイルがまだなければ、今までの短い音 */
+  playCall(key: CallVoiceKey, chime: 'STRIKE' | 'BALL' | 'OUT' | 'HIT'): void {
+    if (this.customBuffers[key]) this.play(key, { channel: 'CALL' });
+    else {
+      this.load([key]);
+      this.playCallChime(chime);
+    }
   }
 
   /**
@@ -477,8 +648,20 @@ class SoundEngine {
     this.music?.stop(fadeSec);
   }
 
-  /** 長い音を、短く小さくしながら止める */
+  /** 長い音とくり返しの音を、短く小さくしながら止める */
   stopLong(fadeSec = FADE_SEC): void {
+    this.silence(fadeSec);
+    this.loops.clear();
+  }
+
+  /** いま鳴っている音を止める。くり返しの音は、あとで wakeLoops で続けられる */
+  private silence(fadeSec = FADE_SEC): void {
+    for (const loop of this.loops.values()) {
+      if (loop.now) this.fadeOut(loop.now, fadeSec);
+      loop.now = undefined;
+    }
+    for (const s of this.shots) this.fadeOut(s, fadeSec);
+    this.shots.clear();
     this.stops++;
     this.stopJust(Math.min(fadeSec, OH_FADE_SEC));
     if (!this.ctx) return;
@@ -703,6 +886,8 @@ class SoundEngine {
 
   /** 点が入ったときのスタンドの歓声。level が大きいほど、長く大きい */
   playCheer(level: number, speed = 1): void {
+    if (this.customBuffers.crowd_short) return this.play('crowd_short', { gain: Math.min(1.2, 0.55 + level * 0.3) });
+    this.load(['crowd_short']);
     this.runWithContext((ctx) => {
       const now = ctx.currentTime;
       const dur = (1.4 + level * 1.2) / Math.max(1, speed);
@@ -738,6 +923,7 @@ class SoundEngine {
    */
   playSwingWhoosh(): void {
     this.runWithContext((ctx) => {
+      if (this.playCustomIfReady(ctx, 'swing')) return;
       const now = ctx.currentTime;
 
     const dur = 0.11;
@@ -769,11 +955,11 @@ class SoundEngine {
   }
 
   /**
-   * 5. フェンス直撃音（isWall=true: カスタムキー `fence_hit`）／芝バウンド音（isWall=false）
+   * 5. フェンス直撃音（isWall=true: カスタムキー `fence_hit`）／芝バウンド音（isWall=false: `ball_bounce`）
    */
   playFenceOrBounce(isWall = true): void {
     this.runWithContext((ctx) => {
-      if (isWall && this.playCustomIfReady(ctx, 'fence_hit')) return;
+      if (this.playCustomIfReady(ctx, isWall ? 'fence_hit' : 'ball_bounce')) return;
       const now = ctx.currentTime;
 
     if (isWall) {

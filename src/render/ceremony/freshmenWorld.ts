@@ -115,7 +115,7 @@ export function buildFreshmenWorld(show: FreshmenShow): CeremonyWorld {
     });
   });
   cuts.push({
-    sec: 5.4, title: 'ようこそ、野球部へ', who: '新入生一同', text: '「<b>よろしくお願いします！！</b>」', sound: 'APPLAUSE',
+    sec: 5.4, title: 'ようこそ、野球部へ', who: '新入生一同', text: '「<b>よろしくお願いします！！</b>」', sound: ['ONEGAI', 'APPLAUSE'],
     tick: (t, dt) => {
       line(t, dt);
       const b = ease((t - 0.9) / 0.35) * (1 - ease((t - 2.6) / 0.5));

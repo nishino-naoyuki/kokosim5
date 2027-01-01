@@ -31,6 +31,9 @@ export interface Telop {
   pit?: [string, string][];
 }
 
+/** 場面に入ったときの音。歓声・拍手・札・笛・「はいっ！」・掛け声・「お願いします！」・カメラ */
+export type CutSound = 'CHEER' | 'APPLAUSE' | 'CARD' | 'WHISTLE' | 'HAI' | 'ROAR' | 'ONEGAI' | 'SHUTTER';
+
 export interface Cut {
   sec: number;
   /** 一枚絵の場面。3Dは描かず、この絵を画面いっぱいに出す */
@@ -44,7 +47,9 @@ export interface Cut {
   /** 左下の名札（選手の紹介） */
   plate?: { main: string; sub: string };
   tv?: Telop;
-  sound?: 'CHEER' | 'APPLAUSE' | 'CARD' | 'WHISTLE';
+  sound?: CutSound | CutSound[];
+  /** この場面の間、くり返し流す音。続く場面も同じなら、切れ目なく流れる */
+  loop?: 'march' | 'cicada';
   /** u は場面の中の進み（0〜1）、t は場面が始まってからの秒 */
   cam: (u: number, t: number) => Shot;
   enter?: () => void;

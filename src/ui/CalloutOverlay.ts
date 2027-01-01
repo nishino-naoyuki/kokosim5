@@ -6,6 +6,7 @@
  * 出している間は、試合の自動進行を待たせる。
  */
 import { sfx } from '../audio/sfx';
+import { callVoiceOf } from '../audio/soundRules';
 import { APPEAL_TITLE, appealText } from '../match/checkSwing';
 import { esc } from './format';
 import { matchDisplay } from './matchDisplay';
@@ -20,6 +21,8 @@ export interface CalloutOptions {
   /** 選手交代などの知らせに添える文字 */
   subText?: string;
   durationMs?: number;
+  /** 審判の声を出さない（投球のない申告敬遠など） */
+  quiet?: boolean;
 }
 
 export interface ScoreBanner {
@@ -120,7 +123,9 @@ class CalloutOverlayManager {
   public showCallout(kind: CalloutKind, options: CalloutOptions = {}): Promise<void> {
     const [main, ms] = TEXT[kind];
     const chime = CHIME[kind];
-    if (chime) sfx.playCallChime(chime);
+    const voice = options.quiet ? null : callVoiceOf(kind, options.mainText);
+    if (voice) sfx.playCall(voice, chime ?? 'BALL');
+    else if (chime) sfx.playCallChime(chime);
     const text = options.mainText ?? main;
     const { size, place } = matchDisplay();
     const html = !isShown(kind) ? ''

@@ -1,4 +1,5 @@
 import { sfx } from './audio/sfx';
+import { uiSoundOf } from './audio/soundRules';
 import './ui/app.css';
 import './ui/match-info.css';
 import './ui/toss.css';
@@ -85,7 +86,7 @@ function render(): void {
     : [];
   if (scr !== shownScreen) setSubScreen(false);
   // 試合の画面を離れたら、サイレンや歓声を消していく
-  if (shownScreen === 'match' && scr !== 'match') sfx.stopLong();
+  if (shownScreen === 'match' && scr !== 'match') sfx.leaveScene();
   if (shownScreen === 'anthem' && scr !== 'anthem') leaveAnthem();
   shownScreen = scr;
   draw(scr);
@@ -171,6 +172,17 @@ function draw(scr: ScreenId): void {
       break;
   }
 }
+
+// ボタンを押した音。画面が入れ替わる前に鳴らすので、先に受け取る
+document.addEventListener('click', (ev) => {
+  const el = (ev.target as HTMLElement | null)?.closest<HTMLElement>('button, [data-act]');
+  const key = el && uiSoundOf(el.dataset.act);
+  if (key) sfx.play(key, { channel: 'UI' });
+}, true);
+// 使えないボタンは click が届かないので、指を離したときに鳴らす
+document.addEventListener('pointerup', (ev) => {
+  if ((ev.target as HTMLElement | null)?.closest('button:disabled')) sfx.play(uiSoundOf(undefined, true)!, { channel: 'UI' });
+}, true);
 
 // 画面全体のクリックイベント委譲
 document.addEventListener('click', (ev) => {

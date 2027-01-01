@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 class FakeSource {
   buffer: { url: string } | null = null;
   startAt = NaN;
+  loop = false;
   stopAt = Infinity;
   onended: (() => void) | null = null;
   gain: FakeGain | null = null;
@@ -27,7 +28,7 @@ class FakeContext {
   createBuffer() { return { url: '' }; }
   async decodeAudioData(b: ArrayBuffer) { return { url: new TextDecoder().decode(b) }; }
 }
-const config = { crowd: 'crowd.wav', bat_just_meet: 'bat_solid.wav', bat_normal: 'bat_normal.wav', bat_weak: 'bat_bunt.wav', crowd_oh: 'crowd_oh.wav' };
+const config = { crowd: 'crowd.wav', bat_just_meet: 'bat_solid.wav', bat_normal: 'bat_normal.wav', bat_weak: 'bat_bunt.wav', crowd_oh: 'crowd_oh.wav', crowd_ambient: { file: 'ambient.wav', volume: 0.5 }, ump_out: { file: 'out.wav', start: 0.1 }, ump_safe: 'safe.wav' };
 
 async function engine() {
   vi.resetModules();
@@ -104,5 +105,48 @@ describe('会心の打球音とどよめき', () => {
     expect(() => sfx.playJustMeet(true)).not.toThrow();
     expect(of('bat_solid.wav')).toHaveLength(1);
     expect(of('crowd_oh.wav')).toHaveLength(0);
+  });
+});
+
+describe('くり返す音と、審判の声', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  beforeEach(() => {
+    Object.assign(clock, { now: 10, sources: [] });
+    vi.stubGlobal('window', { AudioContext: FakeContext, addEventListener: () => undefined });
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => undefined });
+    vi.stubGlobal('fetch', async (url: string) => ({ ok: true, json: async () => config, arrayBuffer: async () => new TextEncoder().encode(url).buffer }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ざわめきは、何度呼んでも1つだけ流れ、消音を戻すと続き、試合を離れると止まったままになる', async () => {
+    const sfx = await engine();
+    sfx.setLoop('crowd_ambient', 1);
+    sfx.setLoop('crowd_ambient', 1);
+    await wait(260);
+    expect(of('ambient.wav')).toHaveLength(1);
+    expect(of('ambient.wav')[0].loop).toBe(true);
+    sfx.setMuted(true);
+    expect(of('ambient.wav')[0].stopAt).toBeLessThan(Infinity);
+    sfx.setMuted(false);
+    expect(of('ambient.wav')).toHaveLength(2);
+    sfx.leaveScene();
+    expect(of('ambient.wav')[1].stopAt).toBeLessThan(Infinity);
+    sfx.setMuted(true);
+    sfx.setMuted(false);
+    await wait(260);
+    expect(of('ambient.wav')).toHaveLength(2);
+  });
+  it('審判の声は重ねず、あとの判定だけを残す。ファイルのない音は鳴らさない', async () => {
+    const sfx = await engine();
+    sfx.play('ump_out', { channel: 'CALL' });
+    await wait(80);
+    sfx.play('ump_safe', { channel: 'CALL' });
+    await wait(80);
+    expect(of('out.wav')[0].stopAt).toBeLessThan(Infinity);
+    expect(of('safe.wav')[0].stopAt).toBe(Infinity);
+    const n = clock.sources.length;
+    sfx.play('applause');
+    await wait(80);
+    expect(clock.sources).toHaveLength(n);
   });
 });

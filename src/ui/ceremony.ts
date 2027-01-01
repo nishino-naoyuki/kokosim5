@@ -1,7 +1,7 @@
 import { loadingHtml, readyLoading } from './loading';
 import { brushSvg, loadBrush, type BrushGlyphs } from './brush';
 import { sfx, type MusicHandle } from '../audio/sfx';
-import { CeremonyPlayer, type ArtName, type CeremonyMusic, type CeremonyWorld, type Cut, type Telop } from '../render/ceremony/stage';
+import { CeremonyPlayer, type ArtName, type CeremonyMusic, type CeremonyWorld, type Cut, type CutSound, type Telop } from '../render/ceremony/stage';
 import { esc } from './format';
 import './ceremony.css';
 
@@ -63,12 +63,17 @@ const nextPaint = (): Promise<void> => new Promise((done) => {
   requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); }));
 });
 
-const SOUND: Record<NonNullable<Cut['sound']>, () => void> = {
+const SOUND: Record<CutSound, () => void> = {
   CHEER: () => sfx.playCheer(0.8),
-  APPLAUSE: () => sfx.playCheer(0.35),
-  CARD: () => sfx.playCallChime('HIT'),
-  WHISTLE: () => sfx.playCallChime('STRIKE'),
+  APPLAUSE: () => sfx.play('applause', { waitMs: 1500 }),
+  CARD: () => sfx.play('card', { waitMs: 800 }),
+  WHISTLE: () => sfx.play('whistle', { waitMs: 800 }),
+  HAI: () => sfx.play('voice_hai', { waitMs: 800 }),
+  ROAR: () => sfx.play('voice_roar', { waitMs: 800 }),
+  ONEGAI: () => sfx.play('voice_onegai', { waitMs: 800 }),
+  SHUTTER: () => sfx.play('camera_shutter', { waitMs: 800 }),
 };
+const LOOPS = ['march', 'cicada'] as const;
 
 /** 式の映像を、画面いっぱいに流す。押すと次の場面へ、右上のボタンで終わりまで飛ばす */
 export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, done: () => void, onReady?: (p: CeremonyPlayer) => void): void {
@@ -93,6 +98,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     if (closed) return;
     closed = true;
     music?.stop(0.6);
+    sfx.leaveScene();
     player?.dispose();
     player = null;
     root.remove();
@@ -131,7 +137,8 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     el('.film-say i').hidden = !c.who;
     el('.film-say p').innerHTML = c.text ?? '';
     put(el('.film-say'), !!c.text);
-    if (c.sound) SOUND[c.sound]();
+    for (const s of [c.sound ?? []].flat()) SOUND[s]();
+    for (const k of LOOPS) sfx.setLoop(k, c.loop === k ? 1 : 0, 1);
   };
   root.addEventListener('click', (ev) => {
     ev.stopPropagation();

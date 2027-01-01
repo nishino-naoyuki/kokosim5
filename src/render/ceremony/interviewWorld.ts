@@ -9,7 +9,7 @@ import { buildSky, setAttendance } from '../stadiumParts';
 import { playerStyle } from '../uniformStyle';
 import { createFlag, createPeople, disposeScene, pose, STAND, SUIT, type Person } from './actors';
 import { blend, createCast, createHandMic, mouthOf } from './cast';
-import { ease, glide, type CeremonyWorld, type Cut, type Telop } from './stage';
+import { ease, glide, type CeremonyWorld, type Cut, type CutSound, type Telop } from './stage';
 
 export interface Speaker {
   player: Player;
@@ -223,7 +223,7 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
           : [{ pos: [at.x + 0.44, y + 0.02, at.z + 1.72] as [number, number, number], look: [at.x + 0.19, y - 0.13, at.z] as [number, number, number], fov: 31 }, { pos: [at.x + 0.38, y + 0.02, at.z + 1.6] as [number, number, number], look: [at.x + 0.18, y - 0.12, at.z] as [number, number, number], fov: 30 }];
       cuts.push({
         sec: Math.min(7.5, 2.4 + text.length * 0.075), who: asking ? 'インタビュアー' : s.player.name.family, text: `「${text}」`, tv: s.telop,
-        ...(k === 0 ? { sound: 'APPLAUSE' as const } : !asking && k === 1 && final ? { sound: 'CHEER' as const } : {}),
+        ...(k === 0 ? { sound: ['SHUTTER', 'APPLAUSE'] as CutSound[] } : !asking && k === 1 && final ? { sound: 'CHEER' as const } : {}),
         enter: () => place(i), tick: (t) => { talk(i, asking, t); around(t); }, cam: glide(a, b),
       });
     });
@@ -231,7 +231,7 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
   const last = heroes[0];
   const p = last.rig.group.position;
   cuts.push(final ? {
-    sec: 5.5, title: '頂点に、立った', sub: `${show.hero.telop.school}高校`, sound: 'CHEER',
+    sec: 5.5, title: '頂点に、立った', sub: `${show.hero.telop.school}高校`, sound: ['CHEER', 'SHUTTER'],
     enter: () => { mic.hide(); asker.group.visible = false; },
     tick: (t) => {
       const up = ease((t - 0.5) / 0.4);

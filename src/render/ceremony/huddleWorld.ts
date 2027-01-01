@@ -148,12 +148,12 @@ export function buildHuddleWorld(show: HuddleShow): CeremonyWorld {
   const name = `${show.leader.name.family}主将`;
   const faceY = show.pattern === 'GROUND' ? 0.75 : show.pattern === 'CAPS' ? 1.5 : 1.2;
   const cuts: Cut[] = [
-    { sec: 4.6, title: show.title, sub: show.sub, sound: 'APPLAUSE', tick: play('TALK'), cam: glide(shot([-7.5, 3.6, 10.5], [0.6, 1.1, 0], 38), shot([-5.2, 2.6, 8.2], [0.2, 1.1, 0], 36)) },
+    { sec: 4.6, title: show.title, sub: show.sub, tick: play('TALK'), cam: glide(shot([-7.5, 3.6, 10.5], [0.6, 1.1, 0], 38), shot([-5.2, 2.6, 8.2], [0.2, 1.1, 0], 36)) },
     { sec: 5.4, who: name, text: `「${show.words.talk}」`, plate: { main: `${show.leader.name.family} ${show.leader.name.given}`, sub: `${show.school}高校 主将` }, tick: play('TALK'), cam: glide(shot([0.34, faceY - 0.12, R0 * 0.3 + 0.1], [-0.04, faceY + 0.06, -R0], 44), shot([0.2, faceY - 0.1, R0 * 0.2], [-0.02, faceY + 0.08, -R0], 40)) },
     artCut({ name: 'huddle_sky', y: [50, 50], zoom: [1.14, 1] }, { sec: 2.8, text: '一瞬、音が消える。' }),
     { sec: 3.4, who: name, text: `「<b>${show.words.call}</b>」`, tick: play('CALL'), cam: glide(shot([-3.6, 0.7, 4.4], [0, 1.0, -0.2], 38), shot([-2.7, 0.6, 3.6], [0, 1.05, -0.3], 36)) },
-    { sec: 2.2, who: '全員', text: `「<b>${show.words.reply}</b>」`, sound: 'APPLAUSE', tick: play('REPLY'), cam: glide(shot([0.6, 5.6, 4.6], [0, 0.6, 0], 40), shot([0.4, 5.0, 3.9], [0, 0.7, 0], 40)) },
-    { sec: 3.4, who: name, text: `「<b>${show.words.roar}</b>」`, sound: 'CHEER', tick: play('ROAR'), cam: glide(shot([2.4, 3.4, 5.2], [0, 1.0, -0.2], 38), shot([1.8, 3.0, 4.7], [0, 1.45, -0.3], 38)) },
+    { sec: 2.2, who: '全員', text: `「<b>${show.words.reply}</b>」`, sound: /ドン/.test(show.words.reply) ? undefined : 'ROAR', tick: play('REPLY'), cam: glide(shot([0.6, 5.6, 4.6], [0, 0.6, 0], 40), shot([0.4, 5.0, 3.9], [0, 0.7, 0], 40)) },
+    { sec: 3.4, who: name, text: `「<b>${show.words.roar}</b>」`, sound: 'ROAR', tick: play('ROAR'), cam: glide(shot([2.4, 3.4, 5.2], [0, 1.0, -0.2], 38), shot([1.8, 3.0, 4.7], [0, 1.45, -0.3], 38)) },
     { sec: 3.0, text: `さあ、${show.foe}戦へ。`, sound: 'CHEER', ...dash, cam: glide(shot([-3.4, 1.1, 12.5], [0, 1.2, 1], 44), shot([-3.0, 1.5, 14.5], [0, 1.1, 5], 46)) },
   ];
   return {

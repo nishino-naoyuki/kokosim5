@@ -3516,6 +3516,7 @@ export function initMatch3D(
   }
 
   function resetPlaySceneState() {
+    sfx.setLoop('footsteps', 0, 0.1);
     sceneCast = null;
     endBatterIntro();
     endTension();
@@ -4390,9 +4391,15 @@ export function initMatch3D(
       SWEAT: { pos: { x: -side * 6.6, y: 1.75, z: mound.z + 3.9 }, lookAt: { x: mound.x, y: 1.6, z: mound.z - 0.5 }, fov: 16 },
     };
     const clock = sceneClock(Math.min(3, playbackSpeed));
+    let roared = attack;
     const loop = (now: number) => {
       const { t, dt } = clock(now);
       const talking = t > metSec - 0.1 && t < nodSec;
+      // 守りの輪は、声を合わせてから散る
+      if (!roared && t >= nodSec + 0.5) {
+        roared = true;
+        sfx.play('voice_roar', { gain: 0.8 });
+      }
       men.forEach((w, i) => {
         const s = t < leaveSec ? travel(pathOf(w), w.mps, t - w.go) : travel(pathOf(w).reverse(), i === 0 ? guestMps : backMps, t - leaveSec);
         w.group.position.set(s.x, groundAt(s.x, s.z), s.z);
@@ -4669,10 +4676,17 @@ export function initMatch3D(
     const cam = new THREE.PerspectiveCamera(34, camera.aspect, 0.1, 1000);
     const clock = sceneClock(Math.min(3, wantedPlaybackSpeed));
     const glove = new THREE.Vector3();
+    /** まだ鳴らしていない、手を合わせる時刻 */
+    const claps = kind === 'TOUCH' ? [...plan.men.flatMap((m) => m.touchSec ?? []), plan.allSec] : [];
     const loop = (now: number) => {
       const tick = clock(now);
       const { dt } = tick;
       const t = gameSetSkipped ? plan.totalSec : tick.t;
+      for (let i = claps.length - 1; i >= 0; i--) {
+        if (t < claps[i]) continue;
+        if (!gameSetSkipped) sfx.play('high_five');
+        claps.splice(i, 1);
+      }
       /** 投手がいまグラブを合わせている相手 */
       const partner = plan.men.find((m) => m.touchSec !== undefined && t < m.touchSec + 0.3);
       const pair = partner?.touchSec === undefined ? 0 : THREE.MathUtils.clamp(1 - (Math.abs(t - partner.touchSec) - 0.06) / 0.26, 0, 1);
@@ -6342,6 +6356,10 @@ export function initMatch3D(
         broadcastCtrl.applyToCamera(camera, cameraTarget, shot, dt);
         scaleBallForView();
         crucialNow = false;
+        // 走者の寄りでは、走っている間だけ足音を出す
+        const near = cut >= 0 && (tvCuts[cut].kind === 'BATTER_RUN' || tvCuts[cut].kind === 'LEAD_RUNNER') ? (tvCuts[cut].kind === 'LEAD_RUNNER' ? homeRunner ?? runners[0] : runners[0]) : null;
+        const stride = near?.tl.sample(t);
+        sfx.setLoop('footsteps', stride?.posture === 'RUN' && stride.speedMps > 2.5 ? 1 : 0, 0.1);
         return;
       }
       const cheerShot = cheer !== undefined && !isHR && t >= scoreCallSec + 0.2;
@@ -6378,13 +6396,27 @@ export function initMatch3D(
       if (Number.isFinite(at)) sounds.push({ at, play, done: false });
     };
     if (!noBat) {
-      if (sim.hitFenceWall || sim.clearedFenceHR || (isFoul && sim.firstImpactTimeSec > 0.45)) {
+      if (isBackFoul) {
+        sound(sim.firstWallOrStandTimeSec, () => sfx.play('net_hit'));
+      } else if (sim.hitFenceWall || sim.clearedFenceHR || (isFoul && sim.firstImpactTimeSec > 0.45)) {
         sound(sim.firstImpactTimeSec, () => sfx.playFenceOrBounce(true));
       } else if (!isHR && !isOutOutcome && !hasInfieldThrow && sim.firstImpactTimeSec > 0.25) {
         sound(sim.firstImpactTimeSec, () => sfx.playFenceOrBounce(false));
       }
       if (!isGone && !isFoul && !isFumbleError) sound(ballInterceptSec, () => sfx.playFielderGlove(isGroundCatch));
+      if (isFumbleError && !isFoul && !isGone) sound(ballInterceptSec, () => sfx.play('glove_miss'));
+      // 高く上がった打球は、捕る野手が声を出す
+      if (isAerial && ballInterceptSec > 2.8) sound(ballInterceptSec - 1.5, () => sfx.play('voice_mine'));
+      const home = legs.find((l) => l.base === 4);
+      if (home) sound(Math.max(0.5, home.t0 - 0.8), () => sfx.play('voice_backhome'));
     }
+    // 走者の滑り込みと、塁を踏む音。戻る走者と、捕られた飛球の打者では鳴らさない
+    for (const r of runners) {
+      if (isFoul || r.move.to === r.move.from || (r.isBatter && isAerial)) continue;
+      if (r.tl.slideStartSec < Infinity) sound(r.tl.slideStartSec, () => sfx.play('slide'));
+      else if (!r.move.out || hasInfieldThrow) sound(r.tl.arriveSec, () => sfx.play('base_step'));
+    }
+    for (const g of greetings) sound(g.clapSec, () => sfx.play('high_five'));
     for (const l of legs) if (!l.isWild) sound(l.t1, () => sfx.playFielderGlove(false));
     for (const l of loose) sound(l.pickupSec, () => sfx.playFielderGlove(true));
 
@@ -6453,7 +6485,12 @@ export function initMatch3D(
       updateCameraAt(t, dt);
       updateTracers(t);
 
-      for (const s of sounds) if (!s.done && t >= s.at) { s.done = true; s.play(); }
+      for (const s of sounds) {
+        if (s.done || t < s.at) continue;
+        s.done = true;
+        // 飛ばしたときに、残りの音がいっぺんに鳴らないようにする
+        if (t - s.at < 0.5) s.play();
+      }
       for (const c of calls) {
         if (c.done || t < c.at) continue;
         c.done = true;
@@ -6476,6 +6513,7 @@ export function initMatch3D(
       currentTweenId = null;
       homeRunTrot = false;
       watchRunner = null;
+      sfx.setLoop('footsteps', 0, 0.1);
       endPlay(true);
       onComplete?.({ usedCrucialCamera: useCrucialCam });
     }

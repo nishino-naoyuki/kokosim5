@@ -1,4 +1,5 @@
 import './happening.css';
+import { sfx } from '../audio/sfx';
 import { answer, canChoose, HAPPENING_BY_ID, parseDate } from '../game/happenings/engine';
 import { ARTS, type ArtName } from '../game/happenings/art';
 import type { Card, Choice } from '../game/happenings/types';
@@ -108,6 +109,13 @@ function showNews(list: readonly Card[]): void {
 // ---------------------------------------------------------------------------
 const SCREENS: readonly ScreenId[] = ['main', 'players', 'training', 'order', 'facility', 'records', 'cup', 'bench'];
 
+/** できごとを見せるときの音。特性のできごとの結果だけは、特性の音にする */
+const isTrait = (c: Card): boolean => /^(TRAIT|DEED)_/.test(c.id) && !!c.result?.chips.some((x) => x.tone === 'up');
+function soundOf(list: readonly Card[]): void {
+  sfx.play(list.some(isTrait) ? 'trait_get' : 'event', { waitMs: 1000 });
+  sfx.setLoop('cicada', list.some((c) => c.id === 'CAMP_SUMMER') ? 1 : 0);
+}
+
 /** 見せるものがあれば出して true */
 export function showHappenings(): boolean {
   const h = clubGame().happen;
@@ -116,6 +124,7 @@ export function showHappenings(): boolean {
   if (h.news.length) showNews(h.news);
   else if (h.waiting.length) showCard(h.waiting[0]);
   else return false;
+  soundOf(h.news.length ? h.news : h.waiting.slice(0, 1));
   return true;
 }
 
@@ -130,13 +139,16 @@ export function happeningsOnScreen(scr: ScreenId): void {
 advanceHold.show = showHappenings;
 
 const done = (): void => {
+  sfx.setLoop('cicada', 0);
   modalHost().innerHTML = '';
   touch();
   requestRender();
 };
 registerActions({
   'hp-choose': (el) => {
+    const { funds } = clubGame();
     const card = answer(clubGame(), el.dataset.key!, el.dataset.id!);
+    sfx.play(clubGame().funds > funds ? 'money_in' : clubGame().funds < funds ? 'buy' : card && isTrait(card) ? 'trait_get' : 'ui_ok', { waitMs: 1000 });
     // 選んだ結果は、見せる前に保存する
     touch();
     if (card) showCard(card);
