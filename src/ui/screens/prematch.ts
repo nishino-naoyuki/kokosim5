@@ -228,20 +228,20 @@ function orderPanel({ turn, school, uniform, men, jersey }: Side, records: Fixtu
     <div class="bd-starters ${men.length > 9 ? 'ten' : ''}">${men.map(({ player: p, pos }, i) => `<div class="bd-row ${tone(p)}"><span class="bd-no">${i > 8 ? '－' : i + 1}</span><span class="bd-pos">${POS_JA[pos]}</span>${jerseyTag(jersey?.[p.id])}<span class="bd-name">${fullName(p)}</span>${condIcon(p.condition)}<span class="vs-sub">${p.grade}年</span><span class="vs-sub">${(records && recordText(records.get(p.id), pos === 'P')) || HAND(p)}</span></div>`).join('')}</div></div>`;
 }
 
-/** first＝自校が先攻か。exit＝左下に足す、試合をやめて戻るボタン */
-export function renderConfirmScreen(f: Fixture, first: boolean, speedHtml: string, exit = ''): string {
+/** first＝自校が先攻か */
+export function renderConfirmScreen(f: Fixture, first: boolean, speedHtml: string): string {
   const s = game();
   const official = f.billing.kind === 'TOURNAMENT';
   const men = (roster: Player[], slots: { playerId: string; pos: Position }[]) => slots.map((l) => ({ player: roster.find((p) => p.id === l.playerId)!, pos: l.pos }));
   const foe = orderPanel({ turn: first ? '後攻' : '先攻', school: f.opponent, uniform: f.opponent.uniform, men: men(f.roster, f.starters), jersey: official ? f.jersey : undefined }, f.records, 'team-foe');
   const mine = orderPanel({ turn: first ? '先攻' : '後攻', school: s.school, uniform: s.school.uniform, men: men(s.roster, currentLineup()), jersey: official ? s.jersey : undefined }, f.records, 'team-mine');
   return shell('match', null, `<div class="fit vs-screen">
+    <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>🏟️ ${esc(stadiumName(f.stadium))}</span></div>
     <div class="board vs-board">
       ${first ? mine + foe : foe + mine}
     </div>
-    <div class="bd-btns vs-foot">${exit}<button class="btn" data-act="prematch-order">◀ オーダー</button>
+    <div class="bd-btns vs-foot"><button class="btn" data-act="prematch-order">◀ オーダー</button>
       ${speedHtml}
-      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(stadiumName(f.stadium))}</span></div>
       <button class="btn-playball" data-act="start-playball">⚾ 試合開始 ▶</button></div>
   </div>`);
 }

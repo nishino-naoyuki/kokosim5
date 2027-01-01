@@ -252,7 +252,8 @@ export function createLiveMatch(cfg: CreateMatchConfig): LiveMatchState {
     lastPitch: null,
     prevPitch: null,
     speed: 2,
-    autoPauseEnabled: true,
+    pauseOnPinch: true,
+    pauseOnChance: true,
     autoPauseTrigger: null,
     isGameOver: false,
     mercyRule: cfg.mercyRule ?? false,
@@ -2322,33 +2323,33 @@ function checkInningProgress(state: LiveMatchState, _runsAdded: number): void {
 
 function evaluateAutoPause(state: LiveMatchState): void {
   state.autoPauseTrigger = null;
-  if (!state.autoPauseEnabled || state.isGameOver) return;
+  if (state.isGameOver) return;
 
   const playerBatting = (state.isBottom && state.teamB.isPlayerTeam) || (!state.isBottom && state.teamA.isPlayerTeam);
   const playerPitching = !playerBatting;
 
   // 1. 得点圏チャンス到来（プレイヤー攻撃時）
-  if (playerBatting && (state.bases.b2 || state.bases.b3) && state.outs < 2) {
+  if (state.pauseOnChance && playerBatting && (state.bases.b2 || state.bases.b3) && state.outs < 2) {
     state.autoPauseTrigger = 'CHANCE';
     return;
   }
 
   // 2. 終盤の大ピンチ（プレイヤー守備時・7回以降で走者あり）
-  if (playerPitching && stageOf(state) >= 7 && (state.bases.b1 || state.bases.b2 || state.bases.b3)) {
+  if (state.pauseOnPinch && playerPitching && stageOf(state) >= 7 && (state.bases.b1 || state.bases.b2 || state.bases.b3)) {
     state.autoPauseTrigger = 'PINCH';
     return;
   }
 
-  // 3. 投手スタミナ警告
+  // 3. 投手スタミナ警告（ピンチのうちに数える）
   const myTeam = state.teamA.isPlayerTeam ? state.teamA : state.teamB;
   const pState = myTeam.pitcher;
-  if (pState.stamina / pState.maxStamina < 0.25 || pState.pitches >= 100) {
+  if (state.pauseOnPinch && (pState.stamina / pState.maxStamina < 0.25 || pState.pitches >= 100)) {
     state.autoPauseTrigger = 'STAMINA';
     return;
   }
 
   // 4. サヨナラの危機・チャンス
-  if (stageOf(state) >= 9 && state.isBottom && Math.abs(state.scoreA - state.scoreB) <= 1) {
+  if ((playerBatting ? state.pauseOnChance : state.pauseOnPinch) && stageOf(state) >= 9 && state.isBottom && Math.abs(state.scoreA - state.scoreB) <= 1) {
     state.autoPauseTrigger = playerBatting ? 'CHANCE' : 'PINCH';
   }
 }

@@ -185,25 +185,41 @@ function rememberSpeed(v: MatchSpeed): void {
   }
 }
 
+/** 一時停止する場面。ピンチには、投手の疲れも入る */
+type PauseKind = 'pinch' | 'chance';
+const PAUSE_KINDS: readonly [PauseKind, string][] = [['pinch', 'ピンチで一時停止'], ['chance', 'チャンスで一時停止']];
 const AUTO_PAUSE_KEY = 'kokosim5.autoPause.v1';
-/** 「ピンチ・チャンスで自動一時停止」。前の試合の設定から始める（はじめは止める） */
-let startAutoPause: boolean = loadStartAutoPause();
+/** ピンチ・チャンスで一時停止するか。前の試合の設定から始める（はじめは両方とも止める） */
+let autoPause: Readonly<Record<PauseKind, boolean>> = loadAutoPause();
 
-function rememberAutoPause(on: boolean): void {
-  startAutoPause = on;
+function loadAutoPause(): Record<PauseKind, boolean> {
+  const read = (key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  // 1つにまとまっていたころの設定があれば、両方に引き継ぐ
+  const before = read(AUTO_PAUSE_KEY);
+  const on = (kind: PauseKind) => (read(`${AUTO_PAUSE_KEY}.${kind}`) ?? before) !== 'off';
+  return { pinch: on('pinch'), chance: on('chance') };
+}
+
+/** 設定を変える。試合中なら、その試合にもすぐ使う */
+function toggleAutoPause(kind: PauseKind): void {
+  autoPause = { ...autoPause, [kind]: !autoPause[kind] };
+  if (activeMatch) applyAutoPause(activeMatch);
   try {
-    localStorage.setItem(AUTO_PAUSE_KEY, on ? 'on' : 'off');
+    localStorage.setItem(`${AUTO_PAUSE_KEY}.${kind}`, autoPause[kind] ? 'on' : 'off');
   } catch {
     // 保存できない環境では、この場だけ使う
   }
 }
 
-function loadStartAutoPause(): boolean {
-  try {
-    return localStorage.getItem(AUTO_PAUSE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
+function applyAutoPause(m: LiveMatchState): void {
+  m.pauseOnPinch = autoPause.pinch;
+  m.pauseOnChance = autoPause.chance;
 }
 
 const PITCH_INTERVAL_KEY = 'kokosim5.pitchInterval.v1';
@@ -221,7 +237,7 @@ function loadPitchInterval(): number {
 }
 
 const STRIKE_ZONE_KEY = 'kokosim5.strikeZone.v1';
-/** ストライクゾーンの枠を出すか。システムの「カメラ」で選び、次の試合からも使う（はじめは出す） */
+/** ストライクゾーンの枠を出すか。システムの「表示」で選び、次の試合からも使う（はじめは出す） */
 let strikeZoneOn: boolean = loadStrikeZoneOn();
 
 function loadStrikeZoneOn(): boolean {
@@ -311,9 +327,7 @@ function renderCameraSettingsHtml(): string {
   return `
       <div class="cam-modes">${CAMERA_MODES.map((x) => chip('set-camera-style', x.id, `${x.icon} ${x.label}`, x.id === cur.id)).join('')}</div>
       <p class="cam-note">${cur.note}</p>
-      ${sub}
-      <button class="tv-pause-switch" role="checkbox" aria-checked="${strikeZoneOn}" data-act="toggle-strike-zone">${strikeZoneOn ? '☑' : '☐'} ストライクゾーンの枠を出す</button>
-      <p class="cam-note">球が黄色い枠に少しでも触れて通れば、ストライクです。通った所の印は、ストライクが黄、ボールが緑です。</p>`;
+      ${sub}`;
 }
 
 function renderSpeedPillsHtml(current: MatchSpeed): string {
@@ -326,16 +340,16 @@ function startSpeedHtml(): string {
   const i = MATCH_SPEEDS.indexOf(startSpeed);
   const step = (to: number, sign: string, label: string) =>
     `<button data-act="set-start-speed" data-val="${MATCH_SPEEDS[to] ?? ''}" aria-label="${label}" ${MATCH_SPEEDS[to] === undefined ? 'disabled' : ''}>${sign}</button>`;
-  return `<div class="start-speed" role="group" aria-label="試合の速さ">${step(i - 1, '－', '遅くする')}<span>速さ<b>${speedLabel(startSpeed)}</b></span>${step(i + 1, '＋', '速くする')}</div>
-    <button class="btn start-pause" role="checkbox" aria-checked="${startAutoPause}" data-act="set-start-pause">${startAutoPause ? '☑' : '☐'} ピンチ・チャンスで止める</button>`;
+  return `<div class="start-speed" role="group" aria-label="試合の速さ">${step(i - 1, '－', '遅くする')}<span>速さ<b>${speedLabel(startSpeed)}</b></span>${step(i + 1, '＋', '速くする')}</div>${autoPauseSwitchHtml()}`;
 }
 
-const autoPauseSwitchHtml = (m: LiveMatchState): string =>
-  `<button class="tv-pause-switch" role="checkbox" aria-checked="${m.autoPauseEnabled}" data-act="toggle-auto-pause">${m.autoPauseEnabled ? '☑' : '☐'} ピンチ・チャンスで自動一時停止</button>`;
+/** 「ピンチで一時停止」「チャンスで一時停止」のトグル。試合前と試合中で同じものを使う */
+const autoPauseSwitchHtml = (): string =>
+  `<div class="pause-switches">${PAUSE_KINDS.map(([kind, label]) => `<button class="pause-switch" role="switch" aria-checked="${autoPause[kind]}" data-act="toggle-auto-pause" data-kind="${kind}"><span>${label}</span><i></i></button>`).join('')}</div>`;
 
 /** 試合の速さと自動一時停止。作戦画面とシステム画面の両方から使う */
 const renderSpeedSettingsHtml = (m: LiveMatchState): string => `
-      <div class="speed-row">${renderSpeedPillsHtml(m.speed)}${autoPauseSwitchHtml(m)}</div>
+      <div class="speed-row">${renderSpeedPillsHtml(m.speed)}${autoPauseSwitchHtml()}</div>
       <div class="speed-row"><b class="speed-label">投球の間隔</b><div class="tv-speed-pills" role="group" aria-label="投球の間隔">${PITCH_INTERVAL_CHOICES.map((v) =>
         `<button class="sp-btn ${pitchIntervalSec === v ? 'on' : ''}" data-act="set-pitch-interval" data-val="${v}" aria-pressed="${pitchIntervalSec === v}">${v}秒</button>`).join('')}</div></div>
       <p class="cam-note">投球は自動です。2倍までは${pitchIntervalSec}秒おき、4倍からは速さに合わせて短くなります。「高速」は、球場のスコアボードだけで試合を進めます。ここで選んだ設定は、次の試合でも使います。</p>`;
@@ -503,7 +517,7 @@ const isMyAttack = (m: LiveMatchState): boolean => (m.isBottom ? m.teamB : m.tea
 /** 止めるべき場面なら、作戦の画面を開いて投球を待たせる（高速は止めるだけ）。同じ攻撃（投手の疲れは同じ投手）の間は、1度だけ */
 function autoPauseIfNeeded(m: LiveMatchState): boolean {
   const why = m.autoPauseTrigger;
-  if (!why || !m.autoPauseEnabled) return false;
+  if (!why || !(why === 'CHANCE' ? m.pauseOnChance : m.pauseOnPinch)) return false;
   // 投手を代えられるのは守りの間だけなので、疲れの知らせは守りになってから出す
   if (why === 'STAMINA' && isMyAttack(m)) return false;
   const mine = m.teamA.isPlayerTeam ? m.teamA : m.teamB;
@@ -743,7 +757,7 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
       <b class="bb-title">${paused ? esc(pauseNote || '一時停止中') : '高速で進行中'}</b>
       ${renderSpeedPillsHtml(m.speed)}
       <button class="tv-action-pill ${paused ? '' : 'active'}" data-act="toggle-autoplay">${paused ? '▶ 再開' : '⏸️ 一時停止'}</button>
-      ${autoPauseSwitchHtml(m)}
+      ${autoPauseSwitchHtml()}
       ${paused && canSuspend() ? '<button class="tv-action-pill" data-act="suspend-match">💾 中断</button>' : ''}
       ${paused ? '<span class="bb-next">1〜10倍を選ぶと、この場面から試合を見られます</span>' : ''}`;
   }
@@ -2085,7 +2099,7 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec, first?: bool
   });
 
   activeMatch.speed = startSpeed;
-  activeMatch.autoPauseEnabled = startAutoPause;
+  applyAutoPause(activeMatch);
   readyMatchScreen(activeMatch);
   matchScreenState = 'SPLASH';
   saveMatch();
@@ -2127,6 +2141,7 @@ function resumeMatch(): void {
   clearMatch();
   fixture = d.fixture;
   activeMatch = d.match;
+  applyAutoPause(d.match);
   matchRng = Rng.restore(d.rng);
   currentRadarPitch = null;
   heldView = null;
@@ -2732,7 +2747,7 @@ export function renderMatchScreen(): string {
     if (cup) return renderCupWaitScreen(cup);
     if (!f || matchScreenState === 'OPPONENT') return renderOpponentScreen();
     if (matchScreenState === 'TOSS') return renderTossScreen(f, currentToss(f), isOfficial(f) ? squadFor(game()) : game().roster);
-    return matchScreenState === 'CONFIRM' ? renderConfirmScreen(f, isFirst(f), startSpeedHtml(), backToViewer()) : renderPreMatchOrderScreen(f);
+    return matchScreenState === 'CONFIRM' ? renderConfirmScreen(f, isFirst(f), startSpeedHtml()) : renderPreMatchOrderScreen(f);
   }
 
   if (matchScreenState === 'SPLASH' || matchScreenState === 'CEREMONY') {
@@ -3544,8 +3559,8 @@ function timeMenuHtml(m: LiveMatchState): string {
           card('PITCHER', '⚾', '投手交代', `${esc(mine.pitcher.player.name.family)}　${stamina(mine)}`),
           card('FIELD', '🛡️', '守備交代', '守備固め・守備位置の入れ替え'),
         ]),
-    card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・画質・速さ'),
     `<button data-act="toggle-tactics-drawer"><i>${attacking ? '📋' : '🧤'}</i><b>作戦</b><small>${attacking ? 'サイン' : '守備陣形・バッテリー'}・伝令</small></button>`,
+    card('SYSTEM', '⚙️', 'システム', '音量・文字の表示・カメラ・画質・速さ'),
   ];
   const now = messengerTarget(m, mine);
   const info: [string, string][] = [
@@ -3725,7 +3740,9 @@ function displaySettingsHtml(): string {
   const d = matchDisplay();
   const pick = (label: string, key: 'size' | 'place', list: readonly (readonly [string, string])[]) =>
     `<div class="disp-pick"><b>${label}</b>${list.map(([v, name]) => `<button class="${d[key] === v ? 'on' : ''}" data-act="disp-pick" data-key="${key}" data-val="${v}" aria-pressed="${d[key] === v}">${name}</button>`).join('')}</div>`;
-  return `<div class="disp-list">${SWITCHES.map(([k, label, note]) => `<button data-act="disp-switch" data-key="${k}" aria-pressed="${d[k]}"><b>${label}</b><small>${note}</small><i>${d[k] ? '出す' : '出さない'}</i></button>`).join('')}</div>
+  const row = (attrs: string, on: boolean, label: string, note: string) => `<button ${attrs} aria-pressed="${on}"><b>${label}</b><small>${note}</small><i>${on ? '出す' : '出さない'}</i></button>`;
+  return `<div class="disp-list">${row('data-act="toggle-strike-zone"', strikeZoneOn, 'ストライクゾーン', '枠と、球の通った所の印（黄はストライク、緑はボール）')}
+    ${SWITCHES.map(([k, label, note]) => row(`data-act="disp-switch" data-key="${k}"`, d[k], label, note)).join('')}</div>
     ${pick('文字の大きさ', 'size', SIZES)}${pick('文字の場所', 'place', PLACES)}`;
 }
 
@@ -5412,10 +5429,8 @@ registerActions({
     void calloutOverlay.showCallout('STRIKE');
   },
 
-  'toggle-auto-pause': () => {
-    if (!activeMatch) return;
-    activeMatch.autoPauseEnabled = !activeMatch.autoPauseEnabled;
-    rememberAutoPause(activeMatch.autoPauseEnabled);
+  'toggle-auto-pause': (el) => {
+    toggleAutoPause(el.dataset.kind === 'chance' ? 'chance' : 'pinch');
     requestRender();
   },
 
@@ -5487,10 +5502,6 @@ registerActions({
 
   'set-start-speed': (el) => {
     rememberSpeed(MATCH_SPEEDS.find((v) => String(v) === el.getAttribute('data-val')) ?? startSpeed);
-    requestRender();
-  },
-  'set-start-pause': () => {
-    rememberAutoPause(!startAutoPause);
     requestRender();
   },
 

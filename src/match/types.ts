@@ -434,7 +434,10 @@ export interface LiveMatchState {
   /** この打席の、直前の球（緩急とコースの差を見る）。打席が変わると消える */
   prevPitch: PrevPitch | null;
   speed: MatchSpeed;
-  autoPauseEnabled: boolean;
+  /** ピンチ（と投手の疲れ）で一時停止する */
+  pauseOnPinch: boolean;
+  /** チャンスで一時停止する */
+  pauseOnChance: boolean;
   autoPauseTrigger: string | null;
   isGameOver: boolean;
   /** 点差がつくとコールドゲームになる試合 */
