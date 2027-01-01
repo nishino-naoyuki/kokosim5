@@ -157,7 +157,7 @@ export class PlayerHead {
     const parts = this.face ? facePartsFromSeed(this.face.faceSeed, this.face) : null;
     this.outline = parts?.outline ?? null;
     this.fitNeck();
-    if (this.geometry) shapeCelHead(this.geometry, parts && headShapeFor(parts.outline, this.bare ? parts.hair : undefined));
+    if (this.geometry) shapeCelHead(this.geometry, parts && headShapeFor(parts.outline, this.bare ? parts.hair : undefined, parts.nose));
   }
 
   private paint(): void {

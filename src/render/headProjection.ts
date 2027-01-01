@@ -5,8 +5,8 @@ import { CPU_CANVAS } from './cpuCanvas';
 export interface FrontArt { size: number; cx: number; eyeLine: number; toChin: number; top: number; hair: boolean }
 
 /** 正面の絵を映す範囲。これより横は、端の色を耳の前まで引き伸ばし、後ろ髪につなぐ */
-const EDGE_YAW = 1.13;
-const LAST_YAW = 1.3;
+const EDGE_YAW = 1.27;
+const LAST_YAW = 1.36;
 /** あごの裏には映さない */
 const UNDER_CHIN = 2.985;
 const FADE_YAW = 0.08;
@@ -28,25 +28,38 @@ export function projectFront(target: CanvasRenderingContext2D, shape: HeadShape,
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(k, k);
   draw(ctx);
-  const src = ctx.getImageData(0, 0, size, size).data;
+  const perUnit = (art.toChin / shape.chin) * k;
+  const eyeLine = art.eyeLine * k;
+  // 頭に映る範囲だけを読む
+  const reach = Math.ceil(Math.max(shape.half, shape.hair?.half ?? 0) * perUnit) + 3;
+  const left = Math.max(0, Math.floor(art.cx * k - reach));
+  const wide = Math.min(size - left, reach * 2 + 2);
+  const tall = Math.min(size, Math.ceil(eyeLine + art.toChin * k) + 3);
+  const src = ctx.getImageData(left, 0, wide, tall).data;
+  const cx = art.cx * k - left;
+  // 4つの色を1つの数で見る。何も描いていない所（ほとんどが肌）を、すぐ飛ばすため
+  const whole = new Uint32Array(src.buffer);
   work.width = work.height = 0;
 
-  const perUnit = (art.toChin / shape.chin) * k;
-  const [cx, eyeLine] = [art.cx * k, art.eyeLine * k];
   const above = (shape.hair?.crown ?? shape.crown) - shape.eyeY;
   // 髪のてっぺん。これより上へはみ出す所も、髪の色でうめる
   let hairTop = 0;
-  if (art.hair) while (hairTop < size - 2 && src[(hairTop * size + Math.round(cx)) * 4 + 3] < 250) hairTop++;
-  const columns: { i: number; sin: number; fade: number }[] = [];
+  if (art.hair) while (hairTop < tall - 2 && src[(hairTop * wide + Math.round(cx)) * 4 + 3] < 250) hairTop++;
+  const turns: { i: number; sin: number; fade: number }[] = [];
   for (let i = 0; i < W; i++) {
     const yaw = sheetYaw((i + 0.5) / W);
     const turn = Math.abs(yaw);
     if (turn > LAST_YAW) continue;
-    columns.push({ i, sin: Math.sin(Math.min(turn, EDGE_YAW)) * Math.sign(yaw), fade: Math.min(1, (LAST_YAW - turn) / FADE_YAW) });
+    turns.push({ i, sin: Math.sin(Math.min(turn, EDGE_YAW)) * Math.sign(yaw), fade: Math.min(1, (LAST_YAW - turn) / FADE_YAW) });
   }
-  const [x0, x1] = [columns[0].i, columns[columns.length - 1].i + 1];
+  const [x0, x1] = [turns[0].i, turns[turns.length - 1].i + 1];
+  const [sins, fades] = [Float32Array.from(turns, (c) => c.sin), Float32Array.from(turns, (c) => c.fade)];
+  const columns = turns.length;
   const img = target.getImageData(x0, 0, x1 - x0, H);
   const out = img.data;
+  const outWhole = new Uint32Array(out.buffer);
+  /** 列ごとの、髪の上の端（まだ調べていなければ -1） */
+  const tops = new Int16Array(wide).fill(-1);
   for (let j = 0; j < H; j++) {
     const polar = ((j + 0.5) / H) * Math.PI;
     if (polar > UNDER_CHIN) break;
@@ -55,31 +68,59 @@ export function projectFront(target: CanvasRenderingContext2D, shape: HeadShape,
     // 頭の上のほうは絵より低いので、額から上だけを少しずつ縮める
     const row = (up > 0 ? eyeLine - (above * perUnit * up + (eyeLine - art.top * k - above * perUnit) * up * up) : eyeLine + (shape.eyeY - y) * perUnit) - 0.5;
     const sy = Math.max(row, art.hair ? hairTop + 2 * k : 0);
-    if (sy < 0 || sy >= size - 1) continue;
+    if (sy < 0 || sy >= tall - 1) continue;
     const base = Math.floor(sy);
-    for (const { i, sin, fade } of columns) {
-      let sx = cx + sin * w * perUnit - 0.5;
+    const far = w * perUnit;
+    const spread = art.hair && up > 0.3;
+    for (let n = 0; n < columns; n++) {
+      const sin = sins[n];
+      let sx = cx + sin * far - 0.5;
       // 髪の絵の外へはみ出す所は、内側の髪の色でうめる
-      if (art.hair && up > 0.3 && Math.abs(sin) > 0.5) {
-        for (let x = sx; (x - cx) * sin > 0.45 * w * perUnit * Math.abs(sin); x -= Math.sign(sin) * k) {
-          if (src[(base * size + Math.round(x)) * 4 + 3] < 250) continue;
+      if (spread && (sin > 0.5 || sin < -0.5)) {
+        const step = sin > 0 ? k : -k;
+        for (let x = sx; (x - cx) * sin > 0.45 * far * Math.abs(sin); x -= step) {
+          if (whole[base * wide + Math.round(x)] >>> 24 < 250) continue;
           sx = x;
           break;
         }
       }
       const c0 = Math.floor(sx);
       let r0 = base;
-      if (art.hair && up > 0.65) while (r0 < size / 2 && src[(r0 * size + c0) * 4 + 3] < 250) r0++;
+      if (art.hair && up > 0.65) {
+        if (tops[c0] < 0) {
+          let y0 = hairTop;
+          while (y0 < tall / 2 && whole[y0 * wide + c0] >>> 24 < 250) y0++;
+          tops[c0] = y0;
+        }
+        r0 = Math.max(r0, tops[c0]);
+      }
+      const first = r0 * wide + c0;
+      const pixel = whole[first];
+      if (pixel === whole[first + 1] && pixel === whole[first + wide] && pixel === whole[first + wide + 1]) {
+        if (!pixel) continue;
+        // べた塗りの中は、混ぜずに写す
+        if (pixel >>> 24 === 255 && fades[n] === 1) {
+          outWhole[j * columns + n] = pixel;
+          continue;
+        }
+      }
       const fy = Math.max(0, Math.min(1, sy - r0));
       const fx = sx - c0;
-      const a = (r0 * size + c0) * 4;
-      const b = a + size * 4;
-      const [w00, w10, w01, w11] = [(1 - fx) * (1 - fy) * src[a + 3], fx * (1 - fy) * src[a + 7], (1 - fx) * fy * src[b + 3], fx * fy * src[b + 7]];
+      const a = first * 4;
+      const b = a + wide * 4;
+      const w00 = (1 - fx) * (1 - fy) * src[a + 3];
+      const w10 = fx * (1 - fy) * src[a + 7];
+      const w01 = (1 - fx) * fy * src[b + 3];
+      const w11 = fx * fy * src[b + 7];
       const sum = w00 + w10 + w01 + w11;
       if (sum < 2) continue;
-      const alpha = (sum / 255) * fade;
-      const o = (j * (x1 - x0) + i - x0) * 4;
-      for (let c = 0; c < 3; c++) out[o + c] += ((src[a + c] * w00 + src[a + 4 + c] * w10 + src[b + c] * w01 + src[b + 4 + c] * w11) / sum - out[o + c]) * alpha;
+      const alpha = (sum / 255) * fades[n];
+      const o = (j * columns + n) * 4;
+      const k0 = alpha / sum;
+      const rest = 1 - alpha;
+      out[o] = out[o] * rest + (src[a] * w00 + src[a + 4] * w10 + src[b] * w01 + src[b + 4] * w11) * k0;
+      out[o + 1] = out[o + 1] * rest + (src[a + 1] * w00 + src[a + 5] * w10 + src[b + 1] * w01 + src[b + 5] * w11) * k0;
+      out[o + 2] = out[o + 2] * rest + (src[a + 2] * w00 + src[a + 6] * w10 + src[b + 2] * w01 + src[b + 6] * w11) * k0;
     }
   }
   target.putImageData(img, x0, 0);

@@ -1,6 +1,7 @@
 import { paintMark } from './kitMark';
 import { PixelCache, SheetStore } from './pixelCache';
 import { headShapeOf, type HeadShape } from './celStyle';
+import { faceReliefOf, paintReliefShade } from './faceRelief';
 import { projectFront } from './headProjection';
 import { PLAYER_JAWS } from '../data/headShapes';
 import type { FaceParts } from '../core/faceParts';
@@ -352,11 +353,15 @@ export function hairTone(sheets: Sheets, p: FaceParts): string {
 /** 小さく映るので、目・眉・口をほんの少し大きくする */
 const HEAD_FIT: FaceFit = { ...FACE_FIT, eyeScale: FACE_FIT.eyeScale * 1.06, mouthScale: FACE_FIT.mouthScale * 1.08 };
 
+/** 3Dの鼻の大きさ。絵の鼻の幅に合わせる（1が標準） */
+const NOSE_MID = [...NOSE_ATLAS].sort((a, b) => a[2] - b[2])[NOSE_ATLAS.length >> 1][2];
+const noseSize = (nose: number): number => Math.max(0.82, Math.min(1.15, Math.sqrt(NOSE_ATLAS[nose][2] / NOSE_MID)));
+
 /** 3Dの頭の形。顔の絵の輪郭と同じ。hair を渡すと、帽子を取ったときの、その髪型のふくらみを付ける */
-export function headShapeFor(outline: number, hair?: number): HeadShape {
+export function headShapeFor(outline: number, hair?: number, nose?: number): HeadShape {
   const o = OUTLINE_ATLAS[outline];
   const toChin = (o.chin - o.b[1]) * FACE_FIT.eyeLevel;
-  const shape = headShapeOf(PLAYER_JAWS[outline], o.w / 2 / toChin);
+  const shape = headShapeOf(PLAYER_JAWS[outline], o.w / 2 / toChin, faceReliefOf(PLAYER_JAWS[outline], nose === undefined ? 1 : noseSize(nose)));
   if (hair === undefined) return shape;
   const [x, y, w] = HAIR_ATLAS[hair];
   const perUnit = toChin / shape.chin;
@@ -398,16 +403,22 @@ export const neckWidthFor = (outline: number): number => {
 /** 3Dの選手の頭の絵に、顔の絵と同じ部品の目鼻と髪を、正面から映す */
 export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, { mouth, extra, bare }: HeadDrawing = {}): void {
   const at = layoutOf(p, HEAD_FIT);
-  const shape = headShapeFor(p.outline, bare ? p.hair : undefined);
+  const shape = headShapeFor(p.outline, bare ? p.hair : undefined, p.nose);
   const eyeLine = at.chinY - at.toChin;
   const top = shape.hair ? eyeLine - ((shape.hair.crown - shape.eyeY) * at.toChin) / shape.chin : at.crownY - 4 * at.S;
   projectFront(target, shape, { size: PORTRAIT_SIZE, cx: at.cx, eyeLine, toChin: at.toChin, top, hair: true }, (ctx) => {
     const o = OUTLINE_ATLAS[p.outline];
+    paintReliefShade(ctx, shape.relief, { cx: at.cx, eyeLine, toChin: at.toChin }, SKINS[p.skin]);
     ctx.save();
     // あごの線は、3Dの主線が描く
     ctx.beginPath();
-    ctx.rect(at.cx - at.w * 0.34, 0, at.w * 0.68, eyeLine + at.toChin * 0.3);
-    ctx.rect(at.cx - at.w * 0.44, eyeLine + at.toChin * 0.3, at.w * 0.88, at.toChin * 0.4);
+    ctx.rect(at.cx - at.w * 0.34, 0, at.w * 0.68, eyeLine + at.toChin * 0.25);
+    // 輪郭の線を拾わないよう、あごの幅に合わせて内側だけを使う
+    for (const side of [-1, 1]) {
+      ctx.moveTo(at.cx, eyeLine + at.toChin * 0.25);
+      for (let i = 3; i <= 8; i++) ctx.lineTo(at.cx + side * PLAYER_JAWS[p.outline][i] * at.toChin * 0.9, eyeLine + (at.toChin * i) / 12);
+      ctx.lineTo(at.cx, eyeLine + (at.toChin * 8) / 12);
+    }
     ctx.clip();
     put(ctx, faceLines(sheets, p), o.b, o.cx, o.chin, at.cx, at.chinY, at.S);
     ctx.restore();

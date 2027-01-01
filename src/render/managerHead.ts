@@ -4,6 +4,7 @@ import { MANAGER_JAWS } from '../data/headShapes';
 import {
   clothSampling, createAnimeCelMaterial, createCelEarsGeometry, createCelHeadGeometry, createCelMesh, createEarMaterial, createHeadMesh, drawSpreadHead, headShapeOf, PLAYER_FACE, shapeCelHead,
 } from './celStyle';
+import { faceReliefOf, paintReliefShade } from './faceRelief';
 import { projectFront } from './headProjection';
 import { paintCanvas } from './lightTexture';
 import { drawManagerLayer, loadManagerSheets, MANAGER_HAIRS, MANAGER_SKINS, managerHeadMetrics, type ManagerMood } from './managerPortrait';
@@ -30,7 +31,7 @@ export function createManagerHead(p: ManagerParts, r: number, mood: ManagerMood 
   const m = managerHeadMetrics(p);
   const skin = MANAGER_SKINS[p.skin];
   const hair = MANAGER_HAIRS[p.hairColor];
-  const shape = { ...headShapeOf(MANAGER_JAWS[p.outline], m.half / m.toChin), crown: 1.34 };
+  const shape = { ...headShapeOf(MANAGER_JAWS[p.outline], m.half / m.toChin, faceReliefOf(MANAGER_JAWS[p.outline], 0.62, 0)), crown: 1.34 };
   const perUnit = m.toChin / shape.chin;
   const trash: { dispose: () => void }[] = [];
   const keep = <T extends { dispose: () => void }>(o: T): T => { trash.push(o); return o; };
@@ -68,6 +69,7 @@ export function createManagerHead(p: ManagerParts, r: number, mood: ManagerMood 
         ctx.translate(256, 230);
         ctx.scale(190 / m.toChin, 190 / m.toChin);
         ctx.translate(0, -m.eyeLine);
+        paintReliefShade(ctx, shape.relief, { cx: 0, eyeLine: m.eyeLine, toChin: m.toChin }, skin);
         drawManagerLayer(ctx, sheets, p, 'FEATURES', mood);
       });
     });

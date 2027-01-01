@@ -5,6 +5,7 @@
 import { paintCanvas, stillTexture } from './lightTexture';
 import * as THREE from 'three';
 import type { JawLine } from '../data/headShapes';
+import { faceReliefOf, reliefAt, type FaceRelief } from './faceRelief';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import type { UniformPattern } from '../core/types';
@@ -94,7 +95,7 @@ const CEL_FRAGMENT = `
     vec3 base = mix(lin * 12.92, 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lin));
 
     // 帽子のつばが、ひたいに落とす影
-    if (vUv.y > uBrim && abs(vUv.x - 0.5) < 0.36) base *= vec3(0.80, 0.735, 0.73);
+    if (vUv.y > uBrim) base *= vec3(0.80, 0.735, 0.73);
 
     vec3 n = normalize(vN);
     vec3 v = normalize(vV);
@@ -412,30 +413,29 @@ export interface HeadShape {
   jaw: JawLine; half: number; chin: number; eyeY: number; crown: number;
   /** 帽子を取ったときの、髪のふくらみ。頭のてっぺんの高さと、左右の半分の幅 */
   hair?: { crown: number; half: number; rough: number };
+  relief: FaceRelief;
 }
 
 /** 顔の絵の輪郭から、頭の形を決める。half は、目からあごまでを1とした頭の半分の幅 */
-export function headShapeOf(jaw: JawLine, half: number): HeadShape {
+export function headShapeOf(jaw: JawLine, half: number, relief = faceReliefOf(jaw)): HeadShape {
   // 幅と長さの比は絵のとおりにし、頭の大きさは選手どうしで近づける
   const chin = HEAD_FIT_3D.chin * Math.sqrt(HEAD_FIT_3D.ratio / half);
-  return { jaw, half: half * chin, chin, eyeY: HEAD_FIT_3D.eyeY, crown: HEAD_FIT_3D.crown };
+  return { jaw, half: half * chin, chin, eyeY: HEAD_FIT_3D.eyeY, crown: HEAD_FIT_3D.crown, relief };
 }
 export const HEAD_FIT_3D = { chin: 1.17, ratio: 0.745, eyeY: -0.02, crown: 1.13 };
 
-/** 目からあごまでを1としたときの、鼻の頭の高さ */
-const NOSE_TIP = 0.44;
 /** 球の下から、あごの裏に使う分 */
 const CHIN_EDGE = 0.988;
 
-/** u（横の向き -PI〜PI。0 が正面）と、球の縦の角度（0 が頭のてっぺん）から、絵に合わせた頭の表面の点を求める */
-export function headPoint(shape: HeadShape, yaw: number, polar: number): [number, number, number] {
+/** u（横の向き -PI〜PI。0 が正面）と、球の縦の角度（0 が頭のてっぺん）から、絵に合わせた頭の表面の点を求める。slope には、顔の凹凸の横と縦の傾きを入れる */
+export function headPoint(shape: HeadShape, yaw: number, polar: number, slope?: [number, number]): [number, number, number] {
   const sy = Math.cos(polar);
   const ring = Math.sin(polar);
   let z = eggPoint(Math.sin(yaw) * ring, sy, Math.cos(yaw) * ring)[2];
   const low = shape.eyeY - shape.chin;
-  // あごの裏（球の下の端）は、あご先から首へ向かって上げる。こうすると、あご先に主線が出る
+  // あごの裏（球の下の端）は、あご先から首へ向かって上げる。こうすると、あご先に主線が出る。太った顔は、肉が下がる
   const under = Math.max(0, (-sy - CHIN_EDGE) / (1 - CHIN_EDGE));
-  const y = sy < 0 ? Math.min(1, -sy / CHIN_EDGE) * low + under * 0.3 : sy * (shape.hair?.crown ?? shape.crown);
+  const y = sy < 0 ? Math.min(1, -sy / CHIN_EDGE) * low + under * 0.3 - shape.relief.fat * 0.09 * Math.sin(Math.PI * Math.sqrt(under)) : sy * (shape.hair?.crown ?? shape.crown);
   const t = under > 0 ? 1 : (shape.eyeY - y) / shape.chin;
   let w: number;
   if (t <= 0) {
@@ -455,13 +455,22 @@ export function headPoint(shape: HeadShape, yaw: number, polar: number): [number
     const front = Math.cos(yaw);
     // あごの横の線を首より前へ出し、正面から見て、あごの輪郭が首の上に見えるようにする
     const k = Math.max(0, Math.min(1, (t - 0.35) / 0.45));
-    const jawZ = 0.56 * k * k * (3 - 2 * k);
+    const jawZ = 0.42 * k * k * (3 - 2 * k);
     if (front > 0) {
-      const nose = Math.exp(-(((Math.sin(yaw) * w) / 0.13) ** 2)) * (t < NOSE_TIP ? Math.exp(-(((t - NOSE_TIP) / 0.24) ** 2)) : Math.exp(-(((t - NOSE_TIP) / 0.07) ** 2)));
-      const face = jawZ + ((front > 0.86 ? 0.86 + (front - 0.86) * 0.55 : front) * (0.94 - 0.06 * t - jawZ)) / 0.937 + 0.2 * nose;
+      const face = jawZ + ((front > 0.86 ? 0.86 + (front - 0.86) * 0.55 : front) * (0.94 - 0.06 * t - jawZ)) / 0.937;
       z += (face - z) * Math.min(1, t / 0.15);
     } else z += jawZ * (1 + front);
     z = jawZ + (z - jawZ) * close;
+  }
+  const front = Math.cos(yaw);
+  if (front > 0.01 && t > -0.6) {
+    const [h, dx, dt] = reliefAt(shape.relief, (Math.sin(yaw) * w) / shape.chin, t);
+    const k = (1 - under) * Math.min(1, front * 2);
+    z += h * shape.chin * k;
+    if (slope) {
+      slope[0] = dx * k;
+      slope[1] = dt * k;
+    }
   }
   return [Math.sin(yaw) * w, y, z];
 }
@@ -484,38 +493,65 @@ export function spreadFront(target: CanvasRenderingContext2D, flat: HTMLCanvasEl
   }
 }
 
-/** 割り当てを変える前の uv。userData は複製した形どうしで共有されるので、使わない */
+/** 割り当てを変える前の、頭の頂点の番号（横・縦とも 0〜1）。userData は複製した形どうしで共有されるので、使わない */
 const flatUvs = new WeakMap<THREE.BufferGeometry, Float32Array>();
+
+/** 頂点の数を変えずに顔の凹凸を出すため、列を顔の正面に、行を目からあごに集める */
+const gatherYaw = (s: number): number => Math.PI * (s - (0.55 * Math.sin(Math.PI * s)) / Math.PI);
+const [CROWN_ROWS, FACE_ROWS] = [0.37, 0.87];
+function gatherPolar(q: number): number {
+  const eye = Math.acos(-0.017);
+  if (q <= CROWN_ROWS) return (eye * q) / CROWN_ROWS;
+  if (q < FACE_ROWS) return Math.acos(-0.017 - (CHIN_EDGE - 0.017) * ((q - CROWN_ROWS) / (FACE_ROWS - CROWN_ROWS)));
+  const edge = Math.acos(-CHIN_EDGE);
+  return edge + ((Math.PI - edge) * (q - FACE_ROWS)) / (1 - FACE_ROWS);
+}
+
+/** 凹凸の影の強さ。横の傾きと、縦の傾き */
+const RELIEF_SHADE = [1.3, 0.5];
 
 /** createCelHeadGeometry で作った頭を、絵の輪郭に合わせて作り直す（null で標準の卵形） */
 export function shapeCelHead(geo: THREE.BufferGeometry, shape: HeadShape | null): void {
   const p = geo.getAttribute('position') as THREE.BufferAttribute;
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  const n = geo.getAttribute('normal') as THREE.BufferAttribute;
   const r = geo.userData.headR as number;
-  // 主線のふくらむ向きは球のまま。塗りの向きは縦の傾きを抑え、あごの下まで明るく、影を右端の帯にする
   let flat = flatUvs.get(geo);
   if (!flat) {
     flatUvs.set(geo, flat = new Float32Array(uv.array));
     addOutlineNormals(geo, 1);
-    const n = geo.getAttribute('normal');
-    const v = new THREE.Vector3();
-    for (let i = 0; i < n.count; i++) {
-      v.fromBufferAttribute(n, i);
-      if (Math.abs(v.y) < 0.999) v.setY(v.y * 0.25).normalize();
-      n.setXYZ(i, v.x, v.y, v.z);
-    }
   }
+  const ink = geo.getAttribute('aOut') as THREE.BufferAttribute;
+  const bold = Math.hypot(ink.getX(0), ink.getY(0), ink.getZ(0));
+  const slope: [number, number] = [0, 0];
   for (let i = 0; i < p.count; i++) {
-    const [u, v] = [Math.max(0, Math.min(1, flat[i * 2])), flat[i * 2 + 1]];
-    const [yaw, polar] = [(u - 0.5) * Math.PI * 2, (1 - v) * Math.PI];
-    const at = shape ? headPoint(shape, yaw, polar) : eggPoint(Math.sin(yaw) * Math.sin(polar), Math.cos(polar), Math.cos(yaw) * Math.sin(polar));
+    const s = (Math.max(0, Math.min(1, flat[i * 2])) - 0.5) * 2;
+    const yaw = gatherYaw(s);
+    const polar = gatherPolar(1 - flat[i * 2 + 1]);
+    const ring = Math.sin(polar);
+    const sx = Math.sin(yaw) * ring;
+    const sy = Math.cos(polar);
+    const sz = Math.cos(yaw) * ring;
+    slope[0] = slope[1] = 0;
+    const at = shape ? headPoint(shape, yaw, polar, slope) : eggPoint(sx, sy, sz);
     // くせ毛や立てた髪は、外側の線を波打たせる
     const wave = shape?.hair && polar < 1.45 ? 1 + shape.hair.rough * Math.min(1, (1.45 - polar) * 3) * Math.sin(yaw * 7 + polar * 3) * Math.cos(polar * 8 + yaw * 2) : 1;
     p.setXYZ(i, at[0] * r * wave, at[1] * r * wave, at[2] * r * wave);
-    uv.setX(i, 0.5 + (Math.sign(u - 0.5) * toSheet(Math.abs(u - 0.5) * 2)) / 2);
+    uv.setXY(i, 0.5 + (Math.sign(s) * toSheet(Math.abs(s === 0 ? 0 : yaw / Math.PI))) / 2, 1 - polar / Math.PI);
+    // 主線のふくらむ向きは球のまま
+    ink.setXYZ(i, sx * bold, sy * bold, sz * bold);
+    // 塗りの向きは縦の傾きを抑え、あごの下まで明るく、影を右端の帯にする。そこへ、凹凸の傾きを足す
+    let [nx, ny, nz] = [sx, Math.abs(sy) < 0.999 ? sy * 0.25 : sy, sz];
+    if (slope[0] || slope[1]) {
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx = nx / len - slope[0] * RELIEF_SHADE[0];
+      ny = ny / len + slope[1] * RELIEF_SHADE[1];
+      nz /= len;
+    }
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    n.setXYZ(i, nx / len, ny / len, nz / len);
   }
-  p.needsUpdate = true;
-  uv.needsUpdate = true;
+  for (const a of [p, uv, n, ink]) a.needsUpdate = true;
 }
 
 /** 選手の帽子。ふちは眉の上、つばは前へ下がり、正面からも帯に見える */
