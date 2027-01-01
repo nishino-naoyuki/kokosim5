@@ -85,7 +85,10 @@ describe('成長曲線', () => {
     setGame(start);
     setTeamWeek(['REST', 'REST', 'REST', 'REST', 'REST', 'REST', 'REST']);
     run();
-    expect(nowOf(ids[0]).j.gain).toBe(0);
+    // 休みの間は、練習では伸びない。町のごみ拾いなどのできごとで、ほんの少し上がることだけはある
+    const rest = nowOf(ids[0]).j;
+    if (!Object.keys(game().happen!.last).length) expect(rest.gain).toBe(0);
+    expect(rest.gain / rest.standard).toBeLessThan(0.05);
   });
 
   it('記録のない前からのセーブは、今から記録を始める', () => {
