@@ -13,6 +13,7 @@ import { keptOf } from '../../game/nationalKept';
 import { clubGame, setNationalView, touch } from '../../game/state';
 import { suspendedInfo, suspendedNational } from '../../game/suspend';
 import { closeModal, go, openModal, registerActions, requestRender, schoolFull, shell, showEvent, toast, type EventLine } from '../core';
+import { playPress } from '../ceremonyFlow';
 import { esc, POS_JA, rankOverall } from '../format';
 import { dayText as day, gamesHtml, headOf, rulesHtml, tablesHtml } from '../nationalSheet';
 import { fullName, tone } from '../lineupBoard';
@@ -267,7 +268,7 @@ registerActions({
     tab = 'TEAM';
     touch();
     requestRender();
-    toast('日本代表が決まりました');
+    playPress(() => toast('日本代表が決まりました'));
   },
   'nt-wear': (el) => {
     clubGame().national!.wear = el.dataset.v as WearSide;

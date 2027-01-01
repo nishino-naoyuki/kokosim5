@@ -42,6 +42,7 @@ import { coachTurnsOver } from '../core/coach';
 import { ensureNational, nationPractice, TOKYO_DOME, trialNational } from '../game/national';
 import { createNewGame, game, setNationalView, startTrialGame, type GameState } from '../game/state';
 import { NATION } from '../data/nations';
+import { askTutorial, openTutorial } from '../ui/tutorial';
 import { showNationalTab } from '../ui/screens/national';
 import { showCoachRanking, showRecordTab } from '../ui/screens/records';
 import type { MatchSpeed } from '../match/types';
@@ -311,6 +312,8 @@ export async function startDebug(render: () => void): Promise<void> {
   }
   if (kind === 'screen') {
     render();
+    // tut=ASK で始めの問いかけ、ALL で最初から、章の名前（YEAR など）でその章。page= でページ
+    if (query.has('tut')) query.get('tut') === 'ASK' ? askTutorial() : openTutorial(query.get('tut')!, Number(query.get('page') ?? 0));
     if (query.has('guide')) {
       openGuide(query.get('guide') as GuideKind, query.get('area') ?? undefined, {
         stage: (query.get('stage') ?? undefined) as GuideStage | undefined, page: (query.get('page') ?? undefined) as GuidePage | undefined,

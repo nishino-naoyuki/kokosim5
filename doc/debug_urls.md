@@ -41,11 +41,14 @@ npx vite --port 5173
 | 背番号渡しの映像 | <http://localhost:5173/ceremony-view.html?scene=number> | 夏の予選前の背番号渡しを見る |
 | 試合前の円陣 | <http://localhost:5173/ceremony-view.html?scene=huddle> | `pattern=SHOULDER`・`CLAP`・`CAPS`・`GROUND` で形、`reason=KOSHIEN`・`SENBATSU`・`FIRST`・`FINAL` で試合、`name=球場名の一部` で球場が変わる |
 | 監督の顔 | <http://localhost:5173/coach-view.html> | いろいろな監督の顔を並べる。`#list=hair` などで部品ごとの全種類、`#seed=文字` でもとの顔を変える |
+| 監督の顔（絵と3D） | <http://localhost:5173/coach-view.html#solid=1&n=8> | 顔の絵と、3Dの正面・斜め・後ろを並べる。`side=1` で真横、`cap=1` で帽子、`far=1` で胸まで、`from=`・`n=` で範囲（[直した記録](./coach_face_3d_log.md)） |
+| 遊び方（チュートリアル） | <http://localhost:5173/?debug=screen&tut=ASK> | 始めた直後の問いかけ。`tut=ALL` で最初から、`GOAL`・`YEAR`・`TRAIN`・`PRACTICE`・`GAME`・`RECORD`・`JAPAN`・`TIPS` でその章、`page=` でページ |
 | 校歌作成 | <http://localhost:5173/?debug=screen#/anthem> | 校歌を作り、試聴・決定まで試す。本当のセーブは変わらない |
 | 勝ったあとの校歌 | <http://localhost:5173/ceremony-view.html?scene=anthem> | `final=1` で決勝（泣く選手あり）、`name=球場名の一部` で球場 |
 | 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
 | ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
 | 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |
+| 日本代表の監督の記者会見 | <http://localhost:5173/ceremony-view.html?scene=press> | 就任のあいさつ、20人の読み上げ、質問、礼。`face=文字` で監督の顔、`n=1` などで別の言葉 |
 | 3年生の引退式 | <http://localhost:5173/ceremony-view.html?scene=retire> | 最後の夏のあとの引退式を見る |
 | 入学式の自己紹介 | <http://localhost:5173/ceremony-view.html?scene=freshmen> | 新入生が1人ずつ名のる。`n=1`・`2`… で別の言葉になる |
 | ヘッドスライディング | <http://localhost:5173/tv-view.html?play=headOut> | 9回二死の内野ゴロ。`play=headSafe` でセーフ。形だけなら「フォームの確認」の走塁 |

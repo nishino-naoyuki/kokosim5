@@ -1,6 +1,8 @@
 import { numberShowOf, drawShowOf, isGrandStage, openingShowOf } from '../game/ceremony';
+import { addSaid } from '../game/films';
+import { pressShowOf } from '../game/filmShows';
 import { currentCup } from '../game/qualifier';
-import { game } from '../game/state';
+import { clubGame, game, touch } from '../game/state';
 import type { CeremonyWorld } from '../render/ceremony/stage';
 import { afterEvent, requestRender, schoolName } from './core';
 import { playCeremony } from './ceremony';
@@ -35,4 +37,15 @@ export function playNumbers(done: () => void): void {
   const show = numberShowOf(game(), schoolName);
   if (!show) return done();
   play('背番号の発表', async () => (await import('../render/ceremony/numberWorld')).buildNumberWorld(show), done);
+}
+
+/** 日本代表の20人を決めた直後の記者会見 */
+export function playPress(done: () => void): void {
+  const s = clubGame();
+  const show = pressShowOf(s, schoolName);
+  if (!show) return done();
+  // 途中で閉じても、次の会見で同じ言葉を使わない
+  addSaid(s, show.said);
+  touch();
+  play('日本代表の記者会見', async () => (await import('../render/ceremony/pressWorld')).buildPressWorld(show), done);
 }

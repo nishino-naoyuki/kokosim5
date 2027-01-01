@@ -1,3 +1,7 @@
+import { numberBench } from '../core/bench';
+import { buildDhLineup, overall } from '../core/lineup';
+import { createOpponentRoster } from '../core/opponents';
+import { PREFECTURES, schoolsOf } from '../core/schools';
 import type { HeroLine, HeroNote } from '../game/hero';
 import { leaderOf } from '../game/ceremony';
 import type { GameState } from '../game/state';
@@ -39,4 +43,24 @@ export function sampleHero(s: GameState, pitcher: boolean, final: boolean): Hero
     cup: 'KOSHIEN', title: '夏の甲陽園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: pitcher ? [3, 1] : [5, 3], ...(final ? {} : { next: '3回戦' }), hero: pitcher ? pit : bat,
     ...(final ? { second: { id: captain.id, bat: { ab: 3, h: 1, hr: 0, rbi: 0, turns: [{ inning: 2, label: '一ゴ', hit: false, rbi: 0, tile: 'GROUNDOUT' as const }, { inning: 4, label: '左安', hit: true, rbi: 0, tile: 'HIT' as const }, { inning: 7, label: '遊直', hit: false, rbi: 0, tile: 'LINEOUT' as const }] } } } : {}),
   };
+}
+
+/** 確認用の日本代表。自校の1人と、各地の強い学校の中心選手で20人をそろえる */
+export function samplePress(s: GameState): void {
+  const from: Record<string, { schoolId: string; school: string; prefecture: string }> = {};
+  const best = [...s.roster].sort((a, b) => overall(b) - overall(a))[0];
+  from[best.id] = { schoolId: s.school.id, school: s.school.name, prefecture: s.school.prefecture };
+  const roster = [best];
+  const need = ['P', 'C', 'SS', 'CF', '1B', 'P', '2B', '3B', 'LF', 'P', 'RF', 'C', 'P', 'SS', 'P', 'CF', 'P', '2B', 'P', '1B', '3B', 'RF'];
+  for (const pref of PREFECTURES.filter((_, i) => i % 2 === 1)) {
+    if (roster.length === 20) break;
+    const school = schoolsOf(pref.name).reduce((a, b) => (b.total > a.total ? b : a));
+    if (school.id === s.school.id) continue;
+    const man = createOpponentRoster(s.worldSeed, school, s.date.year).filter((p) => p.position === need[roster.length]).sort((a, b) => overall(b) - overall(a))[0];
+    if (!man) continue;
+    from[man.id] = { schoolId: school.id, school: school.name, prefecture: school.prefecture };
+    roster.push(man);
+  }
+  const lineup = buildDhLineup(roster);
+  s.national = { year: s.date.year, status: 'PICKED', games: {}, history: [], team: { roster, from, lineup, dh: true, jersey: numberBench(roster, lineup, roster.map((p) => p.id)) } };
 }
