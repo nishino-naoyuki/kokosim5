@@ -19,9 +19,11 @@ import { bindPlayers, renderPlayers } from './ui/screens/players';
 import { bindRecords, renderRecords } from './ui/screens/records';
 import { bindSetup, renderSetup } from './ui/screens/setup';
 import { bindSchools, renderSchools } from './ui/screens/schools';
+import { bindStadiums, renderStadiums } from './ui/screens/stadiums';
 import { mountUniformStage } from './ui/uniformEditor';
 import { keepRanking } from './ui/rankKeeper';
 import { loadSchoolEdits } from './core/schoolEdits';
+import { loadStadiumNames } from './core/stadiumNames';
 import { bindAnthem, leaveAnthem, renderAnthem } from './ui/screens/anthem';
 import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';
@@ -66,9 +68,9 @@ window.visualViewport?.addEventListener('resize', syncViewportStage);
 
 function currentScreen(): ScreenId {
   const raw = location.hash.replace(/^#\/?/, '') as ScreenId;
-  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'national', 'anthem'];
+  const valid: ScreenId[] = ['title', 'setup', 'entrance', 'graduation', 'main', 'players', 'training', 'order', 'facility', 'records', 'match', 'cup', 'bench', 'schools', 'stadiums', 'national', 'anthem'];
   if (!valid.includes(raw)) return 'title';
-  if (raw !== 'title' && raw !== 'setup' && raw !== 'schools' && !hasGame()) return 'setup';
+  if (raw !== 'title' && raw !== 'setup' && raw !== 'schools' && raw !== 'stadiums' && !hasGame()) return 'setup';
   return raw;
 }
 
@@ -147,6 +149,10 @@ function draw(scr: ScreenId): void {
       app.innerHTML = renderSchools();
       bindSchools(app);
       break;
+    case 'stadiums':
+      app.innerHTML = renderStadiums();
+      bindStadiums(app);
+      break;
     case 'national':
       app.innerHTML = renderNational();
       bindNational();
@@ -217,5 +223,6 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
   void import('./dev/debugGame').then(({ startDebug }) => startDebug(render));
 } else {
   loadSchoolEdits();
+  loadStadiumNames();
   render();
 }

@@ -1,3 +1,4 @@
+import { stadiumLabel } from '../core/stadiumNames';
 import * as THREE from 'three';
 import { lightSpots } from './stadiumLights';
 import { canvasTexture, Mesher, type P3 } from './meshKit';
@@ -682,7 +683,7 @@ export function backstopTexture(look: StadiumLook, fenceColor: number, arcMeters
         }
       }
       // 窓の下に掛かる、赤・白・緑の札（文字は決まり文句）
-      const tags = [['#c22f2c', '#ffffff', '全力プレー'], ['#eceeec', '#1d4a94', '明治神宮野球場'], ['#2f7d4a', '#ffffff', '感謝と尊敬']];
+      const tags = [['#c22f2c', '#ffffff', '全力プレー'], ['#eceeec', '#1d4a94', stadiumLabel('明治神宮野球場')], ['#2f7d4a', '#ffffff', '感謝と尊敬']];
       for (const s of [-1, 1]) tags.forEach(([paper, ink, word], i) => {
         const [tx, ty, tw, th] = box(s * (span * 0.27 + i * 2.7), 2.3, y0 - 0.02, 0.4);
         c.fillStyle = paper;

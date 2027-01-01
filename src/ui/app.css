@@ -482,7 +482,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .su-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; margin: 6px 0 0; font-size: var(--fs-body); font-weight: 700; line-height: 1.45; } .su-dl dt { color: #64748b; } .su-dl dd { margin: 0; color: var(--navy); }
 .board .tabset.su-mode { flex: 0 0 44px; margin-bottom: 4px; gap: 0; } .su-mode button { flex: 1 1 0; border-radius: 0; min-height: 44px; } .su-mode button:first-child { border-radius: 8px 0 0 8px; } .su-mode button:last-child { border-radius: 0 8px 8px 0; } .board .su-mode button.on { color: #f5c95c; box-shadow: inset 0 -4px #d9981e; }
 .su-info .pw { padding-right: 8px; gap: 6px; } .su-prev .pw { grid-template-columns: 50px minmax(0, 1fr) 22px; }
-.su-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 4px; } .su-rows > .bd-none { grid-column: 1 / -1; } .cer-foot .su-go { background: linear-gradient(#1f3d73, var(--navy-dark)); color: #f5c95c; border-color: #f5b73c; } .cer-foot .su-go:disabled { opacity: .5; }
+.su-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 4px; } .su-rows > .bd-none { grid-column: 1 / -1; } .su-rows.st-rows { grid-template-columns: minmax(0, 1fr); } .cer-foot .su-go { background: linear-gradient(#1f3d73, var(--navy-dark)); color: #f5c95c; border-color: #f5b73c; } .cer-foot .su-go:disabled { opacity: .5; }
 
 /* オーダー設定：入れ替えボタンは、一覧を送っても下に残す */
 
@@ -1913,7 +1913,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .title-screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
 .title-menu { position: absolute; left: max(4%, env(safe-area-inset-left)); bottom: max(5%, env(safe-area-inset-bottom)); width: 25%; min-width: 216px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .title-btn { height: 48px; border: 2px solid #fff; border-radius: 999px; background: linear-gradient(180deg, #2f5fc4, #14306f); color: #fff; font-size: 20px; font-weight: 900; letter-spacing: .08em; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
-.title-btn:not(.main) { font-size: 15px; letter-spacing: 0; } .title-btn.main { grid-column: 1 / -1; } .title-btn:nth-child(2):last-child { grid-column: 1 / -1; }
+.title-btn:not(.main) { font-size: 15px; letter-spacing: 0; } .title-btn.main { grid-column: 1 / -1; } .title-btn:nth-child(4):last-child { grid-column: 1 / -1; }
 .title-btn.main { background: linear-gradient(180deg, #f97316, #c2410c); }
 
 /* 左にスタメン、中央に控え、右に選んだ選手の能力 */

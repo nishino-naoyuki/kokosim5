@@ -357,7 +357,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     title: 'ゲームの各画面', note: '作りたてのチームで開く。セーブは変わらない',
     pages: each({
       title: 'タイトル', setup: '監督就任', entrance: '入部式', main: 'メイン', players: '選手一覧', training: '練習指示', order: 'オーダー',
-      facility: '部費・設備', schools: '学校の編集', records: '記録室', cup: '大会', anthem: '校歌作成', match: '練習試合の相手選び',
+      facility: '部費・設備', schools: '学校の編集', stadiums: '球場の編集', records: '記録室', cup: '大会', anthem: '校歌作成', match: '練習試合の相手選び',
     }, (id) => `/?debug=screen#/${id}`),
   },
 ];

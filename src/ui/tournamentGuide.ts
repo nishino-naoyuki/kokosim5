@@ -2,6 +2,7 @@
  * 大会ガイド：高校野球の情報サイトを開いた形で、大会の展望・注目選手・各校紹介を読む。
  * どの画面からも、上に重ねて開く。中身は game/guide.ts が作り、ここでは表示だけを行う。
  */
+import { stadiumLabel } from '../core/stadiumNames';
 import './guide.css';
 import type { GameDate } from '../core/calendar';
 import { PREFECTURES, REGION_BLOCKS } from '../core/schools';
@@ -193,10 +194,10 @@ function fill(g: Guide): void {
 const titleOf = (g: Guide): string => `${g.no ? `第${g.no}回 ` : ''}${g.title}${g.stage ? ` ${g.stage}` : ''}`;
 
 function venue(g: Guide): string {
-  if (isGrand(g.ref.kind)) return '阪神甲子園球場';
-  if (g.ref.kind === 'JINGU') return '明治神宮野球場';
+  if (isGrand(g.ref.kind)) return stadiumLabel('阪神甲子園球場');
+  if (g.ref.kind === 'JINGU') return stadiumLabel('明治神宮野球場');
   const v = PREFECTURE_STADIUMS[g.host];
-  return v ? `${v.main.name}ほか` : '';
+  return v ? `${stadiumLabel(v.main.name)}ほか` : '';
 }
 
 function viewHtml(g: Guide): string {

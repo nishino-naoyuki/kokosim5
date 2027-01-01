@@ -1,3 +1,4 @@
+import { stadiumLabel } from '../../core/stadiumNames';
 import { pitchVelocity } from '../../core/abilities';
 import { isNationId } from '../../core/nationTeam';
 import { squadLevel } from '../../core/u18Cup';
@@ -162,7 +163,7 @@ export function fixtureInfoHtml(f: Fixture, first?: boolean): string {
         <h3>⚔️ この試合</h3>
         <div class="po-match-badge">${esc(billingLabel(f.billing))}</div>
         <p>${first === undefined ? `${mine} 対 ${foe}<br>先攻・後攻: このあとのじゃんけんで決めます` : `先攻: ${first ? mine : foe} / 後攻: ${first ? foe : mine}`}</p>
-        <p>球場: ${esc(f.stadium.name)}</p>
+        <p>球場: ${esc(stadiumLabel(f.stadium.name))}</p>
         <p>コールドゲーム: ${f.mercyRule ? mercyText(rulesOf(f)) : `なし（${rulesOf(f).innings}回まで）`}</p>${f.rules ? `
         <p>${f.rules.innings}回制・${f.rules.tiebreak}回からタイブレーク${f.rules.pitchMax ? `・投手は1日${f.rules.pitchMax}球まで` : ''}</p>` : ''}
       </div>
@@ -240,7 +241,7 @@ export function renderConfirmScreen(f: Fixture, first: boolean, speedHtml: strin
     </div>
     <div class="bd-btns vs-foot">${exit}<button class="btn" data-act="prematch-order">◀ オーダー</button>
       ${speedHtml}
-      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(f.stadium.name)}</span></div>
+      <div class="vs-where"><b>${esc(billingLabel(f.billing))}</b><span>${esc(stadiumLabel(f.stadium.name))}</span></div>
       <button class="btn-playball" data-act="start-playball">⚾ 試合開始 ▶</button></div>
   </div>`);
 }
@@ -288,7 +289,7 @@ export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMO
     ${exit}
     ${scene === 'SPLASH'
       ? `<div class="op-title">${esc(card.title)}</div>
-      <div class="op-card"><div class="op-teams">${team(a, '先攻')}<em>対</em>${team(b, '後攻')}</div><div class="op-stadium">🏟️ ${esc(card.stadium)}</div></div>`
+      <div class="op-card"><div class="op-teams">${team(a, '先攻')}<em>対</em>${team(b, '後攻')}</div><div class="op-stadium">🏟️ ${esc(stadiumLabel(card.stadium))}</div></div>`
       : `<div class="op-greet" id="op-greet">お願いします！</div>${versusTelop(card)}`}
     <div class="op-skip"><span>タップで${scene === 'SPLASH' && !isFast ? '次へ' : '試合へ'}</span>${scene === 'SPLASH' && !isFast ? '<button data-act="opening-skip">試合開始まで飛ばす ▶▶</button>' : ''}</div>
   </div>`;

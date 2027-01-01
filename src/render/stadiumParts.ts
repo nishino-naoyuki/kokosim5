@@ -1,3 +1,4 @@
+import { stadiumLabel } from '../core/stadiumNames';
 import { graphics } from './graphicsQuality';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
@@ -1089,7 +1090,7 @@ function addLights(g: THREE.Group, m: Mesher, spec: StadiumSpec, bm: StadiumBoun
   const [pw, ph] = l.panel ?? (l.tall ? [4.2, 13] : [9, 4.6]);
   const panel = l.hex ? new THREE.CircleGeometry(pw / 2, 6) : l.round ? new THREE.CircleGeometry(4.2, 28) : l.tall ? new THREE.PlaneGeometry(ph, pw).rotateZ(Math.PI / 2) : new THREE.PlaneGeometry(pw, ph);
   const py = l.panel ? H + ph / 2 : H + 2.1 - (ph - 4.6) / 2;
-  const sign = l.sign && towerSign(l.sign.text);
+  const sign = l.sign && towerSign(stadiumLabel(l.sign.text));
   for (const { x, z, deg } of spots) {
     const yaw = Math.atan2(-x, -30 - z);
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
@@ -1463,13 +1464,13 @@ function buildBoard(parent: THREE.Group, spec: StadiumSpec, look: StadiumLook): 
   const paint: ScoreboardPainter = (d) => {
     if (look.board.face) {
       c.setTransform(1, 0, 0, 1, 0, 0);
-      paintBoardFace(c, W, H, { face: look.board.face, title: spec.name, frame: css, ink, clock: (x, y, r) => paintClock(c, x, y, r, ink !== '#1c2328') }, d);
+      paintBoardFace(c, W, H, { face: look.board.face, title: stadiumLabel(spec.name), frame: css, ink, clock: (x, y, r) => paintClock(c, x, y, r, ink !== '#1c2328') }, d);
       tex.needsUpdate = true;
       return;
     }
     const high = H / BOARD_SCALE;
     const tint = look.board.lineups;
-    if (tint === undefined) paintStandardBoard(c, high, { title: spec.name, background: css, ink, corner }, d);
+    if (tint === undefined) paintStandardBoard(c, high, { title: stadiumLabel(spec.name), background: css, ink, corner }, d);
     else {
       // まん中に得点、左右に先攻・後攻の打順
       const mid = Math.min(640, high * 3);
@@ -1480,7 +1481,7 @@ function buildBoard(parent: THREE.Group, spec: StadiumSpec, look: StadiumLook): 
       c.save();
       c.translate(side, 0);
       c.scale(mid / 1024, mid / 1024);
-      paintStandardBoard(c, (high * 1024) / mid, { title: spec.name, background: css, ink, corner }, d);
+      paintStandardBoard(c, (high * 1024) / mid, { title: stadiumLabel(spec.name), background: css, ink, corner }, d);
       c.restore();
       const cols = side > high * 1.5 ? 3 : 1;
       const rowsPer = 9 / cols;

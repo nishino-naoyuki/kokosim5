@@ -1,3 +1,4 @@
+import { stadiumLabel } from '../core/stadiumNames';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { canvasTexture, Mesher, seeded, type P3 } from './meshKit';
@@ -289,7 +290,7 @@ export function buildKoshienBoard(parent: THREE.Group, spec: StadiumSpec, look: 
   }), 0, true);
 
   const paint: ScoreboardPainter = (d) => {
-    paintFace(canvas.getContext('2d', CPU_CANVAS)!, canvas.width, canvas.height, d, spec.name);
+    paintFace(canvas.getContext('2d', CPU_CANVAS)!, canvas.width, canvas.height, d, stadiumLabel(spec.name));
     tex.needsUpdate = true;
     paintTower((clock.image as HTMLCanvasElement).getContext('2d', CPU_CANVAS)!, K, d);
     clock.needsUpdate = true;
@@ -311,10 +312,10 @@ const BOARD_ADS: Ad[] = [
 ];
 const ALPS_ADS: Ad[] = [
   ['#1f8a6b', '#f4f4ef', '明日葉生命'], ['#2453a6', '#ffffff', 'エスペラ不動産'], ['#e9ebe6', '#1f8a6b', '大日化工'], ['#27408c', '#ffffff', 'みなと労金'], ['#e8c93a', '#23272b', '関屋外装'],
-  ['#e9ebe6', '#b5262d', '松風酒造'], ['#f0efe6', '#1f4d96', 'ホテル白鷺'], ['#e9ebe6', '#23272b', 'TSUBAME'], ['#3a3f8c', '#ffffff', 'わかさぎ生活'], ['#1d2328', '#e8d13f', 'ZEFYR'],
+  ['#e9ebe6', '#b5262d', '松風酒造'], ['#f0efe6', '#1f4d96', 'ホテル白鷺'], ['#e9ebe6', '#23272b', 'TSUBAME'], ['#3a3f8c', '#ffffff', 'さざなみ生花'], ['#1d2328', '#e8d13f', 'ZEFYR'],
 ];
 const HUNG_ADS: Ad[] = [['#eceeea', '#244b96', '銀傘アルミ'], ['#cfdc2f', '#1b2b22', '白波化学'], ['#d2343a', '#ffffff', 'ABE'], ['#eceeea', '#1c7a52', 'わかば共済'], ['#d9dd3a', '#1b2b22', '港南大学'], ['#e6e9ea', '#2c4d84', 'いずみ造船']];
-const ROOM_ADS = ['T. H. K.', '夕凪建設', '千鳥製薬', 'ROCKBOLT', '森川組', '北浜建設', '梶本工業', 'ヤマトキ'];
+const ROOM_ADS = ['千草商会', '夕凪建設', '千鳥製薬', 'ROCKBOLT', '森川組', '北浜建設', '梶本工業', 'ヤマトキ'];
 const TOWER_STACK: Ad[] = [['#e8eaeb', '#2b5ea8', 'MARUYA'], ['#2f69b5', '#f4f5f2', '川辺塗料'], ['#e8eaeb', '#c23238', '木の葉ハム'], ['#2a9c7a', '#f4f5f2', '日輪火災'], ['#ef8a2b', '#3a1d12', '黄桜堂']];
 
 /** ベンチの先に続くカメラ席の、外野側の端（ラインに沿って m） */
@@ -684,7 +685,7 @@ function addTowers(g: THREE.Group, m: Mesher, signs: SignSheet, spec: StadiumSpe
       const left = deg < 0;
       // 縦の大きな1枚と、両脇の横長の2枚
       panel(0, 18.6, 7.1, 12.4, left ? { text: '朝つゆ茶', paper: '#e2b93c', ink: '#7a1f1c', vertical: true, band: '#a92a2c' } : { text: '白球王', paper: '#cf3433', ink: '#ffffff', vertical: true, band: '#b32727' });
-      const wing: [Ad, Ad] = left ? [['#f1f1ec', '#b5262d', '夕凪信託銀行'], ['#f1f1ec', '#1d2328', 'カナリア警報']] : [['#234fa3', '#ffffff', 'HAKKYU'], ['#e5d6a2', '#6e3d17', '麦ばたけ']];
+      const wing: [Ad, Ad] = left ? [['#f1f1ec', '#b5262d', '夕凪信託銀行'], ['#f1f1ec', '#1d2328', 'カナリア警報']] : [['#234fa3', '#ffffff', 'HARUKAZE'], ['#e5d6a2', '#6e3d17', '麦ばたけ']];
       wing.forEach(([paper, ink, str], i) => {
         const lx = i ? 10.4 : -10.4;
         panel(lx, 18.4, 11.2, 6.6, { text: str, paper, ink, band: i && left ? '#b8323a' : undefined }, 1.6);
@@ -1059,7 +1060,7 @@ function addOutside(g: THREE.Group, m: Mesher, signs: SignSheet, spec: StadiumSp
   const [n0, y0, y1] = [18, 14.9, 17.3];
   for (let i = 0; i < n0; i++) {
     const [l, r] = [194 - (28 * i) / n0, 194 - (28 * (i + 1)) / n0];
-    signs.quad(ring(l, 0.55, y0), ring(r, 0.55, y0), ring(r, 0.55, y1), ring(l, 0.55, y1), { text: spec.name, paper: '#1d4b3d', ink: '#f3f4ef', w: 29, h: 2.4, bars: true }, 1, [i / n0, (i + 1) / n0]);
+    signs.quad(ring(l, 0.55, y0), ring(r, 0.55, y0), ring(r, 0.55, y1), ring(l, 0.55, y1), { text: stadiumLabel(spec.name), paper: '#1d4b3d', ink: '#f3f4ef', w: 29, h: 2.4, bars: true }, 1, [i / n0, (i + 1) / n0]);
   }
   ['D', 'C', 'B', 'A'].forEach((str, i) => {
     const deg = 191.5 - i * 7.7;

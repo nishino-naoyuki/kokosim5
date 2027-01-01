@@ -1,10 +1,11 @@
+import { stadiumLabel } from '../core/stadiumNames';
 import './national.css';
 import { toUtc, type GameDate } from '../core/calendar';
 import { mercyText } from '../core/matchRules';
 import { roundNameOf, stageOfMatch, U18_FORMAT, u18Dates, u18KindOf } from '../core/u18Cup';
 import { REST_STEPS, u18RulesOf } from '../core/u18Rules';
 import { NATION } from '../data/nations';
-import { nationalVenue, u18Number, u18Title } from '../game/national';
+import { FUKUOKA_DOME, nationalVenue, TOKYO_DOME, u18Number, u18Title } from '../game/national';
 import { keptTables, roundsDone, type KeptCup, type KeptGame, type KeptStanding } from '../game/nationalKept';
 import { esc } from './format';
 
@@ -52,7 +53,7 @@ export function rulesHtml(year: number): string {
   return `<dl class="nt-rules"><dt>期間</dt><dd>${dayText(dates[0])}〜${dayText(dates.at(-1)!)}。偶数の年はアジア大会、奇数の年は世界大会</dd>
     <dt>出場国</dt><dd>${f.size * 2}か国。${f.size}か国ずつ2組に分かれる${kind === 'WORLD' ? '。アジア4、アメリカ大陸4、ヨーロッパ2、オセアニア1、アフリカ1で、アメリカ大陸とヨーロッパは予選を勝ち抜いた国が出る' : ''}</dd>
     <dt>進み方</dt><dd>①組の中で総当たり（${f.size - 1}試合） ②各組の上位${f.through}か国がスーパーラウンドへ。別の組の${f.through}か国と対戦し、同じ組どうしの成績は持ちこす${kind === 'WORLD' ? '。下位の国は同じ形で7〜12位を決める' : ''} ③1位と2位が決勝、3位と4位が3位決定戦</dd>
-    <dt>球場</dt><dd>${kind === 'ASIA' ? '日本の組は東京ドーム、もう1つの組とスーパーラウンドから先はみずほPayPayドーム福岡' : 'オープニングラウンドは東京ドーム、スーパーラウンドから先はMLBの球場（試合ごとに変わる）'}</dd>
+    <dt>球場</dt><dd>${kind === 'ASIA' ? `日本の組は${esc(stadiumLabel(TOKYO_DOME))}、もう1つの組とスーパーラウンドから先は${esc(stadiumLabel(FUKUOKA_DOME))}` : `オープニングラウンドは${esc(stadiumLabel(TOKYO_DOME))}、スーパーラウンドから先は北米の各地の球場（試合ごとに変わる）`}</dd>
     <dt>試合</dt><dd>${rules.innings}回制。同点なら${rules.tiebreak}回から無死一・二塁のタイブレーク。指名打者を使える</dd>
     <dt>コールド</dt><dd>${mercyText(rules)}（決勝を除く）</dd>
     <dt>球数制限</dt><dd>1人1日${rules.pitchMax}球まで。${rest}休む。2日続けて投げて合計41球以上なら、次の日は休む。4日続けては投げられない</dd>

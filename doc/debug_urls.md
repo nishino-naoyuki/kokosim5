@@ -124,6 +124,7 @@ npx vite --port 5173
 |---|---|---|---|
 | タイトル | <http://localhost:5173/#/title> | オーダー | <http://localhost:5173/#/order> |
 | 学校の編集 | <http://localhost:5173/#/schools> | 練習試合の見せ方 | <http://localhost:5173/?debug=match&practice=1> |
+| 球場の編集 | <http://localhost:5173/#/stadiums> | 球場の編集（確認用） | <http://localhost:5173/?debug=screen#/stadiums> |
 | 監督就任 | <http://localhost:5173/#/setup> | 部費・設備 | <http://localhost:5173/#/facility> |
 | メイン | <http://localhost:5173/#/main> | 記録室 | <http://localhost:5173/#/records> |
 | 選手一覧 | <http://localhost:5173/#/players> | 試合 | <http://localhost:5173/#/match> |
@@ -169,4 +170,4 @@ npx vite --port 5173
 | | <http://localhost:5173/doc/player_detail_mockup.html> | 選手の詳細 |
 | | <http://localhost:5173/doc/tournament_guide_sample.html> | 大会の案内 |
 
-ゲームを開いたときの断り書き（「このゲームはフィクションです…」）は、`?debug` を付けない <http://localhost:5173/> で出る。
+ゲームを開いたときの断り書き（「このゲームはフィクションです。実在する団体・企業・球場・人物とは関係ありません。…」）は、`?debug` を付けない <http://localhost:5173/> で出る。

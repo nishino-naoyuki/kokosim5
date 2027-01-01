@@ -1,3 +1,4 @@
+import { stadiumLabel } from '../../core/stadiumNames';
 import { gameName, isNameFlipped, swapHead, toggleNameFlip } from '../../core/schoolNames';
 import { allSchools, areasOf, findSchool, isUnlisted, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
 import { POWER_LABELS, powerRank } from '../../core/schoolPower';
@@ -227,7 +228,7 @@ function areaFacts(kind: SeasonKind, area: string, run: CupRun | null): string {
   const days = run?.plan.find((p) => p.id === 'MAIN')?.dates ?? (kind === 'JINGU' ? jinguDates(year) : autumnDates(area as Region, year)).days;
   const row = (k: string, v: string) => `<span><b>${k}</b>${v}</span>`;
   const when = row('日程', `${md(days[0])}〜${md(days.at(-1)!)}`);
-  if (kind === 'JINGU') return `<p class="bk-facts">${row('会場', '明治神宮野球場')}${when}${row('出場', '10地区の優勝校')}${row('センバツ', '優勝した地区の出場枠が1つ増える')}</p>`;
+  if (kind === 'JINGU') return `<p class="bk-facts">${row('会場', esc(stadiumLabel('明治神宮野球場')))}${when}${row('出場', '10地区の優勝校')}${row('センバツ', '優勝した地区の出場枠が1つ増える')}</p>`;
   const region = area as Region;
   const host = run?.host ?? hostOf(region, year);
   const { prefs, senbatsu, autumn: [each, more] } = REGIONS[region];
@@ -235,7 +236,7 @@ function areaFacts(kind: SeasonKind, area: string, run: CupRun | null): string {
   const entry = region === '北海道' ? '支部予選を勝った20校' : region === '東京' ? '一次予選を勝った64校'
     : region === '近畿' ? '大阪・兵庫は3校、ほかは2校と、3位どうしの決定戦の勝者2校'
     : `各県${each}校${more > each ? `、開催県の${host.replace(/[都府県]$/, '')}は${more}校` : ''}`;
-  return `<p class="bk-facts">${prefs.length > 1 ? row('開催', host) : ''}${venue ? row('会場', esc([...new Set([venue.main.name, venue.sub.name])].join('・'))) : ''}${when}${row('出場', entry)}${row('センバツ', region === '東京' || region === '関東' ? `${senbatsu}校（関東と東京を比べて、もう1校）` : `上位${senbatsu}校が目安`)}</p>`;
+  return `<p class="bk-facts">${prefs.length > 1 ? row('開催', host) : ''}${venue ? row('会場', esc([...new Set([venue.main.name, venue.sub.name])].map(stadiumLabel).join('・'))) : ''}${when}${row('出場', entry)}${row('センバツ', region === '東京' || region === '関東' ? `${senbatsu}校（関東と東京を比べて、もう1校）` : `上位${senbatsu}校が目安`)}</p>`;
 }
 
 /** 春季・秋季・神宮・選抜の表 */
@@ -403,7 +404,7 @@ function playedDetail(m: PlayedMatch, won: boolean): string {
   const called = calledText(m.foe.line.length > m.me.line.length ? m.foe.line.length : m.me.line.length);
   const bat = m.bat.filter((b) => b[4] || b[7]).sort((a, b) => b[7] - a[7] || b[4] - a[4]).slice(0, 5);
   return `<div class="bd-panel"><div class="bd-head">${esc(m.title)}${called ? `　${called}` : ''}</div><div class="rec-detail pane-scroll">
-      <div class="rec-card ${won ? 'win' : 'lose'}"><span>${m.date.replaceAll('-', '/')}・${esc(m.stadium)}</span><b>${esc(m.me.name)} <i>${m.me.runs}</i> - <i>${m.foe.runs}</i> ${esc(m.foe.name)}　${won ? '勝ち' : '負け'}</b></div>
+      <div class="rec-card ${won ? 'win' : 'lose'}"><span>${m.date.replaceAll('-', '/')}・${esc(stadiumLabel(m.stadium))}</span><b>${esc(m.me.name)} <i>${m.me.runs}</i> - <i>${m.foe.runs}</i> ${esc(m.foe.name)}　${won ? '勝ち' : '負け'}</b></div>
       ${lineScore(m.first ? rows : rows.reverse())}
       ${m.box ? '<button class="btn primary pb-open" data-act="rec-open-box">📋 打席ごとの記録を見る（両校）</button>' : ''}
       <dl class="rec-dl">${m.pit.map((p) => `<dt>${p[8] ? '勝ち' : p[9] ? '負け' : '投手'}</dt><dd><b>${esc(p[1])}</b> ${inningsText(p[2])}回 安打${p[3]} 三振${p[5]} 失点${p[6]}${p[10] ? ` 最速${p[10]}km/h` : ''}</dd>`).join('')}
