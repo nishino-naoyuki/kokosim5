@@ -91,6 +91,7 @@ import { buntSkill } from '../../match/batting';
 import { APPEAL_TITLE, appealCallText, judgeCheckSwing } from '../../match/checkSwing';
 import { changeCardHtml, messengerCardHtml } from '../changeCard';
 import { actions, closeModal, go, graphicsPickHtml, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed, heldByMatch } from '../core';
+import { scoreMarks } from '../../core/schoolMark';
 import { backNo, esc, HAND, jerseyTag, POS_JA, POS_LONG, rank } from '../format';
 import { currentLineup } from '../../game/lineup';
 import { squadFor } from '../../game/bench';
@@ -2869,6 +2870,7 @@ export function renderMatchScreen(): string {
   // 1. トップスコアボード（koshien_pitch_complete.jpg の完全比率再現）
   const kanjiA = m.teamA.name.slice(0, 1);
   const kanjiB = m.teamB.name.slice(0, 1);
+  const [markA, markB] = scoreMarks(m.teamA.name, m.teamB.name);
   const [plateA, plateB] = plateColors(m.teamA, m.teamB);
 
   const bsoAndRunnersHtml = `
@@ -2967,12 +2969,12 @@ export function renderMatchScreen(): string {
       </div>
 
       <div class="sb-team visitor ${!m.isBottom ? 'attacking' : ''}">
-        <div class="sb-kanji" style="background:${plateA.bg};color:${plateA.ink}">${esc(kanjiA)}</div>
+        <div class="sb-kanji${markA.length > 2 ? ' long' : ''}" style="background:${plateA.bg};color:${plateA.ink}">${esc(markA)}</div>
         <div class="sb-score">${m.scoreA}</div>
       </div>
 
       <div class="sb-team home ${m.isBottom ? 'attacking' : ''}">
-        <div class="sb-kanji" style="background:${plateB.bg};color:${plateB.ink}">${esc(kanjiB)}</div>
+        <div class="sb-kanji${markB.length > 2 ? ' long' : ''}" style="background:${plateB.bg};color:${plateB.ink}">${esc(markB)}</div>
         <div class="sb-score">${m.scoreB}</div>
       </div>
 

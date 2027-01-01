@@ -1,5 +1,5 @@
 import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM, DIFFICULTIES, PREFECTURES, REGION_BLOCKS, prefectureInfo, schoolsOf, type Difficulty, type SchoolEntry } from '../../core/schools';
-import { gameName, isNameFlipped, swapHead } from '../../core/schoolNames';
+import { gameName, isNameFlipped, realName } from '../../core/schoolNames';
 import { POWER_LABELS, powerTotal, type SchoolPowers } from '../../core/schoolPower';
 import type { UniformDesign } from '../../core/types';
 import { cupNumber } from '../../game/qualifier';
@@ -78,7 +78,7 @@ function visibleSchools(): SchoolEntry[] {
   };
   return schoolsOf(d.pref)
     // 実際の校名で入れても見つかるように、反転した名前でも探す
-    .filter((s) => (q ? s.name.includes(q) || swapHead(s.name).includes(q) || s.name === gameName(q) : true))
+    .filter((s) => (q ? s.name.includes(q) || realName(s.name).includes(q) || s.name === gameName(q) : true))
     .sort(order[d.sort]);
 }
 

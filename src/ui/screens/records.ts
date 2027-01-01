@@ -1,5 +1,5 @@
 import { stadiumName } from '../../render/stadiumName';
-import { gameName, isNameFlipped, swapHead, toggleNameFlip } from '../../core/schoolNames';
+import { gameName, isNameFlipped, realName, toggleNameFlip } from '../../core/schoolNames';
 import { allSchools, areasOf, findSchool, isUnlisted, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
 import { POWER_LABELS, powerRank } from '../../core/schoolPower';
 import { activeMonsters, schoolYearOf, seasonOf, type Term } from '../../core/opponents';
@@ -548,7 +548,7 @@ function schoolCells(): string {
   const pool = find.pref === 'NATIONAL' ? allSchools() : schoolsOf(find.pref);
   const own = isUnlisted(s.school.id) && (find.pref === 'NATIONAL' || find.pref === s.school.prefecture) ? [s.school] : [];
   const hit = [...own, ...pool].filter((x) => (!find.area || x.area === find.area) && (find.kind === 'ALL' || x.isPublic === (find.kind === 'PUBLIC'))
-    && (!q || x.name.includes(q) || swapHead(x.name).includes(q) || x.name === gameName(q)));
+    && (!q || x.name.includes(q) || realName(x.name).includes(q) || x.name === gameName(q)));
   const list = hit.map((x) => ({ x, now: strengthOf(s, x) })).sort((a, b) => b.now.total - a.now.total || a.x.name.localeCompare(b.x.name, 'ja'));
   if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
   return list.slice(0, FIND_MAX).map(({ x, now }) => `<button class="kf-row ${x.id === s.school.id ? 'mine' : ''}" data-act="open-school" data-id="${esc(x.id)}"><span class="rk rk-${now.rank}">${now.rank}</span>${uniformMini(x.uniform, 34)}<span><b>${esc(schoolName(x.name))}</b><small>${esc(find.pref === 'NATIONAL' ? placeText(x) : [x.area, x.isPublic ? '公立' : '私立'].filter(Boolean).join('・'))}・総合${now.total}</small></span></button>`).join('')

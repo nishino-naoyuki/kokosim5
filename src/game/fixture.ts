@@ -1,6 +1,6 @@
 import { toUtc } from '../core/calendar';
 import { conditionOn } from '../core/condition';
-import { gameName, swapHead } from '../core/schoolNames';
+import { gameName, realName } from '../core/schoolNames';
 import { createOpponentRoster, seasonOf } from '../core/opponents';
 import { rankAtLeast } from '../core/schoolPower';
 import type { MatchRules } from '../core/matchRules';
@@ -104,6 +104,6 @@ export function filterOpponents(
   return list
     .filter((s) => inGroup(s, opt.group, total))
     // 実際の校名や、反転した校名で入れても見つかる
-    .filter((s) => !q || s.name.includes(q) || swapHead(s.name).includes(q) || s.name === gameName(q))
+    .filter((s) => !q || s.name.includes(q) || realName(s.name).includes(q) || s.name === gameName(q))
     .sort(order[opt.sort]);
 }

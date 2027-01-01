@@ -1,6 +1,6 @@
 import { GRAPHICS, GRAPHICS_LEVELS, graphicsLevel, setGraphicsLevel, type GraphicsLevel } from '../render/graphicsQuality';
 import { sfx } from '../audio/sfx';
-import { gameName, isNameFlipped, swapHead } from '../core/schoolNames';
+import { gameName, isNameFlipped, realName } from '../core/schoolNames';
 import { masterNames, onSchoolEdit } from '../core/schoolEdits';
 import { dateKey, type GameDate } from '../core/calendar';
 import { ABILITY_LABELS, reputationRank } from '../core/types';
@@ -55,11 +55,11 @@ export function go(to: ScreenId): void {
 
 let flippable: Set<string> | null = null;
 onSchoolEdit(() => { flippable = null; });
-/** 画面に出す校名。「反転」中は、全国の学校の1文字目と2文字目を入れ替えて出す（自分で付けた校名はそのまま） */
+/** 画面に出す校名。「反転」中は、全国の学校の1文字目と2文字目を入れ替え、付けた「田」を消して出す（自分で付けた校名はそのまま） */
 export function schoolName(name: string): string {
   if (!isNameFlipped()) return name;
   flippable ??= masterNames();
-  return flippable.has(name) ? swapHead(name) : name;
+  return flippable.has(name) ? realName(name) : name;
 }
 /** 2列に並べる学校の一覧の校名。長い名前は、切れないように字を小さくする */
 export const rowName = (raw: string): string => {

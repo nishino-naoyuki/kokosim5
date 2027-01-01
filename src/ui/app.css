@@ -568,7 +568,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .sb-team {
   display: flex;
   flex-direction: column;
-  width: 44px;
+  width: 54px;
   border-right: 1px solid rgba(255, 255, 255, 0.2);
 }
 .sb-team.visitor { border-left: 1px solid rgba(255, 255, 255, 0.15); }
@@ -598,6 +598,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
   outline-offset: -1px;
   border-bottom: 1px solid rgba(0,0,0,0.4);
 }
+.sb-kanji.long { font-size: 12px; }
 .sb-score {
   flex: 1;
   font-size: 24px;
@@ -618,12 +619,12 @@ table.tbl tr.sel { background: #dbeafe !important; }
   padding: 0 4px 0 7px;
   background: rgba(0, 0, 0, 0.35);
 }
-.bso-col { display: flex; flex-direction: column; gap: 3px; }
-.bso-item { display: flex; align-items: center; gap: 4px; font-size: var(--fs-ui); font-weight: 900; line-height: 1; }
+.bso-col { display: flex; flex-direction: column; gap: 4px; }
+.bso-item { display: flex; align-items: center; gap: 3px; font-size: 14px; font-weight: 900; line-height: 1; }
 .bso-item .k { width: 10px; color: #fff; }
 .bso-item .dot {
-  width: 13px;
-  height: 13px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #1e293b;
   border: 1px solid #475569;

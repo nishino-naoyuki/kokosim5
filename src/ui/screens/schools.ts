@@ -1,5 +1,5 @@
 /** 学校の編集。全国の学校（自校も）の校名とユニフォームを直す。タイトル・メイン・就任の画面から開く */
-import { gameName, swapHead } from '../../core/schoolNames';
+import { gameName, realName } from '../../core/schoolNames';
 import { isNameEdited, SCHOOL_NAME_MAX, schoolEditOf, setSchoolEdit } from '../../core/schoolEdits';
 import { findSchool, originalOf, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../../core/schools';
 import type { UniformDesign } from '../../core/types';
@@ -33,7 +33,7 @@ const isEdited = (id: string): boolean => schoolEditOf(id) !== undefined;
 function list(): SchoolEntry[] {
   const q = query.trim();
   const mine = own();
-  const hit = (s: SchoolEntry) => !q || [s.name, swapHead(s.name), originalOf(s).name, swapHead(originalOf(s).name)].some((n) => n.includes(q)) || originalOf(s).name === gameName(q);
+  const hit = (s: SchoolEntry) => !q || [s.name, realName(s.name), originalOf(s).name, realName(originalOf(s).name)].some((n) => n.includes(q)) || originalOf(s).name === gameName(q);
   const all = (onlyEdited ? PREFECTURES.flatMap((p) => schoolsOf(p.name)).filter((s) => isEdited(s.id)) : schoolsOf(pref))
     .filter((s) => s.id !== mine?.id && hit(s))
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ja'));
