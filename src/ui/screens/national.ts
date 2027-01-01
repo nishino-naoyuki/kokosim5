@@ -37,8 +37,9 @@ let tab: Tab = 'GAMES';
 function offerHtml(year: number): string {
   const kind = u18KindOf(year);
   const [first, last] = [u18Dates(kind, year)[0], u18Dates(kind, year).at(-1)!];
-  const spring = clubGame().national!.by === 'SENBATSU';
-  return `<div class="nt-offer"><small>${spring ? '春の選抜' : '夏の甲陽園'} 優勝監督のあなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
+  const n = clubGame().national!;
+  const spring = n.by === 'SENBATSU';
+  return `<div class="nt-offer"><small>${spring ? '春の選抜 優勝監督' : n.fame ? `名声度${n.fame[0][1]}pt・夏8強の監督の中で1位` : '夏の甲陽園 優勝監督'}のあなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
     <p>${headOf(year)}（${day(first)}〜${day(last)}）で、日本代表の指揮をとってください。引き受けると、${spring ? '夏の甲陽園のあと（8月23日）に、' : 'このあとすぐに、'}全国の候補から${NATION_SQUAD}人を選びます。<br>断っても、チームへの影響はありません。日本代表は別の監督で戦います。</p>
     <div><button class="btn" data-act="nt-decline">今回は断る</button><button class="btn gold" data-act="nt-accept">引き受ける ▶</button></div></div>`;
 }
@@ -155,7 +156,7 @@ export function renderNational(): string {
   }
   if (hold === 'PICK') return shell('national', null, `<div class="fit">${pickHtml(year)}</div>`);
   const run = s.national?.year === year ? nationalRun(s) : null;
-  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏か春の甲陽園で優勝すると、日本代表の監督の依頼が来ます。';
+  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏の甲陽園で8強に入った監督のうち、名声度がいちばん高い人に、日本代表の監督の依頼が来ます。';
   const single = (title: string, html: string) => `<div class="board nt-one"><div class="bd-panel"><div class="bd-head">${title}</div><div class="pane-scroll">${html}</div></div></div>`;
   const none = (what: string) => single(headOf(year), `<p class="nt-help">${what}は、大会が近づくと出ます（代表が決まるのは8月23日）。<br>${wait}</p>`);
   const cup = run && keptOf(run, s.national!.team!, s.school.id);

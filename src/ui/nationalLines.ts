@@ -1,15 +1,28 @@
 import { toUtc } from '../core/calendar';
 import { nationalCup, nationalHold, u18Title } from '../game/national';
-import type { GameState } from '../game/state';
+import { findSchool } from '../core/schools';
+import { clubGame, type GameState } from '../game/state';
 import { schoolFull, type EventLine } from './core';
 import { esc } from './format';
 
 /** 日本代表の行事の日に、マネージャーが話す言葉 */
 export const NATIONAL_EVENT_TEXT: Record<string, (d: { year: number }) => EventLine[]> = {
-  NATIONAL_OFFER: (d) => [
-    ['監督、たいへんです！ <b>日本代表の監督</b>をお願いしたい、という連絡が来ました！', 'SURPRISE'],
-    [`全国制覇の手腕を見こんで、<b>${u18Title(d.year)}</b>の指揮をとってほしいそうです。`, 'JOY'],
-  ],
+  NATIONAL_OFFER: (d) => {
+    const s = clubGame();
+    const fame = s.national?.fame;
+    if (nationalHold(s)) {
+      return [
+        ['監督、たいへんです！ <b>日本代表の監督</b>をお願いしたい、という連絡が来ました！', 'SURPRISE'],
+        [`${fame ? `夏8強の監督の中で、名声度がいちばん高い（<b>${fame[0][1]}pt</b>）からだそうです。` : ''}<b>${u18Title(d.year)}</b>の指揮をとってほしいとのことです。`, 'JOY'],
+      ];
+    }
+    const mine = fame?.find(([id]) => id === s.school.id);
+    if (!fame || !mine) return [];
+    return [
+      [`監督、日本代表の監督が発表されました。<b>${esc(schoolFull(findSchool(fame[0][0])?.name ?? ''))}</b>の監督（名声度${fame[0][1]}pt）です。`, 'NORMAL'],
+      [`うちの監督の名声度は<b>${mine[1]}pt</b>で、夏8強の監督の中で${fame.indexOf(mine) + 1}位でした。来年こそ選ばれましょう！`, 'SMILE'],
+    ];
+  },
   NATIONAL_PICK: (d) => [[`監督、いよいよ日本代表の選考です。<b>${u18Title(d.year)}</b>を戦う20人を選びましょう！`, 'SERIOUS']],
 };
 

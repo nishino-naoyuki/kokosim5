@@ -1,5 +1,6 @@
 /**
- * 日本代表の監督。甲子園（夏・春）で優勝するとオファーが来て、引き受けると20人を選び、夏の終わりの国際大会を戦う。
+ * 日本代表の監督。夏の甲子園で8強に入った監督のうち、名声度（fame.ts）がいちばん高い人に依頼が来る。
+ * 引き受けると20人を選び、夏の終わりの国際大会を戦う。
  * 決めごとは doc/national_team_specification.md。
  *
  * 保存するのは、オファーの状態・選んだ20人（能力ごと写す）・オーダー・日本の試合の結果だけ。
@@ -9,6 +10,7 @@
 import { chooseBench, numberBench } from '../core/bench';
 import { addDays, dateKey, START_YEAR, toUtc, type FixedEvent, type GameDate } from '../core/calendar';
 import { conditionOn } from '../core/condition';
+import { reachesOf } from '../core/fame';
 import { buildDhLineup, validStarters, type LineupSlot } from '../core/lineup';
 import { autoPick, callCandidates, pickProblem, type Candidate } from '../core/nationPick';
 import { nationUniform, otherSide, type WearSide } from '../data/nationKits';
@@ -23,12 +25,12 @@ import { nationSquad, playU18, roundNameOf, stageOfMatch, U18_FORMAT, u18Dates, 
 import { u18RulesOf } from '../core/u18Rules';
 import { MLB_PARKS } from '../render/mlb';
 import { getAllStadiumCatalog, type StadiumSpec } from '../render/stadium';
+import { keepFame, rankFame, type FameRank } from './fame';
 import { fixtureKey, onTheDay, type Fixture } from './fixture';
 import type { PlayedMatch } from './history';
 import { dayNumber } from './mound';
 import { keptOf, type KeptCup } from './nationalKept';
 import { currentKoshien, nationalKoshien, pathOf, type OwnMatch, type Qualifier } from './qualifier';
-import { finalDay, ownSeasonCup } from './season';
 import type { GameState } from './state';
 
 /** 選んだ選手の、所属の高校 */
@@ -52,8 +54,10 @@ export interface NationalState {
    * DECLINED＝断った、CPU＝オファーのない年。下の2つは、別の監督の日本代表が戦う
    */
   status: 'OFFERED' | 'ACCEPTED' | 'PICKED' | 'DECLINED' | 'CPU';
-  /** どの優勝で来たオファーか */
+  /** SENBATSU＝選抜の優勝で依頼が来ていたころのセーブで、春に来た依頼。今は、夏のあとに名声度で決まる */
   by?: 'KOSHIEN' | 'SENBATSU';
+  /** 夏の甲子園の8強の監督の名声度。高い順 */
+  fame?: FameRank[];
   team?: NationalTeam;
   /** 日本が着るユニフォーム。省くとホーム。相手は、もう一方を着る */
   wear?: WearSide;
@@ -73,6 +77,8 @@ export interface NationalResult {
   score: string;
   /** 自分が日本代表の監督だった */
   mine: boolean;
+  /** 夏の甲子園の8強の監督の名声度。名声度ができる前の大会には無い */
+  fame?: FameRank[];
   /** 試合・順位表・代表20人の控え。残し始める前の大会には無い */
   kept?: KeptCup;
 }
@@ -141,26 +147,23 @@ export const suggestPick = (s: GameState): string[] => autoPick(candidatesOf(s).
 // ---------------------------------------------------------------------------
 // オファー
 // ---------------------------------------------------------------------------
-/** 今年の夏の甲子園で優勝した */
-const wonSummer = (s: GameState): boolean => {
+/** 今年の夏の甲子園で8強に入った（監督に選ばれるかもしれない） */
+const inTop8 = (s: GameState): boolean => {
   const cup = currentKoshien(s);
-  return cup?.year === s.date.year && cup.status === 'CHAMPION';
+  return cup?.year === s.date.year && reachesOf(cup.sim).has(s.school.id);
 };
-/** 今年の春の選抜で優勝した（選抜は、前の年度の大会） */
-const wonSpring = (s: GameState): boolean => {
-  const cup = ownSeasonCup(s, 'SENBATSU');
-  return !!cup && cup.year + 1 === s.date.year && cup.status === 'CHAMPION';
-};
-const springOfferDay = (year: number): GameDate => addDays(finalDay('SENBATSU', year - 1), 1);
+/** 今年の日本代表の監督の学校。自分が断った年は、次に名声度の高い監督。名声度で決めていない年は null */
+export function coachOf(n: Pick<NationalState, 'fame'>, mine: boolean, ownId: string): FameRank | null {
+  return n.fame?.find(([id]) => (id === ownId) === mine) ?? null;
+}
 
 /** 日程が止まる、オファーと選考の日 */
 export function nationalEvents(s: GameState): FixedEvent[] {
   const { year } = s.date;
   const mine = s.national?.year === year ? s.national : undefined;
   const at = (d: GameDate, kind: FixedEvent['kind'], label: string): FixedEvent[] => (toUtc(d) > toUtc(s.date) ? [{ month: d.month, day: d.day, kind, label }] : []);
-  if (!mine && wonSpring(s)) return at(springOfferDay(year), 'NATIONAL_OFFER', '日本代表監督の依頼');
   if (mine?.status === 'ACCEPTED') return at(pickDay(year), 'NATIONAL_PICK', '日本代表の選考');
-  if ((!mine || (mine.status === 'DECLINED' && mine.by === 'SENBATSU')) && wonSummer(s)) return at(pickDay(year), 'NATIONAL_OFFER', '日本代表監督の依頼');
+  if ((!mine || (mine.status === 'DECLINED' && mine.by === 'SENBATSU')) && inTop8(s)) return at(pickDay(year), 'NATIONAL_OFFER', '日本代表監督の発表');
   return [];
 }
 
@@ -180,6 +183,7 @@ export function leadsNational(s: GameState): boolean {
 /** 日付に合わせて、オファー・別の監督の代表・歴代の成績をそろえる。何度呼んでも同じになる。歴代に残した成績を返す */
 export function ensureNational(s: GameState): NationalResult | null {
   const { year } = s.date;
+  keepFame(s);
   // 控えを残し始める前のセーブでも、いちばん新しい大会だけは、まだ手元にある名簿と試合から残せる
   const last = s.national?.done && s.nationalPast?.find((r) => r.year === s.national!.year);
   if (last && !last.kept) {
@@ -189,13 +193,14 @@ export function ensureNational(s: GameState): NationalResult | null {
   const now = s.national?.year === year ? s.national : null;
   const late = toUtc(s.date) > toUtc(u18Dates(u18KindOf(year), year)[0]);
   if (!reached(s.date, pickDay(year))) {
-    if (!now && wonSpring(s) && reached(s.date, springOfferDay(year)) && s.date.month < 7) s.national = { year, status: 'OFFERED', by: 'SENBATSU', games: {}, history: [] };
+    // 代表の監督は、夏の甲子園が終わってから決まる
   } else if (!reached(addDays(lastDay(year), 1), s.date)) {
     // 大会が終わったあとの日付から始まるセーブ（この機能より前のもの）では、その年は行わない
-  } else if ((!now || (now.status === 'DECLINED' && now.by === 'SENBATSU' && !now.team)) && wonSummer(s) && !late) {
-    s.national = { year, status: 'OFFERED', by: 'KOSHIEN', games: {}, history: [] };
-  } else if (!now) {
-    s.national = { year, status: 'CPU', team: teamOf(s, suggestPick(s)), games: {}, history: [] };
+  } else if (!now || (now.status === 'DECLINED' && now.by === 'SENBATSU' && !now.team)) {
+    const fame = rankFame(s) ?? undefined;
+    s.national = fame?.[0][0] === s.school.id && !late
+      ? { year, status: 'OFFERED', by: 'KOSHIEN', fame, games: {}, history: [] }
+      : { year, status: 'CPU', fame, team: teamOf(s, suggestPick(s)), games: {}, history: [] };
   } else if (now.status === 'DECLINED' && !now.team) {
     now.team = teamOf(s, suggestPick(s));
   }
@@ -298,7 +303,7 @@ function keepResult(s: GameState): NationalResult | null {
   if (s.nationalPast?.some((r) => r.year === n.year)) return null;
   const final = run.bracket.matches.at(-1)![0];
   const g = run.results.get(matchKey(final))!;
-  const entry: NationalResult = { year: n.year, kind: run.kind, order: run.order.map(codeOf), score: `${Math.max(g.scoreA, g.scoreB)} - ${Math.min(g.scoreA, g.scoreB)}`, mine: n.status === 'PICKED', kept: keptOf(run, n.team, s.school.id) };
+  const entry: NationalResult = { year: n.year, kind: run.kind, order: run.order.map(codeOf), score: `${Math.max(g.scoreA, g.scoreB)} - ${Math.min(g.scoreA, g.scoreB)}`, mine: n.status === 'PICKED', ...(n.fame ? { fame: n.fame } : {}), kept: keptOf(run, n.team, s.school.id) };
   (s.nationalPast ??= []).push(entry);
   return entry;
 }
@@ -320,6 +325,7 @@ export interface NationalYear {
   /** 決勝の得点（優勝した国が先） */
   score?: string;
   cup: KeptCup | null;
+  fame?: FameRank[];
 }
 /** 新しい年から順の大会。見るだけで、ゲームは変えない */
 export function nationalYears(s: GameState): NationalYear[] {
@@ -327,8 +333,8 @@ export function nationalYears(s: GameState): NationalYear[] {
     const year = s.date.year - i;
     const past = s.nationalPast?.find((r) => r.year === year);
     const here = s.national?.year === year && !!s.national.team;
-    if (past) return { year, state: 'DONE', mine: past.mine, order: past.order, score: past.score, cup: past.kept ?? (here ? keptFor(s, past) : null) };
-    if (here) return { year, state: 'LIVE', mine: s.national!.status === 'PICKED', order: [], cup: keptFor(s) };
+    if (past) return { year, state: 'DONE', mine: past.mine, order: past.order, score: past.score, fame: past.fame, cup: past.kept ?? (here ? keptFor(s, past) : null) };
+    if (here) return { year, state: 'LIVE', mine: s.national!.status === 'PICKED', order: [], fame: s.national!.fame, cup: keptFor(s) };
     return { year, state: i || reached(s.date, lastDay(year)) ? 'NONE' : 'SOON', mine: false, order: [], cup: null };
   });
 }

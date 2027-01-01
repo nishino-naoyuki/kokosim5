@@ -8,7 +8,8 @@ import type { Player } from '../src/core/types';
 import { u18RulesOf } from '../src/core/u18Rules';
 import { createCupFixture } from '../src/game/cupMatch';
 import { answerOffer, decidePick, leadsNational, nationalHold, nationalToday, suggestPick } from '../src/game/national';
-import { matchToday } from '../src/game/qualifier';
+import { ownFame } from '../src/game/fame';
+import { currentKoshien, matchToday } from '../src/game/qualifier';
 import { advanceGame, clubGame, createNewGame, finishOfficialMatch, game, setGame, setNationalView } from '../src/game/state';
 
 const store = new Map<string, string>();
@@ -48,21 +49,33 @@ function until(end: string, win: boolean): void {
   }
 }
 
-it('選抜で優勝すると春に依頼が来て、夏に負けても8月23日に代表を選び、世界大会を戦う', () => {
+it('夏に優勝しなくても、名声度が夏8強の監督の中で1位なら依頼が来て、世界大会を戦う。次の年は3分の1から始まる', () => {
   fresh('愛知県', 'spring');
   until('2026-08-23', false);
   until('2027-04-10', true);
-  expect(nationalHold(game())).toBe('OFFER');
-  expect(game().national).toMatchObject({ year: 2027, by: 'SENBATSU' });
-  expect(game().date.month).toBeLessThan(5);
-  expect(leadsNational(game())).toBe(false);
-  answerOffer(game(), true);
-  expect(leadsNational(game())).toBe(true); // 春に引き受けたら、その日から「日本代表」が出る
+  // 選抜で優勝しても、春には依頼が来ない
   expect(nationalHold(game())).toBeNull();
+  expect(game().national?.year).toBe(2026);
+  const spring = ownFame(game());
+  expect(spring.cups.map((c) => [c.label, c.points])).toContainEqual(['春のセンバツ', 130]);
+  until('2027-08-01', true);
+  // 甲子園は準々決勝で負ける（8強）
+  while (!['OUT', 'CHAMPION'].includes(currentKoshien(game())?.status ?? '')) {
+    if (matchToday(game())) play(matchToday(game())!.match.name !== '準々決勝');
+    else advanceGame('MONTH');
+  }
+  const mine = ownFame(game());
+  expect(mine.total).toBe(mine.carry + mine.cups.reduce((a, c) => a + c.points, 0));
   until('2027-08-24', false);
   expect(dateKey(game().date)).toBe('2027-08-23');
-  expect(nationalHold(game())).toBe('PICK');
+  const { fame } = game().national!;
+  expect(fame).toHaveLength(8);
+  expect(fame!.map((f) => f[1])).toEqual([...fame!.map((f) => f[1])].sort((a, b) => b - a));
+  expect(fame![0]).toEqual([game().school.id, mine.total, 8]); // 画面に出ている点で、そのまま選ばれる
+  expect(nationalHold(game())).toBe('OFFER');
+  answerOffer(game(), true);
   expect(leadsNational(game())).toBe(true);
+  expect(nationalHold(game())).toBe('PICK');
   expect(decidePick(game(), suggestPick(game()))).toBeNull();
   const days: string[] = [];
   while (dateKey(game().date) < '2027-09-05') {
@@ -81,4 +94,6 @@ it('選抜で優勝すると春に依頼が来て、夏に負けても8月23日�
   expect(days).toEqual(['2027-08-26', '2027-08-27', '2027-08-28', '2027-08-29', '2027-08-30', '2027-09-01', '2027-09-02', '2027-09-03']);
   expect(game().nationalPast!.map((r) => [r.year, r.kind, r.mine])).toEqual([[2026, 'ASIA', false], [2027, 'WORLD', true]]);
   expect(game().nationalPast![1].order.at(-1)).toBe('JPN');
+  expect(game().nationalPast![1].fame).toEqual(fame);
+  expect(ownFame(game())).toMatchObject({ carry: Math.floor(mine.total / 3) });
 }, 180_000);

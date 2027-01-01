@@ -34,8 +34,8 @@ import type { Anthem } from './anthem';
 import { CAMP_HARD, campInjuries, campMenu, campOn, summerCampEvent, type CampState } from './camp';
 import { beforeAdvance, boostOn, ensureHappen, fireById, happenOn } from './happenings/engine';
 import type { HappenState } from './happenings/types';
-import { awayWithNational, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
-import { nationText } from './nationalText';
+import { awayWithNational, coachOf, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
+import { coachText, nationText } from './nationalText';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
@@ -527,7 +527,10 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   keepKoshienWins(s);
   if (summer) pushLog(s, `🏆 ${summer.year}年 夏の甲陽園は、${summer.winner}（${summer.winnerFrom}）が優勝しました`);
 
+  const coached = s.national?.year === s.date.year && s.national.fame;
   const abroad = ensureNational(s);
+  const coach = !coached && s.national?.year === s.date.year && coachOf(s.national, s.national.status === 'OFFERED', s.school.id);
+  if (coach) pushLog(s, coachText(coach, s.school.id));
   if (abroad) pushLog(s, nationText(abroad));
 
   for (const c of keepSeasonChampions(s)) pushLog(s, `🏆 ${c.cup === 'JINGU' ? `${c.year}年 明治神宮大会` : `${c.year}年 春のセンバツ`}は、${c.winner}（${c.winnerFrom}）が優勝しました`);

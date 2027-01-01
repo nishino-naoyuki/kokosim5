@@ -294,6 +294,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       { name: '監督の依頼', url: '/?debug=national&stage=OFFER' },
       { name: '代表20人の選考', url: '/?debug=national&stage=PICK' },
+      { name: '監督の名声度', url: '/?debug=national&records=1&cpu=1&fame=1&year=2026&day=8-31', note: '記録室。夏8強の監督の順位と、点の表' },
       ...(['2026', '2027'] as const).flatMap((year) => {
         const [cup, mid, end] = year === '2026' ? ['アジア大会', '8-31', '9-2'] : ['世界大会', '9-1', '9-4'];
         const at = (rest: string) => `/?debug=national&year=${year}&${rest}`;

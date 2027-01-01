@@ -8,7 +8,6 @@ import { battingAverage, squadOf, tournamentRecords } from '../src/core/tourname
 import { buildLineup } from '../src/core/lineup';
 import { createCupFixture } from '../src/game/cupMatch';
 import { cupInProgress, currentCup, currentKoshien, currentQualifier, drawDate, homeArea, homeDays, matchToday, nationalKoshien, nextOfficial, otherQualifier, roundDates, schoolEvents, summerAreas } from '../src/game/qualifier';
-import { answerOffer } from '../src/game/national';
 import { advanceGame, createNewGame, finishOfficialMatch, game, loadSave, setGame, type GameState } from '../src/game/state';
 import { gameResultOf } from '../src/match/book';
 import { createLiveMatch, stepPitch } from '../src/match/engine';
@@ -288,9 +287,12 @@ describe('勝ち上がりと敗退', () => {
     setGame(null);
     store.set(SAVE, raw);
     expect(currentCup(game())!.path).toEqual(path);
-    // 翌日に来る日本代表監督の依頼は断る（返事をするまで日程は進まない）
+    // 翌日に日本代表の監督が決まる。春に負けていて夏だけの優勝なので、名声度でほかの監督に届かず、依頼は来ない
     advanceGame('DAY');
-    expect(answerOffer(game(), false)).toBe(true);
+    const { status, fame } = game().national!;
+    expect(status).toBe('CPU');
+    expect(fame!.find(([id]) => id === game().school.id)![2]).toBe(1);
+    expect(fame![0][0]).not.toBe(game().school.id);
     // 9月の引退や翌年の大会には影響しない
     advanceUntil(() => game().date.month === 9);
     advanceUntil(() => game().date.year === 2027 && game().date.month === 7);

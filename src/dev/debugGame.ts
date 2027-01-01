@@ -34,6 +34,7 @@ import { ensureBench } from '../game/bench';
 import { addFilm, endFilm, entranceKey } from '../game/films';
 import { sampleAnthem, sampleHero } from './filmSamples';
 import { startSeason } from '../game/season';
+import { showFame } from '../ui/nationalRecords';
 import { ensureNational, nationPractice, TOKYO_DOME, trialNational } from '../game/national';
 import { createNewGame, game, setNationalView, startTrialGame, type GameState } from '../game/state';
 import { NATION } from '../data/nations';
@@ -142,13 +143,14 @@ function openNational(kind: string): void {
     if (query.has('old')) delete s.nationalPast?.[0]?.kept;
     s.date = { year, month, day };
     showRecordTab('NATIONAL');
+    if (query.has('fame')) showFame();
   }
   if (stage === 'CUP') {
     if (query.has('cpu')) ensureNational(s);
     else trialNational(s);
     ensureNational(s);
     if (query.get('wear') === 'AWAY') s.national!.wear = 'AWAY';
-  } else s.national = { year, status: stage === 'PICK' ? 'ACCEPTED' : 'OFFERED', by: 'KOSHIEN', games: {}, history: [] };
+  } else s.national = { year, status: stage === 'PICK' ? 'ACCEPTED' : 'OFFERED', by: 'KOSHIEN', fame: [[s.school.id, 312, 4]], games: {}, history: [] };
   showNationalTab(query.get('tab') ?? 'GAMES');
   location.hash = query.has('records') ? '#/records' : '#/national';
 }

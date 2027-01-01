@@ -20,10 +20,10 @@ import { seasonStrength, strengthOf, type Strength } from '../../game/strength';
 import { drawNote } from '../cupFormatText';
 import { bracketPageSvg, bracketPages, bracketTabs, pageOfTeam, roundName } from '../bracketView';
 import { calledText, type GameResult } from '../../core/matchSim';
-import { closeModal, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
+import { closeModal, go, modalHost, openModal, tabbed, registerActions, requestRender, schoolName, shell } from '../core';
 import { playerRankHtml, rankWaitHtml } from '../playerRankView';
 import { placeText, schoolById } from '../schoolPopup';
-import { bindNationalRecords, nationalRecordsHtml } from '../nationalRecords';
+import { bindNationalRecords, nationalRecordsHtml, showFame } from '../nationalRecords';
 import { esc } from '../format';
 import { playedBox, simBoxRows } from '../simBox';
 import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
@@ -684,6 +684,11 @@ registerActions({
   'name-flip': () => {
     toggleNameFlip();
     requestRender();
+  },
+  'open-fame': () => {
+    tab = 'NATIONAL';
+    showFame();
+    go('records');
   },
   'rec-tab': (el) => {
     tab = el.dataset.v as RecTab;

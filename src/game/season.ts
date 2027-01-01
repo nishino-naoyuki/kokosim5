@@ -1,6 +1,7 @@
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
 import { drawApart, drawLateSeeds, drawTwoDistricts, drawZones, leagueOf, leagueTable, redrawBlocks, separateZones, standings, type Entrant } from '../core/cupDraw';
+import { famePoints, fameYearOf, fameYearOfCup, type FameCup } from '../core/fame';
 import type { Term } from '../core/opponents';
 import { schoolYearOf } from '../core/opponents';
 import type { Outing } from '../core/pitcherRest';
@@ -47,8 +48,18 @@ export interface SeasonState {
   cups: Partial<Record<SeasonKind, SeasonCupState>>;
   /** 終わった大会の上位校。`種類/年度/県や地区` → 学校IDを強い順に */
   tops: Record<string, string>;
+  /** 監督の名声度（game/fame.ts）。この機能より前のセーブには無い */
+  fame?: FameBook;
   /** 選抜の出場校 */
   senbatsu?: { year: number; ids: string[]; own: boolean };
+}
+
+/** 名声度の控え。監督は学校と1対1なので、学校IDで持つ */
+export interface FameBook {
+  /** year の年度の始まり（9月1日）に、前の年度から持ちこした点 */
+  carry?: { year: number; points: Record<string, number> };
+  /** 名声度の年度 → 数え終えた大会（`種類/年度/県や地区`）と、全校の点。own は自校の大会ごとの点 */
+  years: Record<number, { cups: string[]; points: Record<string, number>; own: Record<string, number> }>;
 }
 
 export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince'>;
@@ -163,8 +174,11 @@ export function topsOf(w: SeasonWorld, kind: TopKind, area: string, year: number
   if (kind === 'SUMMER') {
     const run = summerOf(w, summerAreas(area.split('/')[0]).find((a) => a.id === area)!, year);
     order = run ? standings(run.bracket).map((t) => t.id) : [];
+    if (run && !missed(w, kind, area, year)) noteFame(w, kind, area, year, [{ main: true, sim: run }]);
   } else {
-    order = runCup(w, kind, area, year)?.order ?? [];
+    const run = runCup(w, kind, area, year);
+    order = run?.order ?? [];
+    if (run?.done && !missed(w, kind, area, year)) noteFame(w, kind, area, year, fameStages(run));
     // 予選だけの都道は、本大会の順位を県の順位にする
     if (order.length && kind !== 'SPRING_AREA' && kind !== 'AUTUMN_AREA' && isPreOnly(kind, area)) return topsOf(w, `${kind}_AREA` as SeasonKind, homeRegion(kind, area), year);
   }
@@ -182,6 +196,27 @@ export const openDay = (kind: SeasonKind, year: number, area = '', old = false):
 
 const missed = (w: SeasonWorld, kind: TopKind, area: string, year: number): boolean =>
   area.split('/')[0] === w.school.prefecture && (kind === 'SUMMER' ? w.qualifier?.year !== year : kind !== 'SPRING_AREA' && kind !== 'AUTUMN_AREA' && !stateOf(w, kind, year));
+
+/**
+ * 終わった大会の点を、名声度の控えに足す。同じ大会は1度しか数えない。
+ * 全国の大会はどれも、シードや出場校を決めるために1度は計算するので、そのついでに残す。あとから全部を計算し直さずに済む
+ */
+export function noteFame(w: SeasonWorld, kind: FameCup, area: string, year: number, stages: readonly { main: boolean; sim: SimTournament }[]): void {
+  const at = fameYearOfCup(kind, year);
+  if (!w.season || at < fameYearOf(w.date)) return;
+  const book = ((w.season.fame ??= { years: {} }).years[at] ??= { cups: [], points: {}, own: {} });
+  const key = `${kind}/${year}/${area}`;
+  if (book.cups.includes(key)) return;
+  book.cups.push(key);
+  for (const [id, n] of famePoints(kind, stages, fameAsPref(kind, area))) {
+    book.points[id] = (book.points[id] ?? 0) + n;
+    if (id === w.school.id) book.own[key] = n;
+  }
+}
+/** 県大会の本戦がない都道の本大会か（東京の秋と、北海道の春と秋） */
+export const fameAsPref = (kind: FameCup, area: string): boolean =>
+  (kind === 'AUTUMN_AREA' && REGIONS[area as Region].prefs.some((p) => isPreOnly('AUTUMN', p))) || (kind === 'SPRING_AREA' && area === '北海道');
+export const fameStages = (run: CupRun): { main: boolean; sim: SimTournament }[] => run.stages.flatMap((s) => s.groups.map((g) => ({ main: s.id === 'MAIN', sim: g.sim })));
 
 /** 学校を、前の大会の上位、次に戦力の順に並べる */
 function ranked(w: SeasonWorld, schools: readonly SchoolEntry[], tops: readonly string[], schoolYear: number, term: Term): SchoolEntry[] {
