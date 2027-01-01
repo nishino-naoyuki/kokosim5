@@ -95,6 +95,21 @@ function open(style: InPlayCameraStyle): Match3DScene {
 const STYLES: InPlayCameraStyle[] = ['TV_BROADCAST', 'DYNAMIC', 'SPECTATOR', 'FIRST_PERSON'];
 const MATE = { face: undefined, jerseyNumber: 12 } as unknown as Parameters<Match3DScene['playMessenger']>[1];
 
+describe('打者の顔', () => {
+  it('打者を替えると、顔を描くまでは準備中で、絵を読めなくても準備は終わる', async () => {
+    const m = open('TV_BROADCAST');
+    const face = (faceSeed: string) => ({ face: { faceSeed } }) as Parameters<Match3DScene['setBatterUniform']>[0];
+    m.setBatterUniform(face('a'));
+    expect(m.isBatterFaceReady()).toBe(false);
+    await vi.waitFor(() => expect(m.isBatterFaceReady()).toBe(true));
+    // 同じ打者のままなら、待たない
+    m.setBatterUniform(face('a'));
+    expect(m.isBatterFaceReady()).toBe(true);
+    m.setBatterUniform(face('b'));
+    expect(m.isBatterFaceReady()).toBe(false);
+  });
+});
+
 describe('マウンドに集まる場面', () => {
   for (const style of STYLES) {
     it(`守りの伝令では、内野手と捕手が集まり、歩いて守備位置へ戻る（${style}）`, () => {

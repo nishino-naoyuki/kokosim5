@@ -393,6 +393,8 @@ export interface Match3DScene {
   /** 打者アップ（TV中継）。終わったとき・投球で打ち切られたときに onEnd を呼ぶ */
   playBatterIntro: (onEnd: () => void) => void;
   isBatterIntroActive: () => boolean;
+  /** いまの打者の顔を描き終えたか。描くまでは、前の打者の顔が残っている */
+  isBatterFaceReady: () => boolean;
   /** 緊迫の場面の寄りを、続けて見せる（TV中継）。投球が始まると打ち切る */
   /** teams を渡すと、ベンチと応援団のカットも出せる */
   playTension: (cuts: TensionCut[], isBottom: boolean, teams?: Omit<ShowcaseShow, 'cuts' | 'base'>) => void;
@@ -7102,6 +7104,7 @@ export function initMatch3D(
     refreshCameraView,
     playBatterIntro,
     isBatterIntroActive: () => introSec !== null,
+    isBatterFaceReady: () => batter.isFaceReady(),
     playTension,
     isTensionActive: () => tension !== null,
     playOpening,

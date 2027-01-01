@@ -69,6 +69,8 @@ export interface AnimatedBatter3D {
   /** false にすると、打点へ手を寄せず、フォームそのままの形を出す（編集画面用） */
   setFollowsBall: (on: boolean) => void;
   setUniform: (opts: Partial<PlayerStyleOptions>) => void;
+  /** いまの打者の顔を描き終えたか */
+  isFaceReady: () => boolean;
   getBatImpactWorldPosition: (targetVec: THREE.Vector3) => THREE.Vector3;
   dispose: () => void;
 }
@@ -2039,6 +2041,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       followsBall = on;
     },
     setUniform: updateUniform,
+    isFaceReady: () => playerHead.ready,
     getBatImpactWorldPosition: (targetVec: THREE.Vector3) => {
       return targetVec.set(targetPlateX, targetPlateY, 0.18);
     },

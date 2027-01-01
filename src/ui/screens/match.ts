@@ -1,4 +1,5 @@
 import { stadiumName } from '../../render/stadiumName';
+import { loadFaceSheets } from '../../render/facePortrait';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
 import { batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
@@ -784,6 +785,15 @@ function setBatterCaptionVisible(on: boolean): void {
   document.getElementById('tv-batter-caption')?.classList.toggle('visible', on);
 }
 
+const batterUp = (m: LiveMatchState): Player => {
+  const team = m.isBottom ? m.teamB : m.teamA;
+  return team.lineup[team.currentBatterIndex % team.lineup.length];
+};
+
+/** 打者の顔が描けるのを待ち始めた時刻と、その打席。画面が固まらないよう、長くても FACE_WAIT_MS で始める */
+let faceWait = { key: '', since: 0 };
+const FACE_WAIT_MS = 3000;
+
 /** TV中継で打者が替わっていたら、打者アップを始める。上映中なら true */
 function runBatterIntroIfNeeded(): boolean {
   if (!match3d || !activeMatch || matchScreenState !== 'LIVE_3D' || activeMatch.speed === 'FAST' || debugHold) return false;
@@ -793,11 +803,19 @@ function runBatterIntroIfNeeded(): boolean {
   }
   if (isAnimating || inningChangeBoard || activeMatch.isGameOver || timeView || isFormEditorOpen || isBatterDemoActive()) return false;
   const team = activeMatch.isBottom ? activeMatch.teamB : activeMatch.teamA;
-  const batter = team.lineup[team.currentBatterIndex % team.lineup.length];
+  const batter = batterUp(activeMatch);
   const key = `${activeMatch.inning}-${activeMatch.isBottom}-${team.currentBatterIndex}-${batter.id}`;
   if (key === introducedPlateAppearance) return false;
   // 交代や伝令があるときは、その場面が先（打者はあとで映す）
   if (queueChanges(activeMatch) || waitingMessenger?.match === activeMatch) return false;
+  if (currentInPlayCameraStyle === 'TV_BROADCAST') {
+    // 顔は少し遅れて描かれる。描く前にアップにすると、前の打者の顔が映る
+    if (faceWait.key !== key) {
+      syncMatch3DRunnerFromState();
+      faceWait = { key, since: performance.now() };
+    }
+    if (!match3d.isBatterFaceReady() && performance.now() - faceWait.since < FACE_WAIT_MS) return true;
+  }
   introducedPlateAppearance = key;
   if (currentInPlayCameraStyle !== 'TV_BROADCAST') return false;
   match3d.playBatterIntro(() => setBatterCaptionVisible(false));
@@ -4439,6 +4457,8 @@ registerActions({
     if (!riggedRng) manageCpuTactics(activeMatch, matchRng);
     const prevBases = { ...activeMatch.bases };
     const outcome = stepPitch(activeMatch, riggedRng ?? matchRng);
+    // 次の打者の顔を、アップになる前に描けるよう、プレーの間に部品を開いておく
+    if (batterUp(activeMatch).id !== curBatter.id) void loadFaceSheets().catch(() => undefined);
     riggedRng = null;
     // チェンジと試合終了では、投球の画面へ戻さず、そのまま次の画面へつなぐ
     const holdEnd = activeMatch.isGameOver || activeMatch.inning !== prevInning || activeMatch.isBottom !== prevIsBottom;

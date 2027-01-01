@@ -113,6 +113,7 @@ export class PlayerHead {
   readonly clench: THREE.Texture | null;
   private readonly faces: HeadTexture[];
   private key = '';
+  private painted = true;
   private disposed = false;
   private face: PlayerFace | undefined;
   private outline: number | null = null;
@@ -125,6 +126,11 @@ export class PlayerHead {
     this.faces = (clench ? ['FOCUS', 'CLENCH'] as const : ['FOCUS'] as const).map((mood) => new HeadTexture({ mood, lookX, scale }));
     this.focus = this.faces[0].tex;
     this.clench = this.faces[1]?.tex ?? null;
+  }
+
+  /** いまの選手の顔を描き終えたか。描くまでは、前の選手の顔が残っている */
+  get ready(): boolean {
+    return this.painted;
   }
 
   /** 頭の形を、選手の輪郭に合わせる。geo はこの選手だけのもの */
@@ -163,11 +169,19 @@ export class PlayerHead {
   private paint(): void {
     const { face, key, bare } = this;
     if (!face) return;
+    this.painted = false;
+    const stale = () => this.disposed || this.key !== key || this.bare !== bare;
     void loadFaceSheets().then((sheets) => {
       // 読み込む間に、別の選手に替わったり、帽子をかぶり直したりしていることがある
-      if (this.disposed || this.key !== key || this.bare !== bare) return;
+      if (stale()) return;
       for (const f of this.faces) f.show(key, face, sheets, bare);
-    }).catch(() => { /* 読み込めないときは、共通の顔のまま */ });
+      this.painted = true;
+    }).catch(() => {
+      // 読み込めないときは、前の選手の顔を残さず、共通の顔にする
+      if (stale()) return;
+      for (const f of this.faces) f.show('', null, null);
+      this.painted = true;
+    });
   }
 
   set(face: PlayerFace | undefined): void {
@@ -179,6 +193,7 @@ export class PlayerHead {
     if (!face) {
       this.skinMat.uniforms.uColor.value.set(CEL_SKIN);
       for (const f of this.faces) f.show('', null, null);
+      this.painted = true;
       return;
     }
     this.skinMat.uniforms.uColor.value.set(SKINS[facePartsFromSeed(face.faceSeed, face).skin]);
