@@ -100,8 +100,6 @@ export function navMenuHtml(active: string): string {
     <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}
       ${japan ? `<button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>` : ''}
       <button data-act="guide-open"><i>📖</i><span><b>大会ガイド</b><small>展望・注目選手</small></span></button>
-      <button data-act="open-stadiums"><i>🏟️</i><span><b>球場の編集</b><small>球場の名前を変える</small></span></button>
-      <button data-act="coach-edit"><i>🧢</i><span><b>監督</b><small>自分の名前と顔</small></span></button>
       <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
   </nav></div>`;
 }

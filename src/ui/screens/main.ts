@@ -134,7 +134,7 @@ export function renderMain(): string {
         <div class="hs-sub"><span class="hs-rank">${reputationRank(rep)}</span>${esc(repLabel(rep))}<span class="meter"><i style="width:${rep}%"></i></span><b class="hs-funds">${yen(s.funds)}</b></div>
       </div>
     </button>
-    <div class="hud-line"><button class="hud-quota" data-act="open-advance">⏳ 進行可能 <b>${q.days}日</b>${q.days > QUOTA_MAX_DAYS ? ' <span class="badge gold">上限突破</span>' : ''} <small>🎫${s.tickets.free} 💎${s.tickets.paid}</small></button><button class="hud-anthem" data-act="open-anthem" title="校歌を作る">🎵 校歌</button><button class="hud-anthem" data-act="open-fame" title="監督の名声度">⭐ 名声度 <b>${ownFame(s).total}</b></button></div>
+    <div class="hud-line"><button class="hud-quota" data-act="open-advance">⏳ 進行可能 <b>${q.days}日</b>${q.days > QUOTA_MAX_DAYS ? ' <span class="badge gold">上限突破</span>' : ''} <small>🎫${s.tickets.free} 💎${s.tickets.paid}</small></button></div>
     ${calendarHtml()}
     ${camp ? `<div class="hud-camp">${camp.kind === 'SUMMER' ? '🏕️ 夏' : '🏔️ 冬'}の合宿 <b>${campDay(camp, s.date)}日目</b><small>${CAMP_COURSES[camp.course].label}・${CAMP_HARD[camp.load].label}</small></div>` : ''}
     <div class="hud-now" id="practice-now"></div>
@@ -148,6 +148,7 @@ export function renderMain(): string {
         ${MENU_ORDER.filter((m) => groups.get(m)!.length).map((m) => `<button data-act="practice-focus" data-v="${m}"><span class="ic">${MENU_ICON[m]} </span>${MENU_SHORT[m]}<b>${groups.get(m)!.length}</b></button>`).join('')}
         ${camp ? Object.entries(CAMP_VIEWS).map(([id, v]) => `<button data-act="practice-focus" data-v="item:${id}"><span class="ic">${v.icon} </span>${v.label}</button>`).join('') : s.facilities.length ? `<button data-act="practice-item" data-v="item"><span class="ic">🧰 </span>道具<b>${s.facilities.length}</b></button>` : ''}
       </div>
+      <div class="hud-more"><button class="hud-anthem" data-act="open-anthem" title="校歌を作る">校歌</button><button class="hud-anthem" data-act="open-fame" title="監督の名声度">名声度 <b>${ownFame(s).total}</b></button></div>
       ${held
         ? `<button class="btn-playball held" data-act="resume-match"><small>中断中　${heldText(held)}</small>⚾ 試合の続きから ▶</button>`
         : nationalHold(s) || nationalToday(s)

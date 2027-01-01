@@ -1,4 +1,4 @@
-/** 球場の編集。画面に出す球場名を変える。タイトルと☰のメニューから開く。寸法や外観は変わらない */
+/** 球場の編集。画面に出す球場名を変える。入り口はタイトルの裏技だけ（title.ts）。寸法や外観は変わらない */
 import { defaultStadiumName, isStadiumRenamed, renameStadium, STADIUM_NAME_MAX, stadiumName } from '../../render/stadiumName';
 import { getAllStadiumCatalog, type StadiumCatalogEntry } from '../../render/stadium';
 import { tourPrefecture } from '../../render/stadiumTour';
