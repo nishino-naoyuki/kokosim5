@@ -6,7 +6,9 @@ import { phonePagePlugin } from './scripts/phonePagePlugin';
 export default defineConfig({
   plugins: [formSavePlugin(fileURLToPath(new URL('./src/data', import.meta.url))), phonePagePlugin()],
   // 素材の元画像は、保存中のファイルに触れるとサーバーが止まるので見張らない
-  server: { watch: { ignored: ['**/face_parts*/**', '**/facility_items*/**', '**/manager_parts*/**', '**/ceremony_parts*/**', '**/*.zip'] } },
+  server: { watch: { ignored: ['**/face_parts*/**', '**/facility_items*/**', '**/manager_parts*/**', '**/ceremony_parts*/**', '**/*.zip', '**/android/**'] } },
+  // アプリ版に写した index.html（android の中）を、入口と取り違えないようにする
+  optimizeDeps: { entries: ['*.html'] },
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',

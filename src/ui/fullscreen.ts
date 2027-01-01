@@ -4,13 +4,17 @@
  * 画面の右上のボタンで、やめる・戻すを選べる。ボタンでやめたら、またボタンを押すまで自動では戻さない。
  * 指で操作する端末で、ブラウザが全画面に対応しているときだけ働く（iPhone の Safari は対応していない）。
  * ボタンは、画面を描き直しても消えないように、#app の外に置く。
+ * Android のアプリ版は、初めから全画面で開くので、ボタンも自動の切り替えも出さない。
  */
+import { Capacitor } from '@capacitor/core';
+
 const ICON = {
   enter: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   exit: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
 };
 
 export function mountFullscreenButton(stage: HTMLElement): void {
+  if (Capacitor.isNativePlatform()) return;
   if (!document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches) return;
   const btn = document.createElement('button');
   btn.id = 'fullscreen-btn';

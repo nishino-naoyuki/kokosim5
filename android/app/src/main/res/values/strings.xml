@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KokoSim 5</string>
+    <string name="title_activity_main">KokoSim 5</string>
+    <string name="package_name">com.kokosim.five</string>
+    <string name="custom_url_scheme">com.kokosim.five</string>
+</resources>
