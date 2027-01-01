@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ScreenTurnPlugin.class);
         super.onCreate(savedInstanceState);
         // カメラの切り欠きの横まで、画面を広げる
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

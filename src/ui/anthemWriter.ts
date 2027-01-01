@@ -1,8 +1,9 @@
 /**
  * スマホで歌詞を書く画面。縦に持って、大きな字で書ける。
  * ゲームの画面（#viewport-stage）は横画面用で、キーボードが出ると全体が縮むので、その外に実寸で出す。
- * 向きを変えられる端末（Android）では自動で縦にする。変えられない端末（iPhone）は、持ちかえれば縦で使える。
+ * 向きを変えられる端末（Android）では自動で縦にする。アプリ版は、アプリの側（ScreenTurnPlugin.java）に頼んで変える。変えられない端末（iPhone）は、持ちかえれば縦で使える。
  */
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { esc } from './format';
 import './anthemWriter.css';
 
@@ -25,8 +26,11 @@ export const usesWriter = (): boolean =>
   matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && Math.min(innerWidth, innerHeight) < 600);
 
 type Turn = 'portrait' | 'landscape';
+const app = registerPlugin<{ turn: (o: { to: Turn }) => Promise<void> }>('ScreenTurn');
 /** 画面の向きを変える。全画面のときだけ変えられる端末が多いので、全画面になるのを少し待つ。できなければ、そのまま */
 async function turn(to: Turn, still: () => boolean): Promise<void> {
+  // アプリの WebView は、下の lock を受け付けない。前のアプリに入っていなければ、そのまま
+  if (Capacitor.isNativePlatform()) return app.turn({ to }).catch(() => undefined);
   const o = screen.orientation as (ScreenOrientation & { lock?: (t: Turn) => Promise<void> }) | undefined;
   if (!o?.lock) return;
   for (let i = 0; i < 6 && still(); i++) {
