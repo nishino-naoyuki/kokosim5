@@ -55,7 +55,7 @@ export function playerRankHtml(role: RankRole, pref: string | null): { own: stri
     const p = m.player;
     const from = `${schoolName(m.school.name)}${pref ? '' : `（${m.school.prefecture.replace(/[都府県]$/, '')}）`}`;
     return `<tr class="${m.mine ? 'sel' : ''}" data-act="rank-man" data-id="${esc(m.school.id)}" data-man="${esc(p.id)}"><td><b>${m.place}</b></td>
-      <td class="pr-who"><button><b>${m.mine ? '★' : ''}${esc(fullName(p))}${p.monster ? ' 🔥' : ''}</b><span>${p.grade}年${role === 'F' ? `・${POS_JA[p.position]}` : ''}　${esc(from)}</span></button></td>${keys.map((_, n) => cell(m, n)).join('')}</tr>`;
+      <td class="pr-who"><button><b>${m.mine ? '★' : ''}${esc(fullName(p))}${p.monster ? ' 🔥' : ''}</b><span>${esc(from)} ${p.grade}年${role === 'F' ? `・${POS_JA[p.position]}` : ''}</span></button></td>${keys.map((_, n) => cell(m, n)).join('')}</tr>`;
   };
   const head = keys.map((k) => `<th class="${k === now ? 'key' : ''}" title="${k.note}"><button class="${k === now ? 'on' : ''}" data-act="rank-man-key" data-role="${role}" data-v="${k.id}">${k.label}${k === now ? '▼' : ''}</button></th>`).join('');
   return {

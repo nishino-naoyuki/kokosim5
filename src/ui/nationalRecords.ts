@@ -1,8 +1,8 @@
-import { FAME_POINTS, FAME_REACHES } from '../core/fame';
 import { findSchool } from '../core/schools';
 import { U18_FORMAT, u18Dates, u18KindOf } from '../core/u18Cup';
 import { coachAt } from '../game/coach';
-import { ownFame } from '../game/fame';
+import { fameRanking, ownFame } from '../game/fame';
+import { FAME_STAGES, fameStageAt } from '../game/famePower';
 import { coachOf, nationalYears, PICK_DAY, u18Title, type NationalYear } from '../game/national';
 import { japanScore, roundsDone, type KeptCup, type KeptMan } from '../game/nationalKept';
 import { clubGame } from '../game/state';
@@ -45,23 +45,24 @@ const menHtml = (cup: KeptCup): string => `<table class="tbl nr-men"><thead><tr>
 const planHtml = (year: number): string => `<p class="rec-say">代表が決まる8月23日に、組み合わせが出ます。</p>${Array.from({ length: U18_FORMAT[u18KindOf(year)].days.length }, (_, r) => `<div class="nt-day">${roundHead(year, r)}</div>`).join('')}`;
 
 // --- 監督の名声度 ---
-const pointsHtml = (): string => `<h4>1つの大会で入る点</h4><table class="tbl nr-fame"><thead><tr><th>大会</th><th>1勝</th>${FAME_REACHES.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead>
-  <tbody>${Object.values(FAME_POINTS).map((p) => `<tr><td>${p.label}</td><td>${p.win}</td>${FAME_REACHES.map(([r]) => `<td>${p[r]}</td>`).join('')}</tr>`).join('')}</tbody></table>
-  <p class="rec-say">いちばん上の成績の点だけが入り、勝ち数の点を足します。9月1日に3分の1になって、次の年へ続きます。${AS_PREF}</p>`;
-const AS_PREF = '東京の秋と北海道の春・秋の本大会は、県大会の成績の点も入ります。';
-function rankHtml({ year, fame, mine, state }: NationalYear): string {
+// 点と、日本代表の監督の選ばれ方は、画面に出さない（2027-01-01、ユーザーの指定。決まりは doc/national_team_specification.md の1.2）
+function chosenHtml({ year, fame, mine }: NationalYear): string {
   const own = clubGame().school;
-  if (!fame) return state === 'SOON' ? '' : '<p class="rec-say">この年の名声度は、記録なし。</p>';
   const coach = coachOf({ fame }, mine, own.id);
-  return `<h4>夏8強の監督の名声度</h4><table class="tbl nr-fame"><tbody>${fame.map(([id, points, reach], i) => `<tr class="${id === own.id ? 'sel' : ''}"><td>${i + 1}</td><td class="nm">${id === own.id ? '<i class="nt-own">自校</i> ' : ''}${esc(schoolName((id === own.id ? own : findSchool(id))?.name ?? ''))}　${coach?.[0] === id ? '🌏 ' : ''}${esc(coachAt(clubGame(), id, { year, ...PICK_DAY })?.name ?? '')}</td><td>${FAME_REACHES.find(([r]) => r === reach)![1]}</td><td><b>${points}</b>pt</td></tr>`).join('')}</tbody></table>${coach ? '<p class="rec-say">🌏は、日本代表の監督です。</p>' : ''}`;
+  if (!coach) return '';
+  const [id] = coach;
+  return `<h4>${year}年の日本代表の監督</h4><p class="rec-say">🌏 <b>${esc(coachAt(clubGame(), id, { year, ...PICK_DAY })?.name ?? '')}</b>（${esc(schoolName((id === own.id ? own : findSchool(id))?.name ?? ''))}）</p>`;
 }
 function fameHtml(y: NationalYear): string {
   const s = clubGame();
-  if (y.year !== s.date.year) return rankHtml(y) + pointsHtml();
-  const { total, carry, cups } = ownFame(s);
-  const rows = [...(carry ? [{ label: '前の年からの持ちこし', points: carry }] : []), ...cups];
-  return `${rankHtml(y)}<h4>あなたの名声度　<b class="nr-total">${total}</b>pt</h4>${rows.length ? `<table class="tbl nr-fame"><tbody>${rows.map((r) => `<tr><td class="nm">${r.label}</td><td><b>${r.points}</b>pt</td></tr>`).join('')}</tbody></table>` : '<p class="rec-say">公式戦に勝つと貯まります。</p>'}
-    <p class="rec-say">夏の甲陽園で8強に入った監督のうち、名声度がいちばん高い人が、日本代表の監督に選ばれます。</p>${pointsHtml()}`;
+  if (y.year !== s.date.year) return chosenHtml(y) || '<p class="rec-say">記録なし。</p>';
+  const { total, cups } = ownFame(s);
+  const at = fameStageAt(total);
+  const place = fameRanking(s)?.rows.find((r) => r.id === s.school.id)?.place;
+  return `${chosenHtml(y)}<h4>あなたの名声度${place ? `　<b class="nr-total">全国${place}位</b>` : ''}</h4>
+    <ol class="fm-steps">${FAME_STAGES.map((x, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${x.label.replace(/^(まだ|駆け|地元で|県の|全国区|日本の|伝説の)/, '$1<wbr>')}</li>`).join('')}</ol>
+    <p class="rec-say">公式戦に勝つと上がります。大きな大会で勝ち進むほど、大きく上がります。9月になると、少し下がります。<br>有名になると、県外の強い学校から練習試合の依頼が来たり、全国からいい新入生が入ってきたりします。実績を残した有名な監督は、日本代表の監督になるそうです。</p>
+    ${cups.length ? `<h4>今年、名声を上げた大会</h4><p class="rec-say">${cups.map((r) => r.label).join('、')}</p>` : ''}`;
 }
 /** メイン画面の「名声度」から開く */
 export const showFame = (): void => {

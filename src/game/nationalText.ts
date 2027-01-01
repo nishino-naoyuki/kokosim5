@@ -12,9 +12,9 @@ export function nationText(r: NationalResult): string {
 }
 
 /** 日程ログに残す、日本代表の監督の発表。name は監督の名前 */
-export const coachText = ([id, points]: FameRank, ownId: string, name = ''): string =>
-  (id === ownId ? `🌏 名声度${points}ptで、日本代表の監督に選ばれました！` : `🌏 日本代表の監督は、${findSchool(id)?.name ?? ''}高校の${name}監督（名声度${points}pt）に決まりました`);
+export const coachText = ([id]: FameRank, ownId: string, name = ''): string =>
+  (id === ownId ? `🌏 日本代表の監督に選ばれました！` : `🌏 日本代表の監督は、${findSchool(id)?.name ?? ''}高校の${name}監督に決まりました`);
 
 /** 日程ログに残す、監督の交代 */
-export const changeText = ({ schoolId, place }: CoachChange, before: string, after: string, d: GameDate): string =>
-  `🔁 ${dateKey(d)} ${findSchool(schoolId)?.name ?? ''}高校の監督が、${before}監督（名声度${place}位）から${after}監督に替わりました`;
+export const changeText = ({ schoolId }: CoachChange, before: string, after: string, d: GameDate): string =>
+  `🔁 ${dateKey(d)} ${findSchool(schoolId)?.name ?? ''}高校の監督が、${before}監督から${after}監督に替わりました`;

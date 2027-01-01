@@ -88,7 +88,7 @@ export function playerPanel({ player: p, tag, pos, uniform, stats, statNote, jer
   const pitcher = p.position === 'P';
   return `<div class="pp ${shown}"><div class="bd-who">
       ${faceImg(p, { size: 52, uniform })}${backNo(jersey)}
-      <div><b>${esc(p.name.family)} ${esc(p.name.given)}</b><span>${tag}・${p.grade}年・${HAND(p)}</span></div>
+      <div><b>${esc(p.name.family)} ${esc(p.name.given)}</b><span>${tag}・${p.grade}年・${HAND(p)}${p.from ? `・${esc(p.from.replace(/[都府県]$/, ''))}出身` : ''}</span></div>
       ${condIcon(p.condition, true)}
     </div>
     ${stamina === undefined ? '' : `<div class="ps-stam"><span>残り体力</span>${stamBar(stamina)}</div>`}

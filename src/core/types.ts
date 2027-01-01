@@ -125,6 +125,8 @@ export interface Player {
   /** 特性の番号（core/traits.ts の TraitId） */
   traits: string[];
   monster?: MonsterKind;
+  /** 監督の評判を聞いて、県外から入ってきた部員の出身（都道府県） */
+  from?: string;
   /** 能力ごとの限界。自校の部員だけが持つ（core/potential.ts） */
   potential?: Abilities;
   /** 成長の速さ（PACES の番号）。自校の部員だけが持つ */

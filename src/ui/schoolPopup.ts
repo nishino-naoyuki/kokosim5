@@ -8,6 +8,7 @@ import { yearsOf } from '../game/koshien';
 import { currentLineup } from '../game/lineup';
 import { coachAt } from '../game/coach';
 import { fameRanking } from '../game/fame';
+import { fameLabel } from '../game/famePower';
 import { assignJerseys, clubGame, game } from '../game/state';
 import { coachImg } from './faceImg';
 import './coach.css';
@@ -62,7 +63,7 @@ function coachHtml(s: SchoolEntry): string {
   if (!c) return '';
   const ranking = fameRanking(w);
   const place = ranking?.rows.find((r) => r.id === s.id)?.place;
-  return `<div class="sp-coach">${coachImg(c.face, { size: 48, uniform: s.uniform })}<span>監督　${esc(c.name)}<small>${ranking ? `名声度 ${ranking.table.points[s.id] ?? 0}pt${place ? `・全国${place}位` : ''}` : ''}</small></span></div>`;
+  return `<div class="sp-coach">${coachImg(c.face, { size: 48, uniform: s.uniform })}<span>監督　${esc(c.name)}<small>${ranking ? `名声度 ${fameLabel(ranking.table.points[s.id] ?? 0)}${place ? `・全国${place}位` : ''}` : ''}</small></span></div>`;
 }
 
 /** 部員の一覧。相手校は、その学校と対戦するときと同じ名簿。playerId を渡すと、その部員を選んで開く */

@@ -13,7 +13,8 @@ import { currentLineup } from '../../game/lineup';
 import { leaderOf } from '../../game/ceremony';
 import type { Qualifier } from '../../game/qualifier';
 import { tossResult, type Hand, type Toss } from '../../game/toss';
-import { game } from '../../game/state';
+import { invitesOn } from '../../game/famePower';
+import { clubGame, game } from '../../game/state';
 import { strengthOf, type Strength } from '../../game/strength';
 import { registerActions, requestRender, schoolFull, rowName, schoolName, shell } from '../core';
 import { condIcon } from '../condIcon';
@@ -35,8 +36,14 @@ const SORTS: [OpponentSort, string][] = [['STRONG', '強い順'], ['NEAR', '力�
 
 /** 今いる部員から求めた、今日の強さ */
 const now = (s: SchoolEntry): Strength => strengthOf(game(), s);
-const rivals = (): SchoolEntry[] => practiceOpponents(game().school);
-const shown = (): SchoolEntry[] => filterOpponents(rivals(), now(game().school).total, pick, (s) => now(s).total);
+/** 県外から、練習試合を申し込んできた学校。一覧のいちばん上に出す */
+const invited = (): SchoolEntry[] => invitesOn(clubGame());
+const rivals = (): SchoolEntry[] => [...invited(), ...practiceOpponents(game().school)];
+const shown = (): SchoolEntry[] => {
+  const list = filterOpponents(rivals(), now(game().school).total, pick, (s) => now(s).total);
+  const first = new Set(invited().map((s) => s.id));
+  return [...list.filter((s) => first.has(s.id)), ...list.filter((s) => !first.has(s.id))];
+};
 /** 選んでいる相手。別のゲームを始めたあとなど、もう選べない学校なら null */
 export const pickedOpponent = (): SchoolEntry | null => rivals().find((s) => s.id === pick.id) ?? null;
 
@@ -56,10 +63,11 @@ function opponentRows(): string {
   const list = shown();
   if (!list.length) return '<div class="bd-none">当てはまる学校がありません</div>';
   const mine = now(game().school).total;
+  const from = new Set(invited().map((s) => s.id));
   return list
     .map((s) => ({ s, p: now(s) }))
     .map(({ s, p }) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === pick.id ? 'sel-a' : ''}" data-act="opp-pick" data-id="${s.id}">
-      <span class="su-rk rk-${p.rank}">${p.rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>総合${p.total} (${gapSign(p.total, mine)})</span></span></button>`)
+      <span class="su-rk rk-${p.rank}">${p.rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>${from.has(s.id) ? `<em class="opp-inv">依頼</em>${esc(s.prefecture)} ` : ''}総合${p.total} (${gapSign(p.total, mine)})</span></span></button>`)
     .join('');
 }
 

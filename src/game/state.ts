@@ -37,6 +37,7 @@ import type { HappenState } from './happenings/types';
 import { awayWithNational, coachOf, ensureNational, nationalBusy, nationalCup, nationalEvents, nationalHold, nationalToday, nationalView, setNationalCondition, type NationalResult, type NationalState } from './national';
 import { changeText, coachText, nationText } from './nationalText';
 import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach';
+import { bringRecruits, rollInvites, type PracticeInvite } from './famePower';
 import { refreshFame, turnFameDay, type CoachChange } from './fame';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
@@ -73,6 +74,8 @@ export interface GameState {
   growthLog?: Record<string, [number, number[]][]>;
   facilities: string[];
   scout: ScoutTier;
+  /** 名声を聞いた学校からの、練習試合の依頼（game/famePower.ts） */
+  invites?: PracticeInvite[];
   /** 今年度の入部式を表示済みか */
   entranceShown: boolean;
   /** 9月に引退した3年生（3月の卒業式の画面と、夏の大会の記録で使う） */
@@ -423,6 +426,8 @@ export interface AdvanceReport {
   newManager?: boolean;
   /** 4月1日に交代した、名声度TOP100の監督（順位の高い順） */
   coachChanges?: CoachChange[];
+  /** 練習試合を申し込んできた学校 */
+  invited?: SchoolEntry[];
 }
 
 export interface RankUp { name: string; ability: AbilityKey; rank: string }
@@ -480,6 +485,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   const matchDays = new Set([...officialMatchDates(s), ...nationalDates(s)]);
   const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...(nationalBusy(s) ? [] : benchEvent(s)), ...newManagerEvent(s)];
   let coachChanges: CoachChange[] = [];
+  const invited: SchoolEntry[] = [];
   const result = advanceCalendar(s.date, typeof unit === 'number' ? unit : ADVANCE_DAYS[unit], s.quota, {
     officialMatchDates: matchDays,
     practiceMatchDates: new Set(),
@@ -509,6 +515,10 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
       if (next.day === 1) {
         payMonthly(s, notices);
         recordGrowth(s, next);
+        for (const x of rollInvites(s, next)) {
+          invited.push(x);
+          pushLog(s, `📨 ${dateKey(next)} ${x.name}高校（${x.prefecture}）から、練習試合の依頼が来ました`);
+        }
       }
       // 監督の交代と、名声度の年度の変わり目。名のある監督が替わった日だけ、日程を止めて知らせる
       const changes = turnFameDay(s, next);
@@ -566,7 +576,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
   if (result.stopReason) lines.push(`🛑 ${stopText[result.stopReason]}`);
   pushLog(s, `${dateKey(s.date)} ${result.daysAdvanced}日進行${result.stopReason ? '（' + stopText[result.stopReason] + '）' : ''}`);
   touch();
-  return { result, lines, event, injuries, rankUps, notices, learned, ...(newManager ? { newManager } : {}), ...(coachChanges.length ? { coachChanges } : {}) };
+  return { result, lines, event, injuries, rankUps, notices, learned, ...(newManager ? { newManager } : {}), ...(coachChanges.length ? { coachChanges } : {}), ...(invited.length ? { invited } : {}) };
 }
 
 /** 終わった公式戦の結果を大会につけて、保存する。first は自校が先攻（result の A）か */
@@ -624,6 +634,8 @@ function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void
       existingNames: taken,
       monster: monsterAt(s.worldSeed, s.school.id, s.date.year),
     });
+    const far = bringRecruits(s, list);
+    if (far.length) pushLog(s, `🧳 監督の評判を聞いて、${far.map((p) => `${p.from}から${p.name.family}${p.name.given}`).join('、')}が入部しました`);
     list.forEach((p, i) => {
       p.grade = 1;
       givePotential(p, s.worldSeed);

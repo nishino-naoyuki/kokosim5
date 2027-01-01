@@ -39,7 +39,7 @@ function offerHtml(year: number): string {
   const [first, last] = [u18Dates(kind, year)[0], u18Dates(kind, year).at(-1)!];
   const n = clubGame().national!;
   const spring = n.by === 'SENBATSU';
-  return `<div class="nt-offer"><small>${spring ? '春の選抜 優勝監督' : n.fame ? `名声度${n.fame[0][1]}pt・夏8強の監督の中で1位` : '夏の甲陽園 優勝監督'}のあなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
+  return `<div class="nt-offer"><small>実績を残してきた、あなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
     <p>${headOf(year)}（${day(first)}〜${day(last)}）で、日本代表の指揮をとってください。引き受けると、${spring ? '夏の甲陽園のあと（8月23日）に、' : 'このあとすぐに、'}全国の候補から${NATION_SQUAD}人を選びます。<br>断っても、チームへの影響はありません。日本代表は別の監督で戦います。</p>
     <div><button class="btn" data-act="nt-decline">今回は断る</button><button class="btn gold" data-act="nt-accept">引き受ける ▶</button></div></div>`;
 }
@@ -137,7 +137,7 @@ function sideHtml(year: number): string {
   const place = run.order.indexOf(JAPAN_ID) + 1;
   return `<div class="bd-panel"><div class="bd-head">${run.order.length ? '大会終了' : '開催中'}</div><div class="cup-side pane-scroll">
       <div class="cup-count">${place === 1 ? '🏆 日本が優勝！' : place ? `日本は${place}位` : run.played ? '大会が行われています' : '開幕を待っています'}</div>
-      <p class="rec-say">${run.order.length ? `優勝は、${nation(run.order[0])}でした。` : cup.status === 'OUT' ? '日本の試合は、すべて終わりました。' : ''}${s.national!.status === 'PICKED' ? '' : '今年の日本代表は、別の監督が率いています。甲陽園で優勝すると、監督の依頼が来ます。'}</p></div>
+      <p class="rec-say">${run.order.length ? `優勝は、${nation(run.order[0])}でした。` : cup.status === 'OUT' ? '日本の試合は、すべて終わりました。' : ''}${s.national!.status === 'PICKED' ? '' : '今年の日本代表は、別の監督が率いています。実績を残して名前が知られれば、監督の依頼が来るかもしれません。'}</p></div>
     <div class="bd-btns"><button class="btn-playball" data-act="go" data-to="main">グラウンドへ ▶</button></div></div>`;
 }
 
@@ -156,7 +156,7 @@ export function renderNational(): string {
   }
   if (hold === 'PICK') return shell('national', null, `<div class="fit">${pickHtml(year)}</div>`);
   const run = s.national?.year === year ? nationalRun(s) : null;
-  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏の甲陽園で8強に入った監督のうち、名声度がいちばん高い人に、日本代表の監督の依頼が来ます。';
+  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '日本代表の監督には、実績を残した有名な監督が選ばれるそうです。';
   const single = (title: string, html: string) => `<div class="board nt-one"><div class="bd-panel"><div class="bd-head">${title}</div><div class="pane-scroll">${html}</div></div></div>`;
   const none = (what: string) => single(headOf(year), `<p class="nt-help">${what}は、大会が近づくと出ます（代表が決まるのは8月23日）。<br>${wait}</p>`);
   const cup = run && keptOf(run, s.national!.team!, s.school.id);

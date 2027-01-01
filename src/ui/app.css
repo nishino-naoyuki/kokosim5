@@ -2408,3 +2408,16 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .song-pick button { display: grid; align-content: center; min-height: 44px; padding: 3px 4px; border: 1px solid #b6c3d9; border-radius: 8px; background: #fff; color: var(--text); font-family: inherit; }
 .song-pick b { font-size: var(--fs-body); } .song-pick small { color: #475569; font-size: var(--fs-note); font-weight: 600; white-space: nowrap; }
 .song-pick button.on { background: var(--navy); border-color: var(--navy); color: #fff; } .song-pick button.on small { color: #dbeafe; }
+.opp-inv { margin-right: 4px; padding: 0 6px; border-radius: 4px; background: #c2410c; color: #fff; font-style: normal; font-weight: 800; }
+/* ランキングは、横持ちのスマホで10人（10校）ほど見えるように、1行を低くする。行のどこを押しても開く */
+.pr { gap: 3px; }
+.pr .rec-ranklist table.tbl td { height: 22px; padding-block: 0 !important; line-height: 1.15; font-size: 15px; }
+.pr .rec-ranklist table.tbl th { height: 24px; padding-block: 0 !important; line-height: 1.1; }
+.pr .rec-ranklist table.tbl th button { min-height: 24px; height: 24px; }
+.pr .rec-ranklist tbody tr { height: 22px; cursor: pointer; }
+.pr .rec-ranklist .nm button { min-height: 21px; }
+.pr .rec-ranklist .nm svg, .pr .rec-ranklist .nm canvas { height: 20px; width: auto; vertical-align: middle; }
+.pr .pr-who button { display: flex; align-items: baseline; gap: 6px; height: 21px; } .rec-ranklist.pr-list .pr-who b { flex: none; } .rec-ranklist.pr-list .pr-who span { flex: 1; min-width: 0; }
+.pr .pr-what b, .pr .pr-what span { display: inline; white-space: nowrap; } .pr .pr-what { overflow: hidden; }
+.pr .co-list td.pt { font-size: 14px; font-weight: 800; color: #b45309; }
+.pr .pr-list .pr-F th:not(:first-child):not(.pr-what) { width: 51px; } .pr .pr-list .pr-P th:not(:first-child):not(.pr-what) { width: 62px; } .pr .pr-list th:first-child { width: 36px; }

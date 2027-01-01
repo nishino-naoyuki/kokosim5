@@ -14,14 +14,14 @@ export const NATIONAL_EVENT_TEXT: Record<string, (d: { year: number }) => EventL
     if (nationalHold(s)) {
       return [
         ['監督、たいへんです！ <b>日本代表の監督</b>をお願いしたい、という連絡が来ました！', 'SURPRISE'],
-        [`${fame ? `夏8強の監督の中で、名声度がいちばん高い（<b>${fame[0][1]}pt</b>）からだそうです。` : ''}<b>${u18Title(d.year)}</b>の指揮をとってほしいとのことです。`, 'JOY'],
+        [`これまでの実績と評判が、認められたそうです。<b>${u18Title(d.year)}</b>の指揮をとってほしいとのことです。`, 'JOY'],
       ];
     }
     const mine = fame?.find(([id]) => id === s.school.id);
     if (!fame || !mine) return [];
     return [
-      [`監督、日本代表の監督が発表されました。<b>${esc(schoolFull(findSchool(fame[0][0])?.name ?? ''))}</b>の<b>${esc(coachAt(s, fame[0][0], s.date)?.name ?? '')}</b>監督（名声度${fame[0][1]}pt）です。`, 'NORMAL'],
-      [`うちの監督の名声度は<b>${mine[1]}pt</b>で、夏8強の監督の中で${fame.indexOf(mine) + 1}位でした。来年こそ選ばれましょう！`, 'SMILE'],
+      [`監督、日本代表の監督が発表されました。<b>${esc(schoolFull(findSchool(fame[0][0])?.name ?? ''))}</b>の<b>${esc(coachAt(s, fame[0][0], s.date)?.name ?? '')}</b>監督です。`, 'NORMAL'],
+      ['もっと実績を残して名前が知られれば、いつかうちの監督にも声がかかるかもしれませんね。', 'SMILE'],
     ];
   },
   NATIONAL_PICK: (d) => [[`監督、いよいよ日本代表の選考です。<b>${u18Title(d.year)}</b>を戦う20人を選びましょう！`, 'SERIOUS']],

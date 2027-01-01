@@ -8,7 +8,7 @@ import { QUOTA_MAX_DAYS, msUntilNextDay, rechargeQuota } from '../core/quota';
 import { advanceGame, clubGame, game, applyTicket, isNationalView, monsterNews, setNationalView, type AdvanceReport } from '../game/state';
 import { isNationName } from '../core/nationTeam';
 import { awaitsNational, leadsNational, nationalHold, nationalToday } from '../game/national';
-import { coachChangeLines } from './coachLines';
+import { coachChangeLines, inviteLines, recruitLines } from './coachLines';
 import { fameWaits, waitFame } from './fameKeeper';
 import { nationalAdvanceLines, NATIONAL_EVENT_TEXT } from './nationalLines';
 import { suspendedInfo } from '../game/suspend';
@@ -318,8 +318,11 @@ export function reportAdvance(rep: AdvanceReport): void {
   if (rep.newManager) lines.push(...managerGreeting());
   if (rep.event) lines.push(...(EVENT_TEXT[rep.event.kind]?.(s.date) ?? [esc(rep.event.label)]));
   if (rep.coachChanges) lines.push(...coachChangeLines(s, rep.coachChanges));
+  if (rep.event?.kind === 'ENTRANCE') lines.push(...recruitLines(s));
   const news = rep.event?.kind === 'ENTRANCE' ? monsterNews(s, s.date.year, schoolFull) : null;
   if (news) lines.push([`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE']);
+  // 途中で大会が始まっていたら、練習試合の話はしない
+  if (rep.invited && !currentCup(s)?.next) lines.push(...inviteLines(rep.invited));
   // 日本代表の試合の日と前の日は、学校の大会ではなく代表の話をする
   const abroad = nationalAdvanceLines(s, r.stopReason === 'OFFICIAL_MATCH', rep.event?.kind);
   if (abroad) {

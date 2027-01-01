@@ -7,6 +7,7 @@ import { reputationRank, type Player, type TrainingMenu } from '../../core/types
 import { benchDue, cupKey } from '../../game/bench';
 import { currentLineup } from '../../game/lineup';
 import { ownFame } from '../../game/fame';
+import { fameLabel } from '../../game/famePower';
 import { nationalBusy, nationalHold, nationalToday } from '../../game/national';
 import { currentCup, matchToday, nextOfficial } from '../../game/qualifier';
 import { ensureTraining, game, menuFor, overall } from '../../game/state';
@@ -140,7 +141,7 @@ export function renderMain(): string {
       <div class="mg-bubble pop" id="mg-tip">${tipHtml()}</div>
     </div>
     <div class="hud-bar">
-      <div class="hud-more"><button class="hud-anthem no-rail" data-act="open-anthem" title="校歌を作る">校歌</button><button class="hud-anthem" data-act="open-fame" title="監督の名声度">名声度 <b>${ownFame(s).total}</b></button></div>
+      <div class="hud-more"><button class="hud-anthem no-rail" data-act="open-anthem" title="校歌を作る">校歌</button><button class="hud-anthem" data-act="open-fame" title="監督の名声度">名声度 <b>${fameLabel(ownFame(s).total)}</b></button></div>
       ${held
         ? `<button class="btn-playball held" data-act="resume-match"><small>中断中　${heldText(held)}</small>⚾ 試合の続きから ▶</button>`
         : nationalHold(s) || nationalToday(s)
