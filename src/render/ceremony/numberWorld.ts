@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
 import { createFielderAssetPool, type AnimatedFielder3D } from '../fielderRig';
 import { catchHand, throwHand } from '../practiceItems';
@@ -12,6 +13,8 @@ import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage'
 
 /** 背番号を渡す場面。members は背番号の順 */
 export interface NumberShow {
+  /** マネージャーの顔と髪 */
+  manager: ManagerParts;
   school: string;
   uniform: UniformDesign;
   members: { player: Player; number: number; role: string }[];
@@ -68,7 +71,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
   coach.group.position.set(C.x, 0.02, C.z);
   coach.group.rotation.y = Math.PI;
   scene.add(coach.group);
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager });
   girl.group.position.set(C.x + 1.15, 0.02, C.z + 0.25);
   girl.group.rotation.y = Math.PI + 0.25;
   scene.add(girl.group);
@@ -195,7 +198,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
     }, artCut({ name: 'bench_out', y: [100, 60], zoom: [1.12, 1] }, { sec: 5.4, text: '「お前の分まで、戦ってくる」' }));
   }
   cuts.push({
-    sec: 7, title: `この${show.members.length}人で、夏へ`, sub: `目指せ、甲子園`, sound: 'CHEER',
+    sec: 7, title: `この${show.members.length}人で、夏へ`, sub: `目指せ、由子園`, sound: 'CHEER',
     enter: () => show.members.forEach((_, i) => taken.add(i)),
     tick: (t, dt) => { line(t, dt); coachIdle(); },
     cam: glide({ pos: [C.x - 2, 1.5, C.z - 0.6], look: [C.x + 1, 1.2, C.z - 6], fov: 46 }, { pos: [C.x + 1.4, 3.4, C.z + 3.6], look: [C.x, 1.0, C.z - 5.5], fov: 48 }),

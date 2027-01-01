@@ -236,7 +236,7 @@ describe('勝ち上がりと敗退', () => {
     const cup = currentQualifier(game())!;
     expect(cup.next).toBeNull();
     expect(cup.sim.bracket.matches.at(-1)![0].winner!.id).toBe(TOTTORI[0].id);
-    expect(game().log.some((l) => l.includes('夏の甲子園への出場'))).toBe(true);
+    expect(game().log.some((l) => l.includes('夏の由子園への出場'))).toBe(true);
     // 決勝のあとは、3日後に商店街の寄付が届き、その次は甲子園の抽選会で止まる
     expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 3, stopReason: 'HAPPENING' });
     expect(game().happen!.waiting.some((c) => c.id === 'GIFT_KOSHIEN_ENTRY')).toBe(true);
@@ -250,7 +250,7 @@ describe('勝ち上がりと敗退', () => {
       playToday(true);
     }
     expect(currentKoshien(game())).toBeNull();
-    expect(nextOfficial(game()).label).toBe('夏の甲子園');
+    expect(nextOfficial(game()).label).toBe('夏の由子園');
     expect(nationalKoshien(game())).toBeNull();
     const stops = toMatch();
     expect(stops).toContain('2026-08-02');
@@ -259,7 +259,7 @@ describe('勝ち上がりと敗退', () => {
     for (;;) {
       const cup = currentCup(game())!;
       expect(cup.kind).toBe('KOSHIEN');
-      expect(cup.title).toBe('夏の甲子園');
+      expect(cup.title).toBe('夏の由子園');
       if (cup.status === 'CHAMPION') break;
       if (!matchToday(game())) toMatch();
       const { match } = matchToday(game())!;
@@ -272,7 +272,7 @@ describe('勝ち上がりと敗退', () => {
       const fx = createCupFixture(game())!;
       expect(fx.stadium.name).toBe('阪神甲子園球場');
       expect(fx.mercyRule).toBe(false);
-      expect(fx.billing).toEqual({ kind: 'TOURNAMENT', tournament: '夏の甲子園', round: match.name });
+      expect(fx.billing).toEqual({ kind: 'TOURNAMENT', tournament: '夏の由子園', round: match.name });
       expect(fx.national).toBe(true);
       expect(fx.crowd).toBeGreaterThanOrEqual(0.5);
       if (match.name === '決勝') expect(fx.crowd).toBe(1);

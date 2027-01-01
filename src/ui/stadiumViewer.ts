@@ -1,3 +1,4 @@
+import { stadiumName } from '../render/stadiumName';
 import * as THREE from 'three';
 import type { Match3DScene } from '../render/match3d';
 import { getAllStadiumCatalog, type StadiumCatalogEntry } from '../render/stadium';
@@ -47,7 +48,7 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
   const optionsOf = (shown: number[]) => [...new Set(shown.map((i) => list[i].category))]
     .map((c) => `<optgroup label="${esc(c)}">${shown
       .filter((i) => list[i].category === c)
-      .map((i) => `<option value="${i}">${esc(list[i].prefecture)}：${esc(list[i].spec.name)}</option>`)
+      .map((i) => `<option value="${i}">${esc(list[i].prefecture)}：${esc(stadiumName(list[i].spec))}</option>`)
       .join('')}</optgroup>`).join('');
   let shown = list.map((_, i) => i);
   root.innerHTML = `
@@ -130,8 +131,9 @@ export function openStadiumViewer(match3d: Match3DScene, onClose: () => void, pa
       `左翼 ${s.leftFoulLine ?? s.foulLine}m ／ 中堅 ${s.center}m ／ 右翼 ${s.rightFoulLine ?? s.foulLine}m ／ フェンス ${s.fenceHeight}m`
       + (s.capacity ? ` ／ 収容 ${s.capacity.toLocaleString()}人` : '');
     const note = root.querySelector<HTMLElement>('.sv-note')!;
-    note.textContent = s.note ?? '';
-    note.hidden = !s.note;
+    // 説明文には本当の球場名が入っているので、開発中だけ出す
+    note.textContent = import.meta.env.DEV ? s.note ?? '' : '';
+    note.hidden = !note.textContent;
     const views = tourViewsOf(s).map((v) => `<button type="button" data-view="${v.id}">${esc(v.label)}</button>`).join('');
     if (views !== shownViews) root.querySelector('.sv-views')!.innerHTML = shownViews = views;
     root.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));

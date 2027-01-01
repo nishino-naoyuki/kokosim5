@@ -44,9 +44,9 @@ export function openSchoolPopup(id: string): void {
         <div class="su-rank"><b class="su-crest rk-${now.rank}">${now.rank}</b><span>総合 <b>${now.total}</b>/80<br>全国 <b>${nationalRank(s)}</b>位</span></div>
         ${POWER_LABELS.map(([k, l]) => `<div class="pw"><span>${l}</span><i>${Array.from({ length: 20 }, (_, i) => `<u class="${i < now.powers[k] ? 'on' : ''}"></u>`).join('')}</i><b>${now.powers[k]}</b></div>`).join('')}
         <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
-          <dt>夏</dt><dd>${times('SUMMER')}</dd><dt>春</dt><dd>${times('SPRING')}</dd>${wins ? `<dt>優勝</dt><dd>甲子園 <b>${wins}</b>回</dd>` : ''}</dl>
+          <dt>夏</dt><dd>${times('SUMMER')}</dd><dt>春</dt><dd>${times('SPRING')}</dd>${wins ? `<dt>優勝</dt><dd>由子園 <b>${wins}</b>回</dd>` : ''}</dl>
         ${s.note ? `<p class="rec-say">${esc(s.note)}</p>` : ''}
-        <p class="su-src">甲子園の出場回数は、このゲームを始めてからの分です。</p></div></div>
+        <p class="su-src">由子園の出場回数は、このゲームを始めてからの分です。</p></div></div>
     <div class="sp-foot"><button class="btn primary" data-act="school-men" data-id="${esc(s.id)}">📋 部員を見る</button><button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>${s.id === w.school.id ? `<button class="btn" data-act="open-anthem" data-id="${esc(s.id)}">🎵 校歌作成</button>` : ''}</div>
   </div></div>`);
 }

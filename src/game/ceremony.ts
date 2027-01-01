@@ -1,3 +1,4 @@
+import { managerOf, managerPartsFromSeed } from '../core/manager';
 import { Rng } from '../core/rng';
 import type { SchoolEntry } from '../core/schools';
 import type { Player } from '../core/types';
@@ -89,6 +90,7 @@ export function numberShowOf(s: GameState, nameOf: (name: string) => string): Nu
   const men = s.roster.filter((p) => ids.includes(p.id)).sort((a, b) => s.jersey[a.id] - s.jersey[b.id]);
   const main: Record<string, string> = { P: '投手', C: '捕手', '1B': '内野手', '2B': '内野手', '3B': '内野手', SS: '内野手', LF: '外野手', CF: '外野手', RF: '外野手' };
   return {
+    manager: managerPartsFromSeed(managerOf(s).faceSeed),
     school: nameOf(s.school.name), uniform: s.school.uniform,
     members: men.map((player) => ({ player, number: s.jersey[player.id], role: s.jersey[player.id] <= 9 ? ROLES[s.jersey[player.id] - 1] : main[player.position] })),
     left: s.roster.filter((p) => p.grade === 3 && !ids.includes(p.id)),

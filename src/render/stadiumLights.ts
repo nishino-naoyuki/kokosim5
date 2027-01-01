@@ -1,3 +1,4 @@
+import { stadiumName } from './stadiumName';
 import { C, type StadiumLook } from './stadiumLookKit';
 
 type Lights = NonNullable<StadiumLook['lights']>;
@@ -50,7 +51,7 @@ const OVERRIDES: Record<string, Partial<Lights> | null> = {
   // 太い2本の柱がくびれて開く塔に、丸い灯（写真）
   岡崎レッドダイヤモンドスタジアム: { style: 'WAIST', color: 0x8a4a38, round: true },
   // 塔に縦書きの球場名。右翼と一塁側の2基（訪問記の写真）
-  小牧市民球場: { sign: { text: '小牧市民球場', at: [23, 112] } },
+  小牧市民球場: { sign: { text: stadiumName('小牧市民球場'), at: [23, 112] } },
   // 塔は航空写真で6基とも左右対称
   島田球場: { style: 'LATTICE', color: 0xdfe5e8, at: [[-117, 42], [117, 42], [-70, 76], [70, 76], [-22, 122], [22, 122]] },
   // 照明設備はない（ウィキペディア「花園中央公園」）

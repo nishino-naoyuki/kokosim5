@@ -38,8 +38,8 @@ function offerHtml(year: number): string {
   const kind = u18KindOf(year);
   const [first, last] = [u18Dates(kind, year)[0], u18Dates(kind, year).at(-1)!];
   const spring = clubGame().national!.by === 'SENBATSU';
-  return `<div class="nt-offer"><small>${spring ? '春の選抜' : '夏の甲子園'} 優勝監督のあなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
-    <p>${headOf(year)}（${day(first)}〜${day(last)}）で、日本代表の指揮をとってください。引き受けると、${spring ? '夏の甲子園のあと（8月23日）に、' : 'このあとすぐに、'}全国の候補から${NATION_SQUAD}人を選びます。<br>断っても、チームへの影響はありません。日本代表は別の監督で戦います。</p>
+  return `<div class="nt-offer"><small>${spring ? '春の選抜' : '夏の由子園'} 優勝監督のあなたへ</small><h2>U-18日本代表の監督をお願いします</h2>
+    <p>${headOf(year)}（${day(first)}〜${day(last)}）で、日本代表の指揮をとってください。引き受けると、${spring ? '夏の由子園のあと（8月23日）に、' : 'このあとすぐに、'}全国の候補から${NATION_SQUAD}人を選びます。<br>断っても、チームへの影響はありません。日本代表は別の監督で戦います。</p>
     <div><button class="btn" data-act="nt-decline">今回は断る</button><button class="btn gold" data-act="nt-accept">引き受ける ▶</button></div></div>`;
 }
 
@@ -83,8 +83,8 @@ function pickHtml(year: number): string {
       <div class="nt-chosen pane-scroll">${PICK_GROUPS.flatMap(([, , fits]) => men.filter((c) => fits(c.player))).map((c) => `<button class="${tone(c.player)} ${c.player.id === seen ? 'on' : ''}" data-act="nt-see" data-id="${c.player.id}"><span>${POS_JA[c.player.position]}</span><b>${fullName(c.player)}</b>${rank(c.player)}</button>`).join('') || '<p class="nt-help">＋を押すと、ここに入ります。</p>'}</div></div>
     <div class="bd-panel"><div class="bd-head">${at ? `${esc(schoolFull(at.school))}（${esc(at.prefecture)}）` : '選手の能力'}</div>
       <div class="bd-info pane-scroll">${at
-    ? playerPanel({ player: at.player, tag: POS_JA[at.player.position], pos: at.player.position, uniform: nationUniform('JPN'), stats: [], statNote: recordText(records.get(at.player.id), at.player.position === 'P') ? `夏の甲子園：${recordText(records.get(at.player.id), at.player.position === 'P')}` : '夏の甲子園の成績はありません' })
-    : '<p class="nt-help">選手の名前を押すと、能力と夏の甲子園の成績が出ます。<br>＋で代表に選び、✓で外します。<br>投手は${MIN_PITCHERS}人以上。ほかの人数は自由です。</p>'}</div>
+    ? playerPanel({ player: at.player, tag: POS_JA[at.player.position], pos: at.player.position, uniform: nationUniform('JPN'), stats: [], statNote: recordText(records.get(at.player.id), at.player.position === 'P') ? `夏の由子園：${recordText(records.get(at.player.id), at.player.position === 'P')}` : '夏の由子園の成績はありません' })
+    : '<p class="nt-help">選手の名前を押すと、能力と夏の由子園の成績が出ます。<br>＋で代表に選び、✓で外します。<br>投手は${MIN_PITCHERS}人以上。ほかの人数は自由です。</p>'}</div>
       <div class="bn-foot"><button class="btn" data-act="nt-auto">おまかせ</button><button class="btn gold" data-act="nt-ask" ${why ? `title="${esc(why)}"` : ''}>決定 ▶</button></div></div>
   </div></div>`;
 }
@@ -94,7 +94,7 @@ function pickHtml(year: number): string {
 // ---------------------------------------------------------------------------
 function pastHtml(): string {
   const past = [...(clubGame().nationalPast ?? [])].reverse();
-  if (!past.length) return '<p class="nt-help">まだ大会は行われていません。夏の甲子園が終わったあとに、毎年行われます。</p>';
+  if (!past.length) return '<p class="nt-help">まだ大会は行われていません。夏の由子園が終わったあとに、毎年行われます。</p>';
   return `<table class="tbl lg-table"><thead><tr><th>年</th><th>大会</th><th>優勝</th><th>決勝</th><th>2位</th><th>3位</th><th>日本</th></tr></thead><tbody>${past.map((r) => {
     const name = (i: number) => NATION.get(r.order[i])!.name;
     return `<tr><td>${r.year}</td><td>${headOf(r.year)}</td><td><b>${name(0)}</b></td><td>${r.score}</td><td>${name(1)}</td><td>${name(2)}</td><td><b>${r.order.indexOf('JPN') + 1}位</b>${r.mine ? ' <i class="nt-own">監督</i>' : ''}</td></tr>`;
@@ -136,7 +136,7 @@ function sideHtml(year: number): string {
   const place = run.order.indexOf(JAPAN_ID) + 1;
   return `<div class="bd-panel"><div class="bd-head">${run.order.length ? '大会終了' : '開催中'}</div><div class="cup-side pane-scroll">
       <div class="cup-count">${place === 1 ? '🏆 日本が優勝！' : place ? `日本は${place}位` : run.played ? '大会が行われています' : '開幕を待っています'}</div>
-      <p class="rec-say">${run.order.length ? `優勝は、${nation(run.order[0])}でした。` : cup.status === 'OUT' ? '日本の試合は、すべて終わりました。' : ''}${s.national!.status === 'PICKED' ? '' : '今年の日本代表は、別の監督が率いています。甲子園で優勝すると、監督の依頼が来ます。'}</p></div>
+      <p class="rec-say">${run.order.length ? `優勝は、${nation(run.order[0])}でした。` : cup.status === 'OUT' ? '日本の試合は、すべて終わりました。' : ''}${s.national!.status === 'PICKED' ? '' : '今年の日本代表は、別の監督が率いています。由子園で優勝すると、監督の依頼が来ます。'}</p></div>
     <div class="bd-btns"><button class="btn-playball" data-act="go" data-to="main">グラウンドへ ▶</button></div></div>`;
 }
 
@@ -155,7 +155,7 @@ export function renderNational(): string {
   }
   if (hold === 'PICK') return shell('national', null, `<div class="fit">${pickHtml(year)}</div>`);
   const run = s.national?.year === year ? nationalRun(s) : null;
-  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏か春の甲子園で優勝すると、日本代表の監督の依頼が来ます。';
+  const wait = s.national?.year === year && s.national.status === 'ACCEPTED' ? '監督を引き受けました。8月23日に、代表の20人を選びます。' : '夏か春の由子園で優勝すると、日本代表の監督の依頼が来ます。';
   const single = (title: string, html: string) => `<div class="board nt-one"><div class="bd-panel"><div class="bd-head">${title}</div><div class="pane-scroll">${html}</div></div></div>`;
   const none = (what: string) => single(headOf(year), `<p class="nt-help">${what}は、大会が近づくと出ます（代表が決まるのは8月23日）。<br>${wait}</p>`);
   const cup = run && keptOf(run, s.national!.team!, s.school.id);
@@ -216,7 +216,7 @@ registerActions({
     chosen = null;
     touch();
     requestRender();
-    if (!nationalHold(clubGame())) toast('引き受けました。代表の選考は、夏の甲子園のあとです');
+    if (!nationalHold(clubGame())) toast('引き受けました。代表の選考は、夏の由子園のあとです');
   },
   'nt-decline': () => openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="bn-ask"><h2>監督の依頼を断りますか？</h2><p>今年の日本代表は、別の監督が率います。あとから引き受けることはできません。</p>
     <div><button class="btn" data-act="close-modal">戻る</button><button class="btn gold" data-act="nt-decline-go">断る</button></div></div></div>`),

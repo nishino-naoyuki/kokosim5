@@ -1,3 +1,4 @@
+import { stadiumName } from './stadiumName';
 import { CPU_CANVAS } from './cpuCanvas';
 import type { PlayerFace } from './playerHead';
 import { COVER_HURRY, COVER_SET_SEC, coverReactSec, pickFirstBaseCover, selfTouchFirst } from '../core/baseCover';
@@ -1768,7 +1769,7 @@ export function buildBaseballField(stadiumSpec: StadiumSpec): THREE.Group {
   boardTex.anisotropy = 8;
   const corner = `L ${Math.round(leftLen)}m  C ${Math.round(stadiumSpec.center)}m  R ${Math.round(rightLen)}m`;
   const paintBoard: ScoreboardPainter = (d) => {
-    paintStandardBoard(boardCtx, boardCanvas.height / BOARD_SCALE, { title: stadiumSpec.name, background: '#0b2417', ink: '#f2f4ef', corner }, d);
+    paintStandardBoard(boardCtx, boardCanvas.height / BOARD_SCALE, { title: stadiumName(stadiumSpec), background: '#0b2417', ink: '#f2f4ef', corner }, d);
     boardTex.needsUpdate = true;
   };
   paintBoard(null);

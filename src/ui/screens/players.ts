@@ -60,7 +60,7 @@ function playerDetail(p: Player): string {
   // 実際に戦った試合の成績。通算には練習試合も入る
   const played = s.history ?? [];
   const cols = [totalsOf(played, p.id), totalsOf(officialOf(played), p.id), totalsOf(played, p.id, ['KOSHIEN', 'SENBATSU'])];
-  const statTable = (rows: [string, (t: Totals) => string | number][]) => `<table class="pd-stat"><thead><tr><th></th><th>通算</th><th>公式戦</th><th>甲子園</th></tr></thead>
+  const statTable = (rows: [string, (t: Totals) => string | number][]) => `<table class="pd-stat"><thead><tr><th></th><th>通算</th><th>公式戦</th><th>由子園</th></tr></thead>
     <tbody>${rows.map(([k, f]) => `<tr><th>${k}</th>${cols.map((t) => `<td>${f(t)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const batting: [string, (t: Totals) => string | number][] = [
     ['打率', (t) => avgText(t)], ['出塁率', (t) => avgText({ h: t.h + t.bb, ab: t.ab + t.bb })], ['試合', (t) => t.games], ['打数', (t) => t.ab], ['安打', (t) => t.h],

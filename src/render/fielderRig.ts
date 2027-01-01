@@ -1,3 +1,4 @@
+import { TextureSlot } from './lightTexture';
 import { createCapMark } from './capMark';
 import { PlayerHead, type PlayerFace } from './playerHead';
 import type { UniformPattern } from '../core/types';
@@ -5,7 +6,7 @@ import * as THREE from 'three';
 import {
   CEL_LEATHER,
   CEL_SHOE,
-  CEL_SKIN,
+  BRIM_V, CAP, createEarMaterial, HEAD_ON_NECK, PLAYER_FACE, createHeadMesh, createCelCollarGeometry, CEL_SKIN,
   NECK_CURL_RAD,
   TorsoCurl,
   createAnimeCelMaterial,
@@ -24,7 +25,7 @@ import {
   createJerseyTorsoTexture,
   createPantsTexture,
   createSleeveTexture,
-  TextureSlot,
+  createNeckMaterial,
   createSocksTexture,
 } from './celStyle';
 import { Footwork, gaitShape, solveHipKnee, type FootTarget } from './gait';
@@ -803,7 +804,8 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
   const underHex = numToHex(curUndershirtColor);
   const lineHex = numToHex(curAccentColor);
 
-  const capSeamTex = createCapSeamTexture();
+  const capSeamSlot = new TextureSlot();
+  const capSeamTex = capSeamSlot.use(createCapSeamTexture);
   const sleeveTexSlot = new TextureSlot();
   let sleeveTex = sleeveTexSlot.use(createSleeveTexture, shirtHex, lineHex, curPattern);
   const pantsTexSlot = new TextureSlot();
@@ -844,15 +846,15 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
 
   const chestProtectorGeo = new THREE.BoxGeometry(0.28, 0.36, 0.06);
 
-  const collarGeo = createCelTube([[-0.04, 0.074], [0.0, 0.064], [0.034, 0.0605]], 16, 4);
+  const collarGeo = createCelCollarGeometry(16);
   const neckGeo = new THREE.CylinderGeometry(0.052, 0.058, 0.085, 14);
 
   const HEAD_R = 0.106;
   const headGeo = createCelHeadGeometry(HEAD_R, 26, 22);
   const earsGeo = createCelEarsGeometry(HEAD_R);
-  const crownGeo = createCelCrownGeometry(HEAD_R, 0.108, 22);
-  const visorGeo = createCelVisorGeometry(HEAD_R, 0.074);
-  const capMark = createCapMark(HEAD_R, 0.108);
+  const crownGeo = createCelCrownGeometry(HEAD_R, CAP.height, 22);
+  const visorGeo = createCelVisorGeometry(HEAD_R, CAP.visor);
+  const capMark = createCapMark(HEAD_R, CAP.height);
   capMark.set(curPattern);
 
   // 球の関節は、絵の向きを筒の袖・パンツに合わせて90度回す（横の線がつながる）
@@ -937,13 +939,15 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     const skinMat = createAnimeCelMaterial({ color: CEL_SKIN, skin: true });
     const head = new PlayerHead(skinMat, { scale: 1 });
     head.set(face);
-    const headMat = createAnimeCelMaterial({ map: head.focus, face: true });
-    heads.push({ head, mats: [skinMat, headMat] });
+    const headMat = createAnimeCelMaterial({ map: head.focus, ...PLAYER_FACE });
+    const neckMat = createNeckMaterial(skinMat);
+    const earMat = createEarMaterial(skinMat);
+    heads.push({ head, mats: [skinMat, headMat, neckMat, earMat] });
 
     const jerseyNum = jersey ?? ROLE_JERSEY_NUMBER[role] ?? 6;
     // あとから作る選手（伝令など）も、いまのチームの服にする
     const slot = new TextureSlot();
-    const tTex = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, jerseyNum, true);
+    const tTex = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, jerseyNum, true, 0.46, numToHex(curUndershirtColor));
     const tMat = createAnimeCelMaterial({ map: tTex });
     const torso = { role, mat: tMat, jersey: jerseyNum, slot };
     roleTorsoMats.push(torso);
@@ -973,27 +977,38 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     neckBone.position.set(0, 0.45, 0);
     spineBone.add(neckBone);
 
-    const neckMesh = createCelMesh(neckGeo, skinMat);
+    const neckMesh = createCelMesh(neckGeo, neckMat);
     neckMesh.position.set(0, 0.035, 0);
     neckBone.add(neckMesh);
+    head.attachNeck(neckMesh, collarMesh);
 
     const headBone = new THREE.Group();
-    headBone.position.set(0, 0.08, 0);
+    headBone.position.set(0, HEAD_ON_NECK, 0);
     neckBone.add(headBone);
 
-    const headMesh = createCelMesh(head.attach(headGeo.clone()), headMat);
+    const headMesh = createHeadMesh(head.attach(headGeo.clone()), headMat);
     headMesh.position.set(0, 0.062, 0);
     headBone.add(headMesh);
 
-    headBone.add(createCelMesh(earsGeo, skinMat).translateY(0.062));
+    headBone.add(createCelMesh(earsGeo, earMat).translateY(0.062));
 
     const capGroup = new THREE.Group();
-    capGroup.position.set(0, 0.094, -0.004);
+    capGroup.position.set(0, CAP.y, -0.004);
     capGroup.rotation.x = -0.09;
     // 捕手はつばを後ろ向きに被る
     if (role === 'C') capGroup.rotation.set(0.05, Math.PI, 0);
     capGroup.add(createCelMesh(crownGeo, capMat), createCelMesh(visorGeo, visorMat), capMark.mesh());
     headBone.add(capGroup);
+    // 帽子の表示を切り替える場所は、式典などに散らばっている。どこで外しても、つばの影が消えて髪がふくらむようにする
+    let capOn = true;
+    Object.defineProperty(capGroup, 'visible', {
+      get: () => capOn,
+      set: (on: boolean) => {
+        capOn = on;
+        headMat.uniforms.uBrim.value = on ? BRIM_V : 2;
+        head.setBare(!on);
+      },
+    });
 
     // 右腕（送球腕）
     const rShoulderBone = new THREE.Group();
@@ -1144,7 +1159,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       setFace: (f) => head.set(f),
       setJersey: (no) => {
         torso.jersey = no;
-        tMat.uniforms.uMap.value = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, no, true);
+        tMat.uniforms.uMap.value = slot.use(createJerseyTorsoTexture, numToHex(curShirtColor), numToHex(curAccentColor), curPattern, no, true, 0.46, numToHex(curUndershirtColor));
       },
       aimGlove: (target, w) => aimGloveAt(bones, target, w),
       getThrowHandWorldPosition: (out) => {
@@ -1185,7 +1200,7 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
     socksMat.uniforms.uMap.value = socksTex;
 
     for (const entry of roleTorsoMats) {
-      entry.mat.uniforms.uMap.value = entry.slot.use(createJerseyTorsoTexture, nextShirtHex, nextLineHex, curPattern, entry.jersey, true);
+      entry.mat.uniforms.uMap.value = entry.slot.use(createJerseyTorsoTexture, nextShirtHex, nextLineHex, curPattern, entry.jersey, true, 0.46, nextUnderHex);
     }
   }
 
@@ -1196,10 +1211,10 @@ export function createFielderAssetPool(initialOpts: PlayerStyleOptions): Fielder
       h.head.dispose();
       for (const m of h.mats) m.dispose();
     }
-    capSeamTex.dispose();
-    sleeveTex.dispose();
-    pantsTex.dispose();
-    socksTex.dispose();
+    capSeamSlot.dispose();
+    sleeveTexSlot.dispose();
+    pantsTexSlot.dispose();
+    socksTexSlot.dispose();
     for (const entry of roleTorsoMats) {
       entry.slot.dispose();
       entry.mat.dispose();

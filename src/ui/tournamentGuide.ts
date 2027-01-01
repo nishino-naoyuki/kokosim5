@@ -2,6 +2,7 @@
  * 大会ガイド：高校野球の情報サイトを開いた形で、大会の展望・注目選手・各校紹介を読む。
  * どの画面からも、上に重ねて開く。中身は game/guide.ts が作り、ここでは表示だけを行う。
  */
+import { stadiumName } from '../render/stadiumName';
 import './guide.css';
 import type { GameDate } from '../core/calendar';
 import { PREFECTURES, REGION_BLOCKS } from '../core/schools';
@@ -21,7 +22,7 @@ import { autoNumberColor } from './uniformEditor';
 import { uniformFigureSvg, uniformMini } from './uniformSvg';
 
 const KINDS: readonly (readonly [GuideKind, string])[] = [
-  ['SPRING', '春季県大会'], ['SPRING_AREA', '春季地区大会'], ['SUMMER', '夏の県大会'], ['KOSHIEN', '夏の甲子園'],
+  ['SPRING', '春季県大会'], ['SPRING_AREA', '春季地区大会'], ['SUMMER', '夏の県大会'], ['KOSHIEN', '夏の由子園'],
   ['AUTUMN', '秋季県大会'], ['AUTUMN_AREA', '秋季地区大会'], ['JINGU', '明治神宮大会'], ['SENBATSU', '春のセンバツ'],
 ];
 const SITE = '白球ウェブ';
@@ -169,7 +170,7 @@ function draw(top = false): void {
   const tabs: [Tab, string][] = [['VIEW', '大会展望'], ...(g.big ? [['BIG', `特集 ${g.big.name}`] as [Tab, string]] : []), ['MEN', '注目選手'], ...(grand ? [['SCHOOLS', '各校紹介'] as [Tab, string]] : [])];
   if (!tabs.some(([k]) => k === tab)) tab = 'VIEW';
   page.className = `gd-page ${grand ? (g.ref.kind === 'KOSHIEN' ? 'summer' : 'spring') : ''}`;
-  page.innerHTML = `${masthead(grand ? '甲子園特別号' : undefined)}<nav class="gd-nav" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === tab ? 'on' : ''}${k === 'BIG' ? ' big' : ''}" aria-selected="${k === tab}" data-act="guide-tab" data-v="${k}">${l}</button>`).join('')}<span>${esc(titleOf(g))}</span></nav>
+  page.innerHTML = `${masthead(grand ? '由子園特別号' : undefined)}<nav class="gd-nav" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === tab ? 'on' : ''}${k === 'BIG' ? ' big' : ''}" aria-selected="${k === tab}" data-act="guide-tab" data-v="${k}">${l}</button>`).join('')}<span>${esc(titleOf(g))}</span></nav>
     <div class="gd-body">${tab === 'VIEW' ? viewHtml(g) : tab === 'BIG' ? bigHtml(g) : tab === 'MEN' ? menHtml(g) : schoolsHtml(g)}</div>`;
   if (top) page.scrollTop = 0;
   fill(g);
@@ -193,10 +194,10 @@ function fill(g: Guide): void {
 const titleOf = (g: Guide): string => `${g.no ? `第${g.no}回 ` : ''}${g.title}${g.stage ? ` ${g.stage}` : ''}`;
 
 function venue(g: Guide): string {
-  if (isGrand(g.ref.kind)) return '阪神甲子園球場';
-  if (g.ref.kind === 'JINGU') return '明治神宮野球場';
+  if (isGrand(g.ref.kind)) return stadiumName('阪神甲子園球場');
+  if (g.ref.kind === 'JINGU') return stadiumName('明治神宮野球場');
   const v = PREFECTURE_STADIUMS[g.host];
-  return v ? `${v.main.name}ほか` : '';
+  return v ? `${stadiumName(v.main)}ほか` : '';
 }
 
 function viewHtml(g: Guide): string {
@@ -218,7 +219,7 @@ const people = (men: readonly Pick<GuideMan, 'school' | 'player' | 'role'>[]): s
 function coverHtml(g: Guide): string {
   const summer = g.ref.kind === 'KOSHIEN';
   return `<header class="gd-cover" style="background-image:url(/guide/koshien-${summer ? 'summer' : 'spring'}.webp)">
-    <div class="gd-title"><span>${g.no ? `第${g.no}回` : ''} ${summer ? '夏の甲子園' : '春のセンバツ'}</span><em>${g.teams}校 大展望</em><h1>${text(g.headline).replace('　', '<br>')}</h1></div>${people(g.cover)}</header>`;
+    <div class="gd-title"><span>${g.no ? `第${g.no}回` : ''} ${summer ? '夏の由子園' : '春のセンバツ'}</span><em>${g.teams}校 大展望</em><h1>${text(g.headline).replace('　', '<br>')}</h1></div>${people(g.cover)}</header>`;
 }
 
 /** その選手の、2枚の写真。投手は投球、野手は打撃と守備（捕手と、足が売りの選手はほかの場面にする） */

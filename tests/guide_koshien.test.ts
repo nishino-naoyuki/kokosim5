@@ -28,7 +28,7 @@ it('夏の甲子園のガイド：実際の49代表と組み合わせで書き�
   expect(first.schools.every((x) => x.pitching && x.batting && !('total' in x) && !('rank' in x) && !('powers' in x))).toBe(true);
   expect(JSON.stringify([first.lead, first.blocks, first.cards, first.schools.map((x) => [x.text, x.pitching, x.batting])])).not.toMatch(/総合\d|ランク|戦力は\d|は、は|。。|、。/);
   // 近年に出ている学校を「初出場」と書かない
-  const recent = new Set(first.schools.filter((x) => /夏の甲子園\d+回/.test(schoolNote(x.id))).map((x) => x.id));
+  const recent = new Set(first.schools.filter((x) => /夏の由子園\d+回/.test(schoolNote(x.id))).map((x) => x.id));
   expect(recent.size).toBeGreaterThan(0);
   for (const x of first.schools) expect(x.entry === '初出場').toBe(!recent.has(x.id));
   expect(first.men.some((m) => m.record)).toBe(true);

@@ -1,4 +1,9 @@
 import { paintMark } from './kitMark';
+import { PixelCache, SheetStore } from './pixelCache';
+import { headShapeOf, type HeadShape } from './celStyle';
+import { faceReliefOf, paintReliefShade } from './faceRelief';
+import { projectFront } from './headProjection';
+import { PLAYER_JAWS } from '../data/headShapes';
 import type { FaceParts } from '../core/faceParts';
 import { BROW_ATLAS, EYE_ATLAS, HAIR_ATLAS, HEADWEAR_ATLAS, MOUTH_ATLAS, NOSE_ATLAS, OUTLINE_ATLAS, type Rect } from '../data/faceAtlas';
 
@@ -61,6 +66,9 @@ const HAIR_TIP_Y = [250, 580, 910];
 const HAIR_HEAD_W = 213;
 const HAIR_HEAD_H = 193;
 
+/** 3Dの髪の、外側の線の波打ち */
+const HAIR_ROUGH = [0, 0, 0.008, 0, 0.022, 0.03, 0.008, 0.015, 0.022, 0.045, 0.045, 0.006];
+
 export type Headwear = 'NONE' | 'CAP' | 'HELMET';
 const HEADWEAR = {
   CAP: { rect: HEADWEAR_ATLAS[0], cx: 401, brim: 757, side: 640, width: 646, fit: 1.1 },
@@ -86,21 +94,11 @@ export interface PortraitOptions {
   fit?: FaceFit;
 }
 
-let loading: Promise<Sheets> | null = null;
+const store = new SheetStore((name) => `${import.meta.env.BASE_URL}faces/${name}.webp`);
 
-/** 部品の画像を読み込む。2回目からは同じものを返す */
-export function loadFaceSheets(): Promise<Sheets> {
-  loading ??= Promise.all(
-    SHEET_NAMES.map(async (name) => {
-      const res = await fetch(`${import.meta.env.BASE_URL}faces/${name}.webp`);
-      if (!res.ok) throw new Error(`顔の部品を読み込めません: ${name}`);
-      return [name, await createImageBitmap(await res.blob())] as const;
-    }),
-  ).then(Object.fromEntries).catch((e) => {
-    loading = null; // 次に使うときに、もう一度読む
-    throw e;
-  });
-  return loading!;
+/** 部品の画像を読み込む。続けて使う間は同じものを返す。受け取ったら、その場で描くのに使い、持ち続けない */
+export async function loadFaceSheets(): Promise<Sheets> {
+  return Object.fromEntries(await Promise.all(SHEET_NAMES.map(async (name) => [name, await store.load(name)] as const)));
 }
 
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
@@ -113,7 +111,8 @@ function newCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCon
 }
 
 type Tint = 'SKIN' | 'HAIR' | 'IRIS' | 'MOUTH' | 'CAP';
-const tinted = new Map<string, HTMLCanvasElement>();
+/** 約32MBまで */
+const tinted = new PixelCache(8_000_000);
 
 /** 部品を切り出して色を塗り替える。同じ部品と色の組み合わせは使い回す */
 function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, color: string): HTMLCanvasElement {
@@ -141,7 +140,6 @@ function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, col
     }
   }
   ctx.putImageData(img, 0, 0);
-  if (tinted.size > 900) tinted.clear();
   tinted.set(key, canvas);
   return canvas;
 }
@@ -305,56 +303,142 @@ function drawFeatures(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FacePart
   drawMark(ctx, p.mark, { cx, eyeY, noseY, mouthY, gap });
 }
 
-/** 3Dの頭の絵（512×512。横は頭を1周する）での、目の高さと、正面の絵からの倍率 */
-const HEAD_MAP = { eyeY: 268, sx: 0.6, sy: 0.84 };
-/** 小さく映るので、目と眉を少し大きくする */
-const HEAD_FIT: FaceFit = { ...FACE_FIT, eyeScale: FACE_FIT.eyeScale * 1.18, browScale: FACE_FIT.browScale * 1.15, browLift: FACE_FIT.browLift * 1.05 };
-let featureCanvas: ReturnType<typeof newCanvas> | null = null;
+interface PortraitLayout extends FaceLayout { headH: number; crownY: number; toChin: number; w: number; chinY: number; hairTipY: number }
 
-/** 3Dの選手の頭の絵に、同じ部品で目鼻を描く */
-export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, mouth?: number): void {
-  featureCanvas ??= newCanvas(PORTRAIT_SIZE, PORTRAIT_SIZE);
-  const [canvas, ctx] = featureCanvas;
-  const S = HEAD_FIT.scale;
-  const cx = PORTRAIT_SIZE / 2;
-  // 目鼻の高さは、標準の輪郭での位置にそろえる
-  const toChin = 162;
-  const eyeY = 230;
-  ctx.clearRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
-  ctx.imageSmoothingQuality = 'high';
-  drawFeatures(ctx, sheets, p, {
-    fit: HEAD_FIT, S, cx, eyeY,
-    noseY: eyeY + toChin * HEAD_FIT.noseLevel,
-    mouthY: eyeY + toChin * HEAD_FIT.mouthLevel,
-    gap: (HEAD_FIT.eyeGap + (p.eyeGap - 2) * 7) * S,
-  }, mouth);
-  target.save();
-  target.translate(cx, HEAD_MAP.eyeY);
-  target.scale(HEAD_MAP.sx, HEAD_MAP.sy);
-  target.drawImage(canvas, -cx, -eyeY);
-  target.restore();
+/** 顔の各部の高さと幅 */
+function layoutOf(p: FaceParts, fit: FaceFit): PortraitLayout {
+  const S = fit.scale;
+  const o = OUTLINE_ATLAS[p.outline];
+  const headH = (o.chin - o.b[1]) * S;
+  const toChin = headH * fit.eyeLevel;
+  const eyeLine = fit.chinY - toChin;
+  return {
+    fit, S, cx: PORTRAIT_SIZE / 2, headH, crownY: fit.chinY - headH, toChin, w: o.w * S, chinY: fit.chinY,
+    eyeY: eyeLine + (p.eyeHeight - 1) * 6 * S,
+    noseY: eyeLine + toChin * fit.noseLevel,
+    mouthY: eyeLine + toChin * fit.mouthLevel,
+    // 顔の幅が広いほど、目の間も少し広げる
+    gap: (fit.eyeGap * (0.55 + (0.45 * o.w) / 248) + (p.eyeGap - 2) * 7) * S,
+    hairTipY: eyeLine + 32 * S,
+  };
+}
+
+/** 髪は、こめかみの幅と、頭のてっぺん〜耳の中ほどに合わせる */
+function drawHair(ctx: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, at: PortraitLayout): void {
+  const h = HAIR_ATLAS[p.hair];
+  put(ctx, part(sheets, 'hairs', h, 'HAIR', HAIRS[p.hairColor]), h, HAIR_TIP_X[p.hair % 4], HAIR_TIP_Y[Math.floor(p.hair / 4)], at.cx, at.hairTipY,
+    (at.w / HAIR_HEAD_W) * at.fit.hairScale, (at.hairTipY - at.crownY + 4 * at.S) / HAIR_HEAD_H);
+}
+
+const tones = new Map<string, string>();
+/** 髪の絵の平均の色。丸刈りは地肌が透けて明るいので、後ろ髪もこの色にそろえる */
+export function hairTone(sheets: Sheets, p: FaceParts): string {
+  const key = `${p.hair}/${p.hairColor}`;
+  const known = tones.get(key);
+  if (known) return known;
+  const img = part(sheets, 'hairs', HAIR_ATLAS[p.hair], 'HAIR', HAIRS[p.hairColor]);
+  const d = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data;
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < d.length; i += 64) {
+    if (d[i + 3] < 250) continue;
+    n++;
+    for (let c = 0; c < 3; c++) sum[c] += d[i + c];
+  }
+  const tone = `rgb(${sum.map((v) => Math.round(v / Math.max(1, n))).join(',')})`;
+  tones.set(key, tone);
+  return tone;
+}
+
+/** 小さく映るので、目・眉・口をほんの少し大きくする */
+const HEAD_FIT: FaceFit = { ...FACE_FIT, eyeScale: FACE_FIT.eyeScale * 1.06, mouthScale: FACE_FIT.mouthScale * 1.08 };
+
+/** 3Dの鼻の大きさ。絵の鼻の幅に合わせる（1が標準） */
+const NOSE_MID = [...NOSE_ATLAS].sort((a, b) => a[2] - b[2])[NOSE_ATLAS.length >> 1][2];
+const noseSize = (nose: number): number => Math.max(0.82, Math.min(1.15, Math.sqrt(NOSE_ATLAS[nose][2] / NOSE_MID)));
+
+/** 3Dの頭の形。顔の絵の輪郭と同じ。hair を渡すと、帽子を取ったときの、その髪型のふくらみを付ける */
+export function headShapeFor(outline: number, hair?: number, nose?: number): HeadShape {
+  const o = OUTLINE_ATLAS[outline];
+  const toChin = (o.chin - o.b[1]) * FACE_FIT.eyeLevel;
+  const shape = headShapeOf(PLAYER_JAWS[outline], o.w / 2 / toChin, faceReliefOf(PLAYER_JAWS[outline], nose === undefined ? 1 : noseSize(nose)));
+  if (hair === undefined) return shape;
+  const [x, y, w] = HAIR_ATLAS[hair];
+  const perUnit = toChin / shape.chin;
+  const scaleX = (o.w / HAIR_HEAD_W) * FACE_FIT.hairScale;
+  const scaleY = ((o.chin - o.b[1]) * (1 - FACE_FIT.eyeLevel) + 36) / HAIR_HEAD_H;
+  const side = Math.max(HAIR_TIP_X[hair % 4] - x, x + w - HAIR_TIP_X[hair % 4]) * scaleX;
+  const top = (HAIR_TIP_Y[Math.floor(hair / 4)] - y) * scaleY - 32;
+  return { ...shape, hair: { half: Math.max(shape.half, (side / perUnit) * 0.95), crown: shape.eyeY + (top / perUnit) * 0.985, rough: HAIR_ROUGH[hair] } };
+}
+
+/** 目鼻の上に描き足すもの（涙など）。目と口の高さを渡す */
+export type HeadExtra = (ctx: CanvasRenderingContext2D, at: { cx: number; eyeY: number; mouthY: number }) => void;
+
+/** bare … 帽子を取った頭 */
+export interface HeadDrawing { mouth?: number; extra?: HeadExtra; bare?: boolean }
+
+/** 輪郭の絵から、ほおやこめかみの線だけを取り出す。面の色は、3Dの塗りに任せる */
+function faceLines(sheets: Sheets, p: FaceParts): HTMLCanvasElement {
+  const { s, b } = OUTLINE_ATLAS[p.outline];
+  const key = `${s}/${b[0]}/${b[1]}/LINES`;
+  const hit = tinted.get(key);
+  if (hit) return hit;
+  const [canvas, ctx] = newCanvas(b[2], b[3]);
+  ctx.drawImage(sheets[s], ...b, 0, 0, b[2], b[3]);
+  const img = ctx.getImageData(0, 0, b[2], b[3]);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) d[i + 3] *= Math.max(0, Math.min(1, (140 - d[i + 1]) / 70));
+  ctx.putImageData(img, 0, 0);
+  tinted.set(key, canvas);
+  return canvas;
+}
+
+/** 首の太さ。標準の選手を1とする */
+export const neckWidthFor = (outline: number): number => {
+  const o = OUTLINE_ATLAS[outline];
+  return Math.max(0.94, Math.min(1.24, 1 + ((o.neck / ((o.chin - o.b[1]) * FACE_FIT.eyeLevel)) * headShapeFor(outline).chin - 0.54) * 0.9));
+};
+
+/** 3Dの選手の頭の絵に、顔の絵と同じ部品の目鼻と髪を、正面から映す */
+export function drawHeadFeatures(target: CanvasRenderingContext2D, sheets: Sheets, p: FaceParts, { mouth, extra, bare }: HeadDrawing = {}): void {
+  const at = layoutOf(p, HEAD_FIT);
+  const shape = headShapeFor(p.outline, bare ? p.hair : undefined, p.nose);
+  const eyeLine = at.chinY - at.toChin;
+  const top = shape.hair ? eyeLine - ((shape.hair.crown - shape.eyeY) * at.toChin) / shape.chin : at.crownY - 4 * at.S;
+  projectFront(target, shape, { size: PORTRAIT_SIZE, cx: at.cx, eyeLine, toChin: at.toChin, top, hair: true }, (ctx) => {
+    const o = OUTLINE_ATLAS[p.outline];
+    paintReliefShade(ctx, shape.relief, { cx: at.cx, eyeLine, toChin: at.toChin }, SKINS[p.skin]);
+    ctx.save();
+    // あごの線は、3Dの主線が描く
+    ctx.beginPath();
+    ctx.rect(at.cx - at.w * 0.34, 0, at.w * 0.68, eyeLine + at.toChin * 0.25);
+    // 輪郭の線を拾わないよう、あごの幅に合わせて内側だけを使う
+    for (const side of [-1, 1]) {
+      ctx.moveTo(at.cx, eyeLine + at.toChin * 0.25);
+      for (let i = 3; i <= 8; i++) ctx.lineTo(at.cx + side * PLAYER_JAWS[p.outline][i] * at.toChin * 0.9, eyeLine + (at.toChin * i) / 12);
+      ctx.lineTo(at.cx, eyeLine + (at.toChin * 8) / 12);
+    }
+    ctx.clip();
+    put(ctx, faceLines(sheets, p), o.b, o.cx, o.chin, at.cx, at.chinY, at.S);
+    ctx.restore();
+    // 細い線が縮んで薄くならないように、2度重ねる
+    drawFeatures(ctx, sheets, p, at, mouth);
+    drawFeatures(ctx, sheets, p, at, mouth);
+    extra?.(ctx, at);
+    drawHair(ctx, sheets, p, at);
+  });
 }
 
 export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptions = {}): HTMLCanvasElement {
   const fit = options.fit ?? FACE_FIT;
   const headwear = options.headwear ?? 'NONE';
-  const S = fit.scale;
-  const cx = PORTRAIT_SIZE / 2;
+  const at = layoutOf(p, fit);
+  const { S, cx, crownY, eyeY } = at;
   const [canvas, ctx] = newCanvas(PORTRAIT_SIZE, PORTRAIT_SIZE);
   ctx.imageSmoothingQuality = 'high';
-  // 顔の各部の高さ
   const o = OUTLINE_ATLAS[p.outline];
-  const headH = (o.chin - o.b[1]) * S;
-  const crownY = fit.chinY - headH;
-  const eyeToChin = headH * fit.eyeLevel;
-  const eyeY = fit.chinY - eyeToChin + (p.eyeHeight - 1) * 6 * S;
-  const noseY = fit.chinY - eyeToChin * (1 - fit.noseLevel);
-  const mouthY = fit.chinY - eyeToChin * (1 - fit.mouthLevel);
-  // 顔の幅が広いほど、目の間も少し広げる
-  const gap = (fit.eyeGap * (0.55 + (0.45 * o.w) / 248) + (p.eyeGap - 2) * 7) * S;
-
   const skin = SKINS[p.skin];
-  const hair = HAIRS[p.hairColor];
   put(ctx, part(sheets, o.s, o.b, 'SKIN', skin), o.b, o.cx, o.chin, cx, fit.chinY, S);
   // 画像の肩の切れ端は使わず、首だけを残す（肩はユニフォームで描く）
   const neck = o.neck * S;
@@ -370,11 +454,8 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
     ctx.stroke();
   }
 
-  drawFeatures(ctx, sheets, p, { fit, S, cx, eyeY, noseY, mouthY, gap }, options.mouth);
+  drawFeatures(ctx, sheets, p, at, options.mouth);
 
-  // 髪は、こめかみの幅と、頭のてっぺん〜耳の中ほどに合わせる
-  const h = HAIR_ATLAS[p.hair];
-  const tipY = eyeY - (p.eyeHeight - 1) * 6 * S + 32 * S;
   const hat = headwear === 'NONE' ? null : HEADWEAR[headwear];
   const hatTop = crownY - fit.capLift * S;
   const hatScaleY = hat ? (eyeY - fit.brimLift * S - hatTop) / (hat.brim - hat.rect[1]) : 0;
@@ -386,8 +467,7 @@ export function composeFace(sheets: Sheets, p: FaceParts, options: PortraitOptio
     ctx.rect(cx - (o.w * S) / 2 - 5, hatTop + (hat.side - hat.rect[1]) * hatScaleY - 12, o.w * S + 10, PORTRAIT_SIZE);
     ctx.clip();
   }
-  put(ctx, part(sheets, 'hairs', h, 'HAIR', hair), h, HAIR_TIP_X[p.hair % 4], HAIR_TIP_Y[Math.floor(p.hair / 4)], cx, tipY,
-    ((o.w * S) / HAIR_HEAD_W) * fit.hairScale, (tipY - crownY + 4 * S) / HAIR_HEAD_H);
+  drawHair(ctx, sheets, p, at);
   ctx.restore();
 
   if (hat) {

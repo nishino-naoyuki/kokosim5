@@ -315,7 +315,7 @@ function* summerSource(w: GuideWorld, id: string, year: number): Generator<numbe
 
 function* koshienSource(w: GuideWorld, year: number): Generator<number, Source | null> {
   const months = cupMonths(w, koshienDates(year)[0]);
-  const base = { months, title: '夏の甲子園', stage: '', no: cupNumber(year), host: '', past: new Map<string, string[]>() };
+  const base = { months, title: '夏の由子園', stage: '', no: cupNumber(year), host: '', past: new Map<string, string[]>() };
   if (w.koshien?.year === year) {
     const { bracket, schools, squads } = yield* savedField(w, w.koshien.slots, year, months);
     return { ...base, fields: [{ label: '', bracket, dates: koshienDates(year, bracket.rounds) }], schools, squads, note: w.koshien.note ?? ownNote(w) };
@@ -456,7 +456,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   // --- 過去の成績 ---
   const wonBefore = (t: Team): string => {
     const c = (w.champions ?? []).filter((x) => x.winner === t.school.name && x.winnerFrom === t.school.prefecture && reached(published, { year: x.year, month: x.cup === 'SENBATSU' ? 4 : x.cup === 'JINGU' ? 11 : 8, day: x.cup === 'JINGU' ? 30 : x.cup === 'SENBATSU' ? 7 : 31 })).at(-1);
-    return c ? `${c.year}年の${c.cup === 'JINGU' ? '明治神宮大会' : c.cup === 'SENBATSU' ? '春のセンバツ' : '夏の甲子園'}を制した` : '';
+    return c ? `${c.year}年の${c.cup === 'JINGU' ? '明治神宮大会' : c.cup === 'SENBATSU' ? '春のセンバツ' : '夏の由子園'}を制した` : '';
   };
   const placeOf = (t: Team): string => {
     const place = src.places?.get(t.id);
@@ -472,7 +472,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   /** 始める前の10年間の回数（学校データの「近年」）も足す。近年に出ている学校を「初出場」と書かないため */
   const entry = (t: Team): string => {
     const text = entryText(held, cup, cupYear, t.id);
-    const before = Number(new RegExp(`${cup === 'SUMMER' ? '夏の甲子園' : 'センバツ'}(\\d+)回`).exec(t.school.note)?.[1] ?? 0);
+    const before = Number(new RegExp(`${cup === 'SUMMER' ? '夏の由子園' : 'センバツ'}(\\d+)回`).exec(t.school.note)?.[1] ?? 0);
     if (!before) return text;
     return text === '初出場' ? `近年${before + 1}回目の出場` : text.replace(/(\d+)回目$/, (_, n: string) => `${Number(n) + before}回目`);
   };
@@ -613,7 +613,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   const [first, second, third] = order;
   const gaps = order.slice(0, 5).map((t) => first.total - t.total);
   const shape = gaps[1] >= 5 ? 'ONE' : third && gaps[2] - gaps[1] >= 3 ? 'TWO' : order[3] && gaps[2] <= 5 && gaps[3] - gaps[2] >= 3 ? 'THREE' : gaps[1] >= 3 || !order[3] ? 'LEAD' : 'MIXED';
-  const goal = stage === 'PRE' ? '予選突破' : kind === 'SUMMER' ? '甲子園' : isGrand(kind) ? '全国制覇' : kind === 'AUTUMN_AREA' ? 'センバツ' : '優勝';
+  const goal = stage === 'PRE' ? '予選突破' : kind === 'SUMMER' ? '由子園' : isGrand(kind) ? '全国制覇' : kind === 'AUTUMN_AREA' ? 'センバツ' : '優勝';
   const [A, B, C] = [first, second, third].map((t) => (t ? at(t.id) : ''));
   const headline = stage === 'PRE'
     ? say(`HL${shape}`, [`${blocks.length}組の予選、軸は${A}`, `${A}が軸　${blocks.length}組で争う予選`, `${blocks.length}組の戦いが始まる　先頭に${A}`, `切符をつかむのは　${A}中心に${blocks.length}組`])
@@ -626,7 +626,7 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   const open = src.fields.map((f) => f.dates[0]).sort((a, b) => toUtc(a) - toUtc(b))[0];
   const end = src.fields.map((f) => f.dates.at(-1)!).sort((a, b) => toUtc(b) - toUtc(a))[0];
   const stake = stage === 'PRE' ? `${teams.length}校が${blocks.length}組に分かれ、${CUP_FORMATS[ref.area].autumn.type === 'SEEDING' ? '県大会のシードをかけて戦う' : '次の舞台への切符を争う'}。`
-    : kind === 'SUMMER' ? '甲子園に進むのは、頂点に立った1校だけ。' : kind === 'AUTUMN_AREA' ? '来春のセンバツにつながる、大事な戦いになる。' : kind === 'JINGU' ? '優勝した学校の地区は、来春のセンバツの出場枠が1つ増える。' : isGrand(kind) ? `${teams.length}校が、日本一をかけて甲子園に集う。` : '';
+    : kind === 'SUMMER' ? '由子園に進むのは、頂点に立った1校だけ。' : kind === 'AUTUMN_AREA' ? '来春のセンバツにつながる、大事な戦いになる。' : kind === 'JINGU' ? '優勝した学校の地区は、来春のセンバツの出場枠が1つ増える。' : isGrand(kind) ? `${teams.length}校が、日本一をかけて由子園に集う。` : '';
   const race = shape === 'ONE' ? stage === 'PRE' ? `力が抜けているのは${A}だ。` : say('R1', [`優勝候補の筆頭は${A}だ。`, `${A}が、投打の力で一歩抜けている。`, `まず名前が挙がるのは${A}。戦力の充実ぶりは、出場校の中でも目を引く。`, `${A}を中心に大会は動く。ほかの学校は、どう倒すかを考えることになる。`])
     : shape === 'TWO' ? say('R2', [`${A}と${B}が双璧。この2校を中心に回りそうだ。`, `${A}と${B}の2校が、ほかをリードする。`, `${A}と${B}。この2校の力が、頭ひとつ抜けている。`, `頂点に近いのは、${A}か${B}。両校を軸に展開しそうだ。`])
     : shape === 'THREE' ? say('R3', [`${A}、${B}、${C}の3強が抜けている。`, `${A}、${B}、${C}。上位は、この3校を中心に争われそうだ。`])
@@ -667,11 +667,11 @@ function write(w: GuideWorld, ref: GuideRef, key: string, year: number, publishe
   const grand = isGrand(kind);
   const summer = kind === 'KOSHIEN';
   const opening = !grand ? '' : summer
-    ? say('OS', ['白球を追う夏が、今年も甲子園にやってくる。', '地方大会を勝ち抜いた代表校が、いよいよ聖地に集う。', '照りつける日差しと、アルプスの大声援。高校野球がいちばん熱くなる季節が来た。', '全国の頂点を決める戦いが、間もなく幕を開ける。'])
-    : say('OW', ['春の訪れを告げる大会が、甲子園に帰ってくる。', '冬を越えて力をつけた選手たちが、聖地の土を踏む。', '新しい季節の幕開けは、やはり甲子園から。', '長い冬の練習の成果が、いよいよ試される。']);
+    ? say('OS', ['白球を追う夏が、今年も由子園にやってくる。', '地方大会を勝ち抜いた代表校が、いよいよ聖地に集う。', '照りつける日差しと、アルプスの大声援。高校野球がいちばん熱くなる季節が来た。', '全国の頂点を決める戦いが、間もなく幕を開ける。'])
+    : say('OW', ['春の訪れを告げる大会が、由子園に帰ってくる。', '冬を越えて力をつけた選手たちが、聖地の土を踏む。', '新しい季節の幕開けは、やはり由子園から。', '長い冬の練習の成果が、いよいよ試される。']);
   const fresh = grand ? teams.filter((t) => entry(t) === '初出場').sort((a, b) => a.id.localeCompare(b.id)) : [];
   // 学校データの「近年」は10年分なので、数が多い年は、記事にはしない
-  const freshText = !fresh.length || fresh.length > 4 ? '' : say('NW', [`初出場は${fresh.map((t) => at(t.id)).join('、')}。初めての聖地で、新しい歴史をつくれるか。`, `初めて甲子園の土を踏むのは${fresh.map((t) => at(t.id)).join('、')}。思い切りの良さで、旋風を起こしたい。`]);
+  const freshText = !fresh.length || fresh.length > 4 ? '' : say('NW', [`初出場は${fresh.map((t) => at(t.id)).join('、')}。初めての聖地で、新しい歴史をつくれるか。`, `初めて由子園の土を踏むのは${fresh.map((t) => at(t.id)).join('、')}。思い切りの良さで、旋風を起こしたい。`]);
   const everyone = teams.flatMap((t) => t.men.map((player) => ({ t, player })));
   const found = grand ? bigOf(everyone, summer ? 'SUMMER' : 'SPRING') : null;
   const big = found && writeBig(found.name, found.list.map(({ t, player }) => ({ school: t.id, player, past: pastOf(t), entry: entry(t), first: firstOf(t) })), words, {

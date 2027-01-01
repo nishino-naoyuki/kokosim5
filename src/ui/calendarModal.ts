@@ -2,7 +2,7 @@ import { summerCampEvent } from '../game/camp';
 import { addDays, dateKey, fixedEventOn, milestonesFor, toUtc, type GameDate } from '../core/calendar';
 import { rechargeQuota } from '../core/quota';
 import { WEEKDAYS, weekdayOf } from '../core/weekPlan';
-import { farewellEvent } from '../game/farewell';
+import { farewellEvent, newManagerEvent } from '../game/farewell';
 import { homeDays, matchToday, officialMatchDates, ownCups, schoolEvents } from '../game/qualifier';
 import { nationalCup, nationalEvents, nationalToday } from '../game/national';
 import { clubGame as game } from '../game/state';
@@ -27,7 +27,7 @@ function firstStop(until: number): string | null {
   const s = game();
   const japan = s.national?.status === 'PICKED' ? nationalCup(s)?.next : null;
   const matches = new Set([...officialMatchDates(s), ...(japan ? [dateKey(japan.date)] : [])]);
-  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s)];
+  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...newManagerEvent(s)];
   for (let i = 1; i < until; i++) {
     const d = addDays(s.date, i);
     const ev = fixedEventOn(d, events);
@@ -44,7 +44,7 @@ function draw(): void {
   const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const matches = new Map([...ownCups(s), ...(s.national?.status === 'PICKED' && nationalCup(s) ? [nationalCup(s)!] : [])].flatMap((c) => [...(c.earlier ?? []), ...c.path].filter((m) => !m.bye).map((m) => [dateKey(m.date), `${c.title} ${m.name}`] as const)));
   const openings = milestonesFor(homeDays(s), year);
-  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s)];
+  const events = [...schoolEvents(s), ...summerCampEvent(s), ...farewellEvent(s), ...nationalEvents(s), ...newManagerEvent(s)];
   const goal = target ? daysTo(parse(target)) : 0;
   const cells = Array.from({ length: (first.getUTCDay()) }, () => '<span></span>');
   for (let day = 1; day <= count; day++) {

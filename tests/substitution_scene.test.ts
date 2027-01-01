@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeMoves, type TeamMove } from '../src/match/cpuManager';
 import type { LiveTeam } from '../src/match/types';
 import type { Player } from '../src/core/types';
-import { TextureSlot } from '../src/render/celStyle';
+import { TextureSlot } from '../src/render/lightTexture';
 import { planSubstitution, subRate, travel, travelSec, type SubKind } from '../src/render/substitution';
 import { changeCall } from '../src/ui/changeCard';
 

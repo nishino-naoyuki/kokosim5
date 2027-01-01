@@ -110,7 +110,7 @@ export function homeDays(w: Pick<World, 'date' | 'school' | 'qualifier'>): strin
 const openingOf = (year: number, area: string): GameDate => summerDaysOf(area, year)?.[0] ?? roundDates(1, year, area)[0];
 
 /** 甲子園は8月5日に開幕し、18日間で決勝まで行う。抽選はその3日前 */
-const KOSHIEN_OPEN = MILESTONES.find((m) => m.label === '夏の甲子園')!;
+const KOSHIEN_OPEN = MILESTONES.find((m) => m.label === '夏の由子園')!;
 const KOSHIEN_SPAN = 17;
 export const KOSHIEN_ID = 'KOSHIEN';
 export const koshienDrawDate = (year: number): GameDate => addDays({ year, month: KOSHIEN_OPEN.month, day: KOSHIEN_OPEN.day }, -3);
@@ -195,10 +195,10 @@ export const awaitsKoshien = (w: World): boolean =>
 export function schoolEvents(w: World): readonly FixedEvent[] {
   const base = [...fixedEventsFor(homeDays(w)), ...seasonEvents(w).map((e): FixedEvent => ({ ...e, kind: 'CUP_DRAW' }))];
   const opening = openingDay(w);
-  if (opening) base.push({ month: opening.month, day: opening.day, kind: 'KOSHIEN_OPENING', label: `${opening.month === 8 ? '夏の甲子園' : '春のセンバツ'} 開会式` });
+  if (opening) base.push({ month: opening.month, day: opening.day, kind: 'KOSHIEN_OPENING', label: `${opening.month === 8 ? '夏の由子園' : '春のセンバツ'} 開会式` });
   if (!awaitsKoshien(w)) return base;
   const { month, day } = koshienDrawDate(w.date.year);
-  return [...base, { month, day, kind: 'KOSHIEN_DRAW', label: '夏の甲子園 組み合わせ抽選会' }];
+  return [...base, { month, day, kind: 'KOSHIEN_DRAW', label: '夏の由子園 組み合わせ抽選会' }];
 }
 
 /** 出場が決まっている全国大会（甲子園）の、開会式の日。出ない年は null */
@@ -324,13 +324,13 @@ export function currentQualifier(w: World): Qualifier | null {
   const q = w.qualifier;
   const home = homeArea(w.school);
   if (!q || q.areaId !== home.id) return null;
-  return cupOf(w, q, roundDates(Math.log2(q.slots.length), q.year, q.v || !summerDaysOf(home.id, q.year) ? home.id : home.prefecture), { kind: 'SUMMER', title: cupTitle(home), short: '夏の', goal: '甲子園', prefecture: home.prefecture });
+  return cupOf(w, q, roundDates(Math.log2(q.slots.length), q.year, q.v || !summerDaysOf(home.id, q.year) ? home.id : home.prefecture), { kind: 'SUMMER', title: cupTitle(home), short: '夏の', goal: '由子園', prefecture: home.prefecture });
 }
 
 /** 自校が出る今年の夏の甲子園。代表でないか、抽選の前なら null */
 export function currentKoshien(w: World): Qualifier | null {
   const q = w.koshien;
-  return q ? cupOf(w, q, koshienDates(q.year, Math.log2(q.slots.length)), { kind: 'KOSHIEN', title: '夏の甲子園', short: '甲子園', goal: '全国制覇', prefecture: '' }) : null;
+  return q ? cupOf(w, q, koshienDates(q.year, Math.log2(q.slots.length)), { kind: 'KOSHIEN', title: '夏の由子園', short: '由子園', goal: '全国制覇', prefecture: '' }) : null;
 }
 
 /** 自校が出ている（出ていた）今年度の大会のうち、いちばん新しいもの */

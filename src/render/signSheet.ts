@@ -1,4 +1,4 @@
-import { CPU_CANVAS } from './cpuCanvas';
+import { stillTexture } from './lightTexture';
 import * as THREE from 'three';
 import type { P3 } from './meshKit';
 
@@ -24,10 +24,9 @@ export interface SignStyle {
 
 const [W, H] = [4096, 2048];
 
-/** たくさんの看板を1枚の絵に描きためて、1回の描画で出す */
+/** たくさんの看板を1枚の絵にまとめて、1回の描画で出す */
 export class SignSheet {
-  private canvas = document.createElement('canvas');
-  private c: CanvasRenderingContext2D;
+  private marks: [SignStyle, number, number, number, number][] = [];
   private cells = new Map<string, [number, number, number, number]>();
   private x = 4;
   private y = 4;
@@ -35,11 +34,6 @@ export class SignSheet {
   private pos: number[] = [];
   private uv: number[] = [];
   private col: number[] = [];
-
-  constructor() {
-    [this.canvas.width, this.canvas.height] = [W, H];
-    this.c = this.canvas.getContext('2d', CPU_CANVAS)!;
-  }
 
   /** a＝左下, b＝右下, c＝右上, d＝左上（見る人から）。part は、横に切り分けて貼るときの範囲 */
   quad(a: P3, b: P3, c: P3, d: P3, style: SignStyle, shade = 1, part: [number, number] = [0, 1]) {
@@ -62,15 +56,14 @@ export class SignSheet {
     if (this.x + w + 4 > W) [this.x, this.y, this.row] = [4, this.y + this.row + 6, 0];
     if (this.y + h + 4 > H) throw new Error(`看板の絵が1枚に収まらない: ${s.text}`);
     const cell: [number, number, number, number] = [this.x, this.y, w, h];
-    this.draw(s, ...cell);
+    this.marks.push([s, ...cell]);
     this.x += w + 6;
     this.row = Math.max(this.row, h);
     this.cells.set(key, cell);
     return cell;
   }
 
-  private draw(s: SignStyle, x: number, y: number, w: number, h: number) {
-    const c = this.c;
+  private draw(c: CanvasRenderingContext2D, s: SignStyle, x: number, y: number, w: number, h: number) {
     c.save();
     c.translate(x, y);
     if (s.paper) {
@@ -114,11 +107,14 @@ export class SignSheet {
   }
 
   build(): THREE.Mesh {
+    // 絵は、使ったところまでの高さで作る
+    const high = Math.min(H, Math.ceil((this.y + this.row + 4) / 64) * 64);
+    for (let i = 1; i < this.uv.length; i += 2) this.uv[i] = 1 - ((1 - this.uv[i]) * H) / high;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    const map = new THREE.CanvasTexture(this.canvas);
+    const map = stillTexture(W, high, (c) => { for (const m of this.marks) this.draw(c, ...m); });
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
     return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4 }));
