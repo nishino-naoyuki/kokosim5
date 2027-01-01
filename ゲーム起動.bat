@@ -3,6 +3,14 @@ rem ゲームのサーバーを起動して、ブラウザで開く（この文字を読むため、Shift-JIS で
 cd /d "%~dp0"
 title KokoSim5 サーバー
 
+rem 先に GitHub の新しいものを取り込む。この bat も新しくなることがあるので、かっこの中で取り込んでから開き直す
+if not "%~1"=="ready" (
+  echo 新しい版があるか確かめています...
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\auto_pull.ps1"
+  call "%~f0" ready
+  exit /b
+)
+
 echo.
 echo   1 : PCで遊ぶ（5秒たつと、自動でこちらになります）
 echo   2 : スマホで遊ぶ（家のWi-Fiだけで使ってください）
