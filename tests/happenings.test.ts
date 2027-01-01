@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, dateKey, type GameDate } from '../src/core/calendar';
 import { schoolsOf } from '../src/core/schools';
 import { ABILITY_KEYS } from '../src/core/types';
-import { schoolYearOf } from '../src/core/opponents';
 import { keepAlumni } from '../src/game/alumni';
 import { beginCamp, CAMP_HARD, campMenu, campSpan } from '../src/game/camp';
 import { placeOf, planGifts } from '../src/game/donation';
@@ -72,12 +71,12 @@ describe('できごとの起き方', () => {
       for (const p of s.roster) p.injury = null;
     }
   };
-  it('100年続けても、できごとの文は同じものが出ない。12月〜2月は特に多い', () => {
+  it('100年続けても、できごとの文は同じものが出ない。ふだんは月に1つほど', () => {
     const s = make('hundred');
     const seen = new Map<string, string>();
     const months = new Map<number, number>();
-    const winters = new Map<number, string[]>();
     let count = 0;
+    let trait = 0;
     live(s, 100, (c) => {
       const raw = `${c.id}/${c.open}`;
       expect(seen.get(raw), raw).toBeUndefined();
@@ -85,15 +84,16 @@ describe('できごとの起き方', () => {
       const m = Number(c.date.slice(5, 7));
       months.set(m, (months.get(m) ?? 0) + 1);
       count++;
-      if (m === 12 || m <= 2) { const y = schoolYearOf({ year: Number(c.date.slice(0, 4)), month: m, day: 1 }); winters.set(y, [...(winters.get(y) ?? []), c.id]); }
+      if (/^(TRAIT|DEED)_/.test(c.id)) trait++;
     });
-    expect(count / 100).toBeGreaterThan(28);
-    expect(count / 100).toBeLessThan(42);
-    const winter = [12, 1, 2].reduce((n, m) => n + months.get(m)!, 0) / 100;
-    expect(winter).toBeGreaterThan(12);
-    expect(winter).toBeLessThan(20);
-    // どの冬も、顔ぶれが違う
-    expect(new Set([...winters.values()].map((l) => [...l].sort().join())).size).toBe(winters.size);
+    // 月に1つの9〜10回と、宝くじ2回・冬の合宿（初日・夜・終わり）・体育祭
+    expect(count / 100).toBeGreaterThan(11);
+    expect(count / 100).toBeLessThan(16.5);
+    for (const m of [1, 2, 3, 4, 5, 6, 9, 11]) expect(months.get(m)! / 100, `${m}月`).toBeLessThanOrEqual(1);
+    for (const m of [7, 8]) expect(months.get(m) ?? 0).toBe(0);
+    // 特性のできごとは、3年に1度より少ない
+    expect(trait / 100).toBeLessThan(0.45);
+    expect(trait).toBeGreaterThan(5);
   }, 60_000);
 
   it('予定は種と年度だけで決まり、同じ日を2度調べても、読み直しても、同じ結果になる', () => {

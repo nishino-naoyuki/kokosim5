@@ -1,3 +1,4 @@
+import { schoolYearOf } from '../core/opponents';
 import { Rng } from '../core/rng';
 import type { Player } from '../core/types';
 import type { Play } from '../match/highlights';
@@ -25,8 +26,10 @@ const HITS: readonly (PaResultTile | undefined)[] = ['HIT', '2B', '3B', 'HR'];
 const LONG: readonly (PaResultTile | undefined)[] = ['2B', '3B', 'HR'];
 /** 練習試合では、公式戦より起きにくい */
 export const PRACTICE_RATE = 0.3;
-/** 新しく付くのは、公式戦8試合に1つほど。持つ部員が増えすぎないようにする。弱点は、活躍すれば消えやすい */
-const CHANGE_RATE = { on: 0.4, off: 1.5 } as const;
+/** 特性のできごとは、めったに起きない（1年度に多くて1度）。弱点は、活躍すれば少し消えやすい */
+const CHANGE_RATE = { on: 0.12, off: 0.4 } as const;
+/** 今の年度に、もう活躍で特性が変わった */
+const doneThisYear = (s: GameState): boolean => Object.entries(s.happen?.last ?? {}).some(([id, year]) => id.startsWith('DEED_') && year === schoolYearOf(s.date));
 
 /** その試合にあった活躍と、特性につながる割合 */
 export function deedsIn(g: DeedGame): Found[] {
@@ -69,6 +72,7 @@ export function deedsIn(g: DeedGame): Found[] {
 
 /** 試合のあとに1度だけ呼ぶ。1試合で起きるのは1つまで。同じ試合なら、読み直しても同じになる */
 export function traitsAfterMatch(s: GameState, g: DeedGame): DeedId | null {
+  if (doneThisYear(s)) return null;
   const rng = new Rng(`${s.worldSeed}/deed/${g.key}`);
   for (const d of rng.shuffle(deedsIn(g))) {
     const p = s.roster.find((x) => x.id === d.player);

@@ -27,26 +27,33 @@ export { HAPPENING_BY_ID };
 // 予定
 // ---------------------------------------------------------------------------
 export interface Slot { key: string; date: string; group: string }
-/** 毎月の枠の数（少ない年と多い年） */
-const MONTHLY: Readonly<Record<number, readonly [number, number]>> = {
-  4: [1, 2], 5: [1, 1], 6: [1, 1], 7: [0, 1], 8: [0, 1], 9: [1, 1], 10: [1, 2], 11: [1, 2], 12: [1, 2], 1: [2, 2], 2: [2, 2], 3: [1, 2],
-};
-/** 決まった時期の枠。[名前, 月, 初めの日, 終わりの日, 起きる割合] */
+/**
+ * 決まった時期のできごと。[名前, 月, 初めの日, 終わりの日, 選ばれやすさ]
+ * ふだんのできごとは月に1つ。その月の候補（ここと、毎月の枠 R）から1つだけ選ぶ。
+ * 7・8月は大会と合宿があるので、ふだんのできごとは入れない
+ */
 const SEASONAL: readonly (readonly [string, number, number, number, number])[] = [
-  ['LOTTERY', 12, 8, 14, 1], ['DRAW', 12, 31, 31, 1], ['TEST', 12, 2, 4, 0.45], ['XMAS', 12, 23, 24, 0.6], ['YEAR_END', 12, 18, 22, 0.75],
-  ['NEW_YEAR', 1, 1, 4, 0.9], ['SENBATSU', 1, 20, 23, 0.8], ['SETSUBUN', 2, 3, 3, 0.45], ['TEST', 2, 9, 12, 0.45], ['VALENTINE', 2, 14, 14, 0.5], ['GUN', 2, 21, 26, 0.6],
-  ['FESTIVAL', 11, 2, 5, 0.65], ['OB_P', 11, 20, 30, 0.25], ['OB_P', 1, 10, 18, 0.5], ['OB_B', 12, 6, 16, 0.25], ['OB_B', 2, 5, 25, 0.5], ['OB_P', 6, 3, 14, 0.15], ['OB_B', 5, 20, 30, 0.15],
-  ['OB_GIFT', 8, 13, 16, 0.25], ['OB_GIFT', 11, 8, 18, 0.2], ['OB_GIFT', 3, 10, 25, 0.25],
-  ['COLD', 12, 6, 23, 0.4], ['COLD', 1, 8, 31, 0.45], ['COLD', 2, 1, 26, 0.35], ['COLD', 11, 10, 28, 0.25], ['COLD', 5, 8, 31, 0.15], ['COLD', 6, 1, 12, 0.15],
-  ['FALL', 4, 14, 24, 0.2], ['FALL', 11, 5, 28, 0.3], ['FALL', 1, 8, 31, 0.3], ['FALL', 2, 1, 26, 0.25], ['FALL', 10, 26, 31, 0.15],
-  ['HELP', 4, 12, 30, 0.3], ['HELP', 9, 8, 28, 0.3], ['HELP', 11, 3, 28, 0.35], ['HELP', 12, 6, 22, 0.25], ['HELP', 2, 1, 26, 0.25], ['HELP', 6, 3, 20, 0.25],
-  // 特性（traitNews.ts）。金持ちのお父さんは、部員がいる間、年に3度ほど来る
-  ['TRAIT_WORK', 5, 8, 28, 0.45], ['TRAIT_WORK', 11, 12, 28, 0.6], ['TRAIT_WORK', 1, 10, 28, 0.6], ['TRAIT_KNACK', 9, 5, 28, 0.35], ['TRAIT_KNACK', 2, 5, 25, 0.45],
-  ['RICH', 6, 5, 18, 0.9], ['RICH', 10, 10, 24, 0.9], ['RICH', 3, 12, 28, 0.9],
+  ['TEST', 12, 2, 4, 0.45], ['XMAS', 12, 23, 24, 0.8], ['YEAR_END', 12, 18, 22, 0.7],
+  ['NEW_YEAR', 1, 1, 4, 0.9], ['SENBATSU', 1, 20, 23, 0.6], ['SETSUBUN', 2, 3, 3, 0.45], ['TEST', 2, 9, 12, 0.3], ['VALENTINE', 2, 14, 14, 0.45], ['GUN', 2, 21, 26, 0.5],
+  ['FESTIVAL', 11, 2, 5, 0.65], ['OB_P', 11, 20, 30, 0.3], ['OB_P', 1, 10, 18, 0.6], ['OB_B', 12, 6, 16, 0.3], ['OB_B', 2, 5, 25, 0.6], ['OB_P', 6, 3, 14, 0.25], ['OB_B', 5, 20, 30, 0.25],
+  ['OB_GIFT', 11, 8, 18, 0.25], ['OB_GIFT', 3, 10, 25, 0.35],
+  ['COLD', 12, 6, 23, 0.25], ['COLD', 1, 8, 31, 0.3], ['COLD', 2, 1, 26, 0.25], ['COLD', 11, 10, 28, 0.2], ['COLD', 5, 8, 31, 0.15], ['COLD', 6, 1, 12, 0.15],
+  ['FALL', 4, 14, 24, 0.2], ['FALL', 11, 5, 28, 0.2], ['FALL', 1, 8, 31, 0.2], ['FALL', 2, 1, 26, 0.2], ['FALL', 10, 26, 31, 0.15],
+  ['HELP', 4, 12, 30, 0.4], ['HELP', 9, 8, 28, 0.4], ['HELP', 11, 3, 28, 0.3], ['HELP', 2, 1, 26, 0.25], ['HELP', 6, 3, 20, 0.3],
+  // 特性（traitNews.ts）は、めったに起きない（合わせて3年に1度ほど）
+  ['TRAIT_WORK', 5, 8, 28, 0.22], ['TRAIT_WORK', 11, 12, 28, 0.2], ['TRAIT_KNACK', 9, 5, 28, 0.15], ['TRAIT_KNACK', 2, 5, 25, 0.2],
+  // 金持ちのお父さんは、部員がいる年だけ来る。いなければ、毎月の枠になる
+  ['RICH', 6, 5, 18, 7], ['RICH', 10, 10, 24, 7], ['RICH', 3, 12, 28, 7],
 ];
+/** 毎月の枠の、選ばれやすさ */
+const PLAIN_WEIGHT = 1.3;
+/** ふだんのできごとが入る月と、その月に起きる割合 */
+const MONTHS: readonly (readonly [number, number])[] = [[4, 1], [5, 1], [6, 1], [9, 1], [10, 1], [11, 1], [12, 0.6], [1, 1], [2, 1], [3, 1]];
+/** 月に1つのほかに、毎年あるもの（年の瀬の宝くじと、その抽選） */
+const YEARLY: readonly (readonly [string, number, number, number])[] = [['LOTTERY', 12, 8, 14], ['DRAW', 12, 31, 31]];
 
 const plans = new Map<string, Slot[]>();
-/** 1年度分の予定（日付順）。毎月の枠は、間を3日以上あける */
+/** 1年度分の予定（日付順） */
 export function yearPlan(worldSeed: string, year: number): readonly Slot[] {
   const id = `${worldSeed}/${year}`;
   let out = plans.get(id);
@@ -55,16 +62,13 @@ export function yearPlan(worldSeed: string, year: number): readonly Slot[] {
   const slots: Slot[] = [];
   const put = (month: number, day: number, group: string, n: number) =>
     slots.push({ key: `${year}/${group}/${month}/${n}`, date: dateKey({ year: month < 4 ? year + 1 : year, month, day }), group });
-  SEASONAL.forEach(([group, month, from, to, rate], i) => {
-    const r = rng.fork(`s${i}`);
-    if (r.chance(rate)) put(month, r.int(from, to), group, i);
-  });
-  for (const [m, [lo, hi]] of Object.entries(MONTHLY)) {
-    const month = Number(m);
-    const r = rng.fork(`m${m}`);
-    const n = r.int(lo, hi);
-    const wide = Math.floor(27 / Math.max(1, n));
-    for (let i = 0; i < n; i++) put(month, 1 + i * wide + r.int(0, Math.max(0, wide - 4)), 'R', i);
+  YEARLY.forEach(([group, month, from, to], i) => put(month, rng.fork(`y${i}`).int(from, to), group, i));
+  for (const [month, rate] of MONTHS) {
+    const r = rng.fork(`m${month}`);
+    if (!r.chance(rate)) continue;
+    const list = [['R', month, 2, 26, PLAIN_WEIGHT] as const, ...SEASONAL.filter((x) => x[1] === month)];
+    const [group, , from, to] = r.weighted(list.map((x) => [x, x[4]] as const));
+    put(month, r.int(from, to), group, 0);
   }
   out = slots.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (plans.size > 20) plans.clear();
@@ -279,12 +283,19 @@ export function fireById(s: GameState, id: string, date: GameDate, key = `${date
   return true;
 }
 
-const LATE_MAX = 6;
+/** 自校が大会を戦っている間か。初戦の前の日から、負けるか終わるまで */
+function inCup(s: GameState, date: GameDate): boolean {
+  const cup = currentCup(s);
+  const first = cup?.next && (cup.path.find((m) => !m.bye)?.date ?? cup.next.date);
+  return !!first && toUtc(date) >= toUtc(addDays(first, -1));
+}
+
+const LATE_MAX = 8;
 /** 合宿の3日目の夜に起きる、小さなできごと */
 const CAMP_NIGHT = 3;
 
 /**
- * その日のできごとを起こす。busy は、公式戦（前の日も）や学校行事のある日。
+ * その日のできごとを起こす。busy は、公式戦（前の日も）や学校行事のある日。自校が大会を戦っている間も、起こさずに先送りする。
  * 1日に起きるのは1つまで。止めて知らせるものがあれば true
  */
 export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
@@ -300,7 +311,7 @@ export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
   if (camp && toUtc(date) === toUtc(addDays(parseDate(camp.from), CAMP_NIGHT - 1))) h.late.unshift({ key: `${camp.key}/night`, group: camp.kind === 'SUMMER' ? 'CAMP_SUMMER' : 'CAMP_WINTER', tries: 0 });
   if (s.camp && today > s.camp.to && !h.late.some((x) => x.group === 'CAMP_END')) h.late.unshift({ key: `${s.camp.key}/end`, group: 'CAMP_END', tries: 0 });
 
-  if (busy || nationalBusy(s)) return wait(h, () => true);
+  if (busy || nationalBusy(s) || inCup(s, date)) return wait(h, () => true);
   const gift = h.gifts.find((g) => g.date <= today);
   if (gift) {
     h.gifts = h.gifts.filter((g) => g !== gift);
@@ -313,7 +324,8 @@ export function happenOn(s: GameState, date: GameDate, busy: boolean): boolean {
     const own = item.group.startsWith('CAMP');
     if (done || (camp && !own)) return true;
     const c = ctxOf(s, date, new Rng(`${s.worldSeed}/happen/${item.key}`));
-    const got = pickOne(s, item.group, c);
+    // 出てくる人がいないときは、毎月のできごとにする
+    const got = pickOne(s, item.group, c) ?? (own || item.group === 'R' ? null : pickOne(s, 'R', c));
     if (got) {
       pause = fire(s, item.key, date, got.def, got.who, c.rng);
       done = true;

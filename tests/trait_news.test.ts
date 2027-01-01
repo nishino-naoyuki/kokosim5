@@ -67,12 +67,13 @@ describe('試合の活躍で、特性が付く・消える', () => {
   it('同じ試合なら同じ結果で、毎回は付かない。練習試合では付きにくい', () => {
     const count = (practice: boolean, weak = false) => {
       let n = 0;
-      for (let i = 0; i < 400; i++) {
+      for (let i = 0; i < 1200; i++) {
         const s = make(`d${i % 5}`);
         const p = s.roster.find((x) => x.position === 'SS')!;
         if (weak) p.traits = ['STEAL_DOWN'];
         const g = { ...(weak ? batGame(s, [{ tile: 'K' }], { steals: 2 }) : batGame(s, [{ tile: '2B', on: FULL, runs: 2 }])), key: `g${i}`, practice };
         const copy = structuredClone(s);
+        // 起きやすさを見るので、1年度に1度の決まりは外しておく（毎回、新しいゲーム）
         const got = traitsAfterMatch(s, g);
         expect(traitsAfterMatch(copy, g)).toBe(got);
         expect(copy.roster).toEqual(s.roster);
@@ -81,16 +82,27 @@ describe('試合の活躍で、特性が付く・消える', () => {
         expect(p.traits).toEqual(weak ? [] : ['LOADED']);
         expect(s.happen!.waiting.at(-1)!.open).toContain(p.name.family);
       }
-      return n / 400;
+      return n / 1200;
     };
     const [real, practice] = [count(false), count(true)];
-    expect(real).toBeGreaterThan(0.04);
-    expect(real).toBeLessThan(0.13);
+    expect(real).toBeGreaterThan(0.01);
+    expect(real).toBeLessThan(0.045);
     // 弱点は、活躍すれば消えやすい
     expect(count(false, true)).toBeGreaterThan(real * 2);
     expect(practice).toBeLessThan(real * 0.6);
     expect(practice).toBeGreaterThan(0);
   }, 60_000);
+
+  it('活躍で特性が変わるのは、1年度に1度まで', () => {
+    const s = make('once');
+    let n = 0;
+    for (let i = 0; i < 600; i++) n += Number(!!traitsAfterMatch(s, { ...batGame(s, [{ tile: '2B', on: FULL, runs: 2 }]), key: `o${i}` }));
+    expect(n).toBe(1);
+    s.date = { ...s.date, year: s.date.year + 1 };
+    for (const p of s.roster) p.traits = [];
+    for (let i = 0; i < 600; i++) n += Number(!!traitsAfterMatch(s, { ...batGame(s, [{ tile: '2B', on: FULL, runs: 2 }]), key: `p${i}` }));
+    expect(n).toBe(2);
+  });
 });
 
 describe('日程の中のできごと', () => {
