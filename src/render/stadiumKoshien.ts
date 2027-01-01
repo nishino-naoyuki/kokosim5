@@ -1,4 +1,4 @@
-import { stadiumLabel } from '../core/stadiumNames';
+import { stadiumName } from './stadiumName';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { canvasTexture, Mesher, seeded, type P3 } from './meshKit';
@@ -248,7 +248,7 @@ export function buildKoshienBoard(parent: THREE.Group, spec: StadiumSpec, look: 
   tex.anisotropy = 8;
   plane(g, BOARD.w, BOARD.h, [0, BOARD.y + BOARD.h / 2, front + 0.06], tex).name = faceName;
   const K = 96;
-  const clock = canvasTexture(4 * K, Math.round(5.75 * K), (c) => paintTower(c, K, null));
+  const clock = canvasTexture(4 * K, Math.round(5.75 * K), (c) => paintTower(c, K, null), true);
   plane(g, 4, 5.75, [0, 28.55 - 5.75 / 2, front + 0.73], clock);
 
   // 板の右下の名と、緑の壁の大きな文字
@@ -290,7 +290,7 @@ export function buildKoshienBoard(parent: THREE.Group, spec: StadiumSpec, look: 
   }), 0, true);
 
   const paint: ScoreboardPainter = (d) => {
-    paintFace(canvas.getContext('2d', CPU_CANVAS)!, canvas.width, canvas.height, d, stadiumLabel(spec.name));
+    paintFace(canvas.getContext('2d', CPU_CANVAS)!, canvas.width, canvas.height, d, stadiumName(spec));
     tex.needsUpdate = true;
     paintTower((clock.image as HTMLCanvasElement).getContext('2d', CPU_CANVAS)!, K, d);
     clock.needsUpdate = true;
@@ -1060,7 +1060,7 @@ function addOutside(g: THREE.Group, m: Mesher, signs: SignSheet, spec: StadiumSp
   const [n0, y0, y1] = [18, 14.9, 17.3];
   for (let i = 0; i < n0; i++) {
     const [l, r] = [194 - (28 * i) / n0, 194 - (28 * (i + 1)) / n0];
-    signs.quad(ring(l, 0.55, y0), ring(r, 0.55, y0), ring(r, 0.55, y1), ring(l, 0.55, y1), { text: stadiumLabel(spec.name), paper: '#1d4b3d', ink: '#f3f4ef', w: 29, h: 2.4, bars: true }, 1, [i / n0, (i + 1) / n0]);
+    signs.quad(ring(l, 0.55, y0), ring(r, 0.55, y0), ring(r, 0.55, y1), ring(l, 0.55, y1), { text: stadiumName(spec), paper: '#1d4b3d', ink: '#f3f4ef', w: 29, h: 2.4, bars: true }, 1, [i / n0, (i + 1) / n0]);
   }
   ['D', 'C', 'B', 'A'].forEach((str, i) => {
     const deg = 191.5 - i * 7.7;

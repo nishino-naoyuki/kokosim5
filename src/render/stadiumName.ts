@@ -16,9 +16,12 @@ const clean = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0,
 const known = (name: string): boolean => Object.hasOwn(STADIUM_LABELS, name);
 
 /** はじめから付いている名前。表にない球場（学校のグラウンド・練習用の球場）は、そのまま */
-export const defaultStadiumLabel = (name: string): string => (known(name) ? STADIUM_LABELS[name] : name);
+export const defaultStadiumName = (name: string): string => (known(name) ? STADIUM_LABELS[name] : name);
 /** 画面に出す名前 */
-export const stadiumLabel = (name: string): string => (Object.hasOwn(edits, name) ? edits[name] : defaultStadiumLabel(name));
+export const stadiumName = (spec: string | { name: string }): string => {
+  const name = typeof spec === 'string' ? spec : spec.name;
+  return Object.hasOwn(edits, name) ? edits[name] : defaultStadiumName(name);
+};
 export const isStadiumRenamed = (name: string): boolean => Object.hasOwn(edits, name);
 
 export function loadStadiumNames(): void {

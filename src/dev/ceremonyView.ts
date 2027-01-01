@@ -9,6 +9,7 @@
  *   anthem（試合に勝ったあとの校歌）：final=1 で、泣く部員のいる決勝、name=球場名
  *   interview・freshmen：n=1・2… で、別の言葉になる
  *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
+ * manager=1 で、引退式に、3年生のマネージャーもいっしょに引退する形にする。
  * left=1 で、背番号渡しに、選ばれなかった3年生がいる形にする。
  * own=1 で、選手宣誓を自校の主将にする。セーブデータには触らない。
  */
@@ -63,7 +64,7 @@ playCeremony('映像', async () => {
     const pattern = (query.get('pattern') ?? HUDDLE_PATTERNS[0]) as HuddlePattern;
     const reason = (query.get('reason') ?? 'FINAL') as HuddleReason;
     const name = query.get('name');
-    const title = { KOSHIEN: `夏の${home}大会 決勝`, SENBATSU: '秋季地区大会 準決勝', FIRST: '夏の甲子園 1回戦', FINAL: '夏の甲子園 決勝' }[reason];
+    const title = { KOSHIEN: `夏の${home}大会 決勝`, SENBATSU: '秋季地区大会 準決勝', FIRST: '夏の甲陽園 1回戦', FINAL: '夏の甲陽園 決勝' }[reason];
     return (await import('../render/ceremony/huddleWorld')).buildHuddleWorld(huddleOf(s, schoolName, { reason, title, foe: '青葉台', pattern, stadium: name ? stadiumByName(getAllStadiumCatalog(), name) : STADIUMS.koshien }));
   }
   const final = query.get('final') === '1';
@@ -78,8 +79,9 @@ playCeremony('映像', async () => {
   if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);
   if (kind === 'sand') {
     const spring = query.get('cup') === 'SENBATSU';
-    return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の甲子園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);
+    return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の甲陽園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);
   }
+  if (kind === 'retire' && query.get('manager') === '1') s.startYear -= 2;
   if (kind === 'retire') return (await import('../render/ceremony/retireWorld')).buildRetireWorld(retireShowOf(s, schoolName)!);
   if (kind === 'freshmen') return (await import('../render/ceremony/freshmenWorld')).buildFreshmenWorld(freshmenShowOf(s, schoolName, (p) => `${HAND(p)}　${juniorTeam(p, s.school.prefecture)} 出身`)!);
   if (kind === 'number') return (await import('../render/ceremony/numberWorld')).buildNumberWorld(numberShowOf(s, schoolName)!);

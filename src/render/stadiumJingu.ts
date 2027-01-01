@@ -1,4 +1,4 @@
-import { stadiumLabel } from '../core/stadiumNames';
+import { stadiumName } from './stadiumName';
 import { CPU_CANVAS } from './cpuCanvas';
 import * as THREE from 'three';
 import { DUGOUT_DEPTH_M, dugoutOf, GATE_HALF_M, lineToField } from './openingPlan';
@@ -18,7 +18,7 @@ import { canvasTexture, Mesher, meshNetMaterial, NET_TILE_M, type P3 } from './m
 export const JINGU = '明治神宮野球場';
 /** 2つに分けて掲げる球場名（「外苑の杜」と「球場」）。分けられない名前は、1つめだけに出す */
 const nameHalves = (): [string, string] => {
-  const label = stadiumLabel(JINGU);
+  const label = stadiumName(JINGU);
   const m = /^(.+?)(野?球場|スタジアム|ドーム|パーク)$/.exec(label);
   return m ? [m[1], m[2]] : [label, ''];
 };
@@ -144,7 +144,7 @@ export function paintJinguFace(c: CanvasRenderingContext2D, W: number, H: number
   const up = d?.batting === 'A' ? d.lineupA : d?.batting === 'B' ? d.lineupB : undefined;
   const now = up?.batters[up.current];
   if (now) text(`${up.current + 1}番  ${now.name}`, W * 0.487, H * 0.855, row * 1.1, AMBER, 'center', W * 0.34);
-  else text(d ? `${short(d.nameA)} 対 ${short(d.nameB)}` : stadiumLabel(JINGU), W * 0.487, H * 0.855, row * 1.05, AMBER, 'center', W * 0.34);
+  else text(d ? `${short(d.nameA)} 対 ${short(d.nameB)}` : stadiumName(JINGU), W * 0.487, H * 0.855, row * 1.05, AMBER, 'center', W * 0.34);
 }
 
 /** ネット裏の屋根の上の小さな得点板 */
@@ -211,7 +211,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
   m.box([0, 8.4, -134.8], 31.4, 0.3, 1.1, 0, 0x24292d);
   for (const x of [-15.2, -8.7, 8.7, 15.2]) m.box([x, 0, -134.4], 0.35, 8.4, 0.3, 0, 0x262b2f);
   const before = [
-    sign(g, 16.4, 5.3, [0, 4.5, -134.2], 0, '#f1f3f2', '#1d4a94', stadiumLabel(JINGU), { size: 0.42 }),
+    sign(g, 16.4, 5.3, [0, 4.5, -134.2], 0, '#f1f3f2', '#1d4a94', stadiumName(JINGU), { size: 0.42 }),
     sign(g, 6.1, 4.2, [-11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '一球', { size: 0.5 }),
     sign(g, 6.1, 4.2, [11.95, 4.4, -134.2], 0, '#1c3a78', '#ffffff', '入魂', { size: 0.5 }),
   ];
@@ -247,7 +247,7 @@ export function buildJinguBoard(parent: THREE.Group, spec: StadiumSpec, look: St
     m.beam([x, 0, back - 2.4], [x, 6.2, back + 0.6], 0.55, 0x6e6763);
     m.beam([x, 0, back - 2.4], [x + (i < 3 ? 2.7 : -2.7), 6, back - 0.4], 0.28, i === 2 || i === 3 ? 0xe2b52c : 0x7a726e);
   }
-  sign(g, 21, 2.3, [0, 23.6, back - 1.1], Math.PI, null, '#ece8e2', stadiumLabel(JINGU), { size: 0.86 });
+  sign(g, 21, 2.3, [0, 23.6, back - 1.1], Math.PI, null, '#ece8e2', stadiumName(JINGU), { size: 0.86 });
   sign(g, 8, 1.4, [0, 8.6, back - 1.1], Math.PI, null, '#f0eeea', '外野中央', { size: 0.86 });
   // 入口の前の、丸い植え込みと車止め
   for (const [x, z, r] of [[-11, back - 11, 3.2], [9, back - 12, 3.8], [24, back - 9, 2.6]] as const) for (let k = 0; k < 14; k++) {
@@ -348,7 +348,7 @@ export function addJinguParts(g: THREE.Group, spec: StadiumSpec, look: StadiumLo
 
 /** 青いフェンスに並ぶ白い文字。広告ではなく、球場の名前などの決まり文句 */
 function addFenceWords(g: THREE.Group, spec: StadiumSpec) {
-  const words = ['PLAY BALL', stadiumLabel(JINGU), 'FAIR PLAY', '全力プレー', 'NEVER GIVE UP', '感謝と尊敬', 'TOKYO', '白球に夢を'];
+  const words = ['PLAY BALL', stadiumName(JINGU), 'FAIR PLAY', '全力プレー', 'NEVER GIVE UP', '感謝と尊敬', 'TOKYO', '白球に夢を'];
   const rowH = 96;
   const tex = canvasTexture(1024, rowH * words.length, (c) => {
     c.textAlign = 'center';
@@ -393,7 +393,7 @@ function addFenceWords(g: THREE.Group, spec: StadiumSpec) {
 
 /** ダグアウトの水色の屋根の白い文字。ブルペンの板と白線 */
 function addDugoutWords(g: THREE.Group, m: Mesher, spec: StadiumSpec) {
-  const rows = [stadiumLabel(JINGU), 'ようこそ球場へ'];
+  const rows = [stadiumName(JINGU), 'ようこそ球場へ'];
   const tex = canvasTexture(1024, 256, (c) => {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -480,7 +480,7 @@ function addFront(g: THREE.Group, m: Mesher, spec: StadiumSpec, look: StadiumLoo
   }
   const c = at(180, 0.55);
   m.box([c.x, 10.6, c.z - 0.3], 21, 2.6, 0.5, 0, 0x57534f);
-  sign(g, 20.4, 2.2, [c.x, 11.9, c.z + 0.02], 0, '#57534f', '#f4f2ec', stadiumLabel(JINGU), { size: 0.8 });
+  sign(g, 20.4, 2.2, [c.x, 11.9, c.z + 0.02], 0, '#57534f', '#f4f2ec', stadiumName(JINGU), { size: 0.8 });
   // 庇の上の青い札と、切符売り場の文字
   const e = at(180, 4.3);
   sign(g, 7, 1, [c.x - 8, 5.6, e.z + 0.02], 0, null, '#f2f4f5', 'TICKETS', { size: 0.95 });

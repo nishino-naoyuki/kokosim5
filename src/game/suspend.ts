@@ -5,6 +5,7 @@
  * 投げた球の結果は、画面に出る前に残るので、アプリを閉じて開き直しても選び直せない。
  * 中断データが壊れていても、ゲーム全体のセーブには影響しない。
  */
+import { renameCups } from './cupNames';
 import { fromGraphJson, toGraphJson } from '../core/graphJson';
 import type { RngState } from '../core/rng';
 import type { Player } from '../core/types';
@@ -179,7 +180,7 @@ export function openSuspended(s: GameState): SuspendedMatch | null {
   const found = read(s);
   if (!found) return null;
   try {
-    const d = fromGraphJson(found.body) as SuspendedMatch;
+    const d = fromGraphJson(renameCups(found.body)) as SuspendedMatch;
     const { match: m, rng } = d;
     if (!isTeam(m.teamA) || !isTeam(m.teamB) || !(m.book?.runners instanceof Map) || !m.bases || !m.stadium || rng.state.length !== 4 || !rng.state.every(Number.isInteger)) throw new Error('broken');
     return d;

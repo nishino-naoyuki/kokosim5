@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ManagerParts } from '../../core/manager';
 import type { Player, UniformDesign } from '../../core/types';
 import { buildBaseballField, disposeObjectGroup } from '../match3d';
 import { seeded } from '../meshKit';
@@ -12,6 +13,8 @@ import { artCut, ease, glide, mix, type CeremonyWorld, type Cut, type Shot } fro
 
 /** 入学式の日。学校のグラウンドに新入生が横一列に並び、1人ずつ名前と守備位置とひとことを言う */
 export interface FreshmenShow {
+  /** マネージャーの顔と髪 */
+  manager: ManagerParts;
   school: string;
   year: number;
   uniform: UniformDesign;
@@ -64,7 +67,7 @@ export function buildFreshmenWorld(show: FreshmenShow): CeremonyWorld {
   scene.add(createCherries(Array.from({ length: 11 }, (_, i) => ({ x: C.x - 27 + i * 5.4 + (rnd() - 0.5), z: -119.5 - (i % 2) * 2 + Math.abs(i - 5) * 0.55, h: 7.6 + rnd() * 1.8 })), show.seed));
   const petals = createPetals(170, { x: C.x, y: 0, z: C.z - 2, w: 20, h: 5, d: 12 }, show.seed);
   scene.add(petals.mesh);
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager });
   girl.group.position.set(C.x + (n / 2) * GAP + 2.2, 0.02, LINE + 0.6);
   girl.group.rotation.y = -0.9;
   scene.add(girl.group);

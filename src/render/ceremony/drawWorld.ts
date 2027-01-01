@@ -49,7 +49,7 @@ class Board {
   constructor(private readonly show: DrawShow) {
     this.pairs = show.slots.length / 2;
     this.cols = Math.ceil(this.pairs / 2);
-    this.tex = canvasTexture(TEX.w, TEX.h, () => undefined);
+    this.tex = canvasTexture(TEX.w, TEX.h, () => undefined, true);
     this.tex.anisotropy = 8;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.w, BOARD.h), new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
     this.mesh.position.set(0, BOARD.y, BOARD.z);

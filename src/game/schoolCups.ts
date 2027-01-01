@@ -68,7 +68,7 @@ export function schoolCups(w: GameState, s: SchoolEntry): SchoolCup[] {
     const sim = (home ? currentQualifier(w)?.sim : null) ?? otherQualifier(w, home ? { ...area, schools: area.schools.filter((x) => x.id !== w.school.id) } : area);
     if (put('SUMMER', cupTitle(area), [sim]) && champion(sim.bracket)?.id === id) {
       const koshien = currentKoshien(w)?.sim ?? nationalKoshien(w);
-      if (koshien) put('KOSHIEN', '夏の甲子園', [koshien]);
+      if (koshien) put('KOSHIEN', '夏の甲陽園', [koshien]);
     }
   }
   if (half('AUTUMN') && topsOf(w, 'AUTUMN_AREA', autumnRegion(pref), year)?.[0] === id) season('JINGU', '');

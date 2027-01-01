@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultStadiumLabel, isStadiumRenamed, loadStadiumNames, renameStadium, STADIUM_NAME_MAX, stadiumLabel } from '../src/core/stadiumNames';
+import { defaultStadiumName, isStadiumRenamed, loadStadiumNames, renameStadium, STADIUM_NAME_MAX, stadiumName } from '../src/render/stadiumName';
 import { STADIUM_LABELS } from '../src/data/stadiumLabels';
 import { getAllStadiumCatalog } from '../src/render/stadium';
 import { findStadiums } from '../src/render/stadiumTour';
@@ -34,11 +34,11 @@ describe('画面に出す球場名', () => {
       ['ほっともっとフィールド神戸', '神戸グリーンフィールド'], ['MAZDA Zoom-Zoom スタジアム', '広島もみじスタジアム'],
       ['HARD OFF ECOスタジアム新潟', '大新潟スタジアム'], ['くら寿司スタジアム堺', '堺みなと球場'], ['沖縄セルラースタジアム那覇', '沖縄南風スタジアム'],
       ['北九州市民球場', '北九州中央球場'], ['久留米市野球場', '久留米市民球場'], ['みずほPayPayドーム福岡', 'はかたドーム'],
-    ]) expect(stadiumLabel(name)).toBe(label);
+    ]) expect(stadiumName(name)).toBe(label);
   });
-  it('学校のグラウンドの名前は、そのまま出る', () => expect(stadiumLabel('青葉台グラウンド（校舎ビュー）')).toBe('青葉台グラウンド（校舎ビュー）'));
+  it('学校のグラウンドの名前は、そのまま出る', () => expect(stadiumName('青葉台グラウンド（校舎ビュー）')).toBe('青葉台グラウンド（校舎ビュー）'));
   it('画面の名前からも、球場を探せる', () => {
-    for (const word of ['甲陽園', 'はかたドーム']) expect(findStadiums(catalog, '', word).map((i) => stadiumLabel(catalog[i].spec.name)).every((n) => n.includes(word))).toBe(true);
+    for (const word of ['甲陽園', 'はかたドーム']) expect(findStadiums(catalog, '', word).map((i) => stadiumName(catalog[i].spec.name)).every((n) => n.includes(word))).toBe(true);
     expect(findStadiums(catalog, '', '甲陽園').length).toBeGreaterThan(0);
   });
   it('国際大会の説明にも、実在の球場名が出ない', () => {
@@ -49,7 +49,7 @@ describe('画面に出す球場名', () => {
 describe('球場に描く文字', () => {
   it('3Dの球場を描くコードに、実在の球場名や実在企業をもじった広告を直に書いていない', () => {
     const src = ['Jingu', 'Koshien', 'Scenery', 'Parts'].map((f) => readFileSync(new URL(`../src/render/stadium${f}.ts`, import.meta.url), 'utf8')).join('\n')
-      .replace(/^export const (JINGU|KOSHIEN) = .*$/gm, '').replace(/stadiumLabel\('[^']+'\)/g, '').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      .replace(/^export const (JINGU|KOSHIEN) = .*$/gm, '').replace(/stadiumName\('[^']+'\)/g, '').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     const painted = [...src.matchAll(/'([^'\n]*)'/g)].map((m) => m[1]);
     expect(painted.filter((t) => /神宮|甲子園|阪神|JINGU .|MEIJI|KOSHIEN .|HAKKYU|わかさぎ|T\. H\. K/.test(t))).toEqual([]);
   });
@@ -59,12 +59,12 @@ describe('球場名の変更', () => {
   it('変えた名前が出て、元にも戻せる。球場のデータは変わらない', () => {
     const before = JSON.stringify(catalog.find((e) => e.spec.name === KOSHIEN)!.spec);
     renameStadium(KOSHIEN, '  夢の球場 ');
-    expect([stadiumLabel(KOSHIEN), defaultStadiumLabel(KOSHIEN), isStadiumRenamed(KOSHIEN)]).toEqual(['夢の球場', '甲陽園球場', true]);
+    expect([stadiumName(KOSHIEN), defaultStadiumName(KOSHIEN), isStadiumRenamed(KOSHIEN)]).toEqual(['夢の球場', '甲陽園球場', true]);
     expect(JSON.stringify(getAllStadiumCatalog().find((e) => e.spec.name === KOSHIEN)!.spec)).toBe(before);
     for (const back of [undefined, '', '甲陽園球場']) {
       renameStadium(KOSHIEN, '夢の球場');
       renameStadium(KOSHIEN, back);
-      expect([stadiumLabel(KOSHIEN), isStadiumRenamed(KOSHIEN)]).toEqual(['甲陽園球場', false]);
+      expect([stadiumName(KOSHIEN), isStadiumRenamed(KOSHIEN)]).toEqual(['甲陽園球場', false]);
     }
   });
   it('端末に残り、次に開いたときに戻る。壊れた値や知らない球場は使わない', () => {
@@ -76,14 +76,14 @@ describe('球場名の変更', () => {
     renameStadium(KOSHIEN, undefined);
     store.set(key, saved);
     loadStadiumNames();
-    expect(stadiumLabel(KOSHIEN)).toBe('夢の球場');
+    expect(stadiumName(KOSHIEN)).toBe('夢の球場');
     store.set(key, JSON.stringify({ [KOSHIEN]: 5, 東京ドーム: 'あ'.repeat(99), 知らない球場: 'X', toString: 'Y' }));
     loadStadiumNames();
-    expect([stadiumLabel(KOSHIEN), stadiumLabel('東京ドーム').length, stadiumLabel('知らない球場'), stadiumLabel('toString')]).toEqual(['甲陽園球場', STADIUM_NAME_MAX, '知らない球場', 'toString']);
+    expect([stadiumName(KOSHIEN), stadiumName('東京ドーム').length, stadiumName('知らない球場'), stadiumName('toString')]).toEqual(['甲陽園球場', STADIUM_NAME_MAX, '知らない球場', 'toString']);
     for (const bad of ['{', 'null']) {
       store.set(key, bad);
       loadStadiumNames();
-      expect(stadiumLabel('東京ドーム')).toBe('東都ドーム');
+      expect(stadiumName('東京ドーム')).toBe('東都ドーム');
     }
   });
 });

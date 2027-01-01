@@ -1,4 +1,5 @@
 /** デバッグ用ポータル（/debug.html）。左の一覧で選んだ確認ページを、右に開く。#の後ろに選んだ番地が入る。球場の選択は、この端末に残す */
+import { stadiumName } from '../render/stadiumName';
 import { getAllStadiumCatalog } from '../render/stadium';
 import { findStadiums, tourPrefecture } from '../render/stadiumTour';
 import { DEBUG_GROUPS } from './debugPages';
@@ -20,8 +21,8 @@ const stadiums = [...new Map(getAllStadiumCatalog().map((e) => [e.spec.name, e])
 function listStadiums(word: string, picked: string): void {
   const hit = new Set(findStadiums(stadiums, '', word));
   const shown = stadiums.filter((e, i) => hit.has(i) || (word !== '' && tourPrefecture(e).includes(word)) || e.spec.name === picked);
-  stadium.innerHTML = '<option value="">ページごとの球場（ふつうは甲子園）</option>' + [...new Set(shown.map((e) => e.category))]
-    .map((c) => `<optgroup label="${c}">${shown.filter((e) => e.category === c).map((e) => `<option value="${e.spec.name}">${e.prefecture}：${e.spec.name}</option>`).join('')}</optgroup>`).join('');
+  stadium.innerHTML = '<option value="">ページごとの球場（ふつうは甲陽園）</option>' + [...new Set(shown.map((e) => e.category))]
+    .map((c) => `<optgroup label="${c}">${shown.filter((e) => e.category === c).map((e) => `<option value="${e.spec.name}">${e.prefecture}：${stadiumName(e.spec)}</option>`).join('')}</optgroup>`).join('');
   stadium.value = picked;
   // 残してあった球場が、もう一覧にないとき
   if (stadium.selectedIndex < 0) stadium.value = '';

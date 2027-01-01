@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { facePartsFromSeed } from '../../core/faceParts';
 import type { Player } from '../../core/types';
-import { createAnimeHeadTexture, drawAnimeHead } from '../celStyle';
-import { CPU_CANVAS } from '../cpuCanvas';
-import { drawHeadFeatures, HAIRS, loadFaceSheets, SKINS } from '../facePortrait';
+import { createHeadTexture } from '../celStyle';
+import { loadFaceSheets } from '../facePortrait';
+import { drawOwnHead } from '../playerHead';
 import type { AnimatedFielder3D } from '../fielderRig';
 
 /** 歌っている口と、泣いている顔。頭の絵を、場面の間だけ差し替える */
@@ -12,7 +12,7 @@ export interface SingFace {
   dispose: () => void;
 }
 
-/** 頭の絵（512×512、正面は x=256）の、目と口の高さ */
+/** 下の2つの絵での、目と口の高さ（中央は x=256） */
 const [EYE_Y, MOUTH_Y] = [268, 356];
 const SMALL_MOUTH = 6;
 const CLOSED_EYES = 6;
@@ -75,16 +75,21 @@ export function createSingFace(rig: AnimatedFielder3D, player: Player, crying: b
   const face = crying ? { ...parts, eye: CLOSED_EYES, brow: SAD_BROW } : parts;
   void loadFaceSheets().then((sheets) => {
     if (gone) return;
-    const draw = (sing: boolean) => {
-      const tex = createAnimeHeadTexture('FOCUS', 0, 1);
-      const ctx = (tex.image as HTMLCanvasElement).getContext('2d', CPU_CANVAS)!;
-      drawAnimeHead(ctx, 'FOCUS', 0, { skin: SKINS[face.skin], hair: HAIRS[face.hairColor] });
-      drawHeadFeatures(ctx, sheets, face, sing ? SMALL_MOUTH : undefined);
-      if (crying) paintTears(ctx);
-      if (sing) paintMouth(ctx);
-      tex.needsUpdate = true;
-      return tex;
-    };
+    const draw = (sing: boolean) => createHeadTexture(1, (ctx) => {
+      drawOwnHead(ctx, 1, face, sheets, { mouth: sing ? SMALL_MOUTH : undefined, bare: !rig.bones.headBone.children.at(-1)!.visible, extra: (c, at) => {
+        /** 下の絵の (256, from) を、顔の絵の高さ to に置く */
+        const on = (from: number, to: number, draw: (c: CanvasRenderingContext2D) => void) => {
+          c.save();
+          c.translate(at.cx, to);
+          c.scale(1.5, 1.2);
+          c.translate(-256, -from);
+          draw(c);
+          c.restore();
+        };
+        if (crying) on(EYE_Y, at.eyeY, paintTears);
+        if (sing) on(MOUTH_Y, at.mouthY, paintMouth);
+      } });
+    });
     open = draw(true);
     if (crying) closed = draw(false);
     put();

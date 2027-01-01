@@ -7,7 +7,8 @@ import { Rng } from '../src/core/rng';
 import { schoolsOf } from '../src/core/schools';
 import type { Player } from '../src/core/types';
 import { filmAfterMatch } from '../src/game/afterMatch';
-import { farewellEvent } from '../src/game/farewell';
+import { managerOf } from '../src/core/manager';
+import { farewellEvent, newManagerEvent } from '../src/game/farewell';
 import { addFilm, addSaid, endFilm, entranceDue, entranceKey, filmSeen, huddlePattern, huddleReason, nextFilm, retireKey } from '../src/game/films';
 import { freshmenShowOf, interviewShowOf, retireShowOf, sandShowOf } from '../src/game/filmShows';
 import { FRESHMAN_ODD_WORDS, FRESHMAN_ROLE_WORDS, FRESHMAN_WORDS, freshmanWords, HUDDLE_PATTERNS, huddleWords } from '../src/game/filmWords';
@@ -141,6 +142,35 @@ describe('3年生の引退式', () => {
     expect(nextFilm(game())).toEqual({ kind: 'RETIRE', key: retireKey(2026) });
     expect(retireShowOf(game(), (n) => n)!.seniors.length).toBe(game().lastGraduates.length);
   });
+  it('マネージャーが3年生の年は、いっしょに引退し、次の日に新しいマネージャーがあいさつに来る', () => {
+    const s = start({ year: 2026, month: 7, day: 1 });
+    s.startYear = 2024;
+    const old = managerOf(s);
+    expect(old).toMatchObject({ generation: 0, grade: 3 });
+    let farewell = '';
+    for (let i = 0; i < 80 && !farewell; i++) {
+      expect(newManagerEvent(game())).toEqual([]);
+      if (matchToday(game())) loseToday();
+      else {
+        const rep = advanceGame('MONTH');
+        expect(rep.newManager).toBeUndefined();
+        if (rep.event?.kind === 'FAREWELL') farewell = dateKey(game().date);
+      }
+    }
+    expect(retireShowOf(game(), (n) => n)!.manager).toMatchObject({ family: old.name.family, leaving: expect.stringContaining('「') });
+    endFilm(game(), retireKey(2026));
+    const rep = advanceGame('MONTH');
+    expect(rep).toMatchObject({ newManager: true, result: { daysAdvanced: 1 } });
+    expect(managerOf(game())).toMatchObject({ generation: 1, grade: 1 });
+    expect(managerOf(game()).name).not.toEqual(old.name);
+    expect(newManagerEvent(game())).toEqual([]);
+    expect(advanceGame(1).newManager).toBeUndefined();
+  });
+  it('マネージャーが1・2年生の年は、式を見送る側にいて、替わらない', () => {
+    const s = start({ year: 2026, month: 8, day: 31 });
+    expect(retireShowOf(s, (n) => n)!.manager.leaving).toBeNull();
+    for (let i = 0; i < 10; i++) expect(advanceGame(1).newManager).toBeUndefined();
+  });
 });
 
 describe('入学式の言葉', () => {
@@ -210,7 +240,7 @@ describe('入学式の言葉', () => {
 });
 
 describe('甲子園の試合のあと', () => {
-  const cupOf = (won: boolean, last = false) => ({ kind: 'KOSHIEN', year: 2026, title: '夏の甲子園', next: won && !last ? { name: '3回戦' } : null, sim: { bracket: { rounds: 6 } }, path: [{ round: last ? 5 : 1, name: last ? '決勝' : '2回戦', opponent: { name: '青葉台' }, score: { mine: won ? 5 : 2, theirs: 3, won } }] }) as unknown as Qualifier;
+  const cupOf = (won: boolean, last = false) => ({ kind: 'KOSHIEN', year: 2026, title: '夏の甲陽園', next: won && !last ? { name: '3回戦' } : null, sim: { bracket: { rounds: 6 } }, path: [{ round: last ? 5 : 1, name: last ? '決勝' : '2回戦', opponent: { name: '青葉台' }, score: { mine: won ? 5 : 2, theirs: 3, won } }] }) as unknown as Qualifier;
   function rowsOf(s: ReturnType<typeof start>) {
     const [ace] = s.roster.filter((p) => p.position === 'P');
     const [star, other] = s.roster.filter((p) => p.position !== 'P');

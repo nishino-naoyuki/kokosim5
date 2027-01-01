@@ -1,3 +1,4 @@
+import { PixelCache, SheetStore } from './pixelCache';
 import { TIED_BACKS, type ManagerParts } from '../core/manager';
 import type { Rect } from '../data/faceAtlas';
 import {
@@ -131,20 +132,7 @@ const FRONT_H = [282, 262];
 // ---------------------------------------------------------------------------
 // 画像の読み込みと色の塗り替え
 // ---------------------------------------------------------------------------
-const loaded = new Map<string, Promise<ImageBitmap>>();
-
-function loadSheet(name: string): Promise<ImageBitmap> {
-  let p = loaded.get(name);
-  if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}manager/${name}.webp`).then(async (res) => {
-      if (!res.ok) throw new Error(`マネージャーの部品を読み込めません: ${name}`);
-      return createImageBitmap(await res.blob());
-    });
-    p.catch(() => loaded.delete(name)); // 次に使うときに、もう一度読む
-    loaded.set(name, p);
-  }
-  return p;
-}
+const store = new SheetStore((name) => `${import.meta.env.BASE_URL}manager/${name}.webp`);
 
 /** 1人を描くのに要る画像だけを読み込む */
 export async function loadManagerSheets(p: ManagerParts, outfit: ManagerOutfit): Promise<Sheets> {
@@ -152,7 +140,7 @@ export async function loadManagerSheets(p: ManagerParts, outfit: ManagerOutfit):
     MANAGER_OUTLINES[p.outline].s, MANAGER_EYES[p.eye].s, MANAGER_BACKS[p.hairBack].s, p.hairFront < 10 ? 'hair_front_1' : 'hair_front_2',
     'expressions', 'brows', 'noses', 'mouths', BODY_SHEET[outfit], ...(p.glasses ? ['glasses'] : []), ...(p.accessory ? ['ribbons'] : []),
   ]);
-  return Object.fromEntries(await Promise.all([...names].map(async (name) => [name, await loadSheet(name)] as const)));
+  return Object.fromEntries(await Promise.all([...names].map(async (name) => [name, await store.load(name)] as const)));
 }
 
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
@@ -165,7 +153,8 @@ function newCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCon
 }
 
 type Tint = 'NONE' | 'SKIN' | 'BODY' | 'HAIR' | 'IRIS';
-const tinted = new Map<string, HTMLCanvasElement>();
+/** 約16MBまで */
+const tinted = new PixelCache(4_000_000);
 
 function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, color = ''): HTMLCanvasElement {
   const key = `${sheet}/${x}/${y}/${tint}/${color}`;
@@ -193,7 +182,6 @@ function part(sheets: Sheets, sheet: string, [x, y, w, h]: Rect, tint: Tint, col
     }
     ctx.putImageData(img, 0, 0);
   }
-  if (tinted.size > 260) tinted.clear();
   tinted.set(key, canvas);
   return canvas;
 }
@@ -207,13 +195,24 @@ export interface ManagerLook {
   fit?: ManagerFit;
 }
 
-export function composeManager(sheets: Sheets, p: ManagerParts, look: ManagerLook): HTMLCanvasElement {
+/** 立ち絵を、重ねる順の層に分けたもの。座標は、首の中心が x=0、体の画像の上端が y=0 */
+interface ManagerLayers {
+  /** 後ろ髪と、後ろへ下げた束ね髪・結び目の飾り */
+  back: () => void;
+  body: () => void;
+  /** 肩の前へ出した髪 */
+  front: () => void;
+  /** 顔の輪郭と耳 */
+  outline: () => void;
+  /** ほおの赤み・目・鼻・口・眉・眼鏡 */
+  features: () => void;
+  /** 前髪と、頭に付ける髪飾り */
+  bangs: () => void;
+}
+
+function layersOf(ctx: CanvasRenderingContext2D, sheets: Sheets, p: ManagerParts, look: ManagerLook): ManagerLayers {
   const fit = look.fit ?? MANAGER_FIT;
   const mood = MANAGER_MOODS[look.mood ?? 'NORMAL'];
-  const [canvas, ctx] = newCanvas(MANAGER_W, MANAGER_H);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.scale(SCALE, SCALE);
-  ctx.translate(NECK_X, HEAD_ROOM);
   const hair = MANAGER_HAIRS[p.hairColor];
   const skin = MANAGER_SKINS[p.skin];
   const o = MANAGER_OUTLINES[p.outline];
@@ -264,9 +263,11 @@ export function composeManager(sheets: Sheets, p: ManagerParts, look: ManagerLoo
     ctx.drawImage(backImg, back.b[0], back.b[1]);
     ctx.restore();
   };
-  if (style.headBottom) clipped(() => ctx.rect(-900, -900, 1800, 900 + inBack([0, style.headBottom!])[1]), drawBack);
-  else drawBack();
-  if (tail && !tail.front) drawTail();
+  const drawBackHead = () => {
+    if (style.headBottom) clipped(() => ctx.rect(-900, -900, 1800, 900 + inBack([0, style.headBottom!])[1]), drawBack);
+    else drawBack();
+    if (tail && !tail.front) drawTail();
+  };
 
   // --- 髪飾り（結び目に付けるもの）
   const acc = MANAGER_ACCESSORIES[p.accessory - 1] as Rect | undefined;
@@ -281,75 +282,35 @@ export function composeManager(sheets: Sheets, p: ManagerParts, look: ManagerLoo
     for (const [x, y] of spots) put(accImg, acc, acc[0] + acc[2] / 2, acc[1] + acc[3] * (kind === 'RIBBON' ? 0.28 : 0.5), x, y, size, size, kind === 'RIBBON' ? Math.sign(x) * 0.16 : 0);
   };
   const tiesInFront = Boolean(style.front || tail?.front);
-  if (!tiesInFront) drawTies();
 
   // --- 体
-  const bodySheet = BODY_SHEET[look.outfit];
-  const bodyRect: Rect = [0, 0, 832, 1012];
-  put(part(sheets, bodySheet, bodyRect, 'BODY', skin), bodyRect, NECK_X, 0, 0, 0, 1);
+  const drawBody = () => {
+    const bodySheet = BODY_SHEET[look.outfit];
+    const bodyRect: Rect = [0, 0, 832, 1012];
+    put(part(sheets, bodySheet, bodyRect, 'BODY', skin), bodyRect, NECK_X, 0, 0, 0, 1);
+  };
 
   // --- 肩の前へ出した髪
-  if (style.front) {
-    const top = crown + 0.62 * headH;
-    clipped(() => { ctx.rect(-900, top, 900 - 74 * wide, 1800); ctx.rect(74 * wide, top, 900, 1800); }, drawBack);
-  }
-  if (tail?.front) drawTail();
-  if (tiesInFront) drawTies();
+  const drawOverShoulder = () => {
+    if (style.front) {
+      const top = crown + 0.62 * headH;
+      clipped(() => { ctx.rect(-900, top, 900 - 74 * wide, 1800); ctx.rect(74 * wide, top, 900, 1800); }, drawBack);
+    }
+    if (tail?.front) drawTail();
+    if (tiesInFront) drawTies();
+  };
 
   // --- 顔
-  put(part(sheets, o.s, o.b, 'SKIN', skin), o.b, o.cx, o.chin, 0, fit.chinY, S);
+  const drawOutline = () => put(part(sheets, o.s, o.b, 'SKIN', skin), o.b, o.cx, o.chin, 0, fit.chinY, S);
   const toChin = headH * fit.eyeLevel;
   const eyeY = fit.chinY - toChin;
   const noseY = eyeY + toChin * fit.noseLevel;
   const mouthY = eyeY + toChin * fit.mouthLevel;
   const gap = fit.eyeGap * (0.6 + 0.4 * wide) * S;
 
-  // ほおの赤み
-  const blush = mood.blush ?? 0.25;
-  for (const s of [-1, 1]) {
-    const [x, y, r] = [s * gap * 0.62, eyeY + toChin * 0.4, 19 * S];
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(238, 112, 104, ${0.42 * blush})`);
-    g.addColorStop(1, 'rgba(238, 112, 104, 0)');
-    ctx.fillStyle = g;
-    ctx.save();
-    ctx.translate(0, y * 0.42);
-    ctx.scale(1, 0.58);
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    ctx.restore();
-  }
-  const dot = (x: number, y: number, r: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  if (p.mark === 1) dot(gap / 2 + 16 * S, eyeY + 23 * S, 2.1 * S, '#4a2a20');
-  else if (p.mark === 2) dot(-24 * S, mouthY + 11 * S, 2.1 * S, '#4a2a20');
-  else if (p.mark === 3) for (const s of [-1, 1]) for (const [x, y] of [[0, 0], [8, 3], [-8, 3], [3, 8], [-5, 9]]) dot(s * (gap / 2 + 1 + x) , eyeY + (28 + y) * S, 1.2 * S, 'rgba(150, 88, 58, 0.7)');
-
-  const nose = MANAGER_NOSES[p.nose];
-  ctx.globalAlpha = 0.9;
-  put(part(sheets, 'noses', nose, 'SKIN', skin), nose, [143, 383, 625, 864, 1104][p.nose % 5], nose[1] + nose[3], 0, noseY, fit.noseScale * S);
-  ctx.globalAlpha = 1;
-  const mouthNo = mood.mouth ?? p.mouth;
-  const mouth = MANAGER_MOUTHS[mouthNo];
-  // 開いた口は、上くちびるの高さをそろえる
-  const mouthTop = mouth[3] > 80 ? mouth[1] + 14 : mouth[1] + mouth[3] * 0.4;
-  put(part(sheets, 'mouths', mouth, 'NONE'), mouth, [125, 375, 624, 873, 1123][mouthNo % 5], mouthTop, 0, mouthY, fit.mouthScale * S * (mouth[3] > 120 ? 0.8 : mouth[3] > 80 ? 0.9 : 1));
-
   const swap = mood.eyes === undefined ? null : MANAGER_EXPRESSIONS[mood.eyes];
   const eye = swap ? { s: 'expressions', ...swap } : MANAGER_EYES[p.eye];
   const eyeScale = fit.eyeScale * S * (swap ? 0.82 : 1);
-  const iris = IRISES[p.iris];
-  for (const s of [-1, 1]) {
-    // ウインクの開いているほうは、本人の目
-    const own = !swap || (mood.eyes === WINK_EYES && s < 0);
-    const e = own ? MANAGER_EYES[p.eye] : eye;
-    const r = s < 0 ? e.l : e.r;
-    put(part(sheets, e.s, r, 'IRIS', iris), r, e.cx + s * (own ? 53 : 67), e.cy, (s * gap) / 2, eyeY, own ? fit.eyeScale * S : eyeScale);
-  }
-
   // 大きく開いた目では、重ならないように眉を上げる
   const brow = MANAGER_BROWS[mood.brow ?? p.brow];
   const browImg = (r: Rect) => part(sheets, 'brows', r, 'HAIR', hair);
@@ -360,37 +321,127 @@ export function composeManager(sheets: Sheets, p: ManagerParts, look: ManagerLoo
       put(browImg(r), r, ax, r[1] + r[3] / 2, (s * gap) / 2 + (ax - brow.m - s * 63) * fit.browScale * S * 0.5 + s * 3 * S, eyeY - lift, fit.browScale * S);
     }
   };
-  drawBrows();
+  const drawFeatures = () => {
+    // ほおの赤み
+    const blush = mood.blush ?? 0.25;
+    for (const s of [-1, 1]) {
+      const [x, y, r] = [s * gap * 0.62, eyeY + toChin * 0.4, 19 * S];
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(238, 112, 104, ${0.42 * blush})`);
+      g.addColorStop(1, 'rgba(238, 112, 104, 0)');
+      ctx.fillStyle = g;
+      ctx.save();
+      ctx.translate(0, y * 0.42);
+      ctx.scale(1, 0.58);
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.restore();
+    }
+    const dot = (x: number, y: number, r: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    if (p.mark === 1) dot(gap / 2 + 16 * S, eyeY + 23 * S, 2.1 * S, '#4a2a20');
+    else if (p.mark === 2) dot(-24 * S, mouthY + 11 * S, 2.1 * S, '#4a2a20');
+    else if (p.mark === 3) for (const s of [-1, 1]) for (const [x, y] of [[0, 0], [8, 3], [-8, 3], [3, 8], [-5, 9]]) dot(s * (gap / 2 + 1 + x) , eyeY + (28 + y) * S, 1.2 * S, 'rgba(150, 88, 58, 0.7)');
 
-  if (p.glasses) {
-    const g = MANAGER_GLASSES[p.glasses - 1];
-    const size = (gap / 180) * 0.98;
-    const lens = p.glasses <= 3 ? [258, 254, 257][p.glasses - 1] : [588, 581, 588][p.glasses - 4];
-    put(part(sheets, 'glasses', g, 'NONE'), g, g[0] + g[2] / 2, lens, 0, eyeY + 3 * S, size);
-  }
+    const nose = MANAGER_NOSES[p.nose];
+    ctx.globalAlpha = 0.9;
+    put(part(sheets, 'noses', nose, 'SKIN', skin), nose, [143, 383, 625, 864, 1104][p.nose % 5], nose[1] + nose[3], 0, noseY, fit.noseScale * S);
+    ctx.globalAlpha = 1;
+    const mouthNo = mood.mouth ?? p.mouth;
+    const mouth = MANAGER_MOUTHS[mouthNo];
+    // 開いた口は、上くちびるの高さをそろえる
+    const mouthTop = mouth[3] > 80 ? mouth[1] + 14 : mouth[1] + mouth[3] * 0.4;
+    put(part(sheets, 'mouths', mouth, 'NONE'), mouth, [125, 375, 624, 873, 1123][mouthNo % 5], mouthTop, 0, mouthY, fit.mouthScale * S * (mouth[3] > 120 ? 0.8 : mouth[3] > 80 ? 0.9 : 1));
+
+    const iris = IRISES[p.iris];
+    for (const s of [-1, 1]) {
+      // ウインクの開いているほうは、本人の目
+      const own = !swap || (mood.eyes === WINK_EYES && s < 0);
+      const e = own ? MANAGER_EYES[p.eye] : eye;
+      const r = s < 0 ? e.l : e.r;
+      put(part(sheets, e.s, r, 'IRIS', iris), r, e.cx + s * (own ? 53 : 67), e.cy, (s * gap) / 2, eyeY, own ? fit.eyeScale * S : eyeScale);
+    }
+
+    drawBrows();
+
+    if (p.glasses) {
+      const g = MANAGER_GLASSES[p.glasses - 1];
+      const size = (gap / 180) * 0.98;
+      const lens = p.glasses <= 3 ? [258, 254, 257][p.glasses - 1] : [588, 581, 588][p.glasses - 4];
+      put(part(sheets, 'glasses', g, 'NONE'), g, g[0] + g[2] / 2, lens, 0, eyeY + 3 * S, size);
+    }
+  };
 
   // --- 前髪
-  const fi = p.hairFront;
-  const sheetNo = fi < 10 ? 0 : 1;
-  const front = MANAGER_FRONTS[fi];
-  const frontW = 183 * fit.hairWidth * wide * S;
-  const frontTop = crown - fit.hairLift * S;
-  const frontH = (fit.chinY - frontTop) * fit.hairHeight;
-  put(part(sheets, sheetNo ? 'hair_front_2' : 'hair_front_1', front, 'HAIR', hair), front, FRONT_CX[sheetNo * 5 + (fi % 5)], FRONT_TOP[sheetNo * 2 + (fi % 10 < 5 ? 0 : 1)], 0, frontTop,
-    frontW / FRONT_W[sheetNo], frontH / FRONT_H[sheetNo]);
-  // 眉は、前髪の上にも薄く透かす
-  ctx.globalAlpha = 0.28;
-  drawBrows();
-  ctx.globalAlpha = 1;
+  const drawBangs = () => {
+    const fi = p.hairFront;
+    const sheetNo = fi < 10 ? 0 : 1;
+    const front = MANAGER_FRONTS[fi];
+    const frontW = 183 * fit.hairWidth * wide * S;
+    const frontTop = crown - fit.hairLift * S;
+    const frontH = (fit.chinY - frontTop) * fit.hairHeight;
+    put(part(sheets, sheetNo ? 'hair_front_2' : 'hair_front_1', front, 'HAIR', hair), front, FRONT_CX[sheetNo * 5 + (fi % 5)], FRONT_TOP[sheetNo * 2 + (fi % 10 < 5 ? 0 : 1)], 0, frontTop,
+      frontW / FRONT_W[sheetNo], frontH / FRONT_H[sheetNo]);
+    // 眉は、前髪の上にも薄く透かす
+    ctx.globalAlpha = 0.28;
+    drawBrows();
+    ctx.globalAlpha = 1;
 
-  // --- 髪飾り（頭に付けるもの）
-  if (acc && accImg) {
-    const mid: Point = [acc[0] + acc[2] / 2, acc[1] + acc[3] / 2];
-    if (kind === 'BAND') {
-      const size = (frontW * 1.03) / acc[2];
-      clipped(() => ctx.rect(-900, -900, 1800, 900 + crown + headH * 0.44), () => put(accImg, acc, mid[0], acc[1], 0, frontTop - 3 * S, size, size * 1.02));
-    } else if (kind === 'PIN') put(accImg, acc, ...mid, -66 * wide * S, crown + headH * 0.27, 0.25 * S, 0.25 * S, -0.62);
-    else if (!tied) put(accImg, acc, mid[0], acc[1] + acc[3] * 0.28, 74 * wide * S, crown + headH * 0.13, 0.3 * S, 0.3 * S, 0.42);
-  }
+    // --- 髪飾り（頭に付けるもの）
+    if (acc && accImg) {
+      const mid: Point = [acc[0] + acc[2] / 2, acc[1] + acc[3] / 2];
+      if (kind === 'BAND') {
+        const size = (frontW * 1.03) / acc[2];
+        clipped(() => ctx.rect(-900, -900, 1800, 900 + crown + headH * 0.44), () => put(accImg, acc, mid[0], acc[1], 0, frontTop - 3 * S, size, size * 1.02));
+      } else if (kind === 'PIN') put(accImg, acc, ...mid, -66 * wide * S, crown + headH * 0.27, 0.25 * S, 0.25 * S, -0.62);
+      else if (!tied) put(accImg, acc, mid[0], acc[1] + acc[3] * 0.28, 74 * wide * S, crown + headH * 0.13, 0.3 * S, 0.3 * S, 0.42);
+    }
+  };
+
+  return {
+    back: () => { drawBackHead(); if (!tiesInFront) drawTies(); },
+    body: drawBody, front: drawOverShoulder, outline: drawOutline, features: drawFeatures, bangs: drawBangs,
+  };
+}
+
+export function composeManager(sheets: Sheets, p: ManagerParts, look: ManagerLook): HTMLCanvasElement {
+  const [canvas, ctx] = newCanvas(MANAGER_W, MANAGER_H);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.scale(SCALE, SCALE);
+  ctx.translate(NECK_X, HEAD_ROOM);
+  const layers = layersOf(ctx, sheets, p, look);
+  layers.back();
+  layers.body();
+  layers.front();
+  layers.outline();
+  layers.features();
+  layers.bangs();
   return canvas;
+}
+
+/** 立ち絵の座標での、頭の寸法 */
+export function managerHeadMetrics(p: ManagerParts): { half: number; eyeLine: number; toChin: number; crown: number; hairHalf: number } {
+  const o = MANAGER_OUTLINES[p.outline];
+  const S = MANAGER_FIT.headScale;
+  const headH = (o.chin - o.top) * S;
+  const toChin = headH * MANAGER_FIT.eyeLevel;
+  return { half: (o.w / 2) * S, eyeLine: MANAGER_FIT.chinY - toChin, toChin, crown: MANAGER_FIT.chinY - headH, hairHalf: (o.w / 2) * MANAGER_FIT.hairWidth * S };
+}
+
+/** 3Dの頭に映すために、層だけを描く。ctx の原点は、立ち絵の首の中心にしておく */
+export function drawManagerLayer(ctx: CanvasRenderingContext2D, sheets: Sheets, p: ManagerParts, layer: 'FEATURES' | 'FRONT' | 'BACK', mood: ManagerMood = 'NORMAL'): void {
+  const layers = layersOf(ctx, sheets, p, { outfit: 'SUMMER', mood });
+  if (layer === 'FEATURES') layers.features();
+  else if (layer === 'BACK') layers.back();
+  else {
+    layers.front();
+    // 立ち絵で顔に隠れる所は、3Dでも顔にかからないようにする
+    ctx.globalCompositeOperation = 'destination-out';
+    layers.outline();
+    ctx.globalCompositeOperation = 'source-over';
+    layers.bangs();
+  }
 }

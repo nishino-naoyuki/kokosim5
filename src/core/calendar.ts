@@ -50,6 +50,7 @@ export type SchoolEventKind =
   | 'CUP_DRAW' // 春季・秋季・神宮・選抜の抽選会（出場する大会だけ）
   | 'FINAL_TEST'
   | 'FAREWELL' // 3年生の引退式（最後の夏の3日後。game/farewell.ts）
+  | 'NEW_MANAGER' // 新しいマネージャーのあいさつ（3年生のマネージャーが引退した次の日。game/farewell.ts）
   | 'RETIREMENT' // 3年生引退・新チーム始動
   | 'SUMMER_CAMP' // 夏の合宿。自校の夏の大会が終わってから日が決まる（game/camp.ts）
   | 'SPORTS_FESTIVAL'
@@ -120,7 +121,7 @@ export const MILESTONES: readonly Milestone[] = [
   { month: 5, day: 3, label: '春季県大会' },
   { month: 5, day: 23, label: '春季地区大会' },
   { month: 7, day: 13, label: '夏の地方予選' },
-  { month: 8, day: 5, label: '夏の甲子園' },
+  { month: 8, day: 5, label: '夏の甲陽園' },
   { month: 9, day: 5, label: '秋季県大会' },
   { month: 10, day: 17, label: '秋季地区大会' },
   { month: 11, day: 15, label: '明治神宮大会' },

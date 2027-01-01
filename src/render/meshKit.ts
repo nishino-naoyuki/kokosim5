@@ -1,4 +1,5 @@
 import { CPU_CANVAS } from './cpuCanvas';
+import { paintCanvas, stillTexture } from './lightTexture';
 import * as THREE from 'three';
 
 /** 球場名などから決まる乱数（同じ球場はいつ見ても同じ見た目になる） */
@@ -66,12 +67,9 @@ export class Mesher {
   }
 }
 
-export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  draw(canvas.getContext('2d', CPU_CANVAS)!);
-  const tex = new THREE.CanvasTexture(canvas);
+/** live は、あとから描き足す絵（canvas を持ったままにする） */
+export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, live = false): THREE.CanvasTexture {
+  const tex = live ? new THREE.CanvasTexture(paintCanvas(w, h, draw)) : stillTexture(w, h, draw);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;

@@ -23,7 +23,7 @@ import { bindStadiums, renderStadiums } from './ui/screens/stadiums';
 import { mountUniformStage } from './ui/uniformEditor';
 import { keepRanking } from './ui/rankKeeper';
 import { loadSchoolEdits } from './core/schoolEdits';
-import { loadStadiumNames } from './core/stadiumNames';
+import { loadStadiumNames } from './render/stadiumName';
 import { bindAnthem, leaveAnthem, renderAnthem } from './ui/screens/anthem';
 import { renderTitle } from './ui/screens/title';
 import './ui/calendarModal';

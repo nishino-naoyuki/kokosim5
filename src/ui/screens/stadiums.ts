@@ -1,5 +1,5 @@
 /** 球場の編集。画面に出す球場名を変える。タイトルと☰のメニューから開く。寸法や外観は変わらない */
-import { defaultStadiumLabel, isStadiumRenamed, renameStadium, STADIUM_NAME_MAX, stadiumLabel } from '../../core/stadiumNames';
+import { defaultStadiumName, isStadiumRenamed, renameStadium, STADIUM_NAME_MAX, stadiumName } from '../../render/stadiumName';
 import { getAllStadiumCatalog, type StadiumCatalogEntry } from '../../render/stadium';
 import { tourPrefecture } from '../../render/stadiumTour';
 import { closeModal, go, registerActions, requestRender, toast, type ScreenId } from '../core';
@@ -26,13 +26,13 @@ function list(): StadiumCatalogEntry[] {
   const q = query.trim();
   // 言葉で探すときは、都道府県をまたぐ
   return stadiums().filter((e) => (onlyEdited ? isStadiumRenamed(e.spec.name) : q !== '' || areaOf(e) === area)
-    && (!q || stadiumLabel(e.spec.name).includes(q) || defaultStadiumLabel(e.spec.name).includes(q)));
+    && (!q || stadiumName(e.spec.name).includes(q) || defaultStadiumName(e.spec.name).includes(q)));
 }
 
 function rows(): string {
   const hit = list();
   if (!hit.length) return `<div class="bd-none">${onlyEdited ? '名前を変えた球場は、まだありません' : '当てはまる球場がありません'}</div>`;
-  return hit.map((e) => `<button class="bd-row su-row st-row ${e.spec.name === picked ? 'sel-a' : ''}" data-act="st-pick" data-i="${stadiums().indexOf(e)}"><span class="tr-who"><b>${esc(stadiumLabel(e.spec.name))}</b><span>${esc(areaOf(e))}${isStadiumRenamed(e.spec.name) ? '・✏️変更あり' : ''}</span></span></button>`).join('');
+  return hit.map((e) => `<button class="bd-row su-row st-row ${e.spec.name === picked ? 'sel-a' : ''}" data-act="st-pick" data-i="${stadiums().indexOf(e)}"><span class="tr-who"><b>${esc(stadiumName(e.spec.name))}</b><span>${esc(areaOf(e))}${isStadiumRenamed(e.spec.name) ? '・✏️変更あり' : ''}</span></span></button>`).join('');
 }
 
 function detail(): string {
@@ -40,9 +40,9 @@ function detail(): string {
   if (!e) return '<div class="bd-panel"><div class="su-empty pane-scroll cf-empty"><b>左の一覧から、名前を変える球場を選んでください</b><span>画面とスコアボードの球場名が変わります。広さや見た目、試合の結果は変わりません。</span><span>球場名はすべて架空のものです。実在する球場・企業・団体とは関係ありません。</span></div></div>';
   const { name, foulLine, center, fenceHeight } = e.spec;
   const edited = isStadiumRenamed(name);
-  return `<div class="bd-panel"><div class="bd-head">${esc(stadiumLabel(name))}（${esc(areaOf(e))}）</div>
-    <div class="se-form"><div class="se-name"><label for="st-name">球場名</label><input id="st-name" type="text" maxlength="${STADIUM_NAME_MAX}" value="${esc(draft ?? stadiumLabel(name))}"><button class="btn gold" data-act="st-save">変更</button></div>
-      <div class="se-now"><div>${edited ? `はじめの名前：${esc(defaultStadiumLabel(name))}<br>` : ''}両翼 ${foulLine}m・中堅 ${center}m・フェンス ${fenceHeight}m</div></div>
+  return `<div class="bd-panel"><div class="bd-head">${esc(stadiumName(name))}（${esc(areaOf(e))}）</div>
+    <div class="se-form"><div class="se-name"><label for="st-name">球場名</label><input id="st-name" type="text" maxlength="${STADIUM_NAME_MAX}" value="${esc(draft ?? stadiumName(name))}"><button class="btn gold" data-act="st-save">変更</button></div>
+      <div class="se-now"><div>${edited ? `はじめの名前：${esc(defaultStadiumName(name))}<br>` : ''}両翼 ${foulLine}m・中堅 ${center}m・フェンス ${fenceHeight}m</div></div>
       ${edited ? '<div class="se-sub"><button class="btn" data-act="st-reset">↺ はじめの名前に戻す</button></div>' : ''}</div></div>`;
 }
 
@@ -70,9 +70,9 @@ function save(label: string | undefined, done: string): void {
 
 function saveName(): void {
   if (!picked) return;
-  const name = (draft ?? stadiumLabel(picked)).trim();
+  const name = (draft ?? stadiumName(picked)).trim();
   if (!name) return toast('球場名を入れてください');
-  if (name === stadiumLabel(picked)) {
+  if (name === stadiumName(picked)) {
     draft = null;
     return toast('球場名は変わっていません');
   }

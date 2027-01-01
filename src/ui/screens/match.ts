@@ -1,4 +1,4 @@
-import { stadiumLabel } from '../../core/stadiumNames';
+import { stadiumName } from '../../render/stadiumName';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
 import { batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
@@ -884,8 +884,8 @@ const DEV_STADIUM_CHOICES: { key: string; shortLabel: string; spec: StadiumSpec 
   { key: 'practiceA', shortLabel: '練習A (90/120)', spec: PRACTICE_STADIUMS.practiceA },
   { key: 'practiceB', shortLabel: '練習B (85/118)', spec: PRACTICE_STADIUMS.practiceB },
   { key: 'schoolGround', shortLabel: '学校G (88/116)', spec: PRACTICE_STADIUMS.schoolGround },
-  { key: 'koshien', shortLabel: '甲子園 (95/118)', spec: STADIUMS.koshien },
-  { key: 'jingu', shortLabel: '神宮 (97.5/120)', spec: STADIUMS.jingu },
+  { key: 'koshien', shortLabel: '甲陽園 (95/118)', spec: STADIUMS.koshien },
+  { key: 'jingu', shortLabel: '外苑の杜 (97.5/120)', spec: STADIUMS.jingu },
   { key: 'rareWeird', shortLabel: '変形 (L100/R70)', spec: PRACTICE_STADIUMS.rareWeird },
   { key: 'rarePrison', shortLabel: '狭高塀 (70/100)', spec: PRACTICE_STADIUMS.rarePrison },
   { key: 'rareDeep', shortLabel: '広大 (120/126)', spec: PRACTICE_STADIUMS.rareDeep },
@@ -930,7 +930,7 @@ function applyLabStadiumByKey(key: string): void {
   if (activeMatch) activeMatch.stadium = foundSpec;
   match3d?.setStadium(foundSpec);
   requestRender();
-  toast(`🏟️ 球場を「${stadiumLabel(foundSpec.name)}」(${foundSpec.foulLine}/${foundSpec.center}m・塀${foundSpec.fenceHeight}m) に切替`);
+  toast(`🏟️ 球場を「${stadiumName(foundSpec)}」(${foundSpec.foulLine}/${foundSpec.center}m・塀${foundSpec.fenceHeight}m) に切替`);
 }
 
 interface PitcherDevParams {
@@ -2551,7 +2551,7 @@ function renderPhysicsLabPanel(activeStadium: StadiumSpec): string {
       <!-- 1. リアル球場サイズ確認 & 全球場切替 -->
       <div style="background:rgba(30,41,59,0.75);border:1px solid #334155;border-radius:6px;padding:6px">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#a7f3d0;font-weight:800;gap:4px">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🏟️ 実寸球場: ${esc(stadiumLabel(activeStadium.name))}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🏟️ 実寸球場: ${esc(stadiumName(activeStadium))}</span>
           <div style="display:flex;gap:3px;flex-shrink:0">
             <button data-act="lab-set-cam" data-mode="IN_PLAY_WIDE" style="padding:1px 5px;border-radius:4px;border:1px solid #38bdf8;background:#0c4a6e;color:#e0f2fe;font-size:8.5px;font-weight:700;cursor:pointer">全景確認</button>
             <button data-act="lab-set-cam" data-mode="PITCH_VIEW" style="padding:1px 5px;border-radius:4px;border:1px solid #64748b;background:#0f172a;color:#cbd5e1;font-size:8.5px;font-weight:700;cursor:pointer">投球視点</button>
@@ -2569,7 +2569,7 @@ function renderPhysicsLabPanel(activeStadium: StadiumSpec): string {
                 const l = (item.spec.leftFoulLine ?? item.spec.foulLine).toFixed(0);
                 const c = item.spec.center.toFixed(0);
                 const selected = item.key === curKey ? ' selected' : '';
-                return `<option value="${esc(item.key)}"${selected}>[${esc(item.prefecture)}・${item.roleLabel}] ${esc(stadiumLabel(item.spec.name))} (${l}/${c}m・塀${item.spec.fenceHeight}m)</option>`;
+                return `<option value="${esc(item.key)}"${selected}>[${esc(item.prefecture)}・${item.roleLabel}] ${esc(stadiumName(item.spec))} (${l}/${c}m・塀${item.spec.fenceHeight}m)</option>`;
               }).join('')}</optgroup>`;
             }).join('')}
           </select>
@@ -2738,7 +2738,7 @@ export function renderMatchScreen(): string {
   if (matchScreenState === 'SPLASH' || matchScreenState === 'CEREMONY') {
     return renderOpeningScreen({
       title: activeMatch.tournamentTitle,
-      stadium: activeMatch.stadium.name,
+      stadium: stadiumName(activeMatch.stadium),
       teams: activeMatch.teamA.isPlayerTeam ? [game().school, fixture!.opponent] : [fixture!.opponent, game().school],
     }, matchScreenState, activeMatch.speed === 'FAST', endMatchHtml());
   }
@@ -3825,7 +3825,7 @@ export function renderOfficialResultScreen(): string {
   return `<main class="m-body"><div class="fit result-screen">
     ${tabbed('result', [
       { key: 'score', label: 'スコア', html: `<div class="pane-scroll">
-        <div class="res-top"><span>${esc(m.tournamentTitle)}・${esc(stadiumLabel(m.stadium.name))}${called ? `・${called}` : ''}</span>
+        <div class="res-top"><span>${esc(m.tournamentTitle)}・${esc(stadiumName(m.stadium))}${called ? `・${called}` : ''}</span>
           <div><b class="${m.teamA === mine.t ? 'us' : ''}">${esc(m.teamA.name)}</b><strong>${m.scoreA} - ${m.scoreB}</strong><b class="${m.teamB === mine.t ? 'us' : ''}">${esc(m.teamB.name)}</b></div>
           <em class="${won ? 'win' : ''}">${won ? '勝利' : '敗戦'}</em></div>
         ${boxLine(teams.map((x) => ({ name: x.t.name, cap: x.t.uniform.capColor, line: x.line, r: x.r, h: x.h, e: x.e, won: m.winnerTeamId === x.t.id })), innings)}
@@ -4719,7 +4719,7 @@ registerActions({
       sfx.playMittCatch(SAMPLE_KMH);
     }
     requestRender();
-    toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（甲子園効果音）');
+    toast(isMuted ? '🔇 音声をミュートしました' : '🔊 音声をオンにしました（甲陽園効果音）');
   },
 
   'open-stadium-viewer': () => {

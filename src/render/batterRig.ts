@@ -1,3 +1,4 @@
+import { TextureSlot } from './lightTexture';
 import type { BatterGrief } from '../match/strikeoutScene';
 import { createCapMark } from './capMark';
 import { PlayerHead } from './playerHead';
@@ -10,6 +11,8 @@ import {
   TorsoCurl,
   createAnimeCelMaterial,
   createArmTexture,
+  PLAYER_FACE,
+  createHeadMesh,
   createCelCrownGeometry,
   createCelGripGeometry,
   createCelHeadGeometry,
@@ -24,7 +27,7 @@ import {
   createLegTexture,
   createOutlineMesh,
   createPantsTexture,
-  TextureSlot,
+  createNeckMaterial,
 } from './celStyle';
 import { numToHex, type PlayerStyleOptions } from './matchPlayers';
 import type { RunnerPosture } from './playDirector';
@@ -526,18 +529,19 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   // 顔は、ふだんと、打つ瞬間の食いしばりの2種
   const playerHead = new PlayerHead(skinMat, { clench: true, lookX: 1 });
   playerHead.set(options.face);
+  const neckMat = createNeckMaterial(skinMat);
 
   const torsoTexRightSlot = new TextureSlot();
-  let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
+  let torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT, underHex);
   const torsoTexLeftSlot = new TextureSlot();
-  let torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
+  let torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, shirtHex, lineHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT, underHex);
   const armTexSlot = new TextureSlot();
   let armTex = armTexSlot.use(createArmTexture, shirtHex, lineHex, underHex, curUniformPattern, ARM_CUFF);
   const legTexSlot = new TextureSlot();
   let legTex = legTexSlot.use(createLegTexture, pantsHex, lineHex, numToHex(curSocksColor ?? curUndershirtColor), curUniformPattern, LEG_HEM, curSocksLine);
 
   // トゥーンセルシェーダーマテリアル
-  const helmetMat = createAnimeCelMaterial({ color: numToHex(curHelmetColor ?? curCapColor), gloss: true });
+  const helmetMat = createAnimeCelMaterial({ color: numToHex(curHelmetColor ?? curCapColor), sheen: true });
   const underMat = createAnimeCelMaterial({ color: underHex });
   const pantsTexSlot = new TextureSlot();
   let pantsTex = pantsTexSlot.use(createPantsTexture, pantsHex, lineHex, curUniformPattern);
@@ -545,7 +549,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const legMat = createAnimeCelMaterial({ map: legTex });
   const armMat = createAnimeCelMaterial({ map: armTex });
   const torsoMat = createAnimeCelMaterial({ color: 0xffffff, map: isLefty ? torsoTexLeft : torsoTexRight });
-  const headMat = createAnimeCelMaterial({ map: playerHead.focus, face: true });
+  const headMat = createAnimeCelMaterial({ map: playerHead.focus, ...PLAYER_FACE });
   const beltMat = createAnimeCelMaterial({ color: '#18181b' });
   const cleatMat = createAnimeCelMaterial({ color: CEL_SHOE });
   const soleMat = createAnimeCelMaterial({ color: '#f8fafc' });
@@ -589,7 +593,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const neckGeo = createCelTube([[-0.06, 0.072], [0, 0.066], [0.05, 0.061]], 22, 6);
   const neckMesh = createCelMesh(neckGeo, underMat);
   neckMesh.position.set(0, 0.36, 0);
-  const throatMesh = createCelMesh(createCelTube([[-0.05, 0.054], [0.05, 0.05]], 18, 2), skinMat);
+  const throatMesh = createCelMesh(createCelTube([[-0.05, 0.054], [0.05, 0.05]], 18, 2), neckMat);
   throatMesh.position.set(0, 0.43, 0);
   torsoGroup.add(neckMesh, throatMesh);
   /** 背中を丸め、首を頭の下へ合わせる */
@@ -750,7 +754,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   // 顔（u=0.5 が +Z 正面）
   const HEAD_R = 0.110;
   const headGeo = playerHead.attach(createCelHeadGeometry(HEAD_R));
-  headGroup.add(createCelMesh(headGeo, headMat));
+  headGroup.add(createHeadMesh(headGeo, headMat));
 
   // ヘルメット：眉のすぐ上まで被る
   const helmetGroup = new THREE.Group();
@@ -762,6 +766,8 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const capMark = createCapMark(HEAD_R * 1.13, 0.122);
   capMark.set(curUniformPattern);
   helmetGroup.add(capMark.mesh());
+  // 顔の絵と同じく、頭の幅に沿わせる
+  helmetGroup.scale.set(0.94, 1.07, 1);
   headGroup.add(helmetGroup);
 
   // 高校野球の規定どおり両耳を覆う耳当て（後頭部までつながる）
@@ -780,6 +786,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     flap.rotation.set(0.1, side * 0.12, side * 0.1);
     earflapGroup.add(flap);
   }
+  earflapGroup.scale.x = 0.94;
   headGroup.add(earflapGroup);
 
   // -------------------------------------------------------------------------
@@ -1962,8 +1969,8 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     legGuardMat.uniforms.uColor.value.set(cHex);
     underMat.uniforms.uColor.value.set(uHex);
 
-    torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT);
-    torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT);
+    torsoTexRight = torsoTexRightSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, false, NUMBER_ASPECT, uHex);
+    torsoTexLeft = torsoTexLeftSlot.use(createJerseyTorsoTexture, sHex, lHex, curUniformPattern, curJerseyNumber, true, NUMBER_ASPECT, uHex);
     torsoMat.uniforms.uMap.value = isRunningPose ? torsoTexRight : (isLefty ? torsoTexLeft : torsoTexRight);
 
     armTex = armTexSlot.use(createArmTexture, sHex, lHex, uHex, curUniformPattern, ARM_CUFF);
@@ -2061,7 +2068,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
       openHandGeo.dispose();
       shoeGeo.dispose();
       soleGeo.dispose();
-      for (const t of [playerHead, torsoTexRight, torsoTexLeft, armTex, legTex, pantsTex]) t.dispose();
+      for (const t of [playerHead, neckMat, torsoTexRightSlot, torsoTexLeftSlot, armTexSlot, legTexSlot, pantsTexSlot]) t.dispose();
       earflapGroup.clear();
       batBarrelGeo.dispose();
       batTopGeo.dispose();
