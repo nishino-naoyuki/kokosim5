@@ -38,7 +38,7 @@ exit /b 0
 netstat -ano | findstr /c:":5180 " | findstr LISTENING >nul
 if not errorlevel 1 (
   echo スマホ用のサーバーはもう動いています。QRコードを開きます。
-  start "" "doc\スマホで遊ぶ.html"
+  start "" http://localhost:5180/phone.html
   ping -n 4 127.0.0.1 >nul
   exit /b 0
 )
@@ -53,8 +53,7 @@ echo.
 echo   遊んでいる間は、この窓を閉じないでください。
 echo   終わるときは、この窓を閉じます。
 echo.
-start "" "doc\スマホで遊ぶ.html"
-node "node_modules\vite\bin\vite.js" --host --port 5180 --strictPort
+node "node_modules\vite\bin\vite.js" --host --port 5180 --strictPort --open /phone.html
 echo.
 echo サーバーが止まりました。
 pause
@@ -67,8 +66,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist "node_modules\vite" (
+set "READY=1"
+if not exist "node_modules\vite" set "READY="
+if not exist "node_modules\qrcode-generator" set "READY="
+if not defined READY (
   echo 初回の準備をしています。数分かかることがあります。
-  call npm install
+  call npm install --no-save
 )
 exit /b 0
