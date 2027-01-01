@@ -36,7 +36,7 @@ describe('大会名', () => {
   it('画面に出す文字に「甲子園」や、前の名前「由子園」が残っていない（球場をひく名前と、コメントを除く）', () => {
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(dir, f.name)) : f.name.endsWith('.ts') ? [join(dir, f.name)] : []));
     const left = ['src/ui', 'src/game', 'src/core', 'src/match', 'src/render/ceremony', 'src/data'].flatMap(files).filter((f) => !/stadiumLabels|cupNames/.test(f)).flatMap((f) =>
-      readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '').replaceAll('阪神甲子園球場', '')).filter((l) => /甲子園|由子園/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
+      readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/).map((l) => l.replace(/(^|\s)\/\/.*$/, '').replaceAll('阪神甲子園球場', '')).filter((l) => /甲子園|由子園/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
     expect(left).toEqual([]);
   });
 });
