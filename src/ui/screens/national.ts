@@ -86,7 +86,7 @@ function pickHtml(year: number): string {
     <div class="bd-panel"><div class="bd-head">${at ? `${esc(schoolFull(at.school))}（${esc(at.prefecture)}）` : '選手の能力'}</div>
       <div class="bd-info pane-scroll">${at
     ? playerPanel({ player: at.player, tag: POS_JA[at.player.position], pos: at.player.position, uniform: nationUniform('JPN'), stats: [], statNote: recordText(records.get(at.player.id), at.player.position === 'P') ? `夏の甲陽園：${recordText(records.get(at.player.id), at.player.position === 'P')}` : '夏の甲陽園の成績はありません' })
-    : '<p class="nt-help">選手の名前を押すと、能力と夏の甲陽園の成績が出ます。<br>＋で代表に選び、✓で外します。<br>投手は${MIN_PITCHERS}人以上。ほかの人数は自由です。</p>'}</div>
+    : `<p class="nt-help">選手の名前を押すと、能力と夏の甲陽園の成績が出ます。<br>＋で代表に選び、✓で外します。<br>投手は${MIN_PITCHERS}人以上。ほかの人数は自由です。</p>`}</div>
       <div class="bn-foot"><button class="btn" data-act="nt-auto">おまかせ</button><button class="btn gold" data-act="nt-ask" ${why ? `title="${esc(why)}"` : ''}>決定 ▶</button></div></div>
   </div></div>`;
 }

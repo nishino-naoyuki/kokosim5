@@ -67,7 +67,7 @@ function opponentRows(): string {
   return list
     .map((s) => ({ s, p: now(s) }))
     .map(({ s, p }) => `<button class="bd-row su-row ${s.isPublic ? 'pub' : ''} ${s.id === pick.id ? 'sel-a' : ''}" data-act="opp-pick" data-id="${s.id}">
-      <span class="su-rk rk-${p.rank}">${p.rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>${from.has(s.id) ? `<em class="opp-inv">依頼</em>${esc(s.prefecture)} ` : ''}総合${p.total} (${gapSign(p.total, mine)})</span></span></button>`)
+      <span class="su-rk rk-${p.rank}">${p.rank}</span>${uniformMini(s.uniform, 28)}<span class="tr-who">${rowName(s.name)}<span>${from.has(s.id) ? `<em class="opp-inv">依頼</em>${esc(s.prefecture.replace(/(?<!北海)[都府県]$/, ''))} ${p.total}` : `総合${p.total} (${gapSign(p.total, mine)})`}</span></span></button>`)
     .join('');
 }
 

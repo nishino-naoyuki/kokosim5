@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { samplePress } from '../src/dev/filmSamples';
-import { PRESS_AIM, PRESS_ASK, PRESS_CALL, PRESS_CLOSE, PRESS_GREET } from '../src/game/pressWords';
+import { PRESS_AIM, PRESS_ASK, PRESS_CALL, PRESS_CLOSE, PRESS_GREET, pressTalk } from '../src/game/pressWords';
+import { createVoice } from '../src/game/wordPool';
 import { pressShowOf } from '../src/game/filmShows';
 import { addSaid } from '../src/game/films';
 import { schoolsOf } from '../src/core/schools';
@@ -35,5 +36,15 @@ describe('日本代表の監督の記者会見', () => {
       addSaid(s, show.said);
     }
     expect(greets.size).toBe(20);
+  });
+});
+
+describe('監督の名前を決める前のセーブ', () => {
+  it('あいさつは、学校の名前だけで名のる', () => {
+    for (let i = 0; i < 24; i++) {
+      const { greet } = pressTalk(createVoice({ 'PRESS/GREET': i }, 'n'), { name: '', school: '青葉台', cup: '大会' });
+      expect(greet).toMatch(/^青葉台高校で監督をしております。/);
+      expect(greet).not.toMatch(/%|、です/);
+    }
   });
 });

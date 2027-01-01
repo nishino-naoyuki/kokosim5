@@ -204,8 +204,7 @@ export function pressShowOf(s: GameState, nameOf: NameOf): PressShow | null {
   const team = s.national?.status === 'PICKED' ? s.national.team : undefined;
   if (!team) return null;
   const me = ownCoach(s);
-  // 名前を決める前のセーブでは、名前の所を「監督」にする
-  const name = s.coach ? me.name : '監督';
+  const name = s.coach ? me.name : '';
   const voice = createVoice(s.films?.said, s.worldSeed);
   const title = u18Title(s.national!.year);
   const school = nameOf(s.school.name).replace(/高校$/, '');

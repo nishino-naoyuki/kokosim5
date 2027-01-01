@@ -54,7 +54,9 @@ export const PRESS_CLOSE = join(
 
 export interface PressTalk { greet: string; aim: string; call: string; asks: (readonly [string, string])[]; close: string }
 export function pressTalk(voice: Voice, names: { name: string; school: string; cup: string }): PressTalk {
-  const put = (t: string) => t.replace(/%(name|school|cup)%/g, (_, k: 'name' | 'school' | 'cup') => names[k]);
+  // 監督の名前を決める前のセーブでは、名のる所を、学校の名前だけにする
+  const plain = (t: string) => (names.name ? t : t.replace(/^.*?%name%です。/, '%school%高校で監督をしております。'));
+  const put = (t: string) => plain(t).replace(/%(name|school|cup)%/g, (_, k: 'name' | 'school' | 'cup') => names[k]);
   const say = (key: string, list: readonly string[]) => put(voice.say(`PRESS/${key}`, list));
   const ask = () => { const q = voice.say('PRESS/ASK', PRESS_ASK.map(([a]) => a)); return PRESS_ASK.find(([a]) => a === q)!; };
   return { greet: say('GREET', PRESS_GREET), aim: say('AIM', PRESS_AIM), call: say('CALL', PRESS_CALL), asks: [ask(), ask()], close: say('CLOSE', PRESS_CLOSE) };
