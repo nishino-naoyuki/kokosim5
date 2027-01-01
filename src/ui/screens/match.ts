@@ -4448,12 +4448,12 @@ registerActions({
     resumeMatch();
   },
 
-  // 中断：保存してから試合を片付ける。保存できないときは、試合を続ける
+  // 中断：保存してから試合を片付け、タイトルへ戻る。保存できないときは、試合を続ける
   'suspend-match': () => {
     if (!activeMatch || activeMatch.isGameOver || isAnimating) return;
     if (!saveMatch()) return toast('端末の空きが足りず、保存できませんでした。試合はこのまま続けられます');
     clearMatch();
-    go('main');
+    go('title');
     toast('試合を保存して中断しました');
   },
 
