@@ -2365,6 +2365,8 @@ table.tbl tr.sel { background: #dbeafe !important; }
   #app:has(.scene) > .m-foot { z-index: 6; border: 0; background: none; pointer-events: none; }
   #app:has(.scene) > .m-foot > * { pointer-events: auto; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
   #app:has(.scene) .rail-home { display: none; }
+  /* 校歌は ☰ のメニューから開く。☰ の出ない縦に長い画面でだけ、メインにボタンを残す */
+  .hud-more .no-rail { display: none; }
   #app:has(> .m-foot) > .m-body { padding-right: 0; }
   .cal, .hud-now:not(.item), .hud-bar { right: calc(var(--rail) + 4px); }
   /* 大会のボタンは「練習試合」の上に積む */
