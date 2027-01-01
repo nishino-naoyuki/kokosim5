@@ -6,6 +6,7 @@ import './ui/toss.css';
 import './ui/matchTelop.css';
 import { hasGame, setNationalView } from './game/state';
 import { preloadFaces } from './ui/faceImg';
+import { readyLoading } from './ui/loading';
 import { actions, setRenderHook, setSubScreen, type ScreenId } from './ui/core';
 import { renderBench } from './ui/screens/bench';
 import { bindCoach, renderCoach } from './ui/screens/coach';
@@ -60,6 +61,7 @@ function syncViewportStage(): void {
 }
 
 preloadFaces();
+void readyLoading();
 syncViewportStage();
 if (stageEl) {
   mountFullscreenButton(stageEl);

@@ -262,6 +262,8 @@ export async function startDebug(render: () => void): Promise<void> {
   else if (film === 'SAND') addFilm(start, { kind: 'SAND', key: 'debug', note: { cup: 'KOSHIEN', title: '夏の甲陽園', round: '2回戦', final: false, foe: '青葉台', score: [3, 4] } });
   else if (film === 'INTERVIEW') addFilm(start, { kind: 'INTERVIEW', key: 'debug', note: sampleHero(start, false, false) });
   else if (!film) endFilm(start, entranceKey(start));
+  // 始めた日の入部式は出ないので、見たいときだけ出す
+  else start.entranceShown = false;
   if (query.has('anthem')) {
     const { anthem, wav } = await sampleAnthem(schoolName(start.school.name));
     start.anthem = anthem;

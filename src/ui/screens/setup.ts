@@ -272,7 +272,7 @@ registerActions({
     setGame(state);
     d = freshDraft();
     forgetNewCoach();
-    go('entrance');
+    go('main');
     const news = monsterNews(state, FRESHMEN_YEAR_START, schoolFull);
     showEvent([...managerGreeting(), ...(news ? [[`📰 <b>高校野球 特報</b>　${esc(news)}`, 'SURPRISE'] as const] : [])]);
   },

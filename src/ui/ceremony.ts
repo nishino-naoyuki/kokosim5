@@ -1,4 +1,4 @@
-import { loadingHtml, readyLoading } from './loading';
+import { loadingHtml, startLoading } from './loading';
 import { brushSvg, loadBrush, type BrushGlyphs } from './brush';
 import { sfx, type MusicHandle } from '../audio/sfx';
 import { CeremonyPlayer, type ArtName, type CeremonyMusic, type CeremonyWorld, type Cut, type CutSound, type Telop } from '../render/ceremony/stage';
@@ -149,7 +149,8 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
   // 先に読み込み画面を動かしてから、重い組み立てを始める
   setTimeout(async () => {
     try {
-      await Promise.race([readyLoading(), new Promise((r) => setTimeout(r, 600))]);
+      await startLoading(root);
+      await nextPaint();
       await nextPaint();
       const world = await build();
       art = await loadArt(world);

@@ -71,10 +71,13 @@ describe('映像の控え', () => {
     expect(JSON.stringify(raw)).not.toContain('"films":');
     setGame(loadSave()!);
     expect(nextFilm(game())).toBeNull();
+    // 始めた日は出さない。次の年からは、入部の日に出る
+    expect(entranceDue(game())).toBe(false);
+    game().entranceShown = false;
     expect(entranceDue(game())).toBe(true);
     endFilm(game(), entranceKey(game()));
     expect(entranceDue(game())).toBe(false);
-    expect(entranceDue({ ...s, films: undefined, date: { year: 2026, month: 4, day: 9 } })).toBe(false);
+    expect(entranceDue({ ...s, entranceShown: false, films: undefined, date: { year: 2026, month: 4, day: 9 } })).toBe(false);
   });
 });
 

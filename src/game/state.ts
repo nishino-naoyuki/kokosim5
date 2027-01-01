@@ -244,7 +244,8 @@ export function createNewGame(picked: SchoolEntry, coach: OwnCoach | null, world
     growthBase: snapshot(roster),
     facilities: [],
     scout: 'NONE',
-    entranceShown: false,
+    // 始めた日の入部式は出さない。新入生を迎えるのは、次の年の4月から
+    entranceShown: true,
     lastGraduates: [],
     managerMet: 0,
     log: [...(news ? [`📰 ${FRESHMEN_YEAR_START}年4月8日 ${news}`] : []), `${FRESHMEN_YEAR_START}年4月8日 ${school.name}高校の監督に就任しました。`],
