@@ -280,7 +280,8 @@ export function resultTelop(o: { title: string; note: string; teams: { name: str
     <div><b>${esc(schoolName(b.name))}</b>${num(b)}<em>${o.note ? `<small>${esc(o.note)}</small>` : ''}試合終了</em>${num(a)}<b>${esc(schoolName(a.name))}</b></div></div>`;
 }
 
-export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMONY', isFast: boolean, exit = ''): string {
+/** greeting＝このあとに、両校の整列と挨拶があるか（高速と練習試合にはない） */
+export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMONY', greeting: boolean, exit = ''): string {
   const team = (t: OpeningTeam, turn: string) =>
     `<div class="op-team" style="--cap:${t.uniform.capColor}">${uniformMini(t.uniform, 58)}<div><i>${turn}</i><b>${esc(schoolFull(t.name))}</b><span>（${esc(t.prefecture)}）</span></div></div>`;
   const [a, b] = card.teams;
@@ -291,6 +292,6 @@ export function renderOpeningScreen(card: OpeningCard, scene: 'SPLASH' | 'CEREMO
       ? `<div class="op-title">${esc(card.title)}</div>
       <div class="op-card"><div class="op-teams">${team(a, '先攻')}<em>対</em>${team(b, '後攻')}</div><div class="op-stadium">🏟️ ${esc(card.stadium)}</div></div>`
       : `<div class="op-greet" id="op-greet">お願いします！</div>${versusTelop(card)}`}
-    <div class="op-skip"><span>タップで${scene === 'SPLASH' && !isFast ? '次へ' : '試合へ'}</span>${scene === 'SPLASH' && !isFast ? '<button data-act="opening-skip">試合開始まで飛ばす ▶▶</button>' : ''}</div>
+    <div class="op-skip"><span>タップで${scene === 'SPLASH' && greeting ? '次へ' : '試合へ'}</span>${scene === 'SPLASH' && greeting ? '<button data-act="opening-skip">試合開始まで飛ばす ▶▶</button>' : ''}</div>
   </div>`;
 }

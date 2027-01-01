@@ -1581,7 +1581,7 @@ function holdView(m: LiveMatchState): HeldView {
 const viewOf = (m: LiveMatchState): LiveMatchState => (heldView && isAnimating ? { ...m, ...heldView } : m);
 
 /** 今の1球で点が入るときの、喜び方と、打つ前の攻撃側の点差 */
-let scoringPlay: { cheer: NonNullable<PitchAnimationOptions['cheer']>; lead: number; walkOff: boolean } | null = null;
+let scoringPlay: { /** 練習試合の最後の1球では、出迎えもしないので undefined */ cheer: PitchAnimationOptions['cheer']; lead: number; walkOff: boolean } | null = null;
 
 function setScoringPlay(m: LiveMatchState, o: PitchOutcome, lead: number, isBottom: boolean, batterId: string): void {
   scoringPlay = null;
@@ -1595,8 +1595,8 @@ function setScoringPlay(m: LiveMatchState, o: PitchOutcome, lead: number, isBott
   // 本塁で出迎えるのは次の打者（打席の途中で入った点なら、その次の打者）
   const up = bat.currentBatterIndex % bat.lineup.length;
   const greeter = bat.lineup[bat.lineup[up].id === batterId ? (up + 1) % bat.lineup.length : up];
-  scoringPlay = { lead, walkOff: swing === 'サヨナラ', cheer: {
-    style: swing === 'サヨナラ' && !isPractice() ? 'WALKOFF' : isHR ? 'HR' : swing === '先制' ? 'FIRST' : swing ? 'LEAD' : 'PLAIN',
+  scoringPlay = { lead, walkOff: swing === 'サヨナラ', cheer: m.isGameOver && isPractice() ? undefined : {
+    style: swing === 'サヨナラ' ? 'WALKOFF' : isHR ? 'HR' : swing === '先制' ? 'FIRST' : swing ? 'LEAD' : 'PLAIN',
     bench: isBottom ? 1 : -1,
     level: swing === 'サヨナラ' ? 3 : swing || isHR ? 2 : 1, mates, next: { face: greeter, jerseyNumber: jerseyOf(bat, greeter) },
   } };
@@ -1635,7 +1635,7 @@ async function showScoreCallout(): Promise<void> {
     put('visitor', m.scoreA);
     put('home', m.scoreB);
   }
-  const level = scoringPlay?.cheer.level ?? 1;
+  const level = scoringPlay?.cheer?.level ?? 1;
   if (!isHomerunCard) updateTrackingCardDOM(false); // 喜ぶ選手を隠さない
   if (!homerunCheered) cheerFor(m, level);
   if (!m) return;
@@ -2206,12 +2206,13 @@ export const isDebugReady = (): boolean => match3d !== null && !isAnimating && !
 
 const isOpening = (): boolean => matchScreenState === 'SPLASH' || matchScreenState === 'CEREMONY';
 
-/** 開始の場面を3D画面で始める。高速では、球場の紹介だけを短く見せて挨拶は省く */
+/** 開始の場面を3D画面で始める。高速では、球場の紹介だけを短く見せて挨拶は省く。練習試合も挨拶を省く */
+const hasGreeting = (m: LiveMatchState): boolean => m.speed !== 'FAST' && !isPractice();
 function playOpeningScene(m: LiveMatchState): void {
   if (!match3d || openingStarted) return;
   openingStarted = true;
   const number = isPractice() ? { jerseyNumber: 0 } : {};
-  match3d.playOpening({ A: { ...playerStyle(m.teamA.uniform), ...number }, B: { ...playerStyle(m.teamB.uniform), ...number } }, { A: defenders(m.teamA), B: defenders(m.teamB) }, m.speed !== 'FAST', {
+  match3d.playOpening({ A: { ...playerStyle(m.teamA.uniform), ...number }, B: { ...playerStyle(m.teamB.uniform), ...number } }, { A: defenders(m.teamA), B: defenders(m.teamB) }, { ceremony: hasGreeting(m), quick: m.speed === 'FAST' }, {
     onCeremony: () => {
       matchScreenState = 'CEREMONY';
       requestRender();
@@ -2755,7 +2756,7 @@ export function renderMatchScreen(): string {
       title: activeMatch.tournamentTitle,
       stadium: stadiumName(activeMatch.stadium),
       teams: activeMatch.teamA.isPlayerTeam ? [game().school, fixture!.opponent] : [fixture!.opponent, game().school],
-    }, matchScreenState, activeMatch.speed === 'FAST', endMatchHtml());
+    }, matchScreenState, hasGreeting(activeMatch), endMatchHtml());
   }
 
   if (matchScreenState === 'RESULT') {

@@ -71,7 +71,7 @@ npx vite --port 5173
 |---|---|
 | `?debug=screen#/main` | 各画面（`#/players`・`#/order` など）。`&date=2026-11-28` でその日から、`&tour=AUTUMN_AREA&area=九州` で記録室の大会を選ぶ。`&date=2026-07-14#/match` で大会の期間中の試合画面、`&bench=1` で背番号を決めたあと |
 | `?debug=screen&date=2027-03-20&guide=SENBATSU#/records` | 大会ガイド。`guide` は `SPRING`・`SPRING_AREA`・`SUMMER`・`KOSHIEN`・`AUTUMN`・`AUTUMN_AREA`・`JINGU`・`SENBATSU`。`&area=大阪府` で県や地区（省くと自校の所）、`&stage=PRE`／`MAIN` で秋の予選か県大会、`&page=BLOCK`・`BIG`（特集のある年だけ）・`MEN`・`SCHOOLS` で最初に開くページ。組み合わせが決まる前の `date` なら「準備中」の表示 |
-| `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り。`&first=1` で自校が先攻。開始の場面は、両校がベンチ前から同時にダッシュし、「〇〇対〇〇」が出る |
+| `?debug=match`・`?debug=opening` | 練習試合を、投球画面から・開始の場面から。`&crowd=0.5` で客の入り（0〜1）を決める。省くと球場のふだんの入り。`&first=1` で自校が先攻。開始の場面は、両校がベンチ前から同時にダッシュし、「〇〇対〇〇」が出る（`&practice=1` の練習試合では、整列しない） |
 | `?debug=friendly&name=球場名&view=戻る場所#/match` | 球場ビューの「試合をする」。両校のオーダーから、練習試合を通しで行う。`&crowd=0.5` で客の入り、`&seed=文字` で選手の顔ぶれを固定（省くと毎回ちがう） |
 | `?debug=national&records=1&cpu=1&year=2028&day=5-1` | 記録室の「日本代表」。`year` の前の年までの大会を計算しておく（奇数の年は自分が監督）。`&day=8-31` で大会の途中、`&old=1` で最初の年の控えを消し、「記録なし」の出方を見る |
 | `?debug=national` | 日本代表の画面（[仕様書](./national_team_specification.md)）。`&year=2026` でアジア大会、`2027` で世界大会。`&stage=OFFER` で監督の依頼、`PICK` で20人の選考、省くと大会。`&day=8-31` でその日から（それまでの試合は計算ずみ。日本の試合の日なら、そのまま戦える）、`&tab=GAMES`・`TABLE`・`TEAM`・`RULES`（大会の決まり）・`PAST`、`&cpu=1` で別の監督の年、`&wear=AWAY` で日本がビジターのユニフォーム |

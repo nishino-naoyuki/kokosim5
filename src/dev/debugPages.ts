@@ -284,6 +284,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     pages: [
       { name: '投球画面から', url: '/?debug=match' },
       { name: '開始の場面から', url: '/?debug=opening', note: '球場の紹介・整列' },
+      { name: '開始の場面から（練習試合）', url: '/?debug=opening&practice=1', note: '球場の紹介だけで、整列はしない' },
       { name: '球場ビューの「試合をする」', url: '/?debug=friendly&name=ドジャー#/match', note: '両校のオーダーから。選手は毎回ちがう' },
       { name: '投手能力で9回を試す', url: '/?debug=panel&tab=SIMULATION', note: '球速・成績の試算' },
     ],

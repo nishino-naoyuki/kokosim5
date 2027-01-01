@@ -397,8 +397,8 @@ export interface Match3DScene {
   /** teams を渡すと、ベンチと応援団のカットも出せる */
   playTension: (cuts: TensionCut[], isBottom: boolean, teams?: Omit<ShowcaseShow, 'cuts' | 'base'>) => void;
   isTensionActive: () => boolean;
-  /** 試合開始の場面（球場を上空から → 両校の挨拶）を始める。ceremony が false なら上空の場面だけ */
-  playOpening: (teams: OpeningTeams, faces: DefenseFaces, ceremony: boolean, hooks: OpeningHooks) => void;
+  /** 試合開始の場面（球場を上空から → 両校の挨拶）を始める。ceremony が false なら上空の場面だけ、quick ならそれも短く */
+  playOpening: (teams: OpeningTeams, faces: DefenseFaces, show: { ceremony: boolean; quick: boolean }, hooks: OpeningHooks) => void;
   /** 開始の場面を、次の場面へ進める */
   skipOpeningShot: () => void;
   /** 開始の場面をすべて終わらせて、試合の画面に戻す */
@@ -3324,7 +3324,7 @@ export function initMatch3D(
     for (const u of umpires) u.visible = opening?.showsUmpires ?? false;
   }
 
-  function playOpening(teams: OpeningTeams, faces: DefenseFaces, ceremony: boolean, hooks: OpeningHooks) {
+  function playOpening(teams: OpeningTeams, faces: DefenseFaces, show: { ceremony: boolean; quick: boolean }, hooks: OpeningHooks) {
     closeOpening();
     endBatterIntro();
     endTension();
@@ -3334,7 +3334,7 @@ export function initMatch3D(
       teams,
       faces,
       umpires,
-      ceremony,
+      ...show,
       backstopM: resolveBackstopRadius(currentStadiumSpec),
       aspect: () => camera.aspect,
       setGates: (open) => setDugoutGates(fieldGroup, open),

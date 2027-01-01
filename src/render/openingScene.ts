@@ -34,6 +34,8 @@ export interface OpeningSceneOptions extends OpeningHooks {
   umpires: THREE.Group[];
   /** 挨拶の場面も見せるか */
   ceremony: boolean;
+  /** 上空の場面を短く見せるか（高速） */
+  quick: boolean;
   backstopM: number;
   aspect: () => number;
   /** ベンチの前の柵の扉を開く（0〜1） */
@@ -48,8 +50,8 @@ const FEATURE_SEC = 3.5;
 const FEATURE_GLIDE_SEC = 2;
 const FEATURE_EXTRA_SEC = 2;
 
-export const splashSec = (spec: StadiumSpec, ceremony: boolean): number =>
-  ceremony ? SPLASH_SEC + (spec.feature ? FEATURE_EXTRA_SEC : 0) : SPLASH_SHORT_SEC;
+export const splashSec = (spec: StadiumSpec, full: boolean): number =>
+  full ? SPLASH_SEC + (spec.feature ? FEATURE_EXTRA_SEC : 0) : SPLASH_SHORT_SEC;
 
 const ease = (v: number): number => {
   const c = Math.max(0, Math.min(1, v));
@@ -166,7 +168,7 @@ export class OpeningScene {
     this.sec += dtSec;
     if (this.phase === 'SPLASH') {
       this.aim(splashPlacement(this.o.spec, this.sec, this.o.aspect()));
-      if (this.sec >= splashSec(this.o.spec, this.o.ceremony)) this.next();
+      if (this.sec >= splashSec(this.o.spec, !this.o.quick)) this.next();
       return;
     }
     if (this.sec >= this.plan.endSec) {

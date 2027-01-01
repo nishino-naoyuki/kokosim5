@@ -153,7 +153,7 @@ describe('試合の流れの中の、集まる場面', () => {
     Object.assign(window, { setTimeout, clearTimeout });
   });
   afterEach(() => { vi.useRealTimers(); });
-  function start(): Record<string, unknown[][]> {
+  function start(practice = false, opening = false): Record<string, unknown[][]> {
     const calls: Record<string, unknown[][]> = {};
     fake.scene = new Proxy({ renderer: { domElement: {} } } as Record<string, unknown>, {
       get: (o, key: string) => o[key] ?? ((...args: unknown[]) => { (calls[key] ??= []).push(args); return false; }),
@@ -162,7 +162,7 @@ describe('試合の流れの中の、集まる場面', () => {
     // 相手校は Math.random で選ばれ、試合の運の種も相手校で決まる。固定して、毎回同じ試合にする
     vi.spyOn(Math, 'random').mockReturnValue(OPPONENT);
     startTrialGame(createStadiumMatch(getAllStadiumCatalog()[0].spec, undefined, 'a').game);
-    openDebugMatch({ opening: false, hold: true, speed: 1 });
+    openDebugMatch({ opening, hold: true, speed: 1, practice });
     mountMatch3D(true);
     return calls;
   }
@@ -225,6 +225,30 @@ describe('試合の流れの中の、集まる場面', () => {
     hooks.onEnd();
     await vi.runAllTimersAsync();
     expect(calls.playClosing).toHaveLength(1);
+  });
+  it('試合前の整列は、公式戦だけで見せる。球場の紹介は、どちらも同じ長さ', () => {
+    expect(start(false, true).playOpening[0][2]).toEqual({ ceremony: true, quick: false });
+    expect(start(true, true).playOpening[0][2]).toEqual({ ceremony: false, quick: false });
+  });
+  it('練習試合では、サヨナラの出迎えも、試合後の場面も出さず、結果へ進む', async () => {
+    const calls = start(true);
+    fake.before = (m) => {
+      m.isBottom = true;
+      const men = m.teamB.lineup;
+      Object.assign(m, {
+        inning: 9, outs: 0, scoreA: 0, scoreB: 0, lineScoreA: Array(9).fill(0), lineScoreB: Array(9).fill(0),
+        bases: Object.fromEntries([1, 2, 3].map((b) => [`b${b}`, men[(m.teamB.currentBatterIndex + 9 - b) % 9]])),
+      });
+    };
+    fake.before(getActiveMatch()!);
+    for (let i = 0; i < 200 && !getActiveMatch()!.isGameOver; i++) {
+      await step(calls);
+      if (!getActiveMatch()!.isGameOver) click('close-inning-board');
+    }
+    expect(getActiveMatch()!.isGameOver).toBe(true);
+    expect((calls.playPitchAnimation.at(-1)![4] as { cheer?: unknown }).cheer).toBeUndefined();
+    await vi.runAllTimersAsync();
+    for (const scene of ['playGameSet', 'playClosing', 'playShowcase']) expect(calls[scene]).toBeUndefined();
   });
   it('点が入ったあとのカットの間は次の球を投げず、終わると試合が続く', async () => {
     const calls = start();
