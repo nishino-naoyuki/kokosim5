@@ -66,11 +66,22 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-set "READY=1"
-if not exist "node_modules\vite" set "READY="
-if not exist "node_modules\qrcode-generator" set "READY="
-if not defined READY (
-  echo 初回の準備をしています。数分かかることがあります。
-  call npm install --no-save
-)
+rem 部品が欠けていれば全部入れ直し、使う部品が変わっていれば足りない分だけ入れる
+set "INSTALL="
+fc /b "package-lock.json" "node_modules\.kokosim5-lock" >nul 2>nul
+if errorlevel 1 set "INSTALL=install --no-save"
+if not exist "node_modules\vite\bin\vite.js" set "INSTALL=ci"
+if not defined INSTALL exit /b 0
+
+echo 部品の準備をしています。数分かかることがあります。この窓を閉じずにお待ちください。
+call npm %INSTALL%
+if errorlevel 1 goto prepare_failed
+if not exist "node_modules\vite\bin\vite.js" goto prepare_failed
+copy /y "package-lock.json" "node_modules\.kokosim5-lock" >nul
 exit /b 0
+
+:prepare_failed
+echo.
+echo 部品の準備に失敗しました。ゲームのほかの窓を閉じ、OneDrive の同期を一時停止してから、もう一度開いてください。
+pause
+exit /b 1

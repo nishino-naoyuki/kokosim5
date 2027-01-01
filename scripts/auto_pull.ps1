@@ -1,5 +1,6 @@
 ﻿# GitHub の main に新しいものがあれば、このPCに取り込む。「自動更新の設定.bat」が5分ごとに呼ぶ。
 # 手元の作業を壊さないよう、次のときは何もしない：main 以外のブランチ／保存していない変更がある／ゲームのサーバーが動いている
+# 部品（node_modules）には触らない。入れ直しは「ゲーム起動.bat」が、起動の前に行う
 # 結果は、このフォルダーの auto_pull.log に残る（Git には入らない）。この文字を読むため、BOM付きUTF-8 で保存すること
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -21,13 +22,6 @@ if ($LASTEXITCODE -ne 0) { Log 'GitHub につながりませんでした'; exit 
 if ([int](git rev-list --count HEAD..origin/main) -eq 0) { exit 0 }
 if (git status --porcelain --untracked-files=no) { Log '手元に保存していない変更があるので、取り込みませんでした'; exit 0 }
 
-$before = git rev-parse HEAD
 git merge --quiet --ff-only origin/main
 if ($LASTEXITCODE -ne 0) { Log '手元だけのコミットか、同じ名前のファイルがあるので、取り込めませんでした'; exit 1 }
 Log ("取り込みました： " + (git rev-parse --short HEAD))
-
-# 使う部品が変わったときだけ、入れ直す
-if (git diff --name-only $before HEAD -- package-lock.json) {
-  npm ci
-  if ($LASTEXITCODE -ne 0) { Log '部品の入れ直しに失敗しました。npm install をしてください'; exit 1 }
-}
