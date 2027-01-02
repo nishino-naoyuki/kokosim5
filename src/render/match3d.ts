@@ -204,6 +204,8 @@ export interface PitchAnimationOptions {
   umpireShow?: ShowyStrike | 'STRIKE';
   /** 三振のあとの、打者と投手のしぐさ */
   strikeout?: StrikeoutScene | null;
+  /** 見た目だけのばらつきの種。録画を見るときに、試合のときと同じ動きにする。省くと毎回ちがう */
+  lookSeed?: string;
 }
 
 /** ストライクの判定で、球審が派手な動きをする割合 */
@@ -3601,6 +3603,9 @@ export function initMatch3D(
     return tvCamsOf.rigs;
   }
 
+  /** いまの1球の、見た目だけのばらつき（球審の派手な動きなど）。判定には使わない */
+  let lookRng = new Rng('look');
+
   function playPitchAnimation(
     outcome: PitchOutcome,
     onComplete?: () => void,
@@ -3613,6 +3618,7 @@ export function initMatch3D(
       currentTweenId = null;
     }
     resetPlaySceneState();
+    lookRng = new Rng(playOpts?.lookSeed ?? `look-${Date.now()}-${Math.random()}`);
     holdEnd = playOpts?.holdEnd ?? false;
     // 打った瞬間に画面が止まらないよう、投げる前に決めておく
     if (currentInPlayCameraStyle === 'TV_BROADCAST') tvCamsHere();
@@ -4054,7 +4060,7 @@ export function initMatch3D(
             outcome.ballResult === 'CALLED_STRIKE' ||
             outcome.ballResult === 'SWINGING_STRIKE';
           const asked = playOpts?.umpireShow;
-          if (isStrike && !check) umpireShow = asked ? (asked === 'STRIKE' ? null : asked) : (Math.random() < SHOWY_STRIKE_CHANCE ? SHOWY_STRIKES[Math.floor(Math.random() * SHOWY_STRIKES.length)] : null);
+          if (isStrike && !check) umpireShow = asked ? (asked === 'STRIKE' ? null : asked) : (lookRng.next() < SHOWY_STRIKE_CHANCE ? SHOWY_STRIKES[Math.floor(lookRng.next() * SHOWY_STRIKES.length)] : null);
           umpireMesh.userData.setPose?.('CROUCH');
           const umpireCallDelayMs = Math.round(340 / playbackSpeed);
           if (check?.appeal) runAppeal(check);
@@ -5074,7 +5080,7 @@ export function initMatch3D(
           receiverFielding: attrsOf('SS').fielding,
           isDeepChase: Math.hypot(throwOrigin.x, throwOrigin.z) >= 74.0,
           pressureLevel: 0.48,
-          rng: new Rng(`of-relay-fallback-${Date.now()}-${Math.random()}`),
+          rng: new Rng(`of-relay-fallback-${lookRng.seedKey}`),
         });
         const t0 = home
           ? ballInterceptSec + home.transferSec

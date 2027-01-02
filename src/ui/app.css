@@ -333,8 +333,12 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .sel-a .tr-who b, .sel-a .tr-who span { color: #fff; }
 /* 記録室・部費と設備：上にタブ、下に中身 */
 .rec { height: 100%; display: flex; flex-direction: column; gap: 6px; }
-.rec > .tabset { flex: 0 0 44px; }
-.rec > .tabset button { min-height: 44px; }
+/* 左に分類、右にその中の画面。1段に収めて、中身の高さを減らさない */
+.rec-menu { flex: 0 0 44px; display: flex; gap: 10px; }
+.rec-menu > .rec-groups { flex: 0 0 auto; gap: 0; border-radius: 8px; background: #dbe4f1; }
+.rec-menu > .rec-groups button { padding: 4px 14px; border-color: transparent; background: none; } .rec-menu > .rec-groups button.on { background: var(--navy); }
+.rec-tabs { padding-left: 10px; border-left: 2px solid #b6c3d9; } .rec-tabs button { flex: 0 1 150px; }
+.rec-menu > .rec-tabs button.on { background: #fff; border: 2px solid var(--navy); color: var(--navy); }
 .rec-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rec-body > .board { flex: 1; min-height: 0; }
 .rec-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -373,6 +377,13 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .rg-res { font-size: 24px; color: #64748b; } .rec-game.win .rg-res { color: #dc2626; }
 .rg-mid { flex: 1; min-width: 0; font-size: var(--fs-body); } .rg-mid b { display: block; font-size: 17px; white-space: nowrap; } .rg-date { font-size: var(--fs-note); color: #475569; }
 .rec-game.on { border: 2px solid var(--navy); background: #dbeafe; }
+.vd-foot { flex-shrink: 0; display: flex; justify-content: space-between; gap: 8px; padding: 6px; }
+.vd-foot .btn-playball { min-width: 190px; }
+.vd-scenes { display: grid; gap: 4px; } .vd-scenes .btn { display: flex; gap: 10px; min-height: 44px; justify-content: flex-start; text-align: left; white-space: normal; } .vd-scenes i { flex: 0 0 auto; font-style: normal; color: #b91c1c; }
+.modal.vd-full { width: min(560px, 100%); } .vd-full p { margin: 0 0 8px; }
+.vd-row { display: flex; gap: 4px; pointer-events: auto; }
+.vd-btn { min-width: 46px; height: 46px; padding: 0 8px; border: 1.5px solid #94a3b8; border-radius: 12px; background: rgba(15, 23, 42, .88); color: #fff; font-size: var(--fs-ui); font-weight: 800; white-space: nowrap; }
+.vd-btn[aria-pressed="true"] { background: #16a34a; border-color: #86efac; }
 .rec-cards { flex: 1; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 8px; }
 .rec-tro { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 6px; text-align: center; border: 2px solid #e6c65c; border-radius: 12px; background: linear-gradient(160deg, #fffdf3, #fdeeb8 60%, #fff8dd); }
 .rt-t { font-size: var(--fs-body); font-weight: 800; color: #713f12; } .rt-v { font-size: 17px; font-weight: 800; color: var(--navy); } .rt-v b { margin-right: 4px; font-size: 40px; line-height: 1; } .rt-w { font-size: var(--fs-body); font-weight: 700; color: #475569; }
@@ -2374,7 +2385,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
   .hud-bar > .cup-link { position: absolute; right: 0; bottom: 50px; }
   .hud-bar > button { flex-shrink: 0; }
   /* 帯の分だけ横がせまくなるので、数の多いタブと選手名を少しつめる */
-  .rec > .tabset button { padding: 4px 2px; font-size: var(--fs-dense); }
+  .rec-menu { gap: 5px; } .rec-menu > .rec-groups button { padding: 4px 8px; } .rec-menu > .rec-tabs { padding-left: 5px; } .rec-menu > .rec-tabs button { padding: 4px 3px; font-size: var(--fs-dense); }
   .fc-filter .tabset { gap: 2px; } .fc-filter .tabset button { flex: 1 1 0; min-width: 0; font-size: 14px; letter-spacing: -.02em; }
   .bd-row .bd-name, .bd-starters .bd-name { font-size: var(--fs-body); }
   .pl-head { gap: 4px; } .pl-head select { min-width: 0; flex: 0 1 auto; padding: 0 1px; font-size: 14px; } .pl-head button { flex: 0 0 44px; }

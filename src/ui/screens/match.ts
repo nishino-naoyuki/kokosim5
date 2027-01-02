@@ -30,6 +30,10 @@ import type { SchoolEntry } from '../../core/schools';
 import { clubGame, finishOfficialMatch, game, setNationalView, touch } from '../../game/state';
 import { canSuspend, dropSuspended, openSuspended, suspendedInfo, suspendedNational, takeLost, writeSuspended } from '../../game/suspend';
 import { abandonHtml, continueHtml, renderHeldScreen } from '../heldMatch';
+import { film, filmedCount, filmState, resumeFilming, saveFilmed, startFilming } from '../../game/filming';
+import { TapePlayer, type Tape, type TapeFrame, type TapeOwner } from '../../game/tape';
+import { videoFullHtml, videosChanged } from '../videoRoom';
+import { VIDEO_MAX } from '../../game/videos';
 import { strengthOf } from '../../game/strength';
 import { faceImg, prepareFaces, type FaceLook } from '../faceImg';
 import {
@@ -142,6 +146,8 @@ let activeMatch: LiveMatchState | null = null;
 let openingStarted = false;
 let match3d: Match3DScene | null = null;
 let isAnimating = false;
+/** 見ている録画。見ている間は、試合を計算せず、残した結果をこの画面で見せる。ゲームの記録には何も書かない */
+let video: { player: TapePlayer; own: TapeOwner; paused: boolean } | null = null;
 let pendingCalloutPromise: Promise<void> | null = null;
 let autoPlayTimer: number | null = null;
 let isTacticsDrawerOpen = false;
@@ -336,7 +342,7 @@ function renderCameraSettingsHtml(): string {
 }
 
 function renderSpeedPillsHtml(current: MatchSpeed): string {
-  return `<div class="tv-speed-pills" role="group" aria-label="試合の速さ">${MATCH_SPEEDS.map((v) =>
+  return `<div class="tv-speed-pills" role="group" aria-label="試合の速さ">${MATCH_SPEEDS.filter((v) => !video || v !== 'FAST').map((v) =>
     `<button class="sp-btn ${current === v ? 'on' : ''}" data-act="set-speed" data-val="${v}" aria-pressed="${current === v}">${speedLabel(v)}</button>`).join('')}</div>`;
 }
 
@@ -354,10 +360,10 @@ const autoPauseSwitchHtml = (): string =>
 
 /** 試合の速さと自動一時停止。作戦画面とシステム画面の両方から使う */
 const renderSpeedSettingsHtml = (m: LiveMatchState): string => `
-      <div class="speed-row">${renderSpeedPillsHtml(m.speed)}${autoPauseSwitchHtml()}</div>
+      <div class="speed-row">${renderSpeedPillsHtml(m.speed)}${video ? '' : autoPauseSwitchHtml()}</div>
       <div class="speed-row"><b class="speed-label">投球の間隔</b><div class="tv-speed-pills" role="group" aria-label="投球の間隔">${PITCH_INTERVAL_CHOICES.map((v) =>
         `<button class="sp-btn ${pitchIntervalSec === v ? 'on' : ''}" data-act="set-pitch-interval" data-val="${v}" aria-pressed="${pitchIntervalSec === v}">${v}秒</button>`).join('')}</div></div>
-      <p class="cam-note">投球は自動です。2倍までは${pitchIntervalSec}秒おき、4倍からは速さに合わせて短くなります。「高速」は、球場のスコアボードだけで試合を進めます。ここで選んだ設定は、次の試合でも使います。</p>`;
+      <p class="cam-note">投球は自動です。2倍までは${pitchIntervalSec}秒おき、4倍からは速さに合わせて短くなります。${video ? '' : '「高速」は、球場のスコアボードだけで試合を進めます。ここで選んだ設定は、次の試合でも使います。'}</p>`;
 
 /** 試合終了のあと、結果の画面の前に出す文字。board なら球場の得点板に重ねる */
 let gameSet: { champion: boolean; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
@@ -393,7 +399,7 @@ function updateStand(): void {
   // 客が少ないほど小さい。がらがらでも、少しは聞こえる
   const size = 0.35 + 0.65 * Math.sqrt(Math.max(0, Math.min(1, debugCrowd ?? fixture?.crowd ?? 0.5)));
   sfx.setLoop('crowd_ambient', on ? size : 0);
-  sfx.setLoop('cicada', on && [7, 8].includes(game().date.month) ? 1 : 0);
+  sfx.setLoop('cicada', on && [7, 8].includes(video?.own.month ?? game().date.month) ? 1 : 0);
   // 応援は攻撃の間だけ。プレーの途中は投げる前の走者で決め、結果を先に知らせない
   const v = m && on && matchScreenState === 'LIVE_3D' && !inningChangeBoard && !gameSet && !closing && (!m.isGameOver || isAnimating) ? viewOf(m) : null;
   const key = v && cheerLoopOf(v.bases);
@@ -670,10 +676,14 @@ function autoPlayTick(): void {
     if (!held && !askPitcher(m)) playFastPitch(m);
     return;
   }
-  if (!held && askPitcher(m)) return;
-  if (!held && (announceChanges(m) || showWaitingMessenger(m) || announceMessenger(m))) return;
-  const ready = !held && !runBatterIntroIfNeeded() && !runTensionIfNeeded(m);
-  if (ready && autoPauseIfNeeded(m)) return;
+  if (video && (video.paused || held || showVideoScene())) {
+    pitchClock.reset();
+    return;
+  }
+  if (!held && !video && askPitcher(m)) return;
+  if (!held && !video && (announceChanges(m) || showWaitingMessenger(m) || announceMessenger(m))) return;
+  const ready = !held && !runBatterIntroIfNeeded() && !runTensionIfNeeded(activeMatch!);
+  if (ready && !video && autoPauseIfNeeded(m)) return;
   const now = performance.now();
   const due = pitchClock.tick(now, ready, pitchIntervalOf(m.speed, pitchIntervalSec * 1000));
   const bar = document.getElementById('tv-pitch-clock');
@@ -752,6 +762,7 @@ function announceMessenger(m: LiveMatchState): boolean {
   const [sent] = sendCpuMessengers(m);
   if (!sent) return false;
   if (m.speed === 'FAST') {
+    film('MESSENGER', m, { messenger: { team: sent.team, attacking: sent.attacking, card: sent } });
     fastHoldUntil = performance.now() + FAST_CARD_MS;
     void calloutOverlay.showCard([messengerCardHtml(sent)], FAST_CARD_MS);
     return true;
@@ -767,6 +778,13 @@ function announceChanges(m: LiveMatchState): boolean {
   if (!queueChanges(m)) return false;
   const moves = takeMoves(m);
   if (moves.length === 0) return false;
+  film('CHANGE', m, { moves });
+  showChanges(m, moves);
+  return true;
+}
+
+/** 選手交代を、1人ずつ専用の場面で見せる */
+function showChanges(m: LiveMatchState, moves: TeamMove[]): void {
   isAnimating = true;
   heldView = null;
   currentRadarPitch = moves.some((v) => v.kind === 'PITCHER') ? null : currentRadarPitch;
@@ -790,7 +808,6 @@ function announceChanges(m: LiveMatchState): boolean {
     isAnimating = false;
     requestRender();
   })();
-  return true;
 }
 
 /** 高速モードの1球。ふだんと同じ試合計算を進め、球場の得点板だけを書き換える */
@@ -801,6 +818,7 @@ function playFastPitch(m: LiveMatchState): void {
     // 高速では、札だけを短く見せる
     const moves = takeMoves(m);
     if (moves.length > 0) {
+      film('CHANGE', m, { moves });
       const ms = FAST_CARD_MS * moves.length;
       fastHoldUntil = performance.now() + ms;
       void calloutOverlay.showCard(moves.map((v) => changeCardHtml(v, jerseyIn(v.team))), FAST_CARD_MS);
@@ -808,8 +826,9 @@ function playFastPitch(m: LiveMatchState): void {
     }
   }
   if (announceMessenger(m)) return;
+  film('BEFORE', m);
   manageCpuTactics(m, matchRng);
-  stepPitch(m, matchRng);
+  film('PITCH', m, { outcome: stepPitch(m, matchRng) });
   settleMatch(m);
   saveMatch();
   match3d?.setScoreboard(stadiumScoreboardData(m));
@@ -904,7 +923,7 @@ function runBatterIntroIfNeeded(): boolean {
   const key = `${activeMatch.inning}-${activeMatch.isBottom}-${team.currentBatterIndex}-${batter.id}`;
   if (key === introducedPlateAppearance) return false;
   // 交代や伝令があるときは、その場面が先（打者はあとで映す）
-  if (queueChanges(activeMatch) || waitingMessenger?.match === activeMatch) return false;
+  if (video ? video.paused || video.player.upcoming !== 'PITCH' : queueChanges(activeMatch) || waitingMessenger?.match === activeMatch) return false;
   if (currentInPlayCameraStyle === 'TV_BROADCAST') {
     // 顔は少し遅れて描かれる。描く前にアップにすると、前の打者の顔が映る
     if (faceWait.key !== key) {
@@ -1443,7 +1462,7 @@ function buildUniformLabFielderMap(): Record<
 /** 背番号。画面の札と3Dの背中で同じ番号を使う。練習試合では付けない（0） */
 function jerseyOf(team: LiveTeam, p: Player): number | undefined {
   if (isPractice()) return 0;
-  if (team.isPlayerTeam) return game().jersey[p.id];
+  if (team.isPlayerTeam) return (video?.own.jersey ?? game().jersey)[p.id];
   return fixture?.jersey[p.id];
 }
 
@@ -1729,6 +1748,7 @@ function showMessenger(m: LiveMatchState, team: LiveTeam, attacking: boolean, ca
   const busy = new Set([...Object.values(m.bases).map((p) => p?.id), team.lineup[team.currentBatterIndex % team.lineup.length].id]);
   const who = team.bench.find((p) => !p.injury) ?? team.lineup.find((p) => attacking && !busy.has(p.id));
   if (!who) return;
+  if (!style) film('MESSENGER', m, { messenger: { team, attacking, card } });
   closeTime();
   heldView = null;
   isAnimating = true;
@@ -1956,6 +1976,8 @@ function stadiumScoreboardData(m: LiveMatchState): ScoreboardData {
 /** 5段階調子アイコン（pre_match_order_screen.jpg 完全再現） */
 /** 今のゲーム・今の日付のものなら、決めてある試合を返す */
 function currentFixture(): Fixture | null {
+  // 録画の試合は、もう終わった別の日の試合
+  if (video) return null;
   return fixture && fixture.key === fixtureKey(game(), fixture.opponent.id) ? fixture : null;
 }
 
@@ -1967,7 +1989,7 @@ const hasSiren = (m: LiveMatchState): boolean => fixture?.koshien === true || (d
 
 /** 公式戦の日は、試合の画面をその試合にする。途中だった練習試合は片付ける */
 function takeOfficialMatch(): void {
-  if (isOfficial(currentFixture())) return;
+  if (video || isOfficial(currentFixture())) return;
   const f = createCupFixture(game());
   if (!f) return;
   clearMatch();
@@ -1978,6 +2000,7 @@ function takeOfficialMatch(): void {
 /** 結果の画面へ。公式戦は、その前に校歌・インタビュー・土を集める場面を流す（結果は、映像の下に先に描いておく） */
 function showResult(m: LiveMatchState): void {
   if (activeMatch !== m) return;
+  if (video) return closeVideo();
   matchScreenState = 'RESULT';
   requestRender();
   if (!isOfficial(currentFixture()) || !nextFilm(game())) return;
@@ -2055,17 +2078,18 @@ function openTeam(mine: boolean): void {
   const s = game();
   const f = currentFixture() ?? fixture;
   if (!f) return;
-  if (mine) showTeam(true, f);
+  if (mine || video) showTeam(mine, f);
   else afterCounting(`${s.worldSeed}/${f.opponent.id}/${dateKey(s.date)}`, () => showTeam(false, f));
 }
 
 function showTeam(mine: boolean, f: Fixture): void {
   const s = game();
-  const rival = mine ? null : rivalStats(s, f.opponent);
-  const stats = (p: Player) => rival?.rows(p.id) ?? ownStatRows(s, p.id);
-  const statNote = (p: Player) => rival?.note(p) ?? ownStatNote(s, p.id);
-  const jersey = (id: string) => (!isOfficial(f) ? undefined : mine ? s.jersey[id] : f.jersey[id]);
-  const school = mine ? s.school : f.opponent;
+  const rival = mine || video ? null : rivalStats(s, f.opponent);
+  // 録画では、いまの通算成績ではなく、その試合の成績だけを出す
+  const stats = (p: Player) => (video ? [] : rival?.rows(p.id) ?? ownStatRows(s, p.id));
+  const statNote = (p: Player) => (video ? '録画した試合の、この場面までの成績です。' : rival?.note(p) ?? ownStatNote(s, p.id));
+  const jersey = (id: string) => (!isOfficial(f) ? undefined : mine ? (video?.own.jersey ?? s.jersey)[id] : f.jersey[id]);
+  const school = mine ? video?.own.school ?? s.school : f.opponent;
   const base = { name: school.name, prefecture: school.prefecture, uniform: school.uniform, jersey, stats, statNote };
   const m = activeMatch;
   if (m) {
@@ -2120,7 +2144,7 @@ function saveMatch(): boolean {
     match: m, fixture: f, rng: matchRng.save(), started: matchScreenState === 'LIVE_3D',
     moves: waitingMoves?.match === m ? waitingMoves.moves : [],
     seen: pitchersSeen?.match === m ? { A: pitchersSeen.A, B: pitchersSeen.B } : null,
-    announced: [...announcedPauses],
+    announced: [...announcedPauses], filmed: filmedCount(m),
   });
 }
 
@@ -2133,6 +2157,7 @@ export function tellLost(): void {
 
 /** 進行中の試合と3D画面を片付けて、相手選びに戻す */
 function clearMatch(): void {
+  video = null;
   viewerUrl = null;
   stopAutoPlay();
   if (inningChangeAutoTimer !== null) {
@@ -2232,6 +2257,7 @@ export function startExhibitionMatch(stadiumOverride?: StadiumSpec, first?: bool
   applyAutoPause(activeMatch);
   readyMatchScreen(activeMatch);
   matchScreenState = 'SPLASH';
+  startFilming(activeMatch, f);
   saveMatch();
   go('match');
 }
@@ -2279,9 +2305,180 @@ function resumeMatch(): void {
   waitingMoves = { match: d.match, moves: d.moves };
   pitchersSeen = d.seen && { match: d.match, ...d.seen };
   for (const a of d.announced) announcedPauses.add(a);
+  resumeFilming(d.match, d.fixture, d.filmed);
   matchScreenState = d.started ? 'LIVE_3D' : 'SPLASH';
   go('match');
   if (d.started) startAutoPlay();
+}
+
+// ---------------------------------------------------------------------------
+// 録画を見る（game/tape.ts）
+// ---------------------------------------------------------------------------
+const ownSchool = (): SchoolEntry => video?.own.school ?? game().school;
+
+/** この1球の、見た目だけのばらつきの種。試合のときと録画で同じになる */
+function lookSeedOf(m: LiveMatchState): string {
+  const at = (m.isBottom ? m.teamB : m.teamA).currentBatterIndex;
+  return `${m.matchId}/${m.inning}/${m.isBottom}/${m.outs}/${m.balls}-${m.strikes}/${at}/${m.teamA.pitcher.pitches}-${m.teamB.pitcher.pitches}`;
+}
+
+/** 録画から読んだ所を、この画面の試合にする（中断をはさんだ録画では、続きから別のデータに替わる） */
+function takeFrame(frame: TapeFrame): TapeFrame {
+  if (activeMatch && frame.m !== activeMatch) frame.m.speed = activeMatch.speed;
+  activeMatch = frame.m;
+  fixture = frame.f;
+  if (video) video.own = frame.own;
+  return frame;
+}
+
+/** 録画の、次の1球までの出来事を見せる。見せているか、もう続きがなければ true */
+function showVideoScene(): boolean {
+  while (video) {
+    const { player } = video;
+    const kind = player.upcoming;
+    if (kind === 'PITCH') return false;
+    if (kind === null) {
+      closeVideo();
+      return true;
+    }
+    const { m, moves, messenger, note } = takeFrame(player.next());
+    requestRender();
+    if (kind === 'CHANGE' && moves) {
+      showChanges(m, moves);
+      return true;
+    }
+    if (kind === 'MESSENGER' && messenger) {
+      syncMatch3DRunnerFromState();
+      showMessenger(m, messenger.team, messenger.attacking, messenger.card);
+      if (isAnimating) return true;
+    }
+    if (kind === 'NOTE' && note) toast(note);
+  }
+  return true;
+}
+
+/** 録画を、その出来事の所から見せる */
+function seekVideo(to: number): void {
+  if (!video) return;
+  const { player } = video;
+  // 何も動いていなければ、球場は作り直さずにそのまま使う
+  const idle = match3d && !isAnimating && matchScreenState === 'LIVE_3D' && !match3d.isBatterIntroActive() && !match3d.isTensionActive() ? match3d : null;
+  if (idle) match3d = null;
+  const speed = activeMatch?.speed ?? (startSpeed === 'FAST' ? 1 : startSpeed);
+  activeMatch = null;
+  const { m } = takeFrame(player.seek(to));
+  m.speed = speed;
+  readyMatchScreen(m);
+  changeScene = null;
+  messengerScene = null;
+  gameSet = null;
+  closing = null;
+  showcasing = false;
+  currentRadarPitch = null;
+  heldView = null;
+  scoringPlay = null;
+  isTrackingVisible = false;
+  showCounts = { key: '', n: {} };
+  tensionShown = { key: '', stages: new Set(), nth: 0 };
+  songNow = null;
+  setInPlayView(false);
+  sfx.stopLong();
+  matchScreenState = to <= 0 && player.tape.entries[0].kind === 'START' ? 'SPLASH' : 'LIVE_3D';
+  if (idle) {
+    match3d = idle;
+    idle.settlePlay();
+  }
+  requestRender();
+}
+
+/** 残した録画を、この画面で見る。from は、見始める出来事の番号 */
+export function playVideo(tape: Tape, from = 0): boolean {
+  if (activeMatch && !video) {
+    toast('戦っている試合があります。試合を終えるか中断してから、見てください');
+    return false;
+  }
+  clearMatch();
+  const player = new TapePlayer(tape);
+  video = { player, own: { school: game().school, jersey: {}, month: 1 }, paused: false };
+  try {
+    seekVideo(from);
+  } catch (e) {
+    console.warn('録画を読めませんでした', e);
+    clearMatch();
+    return false;
+  }
+  go('match');
+  return true;
+}
+
+/** 録画を見終える。画面を離れたときも呼ぶ */
+export function leaveVideo(): void {
+  if (video) clearMatch();
+}
+function closeVideo(): void {
+  leaveVideo();
+  go('records');
+}
+
+/** 右下の、録画の操作 */
+function videoButtonsHtml(m: LiveMatchState): string {
+  const btn = (act: string, label: string, text: string, more = '') => `<button class="vd-btn" data-act="${act}" aria-label="${label}" title="${label}" ${more}>${text}</button>`;
+  return `<div class="vd-row" role="group" aria-label="録画の操作">${btn('video-close', '録画を閉じる', '✕')}${btn('video-half', '前の回へ', '⏮', 'data-step="-1"')}${video!.paused ? btn('video-pause', '再生', '▶', 'aria-pressed="true"') : btn('video-pause', '一時停止', '⏸')}${btn('video-half', '次の回へ', '⏭', 'data-step="1"')}${btn('video-speed', '速さを変える', speedLabel(m.speed))}${btn('time-view', 'カメラ・音量・表示の設定', '⚙️', 'data-view="SYSTEM"')}</div>`;
+}
+
+registerActions({
+  'video-close': () => closeVideo(),
+  // 動きは途中で止めず、いまの1球が終わった所で止まる
+  'video-pause': () => {
+    if (!video) return;
+    video.paused = !video.paused;
+    requestRender();
+  },
+  // 前の回へは、回の途中ならその回の頭へ戻る
+  'video-half': (el) => {
+    if (!video) return;
+    const { halves } = video.player.tape.head;
+    const now = halves.filter(([i]) => i <= video!.player.index).length - 1;
+    const back = el.dataset.step === '-1';
+    const to = back ? (video.player.index - (halves[now]?.[0] ?? 0) > 4 ? now : now - 1) : now + 1;
+    if (to >= halves.length) return toast('この回が最後です');
+    seekVideo(halves[Math.max(0, to)]?.[0] ?? 0);
+  },
+  'video-speed': (el) => {
+    if (!activeMatch) return;
+    const list: MatchSpeed[] = MATCH_SPEEDS.filter((v) => v !== 'FAST');
+    el.dataset.val = String(list[(list.indexOf(activeMatch.speed) + 1) % list.length]);
+    actions['set-speed'](el, new Event('click'));
+  },
+  // 終わった試合の録画を残す。いっぱいなら、どれと入れかえるかを選ぶ
+  'video-save': async (el) => {
+    (el as HTMLButtonElement).disabled = true;
+    const done = await saveFilmed(tileLabel, el.dataset.instead);
+    if (done === 'FULL') openModal(await videoFullHtml());
+    else {
+      closeModal();
+      toast(done === 'OK' ? `🎥 録画を残しました。記録室の「録画」で見られます（${VIDEO_MAX}本まで）` : '端末の空きが足りないなどのため、録画を残せませんでした');
+      videosChanged();
+    }
+    requestRender();
+  },
+});
+
+/** 確認用：試合を最後まで進めて、その録画を残す */
+export async function filmWhole(): Promise<void> {
+  takeOfficialMatch();
+  startExhibitionMatch();
+  const m = activeMatch!;
+  while (!m.isGameOver) {
+    if (queueChanges(m)) film('CHANGE', m, { moves: takeMoves(m) });
+    film('BEFORE', m);
+    manageCpuTactics(m, matchRng);
+    film('PITCH', m, { outcome: stepPitch(m, matchRng) });
+  }
+  // 保存を待つ間に、試合の画面を立ち上げない
+  clearMatch();
+  go('records');
+  await saveFilmed(tileLabel);
 }
 
 /** 確認用：試合を始めて、n 球だけ進めたところで中断する */
@@ -2290,8 +2487,9 @@ export function suspendAfter(n: number): void {
   startExhibitionMatch();
   matchScreenState = 'LIVE_3D';
   for (let i = 0; i < n && !activeMatch!.isGameOver; i++) {
+    film('BEFORE', activeMatch!);
     manageCpuTactics(activeMatch!, matchRng);
-    stepPitch(activeMatch!, matchRng);
+    film('PITCH', activeMatch!, { outcome: stepPitch(activeMatch!, matchRng) });
   }
   saveMatch();
   clearMatch();
@@ -2302,7 +2500,7 @@ let viewerUrl: string | null = null;
 const backToViewer = (): string => (viewerUrl ? '<button class="btn" data-act="back-to-viewer">◀ 球場</button>' : '');
 
 /** 試合の途中でやめて球場ビューへ戻るボタン。球場ビューから始めた試合だけに出す */
-const endMatchHtml = (): string => (viewerUrl ? '<button class="btn end-match" data-act="back-to-viewer">✕ この試合を終わる</button>' : '');
+const endMatchHtml = (): string => (video ? '<button class="btn end-match" data-act="video-close">✕ 録画を閉じる</button>' : viewerUrl ? '<button class="btn end-match" data-act="back-to-viewer">✕ この試合を終わる</button>' : '');
 
 /** 決めてある試合を、両校のオーダーから始める。試合が終わると backTo へ移る */
 export function openFixture(f: Fixture, backTo: string): void {
@@ -2894,7 +3092,7 @@ export function renderMatchScreen(): string {
     return renderOpeningScreen({
       title: activeMatch.tournamentTitle,
       stadium: stadiumName(activeMatch.stadium),
-      teams: activeMatch.teamA.isPlayerTeam ? [game().school, fixture!.opponent] : [fixture!.opponent, game().school],
+      teams: activeMatch.teamA.isPlayerTeam ? [ownSchool(), fixture!.opponent] : [fixture!.opponent, ownSchool()],
     }, matchScreenState, hasGreeting(activeMatch), endMatchHtml());
   }
 
@@ -3084,7 +3282,7 @@ export function renderMatchScreen(): string {
       ${renderLiveRunnerCardHtml(m.bases)}
       <div class="tv-pitch-clock" aria-hidden="true"><i id="tv-pitch-clock"></i></div>
       <div class="tv-actions-row">
-        ${endMatchHtml()}
+        ${video ? videoButtonsHtml(live) : `${endMatchHtml()}
         <button class="tv-tactics-btn" data-act="toggle-tactics-drawer">
           <svg width="22" height="22" viewBox="0 0 24 24" style="flex-shrink:0">
             <circle cx="12" cy="12" r="10.5" fill="#1e293b" stroke="#64748b" stroke-width="1.2"/>
@@ -3095,7 +3293,7 @@ export function renderMatchScreen(): string {
         <button class="tv-pitch-action-btn ${timeCalled ? 'called' : ''}" data-act="call-time" title="試合を止めて、選手交代やシステムの画面を開く">
           <span class="btn-icon">⏱️</span>
           <span class="btn-text">タイム</span>
-        </button>
+        </button>`}
       </div>
     </div>
 
@@ -3670,11 +3868,11 @@ function renderTimeScreenHtml(m: LiveMatchState, view: TimeView): string {
   return `
   <div class="time-screen">
     <div class="time-head">
-      ${view === 'MENU' ? '' : '<button class="btn" data-act="time-back">◀ タイム</button>'}
+      ${view === 'MENU' || video ? '' : '<button class="btn" data-act="time-back">◀ タイム</button>'}
       <b>${TIME_TITLES[view]}${pauseNote && (view === 'MENU' || view === 'PITCHER') ? `<em>${esc(pauseNote)}</em>` : ''}</b>
       <span>${m.inning}回${m.isBottom ? '裏' : '表'} ${m.outs}死 ${runnersText(m.bases)}<br><button class="tm-link" data-act="team-a">${esc(m.teamA.name)}</button> ${m.scoreA} - ${m.scoreB} <button class="tm-link" data-act="team-b">${esc(m.teamB.name)}</button></span>
       ${endMatchHtml()}
-      <button class="btn gold" data-act="time-close">▶ 試合に戻る</button>
+      <button class="btn gold" data-act="time-close">▶ ${video ? '録画' : '試合'}に戻る</button>
     </div>
     ${body}
     ${renderTacticsDrawerHtml(m)}
@@ -3866,7 +4064,7 @@ function timeFieldHtml(m: LiveMatchState): string {
   return `<div class="time-field">${lineupBoard({
     id: 'time-field',
     starters: onField(mine),
-    jersey: isPractice() ? undefined : (id) => game().jersey[id],
+    jersey: isPractice() ? undefined : (id) => (video?.own.jersey ?? game().jersey)[id],
     bench: mine.bench,
     pick: fieldPick,
     acts: { starter: 'field-starter', bench: 'field-bench', clear: 'field-clear' },
@@ -4000,7 +4198,7 @@ export function renderOfficialResultScreen(): string {
       ...teams.map((x) => ({ key: x === mine ? 'mine' : 'other', label: `${x === mine ? '自校' : '相手'}の打撃`, html: `<div class="pane-scroll">${bar(x)}${batting(x)}${BOX_LEGEND}</div>` })),
       { key: 'all', label: '全部見る', html: `<div class="pane-scroll">${teams.map((x) => `${bar(x)}${batting(x)}`).join('')}${teams.map((x) => `${bar(x)}${pitching(x)}`).join('')}${BOX_LEGEND}</div>` },
     ])}
-    <div class="bd-btns"><button class="btn" data-act="open-highlights">🎬 ハイライト</button>
+    <div class="bd-btns"><button class="btn" data-act="open-highlights">🎬 ハイライト</button>${filmState() === 'NONE' ? '' : filmState() === 'SAVED' ? '<button class="btn" disabled>🎥 録画を残しました</button>' : '<button class="btn" data-act="video-save">🎥 録画を残す</button>'}
       <button class="btn-playball" data-act="finish-match">⚾ ${isOfficial(fixture) ? '大会の画面へ' : viewerUrl ? '球場ビューへ戻る' : 'メイン画面へ戻る'} ▶</button></div>
   </div></main>`;
 }
@@ -4572,7 +4770,7 @@ registerActions({
       actions['toggle-autoplay'](document.body, new Event('click'));
       return;
     }
-    if (askPitcher(activeMatch) || announceChanges(activeMatch) || showWaitingMessenger(activeMatch) || announceMessenger(activeMatch)) return;
+    if (video ? showVideoScene() : askPitcher(activeMatch) || announceChanges(activeMatch) || showWaitingMessenger(activeMatch) || announceMessenger(activeMatch)) return;
     pauseNote = '';
     isAnimating = true;
     batterDemoPoseLocked = false; // 次の1球で、打者デモの姿勢を解除して通常の試合に戻す
@@ -4591,10 +4789,14 @@ registerActions({
     const lead = (activeMatch.scoreA - activeMatch.scoreB) * (prevIsBottom ? -1 : 1);
     heldView = holdView(activeMatch);
     demoScene = null;
-    if (!riggedRng) manageCpuTactics(activeMatch, matchRng);
+    const lookSeed = lookSeedOf(activeMatch);
+    film('BEFORE', activeMatch);
+    if (!riggedRng && !video) manageCpuTactics(activeMatch, matchRng);
     const prevBases = { ...activeMatch.bases };
-    const outcome = stepPitch(activeMatch, riggedRng ?? matchRng);
+    const outcome = video ? takeFrame(video.player.next()).outcome! : stepPitch(activeMatch, riggedRng ?? matchRng);
+    film('PITCH', activeMatch, { outcome });
     riggedRng = null;
+    const playing = activeMatch;
     const sideOver = activeMatch.isGameOver || activeMatch.inning !== prevInning || activeMatch.isBottom !== prevIsBottom;
     // チェンジと試合終了では、投球の画面へ戻さず、そのまま次の画面へつなぐ。TV中継で打者が替わるときも、前の打者の投球画面をはさまずにアップへつなぐ
     const nextUp = !activeMatch.isGameOver && batterUp(activeMatch).id !== curBatter.id ? batterUp(activeMatch) : null;
@@ -4629,7 +4831,7 @@ registerActions({
           }
           if (nextUp) await prepareBatter(nextUp);
           // チェンジのスコア表を出し終えるまで、次の投球は受け付けない
-          setTimeout(() => playShowcaseAfter(activeMatch!, outcome, { isBottom: prevIsBottom, batterId: curBatter.id, bases: prevBases }, () => {
+          setTimeout(() => activeMatch === playing && playShowcaseAfter(playing, outcome, { isBottom: prevIsBottom, batterId: curBatter.id, bases: prevBases }, () => {
             isAnimating = false;
             isTrackingVisible = false;
             updateTrackingCardDOM(false);
@@ -4640,6 +4842,7 @@ registerActions({
               stopAutoPlay();
               inningChangeBoard = null;
               const winner = m.winnerTeamId === m.teamA.id ? m.teamA : m.teamB;
+              if (video && isPractice()) return closeVideo();
               if (isPractice()) {
                 matchScreenState = 'RESULT';
                 requestRender();
@@ -4689,7 +4892,8 @@ registerActions({
         {
           ...(isImportantFinalOut ? { isFinalOut: true } : {}),
           holdEnd,
-          strikeout: strikeoutScene(before, outcome, sideOver, Math.random),
+          strikeout: strikeoutScene(before, outcome, sideOver, ((look) => () => look.next())(new Rng(`${lookSeed}/strikeout`))),
+          lookSeed,
           ...playCallbacks(),
         }
       );
@@ -5640,6 +5844,7 @@ registerActions({
   'intentional-walk': () => {
     if (!activeMatch) return;
     const outcome = issueIntentionalWalk(activeMatch);
+    film('NOTE', activeMatch, { note: outcome.description });
     settleMatch(activeMatch);
     isTacticsDrawerOpen = false;
     requestRender();
@@ -5764,7 +5969,7 @@ registerActions({
     activeMatch.speed = next;
     // 高速では、場面の音を出さない
     if (next === 'FAST') sfx.stopLong();
-    rememberSpeed(next);
+    if (!video) rememberSpeed(next);
     match3d?.setPlaybackSpeed(speedRate(next));
     calloutOverlay.setSpeed(speedRate(next));
     if (next === 'FAST') {

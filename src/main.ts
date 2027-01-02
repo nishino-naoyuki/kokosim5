@@ -16,7 +16,7 @@ import { renderEntrance } from './ui/screens/entrance';
 import { bindFacility, renderFacility } from './ui/screens/facility';
 import { renderGraduation } from './ui/screens/graduation';
 import { mountMain, releaseMain, renderMain } from './ui/screens/main';
-import { mountMatch3D, renderMatchScreen } from './ui/screens/match';
+import { leaveVideo, mountMatch3D, renderMatchScreen } from './ui/screens/match';
 import { bindOrder, renderOrder } from './ui/screens/order';
 import { bindPlayers, renderPlayers } from './ui/screens/players';
 import { bindRecords, renderRecords } from './ui/screens/records';
@@ -90,7 +90,10 @@ function render(): void {
     : [];
   if (scr !== shownScreen) setSubScreen(false);
   // 試合の画面を離れたら、サイレンや歓声を消していく
-  if (shownScreen === 'match' && scr !== 'match') sfx.leaveScene();
+  if (shownScreen === 'match' && scr !== 'match') {
+    sfx.leaveScene();
+    leaveVideo();
+  }
   if (shownScreen === 'anthem' && scr !== 'anthem') leaveAnthem();
   shownScreen = scr;
   draw(scr);

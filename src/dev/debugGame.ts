@@ -57,9 +57,11 @@ import { keepWav } from '../koka/store';
 import { pickTour } from '../ui/screens/records';
 import { openGuide, type GuidePage } from '../ui/tournamentGuide';
 import type { GuideKind, GuideStage } from '../game/guide';
-import { isDebugReady, openDebugMatch, openFixture, suspendAfter } from '../ui/screens/match';
+import { isDebugReady, openDebugMatch, openFixture, filmWhole, suspendAfter } from '../ui/screens/match';
 import { dropSuspended, setSuspendStore, suspendedInfo } from '../game/suspend';
 import { TRAIT_IDS, traitDef, traitPool, type TraitId } from '../core/traits';
+import { dropVideo, videoHeads } from '../game/videos';
+import { videosChanged } from '../ui/videoRoom';
 import { createStadiumMatch, stadiumByName, stadiumViewUrl } from './stadiumMatch';
 
 const query = new URLSearchParams(location.search);
@@ -114,16 +116,18 @@ function winSummer(s: GameState): void {
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** 夏の地方大会の、自校の初戦の日にする */
+function setCupDay(s: GameState): void {
+  s.date = drawDate(s.date.year, homeArea(s.school).id);
+  s.qualifier = drawQualifier(s);
+  const [year, month, day] = [...officialMatchDates(s)][0].split('-').map(Number);
+  s.date = { year, month, day };
+}
+
 const DEBUG_SUSPEND_KEY = 'kokosim5.suspend.debug';
 /** 中断と再開の確認。中断データは、本当のセーブとは別の名前で置く */
 function openSuspendDemo(s: GameState): void {
-  if (query.has('official')) {
-    // 夏の地方大会の、自校の初戦の日
-    s.date = drawDate(s.date.year, homeArea(s.school).id);
-    s.qualifier = drawQualifier(s);
-    const [year, month, day] = [...officialMatchDates(s)][0].split('-').map(Number);
-    s.date = { year, month, day };
-  }
+  if (query.has('official')) setCupDay(s);
   setSuspendStore(DEBUG_SUSPEND_KEY);
   const special = query.has('broken') || query.has('old');
   if (query.has('reset') || special) dropSuspended();
@@ -333,6 +337,18 @@ export async function startDebug(render: () => void): Promise<void> {
   if (query.has('tour')) pickTour(query.get('tour')!, query.get('area') ?? '');
   if (kind === 'suspend') {
     openSuspendDemo(start);
+    render();
+    return;
+  }
+  if (kind === 'video') {
+    // 録画を count 本（既定2本）作って、記録室の「録画」を開く。録画は、本当のものとは別の場所
+    const s = game();
+    for (const h of await videoHeads()) await dropVideo(h.id);
+    if (query.has('official')) setCupDay(s);
+    for (let i = 0; i < Number(query.get('count') ?? 2); i++) await filmWhole();
+    videosChanged();
+    showRecordTab('VIDEO');
+    location.hash = '#/records';
     render();
     return;
   }
