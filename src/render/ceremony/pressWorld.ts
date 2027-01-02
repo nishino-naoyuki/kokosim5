@@ -5,11 +5,12 @@ import type { Player, UniformDesign } from '../../core/types';
 import { linesOf } from '../../core/uniformLines';
 import type { PressTalk } from '../../game/pressWords';
 import { composeFace, loadFaceSheets } from '../facePortrait';
-import { canvasTexture, Mesher, seeded } from '../meshKit';
+import { canvasTexture, Mesher } from '../meshKit';
 import { coachFace } from '../playerHead';
 import type { BodyPose } from '../practiceItems';
-import { createPeople, disposeScene, pose, STAND, SUIT, type Person } from './actors';
+import { disposeScene, pose, STAND, SUIT } from './actors';
 import { blend, createCast, createHandMic, createMic, mouthOf } from './cast';
+import { createFlowerStand, createPressCorps, createScreenStand } from './pressRoom';
 import { createSingFace, speaking } from './singFace';
 import { artCut, ease, glide, type CeremonyWorld, type Cut, type Shot } from './stage';
 import { dressSuit } from './suit';
@@ -76,7 +77,6 @@ const READ: BodyPose = { spine: 0.05, head: 0.1, r: [-0.44, -0.34, 0.06, -1.1], 
 export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x1b2030);
-  const rnd = seeded(show.seed);
   const lamp = new THREE.DirectionalLight(0xffffff, 1.9);
   lamp.position.set(-3, 6, 7);
   scene.add(lamp, new THREE.HemisphereLight(0xffffff, 0x8f95a3, 1.2), new THREE.AmbientLight(0xffffff, 0.8));
@@ -88,16 +88,18 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
   me.group.position.set(0, 0.3, 0);
   const face = createSingFace(me, coachFace(show.face), false);
 
-  const asker = cast.add(undefined, 0, true);
-  undress.push(dressSuit(asker, '#26324a', '#2f6f8f'));
   const mic = createHandMic();
   scene.add(mic.group);
+
+  const press = createPressCorps(scene, show.seed);
 
   // --- 壇・演台・背景 ---
   const props = new Mesher();
   props.box([0, -0.05, 4], 26, 0.05, 16, 0, 0x5b4a44);
   props.box([0, 0, -2.4], 26, 5, 0.2, 0, 0xd8d3ca);
   props.box([0, 0, 10.5], 26, 5, 0.2, 0, 0xb9b4ab);
+  for (const x of [-9.5, 10.5]) props.box([x, 0, 4], 0.2, 5, 13.2, 0, 0xc6c1b8);
+  props.box([0.5, 5, 4], 20.4, 0.1, 13.4, 0, 0xe6e3dc);
   for (let i = 0; i < 7; i++) props.box([-9 + i * 3, 0, 10.36], 0.12, 5, 0.06, 0, 0x948e84);
   props.box([0.8, 0, -0.3], 7.4, 0.3, 2.6, 0, 0x6d5b52);
   props.box([0.8, 0.3, -0.3], 7.4, 0.012, 2.6, 0, 0x7c2f38);
@@ -107,14 +109,10 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
   props.box([0, 1.275, 0.67], 1.0, 0.03, 0.03, 0, 0x6b4a32);
   // 水差しとコップ
   props.box([-0.36, 1.275, 0.5], 0.07, 0.1, 0.07, 0, 0xcfe6f2, 0.06);
-  // 花
-  props.box([-1.5, 0.3, 0.35], 0.5, 0.5, 0.4, 0, 0xf2f0ea, 0.56);
-  for (let i = 0; i < 46; i++) {
-    const [a, h] = [rnd() * Math.PI * 2, 0.8 + rnd() * 0.5];
-    const r = 0.34 * Math.sqrt(rnd()) * (1.3 - (h - 0.8));
-    props.box([-1.5 + Math.cos(a) * r, h, 0.35 + Math.sin(a) * r * 0.8], 0.1, 0.09, 0.1, rnd() * 3, [0xffffff, 0xe8506a, 0xf6c445, 0x3f8f4f, 0x4fa05c, 0xf3b6c6][i % 6]);
-  }
   scene.add(props.build());
+  const flowers = createFlowerStand(show.seed);
+  flowers.position.set(-1.5, 0.31, 0.3);
+  scene.add(flowers);
   const board = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 2.7), new THREE.MeshBasicMaterial({ map: boardTexture(), color: 0xe8e8e8 }));
   board.position.set(0.5, 1.95, -1.5);
   scene.add(board);
@@ -158,7 +156,7 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
   const rim = new THREE.Mesh(new THREE.BoxGeometry(SCREEN.w + 0.09, SCREEN.h + 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x12151d }));
   const screen = new THREE.Group();
   rim.position.z = -0.035;
-  screen.add(monitor, rim);
+  screen.add(monitor, rim, createScreenStand(SCREEN.w, SCREEN.h, SCREEN.y - 0.312));
   screen.position.set(SCREEN.x, SCREEN.y, SCREEN.z);
   screen.rotation.y = -0.16;
   scene.add(screen);
@@ -225,38 +223,8 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
   };
   showCard(-1);
 
-  // --- 報道陣。後ろ姿で並び、カメラが光る ---
-  const press: Person[] = [];
-  const cams = new Mesher();
-  const flashes: { m: THREE.Mesh; at: number; gap: number }[] = [];
-  const glow = canvasTexture(64, 64, (c) => {
-    const g = c.createRadialGradient(32, 32, 1, 32, 32, 32);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.25, 'rgba(235,244,255,.8)');
-    g.addColorStop(1, 'rgba(220,235,255,0)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, 64, 64);
-  });
-  for (let row = 0; row < 3; row++) for (let i = 0; i < 9; i++) {
-    const [x, z] = [-3.6 + i * 1.0 + (row % 2) * 0.45 + (rnd() - 0.5) * 0.16, 3.9 + row * 1.15];
-    // 真ん中は、正面のカメラのために空ける
-    if (Math.abs(x - 0.5) < 0.75) continue;
-    const yaw = Math.PI - Math.atan2(x, z) * -1;
-    const y = -0.28 + row * 0.14;
-    press.push({ x, y, z, yaw, shirt: [0x2c3440, 0x4a5568, 0x1f2937, 0x6b7280, 0x8a8f9c][(i + row) % 5], pants: 0x20242d, cap: 0x1a1512, bare: true });
-    if ((i + row) % 2) continue;
-    const [fx, fz] = [x + Math.sin(yaw) * 0.3, z + Math.cos(yaw) * 0.3];
-    cams.box([fx, y + 1.4, fz], 0.16, 0.12, 0.1, yaw, 0x14161b);
-    cams.beam([fx, y + 1.46, fz], [fx + Math.sin(yaw) * 0.2, y + 1.46, fz + Math.cos(yaw) * 0.2], 0.085, 0x1c1f26);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
-    m.position.set(fx + Math.sin(yaw) * 0.16, y + 1.56, fz + Math.cos(yaw) * 0.16);
-    m.visible = false;
-    scene.add(m);
-    flashes.push({ m, at: rnd() * 2, gap: 0.9 + rnd() * 1.9 });
-  }
-  scene.add(createPeople(press).mesh, cams.build());
-  /** フラッシュ。rate が大きいほどよく光る */
-  const flash = (t: number, rate: number) => flashes.forEach(({ m, at, gap }) => { m.visible = rate > 0 && ((t * rate + at) % gap) < 0.06 * rate; });
+  // --- 報道陣。座って書き、撮る ---
+  const flash = (t: number, rate: number) => { press.tick(t, -1, 0); press.flash(t, rate); };
 
   pose(me, LEAN);
   me.group.updateWorldMatrix(true, true);
@@ -275,7 +243,7 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
     list.position.set(p.x, p.y - 0.34, p.z + 0.03);
     list.rotation.set(-0.72, 0, 0);
   };
-  const hideAsker = () => { asker.group.visible = false; mic.hide(); };
+  const hideAsker = () => mic.hide();
   hideAsker();
   const secOf = (text: string) => Math.min(8, 2.2 + text.length * 0.078);
   const close: [Shot, Shot] = [{ pos: [0.34, faceAt + 0.02, 2.35], look: [0.06, faceAt - 0.15, 0], fov: 23 }, { pos: [0.28, faceAt + 0.02, 2.2], look: [0.05, faceAt - 0.14, 0], fov: 22 }];
@@ -315,14 +283,15 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
     });
   });
   show.talk.asks.forEach(([q, answer], k) => {
-    const at = { x: k ? -1.1 : 1.9, z: 3.1 };
+    const asker = press.asker(k);
+    const at = asker.group.position;
     cuts.push({
-      sec: secOf(q), who: '記者', text: `「${q}」`, enter: () => { asker.group.visible = true; paper(false); showCard(-1); asker.group.position.set(at.x, 0.02, at.z); asker.group.rotation.y = Math.PI + Math.atan2(at.x, at.z); },
+      sec: secOf(q), who: '記者', text: `「${q}」`, enter: () => { mic.hide(); paper(false); showCard(-1); },
       tick: (t) => {
         body(LISTEN, t, 0);
-        pose(asker, { ...STAND, head: 0.02 * Math.sin(t * 5), l: [0.03, 0, 0.1, -0.15] });
-        mic.hold(asker, mouthOf(asker, 0.07).add(new THREE.Vector3(0, -0.03, 0)), new THREE.Vector3(0, 0.8, -0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), asker.group.rotation.y).setY(0.8));
-        flash(t, 0);
+        press.tick(t, k, ease(t / 0.7));
+        press.flash(t, 0);
+        if (t > 0.45) mic.hold(asker, mouthOf(asker, 0.07).add(new THREE.Vector3(0, -0.03, 0)), new THREE.Vector3(0, 0.8, -0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), asker.group.rotation.y).setY(0.8));
       },
       // 質問する記者の顔。壇の側から撮る
       cam: glide({ pos: [at.x * 0.45, 1.75, at.z - 1.9], look: [at.x - 0.1, 1.42, at.z], fov: 34 }, { pos: [at.x * 0.5, 1.72, at.z - 1.75], look: [at.x - 0.08, 1.44, at.z], fov: 33 }),
@@ -343,6 +312,7 @@ export async function buildPressWorld(show: PressShow): Promise<CeremonyWorld> {
     scene, cuts, exposure: 1.0,
     dispose() {
       face.dispose();
+      press.dispose();
       undress.forEach((f) => f());
       cast.dispose();
       disposeScene(scene);

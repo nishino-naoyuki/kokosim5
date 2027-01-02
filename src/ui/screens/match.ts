@@ -1,4 +1,5 @@
 import { stadiumName } from '../../render/stadiumName';
+import { titleOf, titleText } from '../../game/titleCount';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
 import { cheerLoopOf, standReactionOf, batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
@@ -360,7 +361,7 @@ const renderSpeedSettingsHtml = (m: LiveMatchState): string => `
       <p class="cam-note">投球は自動です。2倍までは${pitchIntervalSec}秒おき、4倍からは速さに合わせて短くなります。「高速」は、球場のスコアボードだけで試合を進めます。ここで選んだ設定は、次の試合でも使います。</p>`;
 
 /** 試合終了のあと、結果の画面の前に出す文字。board なら球場の得点板に重ねる */
-let gameSet: { champion: boolean; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
+let gameSet: { champion: boolean; /** 「初優勝」「3年ぶり2回目」。出さない大会では空 */ count: string; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
 
 /** 試合終了の整列で重ねる文字。いまの場面のもの */
 let closing: { html: string; shown: Set<string> } | null = null;
@@ -371,10 +372,12 @@ const closingHtml = (c: { html: string; shown: Set<string> }): string =>
 
 /** 点が入ったあとなどの、短いカットの続きを見せている間か */
 let showcasing = false;
+/** いま映しているカット。スロー再生の間だけ「VTR」を出す */
+let showCut = '';
 
 const gameSetHtml = (): string => (closing ? closingHtml(closing) : gameSet
-  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''} ${showcasing ? 'in-cuts' : ''}" data-act="skip-game-set" role="status"><b>${gameSet.champion ? victorySvg() : gameSet.main}</b><span>${esc(gameSet.sub)}</span></div>`
-  : showcasing ? '<div class="showcase-scene" data-act="skip-showcase"></div>' : '');
+  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''} ${showcasing ? 'in-cuts' : ''}" data-act="skip-game-set" role="status"><b>${gameSet.champion ? victorySvg() : gameSet.main}</b>${gameSet.count ? `<em>${victorySvg(gameSet.count)}</em>` : ''}<span>${esc(gameSet.sub)}</span></div>`
+  : showcasing ? `<div class="showcase-scene" data-act="skip-showcase" data-cut="${showCut}"><p class="vtr"><b>VTR</b><span>スロー再生</span></p></div>` : '');
 
 /** スタンドの歓声（公式戦だけ）。big は大歓声（crowd.wav）。1つのプレーで1回だけ鳴らし、鳴っている間は小さい歓声も重ねない */
 function cheerFor(m: LiveMatchState | null, level: number, big = level >= 2): void {
@@ -447,8 +450,15 @@ function playResultJingle(): void {
   }, 80);
 }
 
+/** 自校が決勝に勝った試合の「初優勝」「3年ぶり2回目」。大会の試合でなければ空 */
+function titleCount(m: LiveMatchState): string {
+  if (!isOfficial(fixture) || m.roundName !== FINAL_ROUND || (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id !== m.winnerTeamId) return '';
+  const level = game().history?.at(-1)?.level;
+  return level ? titleOf(game(), level) : '';
+}
+
 /** 勝ったチームの喜びと「ゲームセット」を見せてから onEnd へ。walkOff は、直前にもう喜んでいる試合 */
-function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void): void {
+function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void, count = titleCount(m)): void {
   const called = calledText(m.lineScoreA.length, rulesOf(m).innings);
   const champion = final && winner.isPlayerTeam;
   const board = walkOff && !final;
@@ -460,7 +470,7 @@ function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
     requestRender();
   };
   gameSet = {
-    champion, board, onEnd: finish,
+    champion, board, onEnd: finish, count: champion ? count : '',
     main: champion ? '優勝！' : 'ゲームセット',
     sub: `${called ? `${called}　` : ''}${winner.name} ${final && !champion ? 'の優勝' : 'の勝利'}　${m.scoreA} - ${m.scoreB}`,
   };
@@ -507,20 +517,35 @@ function nthOf(m: LiveMatchState, event: ShowEvent | 'OFFENSE' | 'DEFENSE'): num
 /** 全国大会か。見せ方の数が変わる */
 const isGrand = (): boolean => !!fixture?.national || (debugMatch && !debugPractice);
 
-function playCuts(m: LiveMatchState, attack: LiveTeam, cuts: ShowCut[], more: Pick<ShowcaseShow, 'base' | 'thrower' | 'out'>, onEnd: () => void): void {
+function playCuts(m: LiveMatchState, attack: LiveTeam, cuts: ShowCut[], more: Pick<ShowcaseShow, 'base' | 'thrower' | 'out' | 'run'>, onEnd: () => void): void {
   const defense = attack === m.teamA ? m.teamB : m.teamA;
   showcasing = true;
+  showCut = '';
   isAnimating = true;
   requestRender();
-  match3d!.playShowcase({ cuts, attack: showTeamOf(m, attack), defense: showTeamOf(m, defense), seed: m.matchId, ...more }, () => {
+  const onCut = (cut: string) => {
+    showCut = cut;
+    const el = document.querySelector<HTMLElement>('.showcase-scene');
+    if (el) el.dataset.cut = cut;
+  };
+  match3d!.playShowcase({ cuts, attack: showTeamOf(m, attack), defense: showTeamOf(m, defense), seed: m.matchId, onCut, ...more }, () => {
     showcasing = false;
     onEnd();
   });
 }
 
+/** 得点板で見せる、点が入る前とあと */
+function boardRunOf(m: LiveMatchState, isBottom: boolean, inning: number, runs: number): ShowcaseShow['run'] {
+  const after = stadiumScoreboardData(m);
+  const [line, total, side] = isBottom ? (['lineB', 'totalB', 'B'] as const) : (['lineA', 'totalA', 'A'] as const);
+  const now = Number(after[line][inning - 1]);
+  if (!runs || !(now >= runs)) return undefined;
+  return { side, inning, after, before: { ...after, [line]: after[line].map((v, i) => (i === inning - 1 ? String(now - runs) : v)), [total]: after[total] - runs } };
+}
+
 /** 得点・本塁打・本塁タッチアウトのあとに、喜ぶスタンドやベンチを見せてから onEnd へ。見せるのは、TV中継で2倍速までの公式戦だけ */
-function playShowcaseAfter(m: LiveMatchState, o: PitchOutcome, at: { isBottom: boolean; batterId: string; /** 投げる前の走者 */ bases: LiveBases; grand?: boolean; nth?: number }, onEnd: () => void): void {
-  const { isBottom, batterId, bases, grand = isGrand() } = at;
+function playShowcaseAfter(m: LiveMatchState, o: PitchOutcome, at: { isBottom: boolean; inning: number; batterId: string; /** 投げる前の走者 */ bases: LiveBases; grand?: boolean; nth?: number }, onEnd: () => void): void {
+  const { isBottom, inning, batterId, bases, grand = isGrand() } = at;
   const event = showEventOf(o, m.isGameOver);
   if (!event || !match3d || isPractice() || currentInPlayCameraStyle !== 'TV_BROADCAST' || speedRate(m.speed) > 2) {
     onEnd();
@@ -535,7 +560,7 @@ function playShowcaseAfter(m: LiveMatchState, o: PitchOutcome, at: { isBottom: b
   const attack = isBottom ? m.teamB : m.teamA;
   const from = o.tracking.runnerMoves?.find((r) => r.out && r.to === 4)?.from;
   const runner = from ? bases[`b${from}`] : null;
-  playCuts(m, attack, cuts, { base: base ?? 1, thrower: homeTagThrower(o) ?? undefined, out: runner ? { face: runner, jerseyNumber: jerseyOf(attack, runner) } : undefined }, onEnd);
+  playCuts(m, attack, cuts, { base: base ?? 1, thrower: homeTagThrower(o) ?? undefined, run: boardRunOf(m, isBottom, inning, o.runsScored), out: runner ? { face: runner, jerseyNumber: jerseyOf(attack, runner) } : undefined }, onEnd);
 }
 
 /** 整列に出る9人。試合のあとに投手どうしが話す所へ、背番号1のエースを置く（途中で降りていても並ぶ。ほかの守備にいれば、投手と入れかえる） */
@@ -841,7 +866,7 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
       <button class="ib-continue-btn" data-act="close-inning-board">▶ 次の回へ（Space / クリック）</button>`;
   } else if (m.isGameOver) {
     const won = (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id === m.winnerTeamId;
-    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? `🏆 ${victorySvg()}` : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
+    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? `🏆 ${victorySvg()}${titleCount(m) ? ` ${victorySvg(titleCount(m))}` : ''}` : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
   } else {
     const paused = autoPlayTimer === null;
     bar = `
@@ -1606,7 +1631,7 @@ function playCheerScene(id: string, show: { grand?: boolean; nth?: number } = {}
       demoScene = m;
       match3d!.setBaseRunners(base.bases);
       setScoringPlay(m, outcome, c.diff, c.bottom, batter.id);
-    }, (end) => playShowcaseAfter(m, outcome, { isBottom: c.bottom, batterId: batter.id, bases: base.bases, ...show }, end));
+    }, (end) => playShowcaseAfter(m, outcome, { isBottom: c.bottom, inning: base.inning, batterId: batter.id, bases: base.bases, ...show }, end));
     return;
   }
   toast('その場面を作れませんでした。もう一度押してください');
@@ -1699,6 +1724,14 @@ function holdView(m: LiveMatchState): HeldView {
   };
 }
 const viewOf = (m: LiveMatchState): LiveMatchState => (heldView && isAnimating ? { ...m, ...heldView } : m);
+
+/** 前の三振のしぐさ。続けて同じにしない */
+let lastGrief: BatterGrief | null = null;
+function griefOf(s: StrikeoutScene | null, isBottom: boolean): StrikeoutScene | null {
+  if (!s) return null;
+  lastGrief = s.batter;
+  return { ...s, bench: isBottom ? 1 : -1 };
+}
 
 /** 今の1球で点が入るときの、喜び方と、打つ前の攻撃側の点差 */
 let scoringPlay: { /** 練習試合の最後の1球では、出迎えもしないので undefined */ cheer: PitchAnimationOptions['cheer']; lead: number; walkOff: boolean } | null = null;
@@ -4629,7 +4662,7 @@ registerActions({
           }
           if (nextUp) await prepareBatter(nextUp);
           // チェンジのスコア表を出し終えるまで、次の投球は受け付けない
-          setTimeout(() => playShowcaseAfter(activeMatch!, outcome, { isBottom: prevIsBottom, batterId: curBatter.id, bases: prevBases }, () => {
+          setTimeout(() => playShowcaseAfter(activeMatch!, outcome, { isBottom: prevIsBottom, inning: prevInning, batterId: curBatter.id, bases: prevBases }, () => {
             isAnimating = false;
             isTrackingVisible = false;
             updateTrackingCardDOM(false);
@@ -4689,7 +4722,7 @@ registerActions({
         {
           ...(isImportantFinalOut ? { isFinalOut: true } : {}),
           holdEnd,
-          strikeout: strikeoutScene(before, outcome, sideOver, Math.random),
+          strikeout: griefOf(strikeoutScene(before, outcome, sideOver, Math.random, lastGrief), prevIsBottom),
           ...playCallbacks(),
         }
       );
@@ -5397,7 +5430,7 @@ registerActions({
     playSyntheticDemoOutcome({
       pitchType: low ? 'フォーク' : 'ストレート', speedKmh: low ? 131 : 145, ballResult: called ? 'CALLED_STRIKE' : 'SWINGING_STRIKE', runsScored: 0, outsAdded: 1, description: '三振',
       tracking: { pitchType: low ? 'フォーク' : 'ストレート', pitchSpeedKmh: low ? 131 : 145, pitchZone: 'CENTER', plateX: Number(btn.dataset.x ?? 0.1), plateZ: Number(btn.dataset.z ?? (low ? 0.32 : 0.75)) },
-    }, { strikeout: { batter, pitcher: (btn.dataset.pitcher || null) as PitcherJoy | null } });
+    }, { strikeout: { batter, pitcher: (btn.dataset.pitcher || null) as PitcherJoy | null, bench: btn.dataset.side === 'A' ? -1 : 1 } });
   },
 
   'test-messenger': (btn: HTMLElement) => {
@@ -5705,7 +5738,7 @@ registerActions({
     const kind = btn.dataset.kind;
     const shown = { ...m, lineScoreA: Array.from({ length: 9 }, () => 0), scoreA: mine === m.teamA ? 4 : 3, scoreB: mine === m.teamB ? 4 : 3 };
     // flow=1 なら、続けて整列まで見る
-    playGameSetScene(shown, mine, kind === 'final', kind === 'walkoff', () => (btn.dataset.flow ? playClosingScene(shown, mine, kind === 'final', kind === 'walkoff', () => undefined) : undefined));
+    playGameSetScene(shown, mine, kind === 'final', kind === 'walkoff', () => (btn.dataset.flow ? playClosingScene(shown, mine, kind === 'final', kind === 'walkoff', () => undefined) : undefined), titleText((btn.dataset.wins ?? '').split(',').filter(Boolean).map(Number), Number(btn.dataset.year ?? 2030)));
   },
   'skip-showcase': () => match3d?.skipOpeningShot(),
   // 開発用：プレーのあとのカットを見る。cuts=記号,記号 か、event=SCORE・HOMERUN・TAG_OUT・VICTORY と nth=番号（local=1 で地方大会）
@@ -5718,7 +5751,11 @@ registerActions({
     // 打席に立っているチームが、点を取った側になる
     const attack = side === 'B' ? m.teamB : m.teamA;
     if (!list.length) toast('地方大会では、もとからある場面だけです');
-    else playCuts(m, attack, list, { base: 1, thrower: btn.dataset.thrower ?? 'CF', out: { face: attack.lineup[7], jerseyNumber: jerseyOf(attack, attack.lineup[7]) } }, () => {
+    // 得点板は、この回に runs 点（省くと2点）が入ったことにして見せる
+    const [runs, inning, line] = [Number(btn.dataset.runs ?? 2), Number(btn.dataset.inning ?? 5), side === 'B' ? 'lineScoreB' : 'lineScoreA'] as const;
+    const scored = { ...m, inning, isBottom: side === 'B', outs: 1, lineScoreA: Array.from({ length: Math.max(9, inning) }, (_, i) => (i === 1 ? 1 : 0)), lineScoreB: Array.from({ length: Math.max(9, inning) }, (_, i) => (i === 2 ? 1 : 0)) };
+    scored[line][inning - 1] += runs;
+    if (list.length) playCuts(m, attack, list, { base: 1, run: boardRunOf(scored, side === 'B', inning, runs), thrower: btn.dataset.thrower ?? 'CF', out: { face: attack.lineup[7], jerseyNumber: jerseyOf(attack, attack.lineup[7]) } }, () => {
       isAnimating = false;
       requestRender();
     });

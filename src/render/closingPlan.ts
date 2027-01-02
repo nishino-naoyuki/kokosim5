@@ -1,7 +1,7 @@
 /**
  * 試合終了の整列の段取り（いつ、だれが、どこにいるか）を決める純粋計算モジュール。Three.js には依存しない。
- *   並ぶ → 球審が「ゲーム」と告げる → 全員で礼 → 何組かだけが歩み寄って握手（ほかの選手は、そのままベンチへ）
- *   → 握手を終えた選手も引きあげ、投手どうしは残って言葉をかわす
+ *   並ぶ → 球審が「ゲーム」と告げる → 全員で礼 → 全員が、向かい合う相手と歩み寄って握手（始まりも長さも、組ごとにばらばら）
+ *   → 終えた組から引きあげ、投手どうしは残って言葉をかわす
  * サヨナラでは、その前に、勝った側の輪と、立ち上がれない負けた側を見せる。
  */
 import type { P2 } from './playDirector';
@@ -29,8 +29,8 @@ export interface ClosingMan {
   role: string;
   /** 本塁に近いほうが 0 */
   slot: number;
-  /** 手を握ってから放すまで。握手をしない選手は null */
-  shake: { from: number; to: number } | null;
+  /** 手を握ってから放すまで */
+  shake: { from: number; to: number };
   /** 握手のあと、相手の投手と話す */
   talks: boolean;
   at: (sec: number) => MoveSample;
@@ -46,8 +46,10 @@ export const SHAKE_Y_M = 0.98;
 const ACCEL = 4.5;
 /** 投手の並ぶ所。両校とも同じなので、向かい合う */
 export const ACE_SLOT = LINE_ORDER.indexOf('P');
-/** 握手をする組の、歩み寄る遅れと握っている長さ（秒）。全員ではなく何組かだけで、始まりも終わりもそろわない */
-const SHAKERS: Partial<Record<number, { late: number; hold: number }>> = { 1: { late: 0.3, hold: 1.5 }, 2: { late: 0.95, hold: 1.2 }, [ACE_SLOT]: { late: 0, hold: 2.7 }, 6: { late: 0.25, hold: 1.4 }, 7: { late: 0.7, hold: 0.9 } };
+/** 本塁に近い組から順に、歩み寄る遅れと握っている長さ（秒）。さっと離れる組も、長く握る組もいて、始まりも終わりもそろわない */
+const SHAKERS: readonly { late: number; hold: number }[] = [
+  { late: 0.42, hold: 0.75 }, { late: 0.12, hold: 1.55 }, { late: 0.95, hold: 1.15 }, { late: 0.3, hold: 0.6 }, { late: 0, hold: 2.7 }, { late: 0.66, hold: 1.85 }, { late: 0.2, hold: 1.25 }, { late: 1.2, hold: 1.05 }, { late: 0.52, hold: 1.4 },
+];
 /** 勝った側は、校歌に並ぶまで、列の少し後ろで待つ */
 const WAIT_X_M = 3;
 /** 話す間の、列の中心からの距離。勝った側の手が、相手の肩に届く */
@@ -61,8 +63,8 @@ export function closingBow(plan: ClosingPlan, sec: number): number {
   const t = sec - plan.bowSec;
   return ease(t / BOW.down) * (1 - ease((t - BOW.down - BOW.hold) / BOW.up));
 }
-/** 手を差し出している度合い 0〜1。握手をしない選手は、いつも 0 */
-export const shakeAmount = ({ shake }: Pick<ClosingMan, 'shake'>, sec: number): number => (shake ? ease((sec - shake.from + 0.35) / 0.35) * (1 - ease((sec - shake.to) / 0.35)) : 0);
+/** 手を差し出している度合い 0〜1 */
+export const shakeAmount = ({ shake }: Pick<ClosingMan, 'shake'>, sec: number): number => ease((sec - shake.from + 0.35) / 0.35) * (1 - ease((sec - shake.to) / 0.35));
 
 /** サヨナラのときに、負けた側の選手がいる所。外野手は遠いので出さない */
 const LEFT_AT: Record<string, P2> = { P: { x: 0.2, z: -16.9 }, C: { x: 1.5, z: -3.6 }, '1B': { x: 9.5, z: -20 }, '2B': { x: 5.6, z: -26.5 }, SS: { x: -4.6, z: -25 }, '3B': { x: -8.5, z: -19 } };
@@ -100,12 +102,12 @@ export function planClosing(winner: ClosingTeam, walkOff: boolean): ClosingPlan 
     const meet = { x: l.side * SHAKE_X_M, z: home.z };
     const near = planWalk(roundedPath([home, meet], []), 1.5, 2.2);
     const pair = SHAKERS[l.slot];
-    const shake = pair ? { from: shakeSec + pair.late, to: shakeSec + pair.late + pair.hold } : null;
+    const shake = { from: shakeSec + pair.late, to: shakeSec + pair.late + pair.hold };
     const talks = l.slot === ACE_SLOT;
-    // 負けた側から引きあげる。握手をしない選手は礼のあと、した選手は手を放してから。列の端の選手は、先に走り出す
+    // 手を放した組から引きあげる。負けた側の列の端の選手は、走って戻る
     const away = !won && l.slot === 8 ? { to: 11, mps: 4.2 } : { to: won ? WAIT_X_M : 9, mps: won ? 1.4 : 1.9 };
-    const leave = planWalk(roundedPath([shake ? meet : home, { x: l.side * away.to, z: home.z }], []), away.mps, 2.4);
-    const leaveSec = shake ? shake.to + 0.35 : stepSec + (l.slot === 8 ? 0.3 : 0.8 + ((l.slot * 5) % 4) * 0.55) + (won ? 0.5 : 0);
+    const leave = planWalk(roundedPath([meet, { x: l.side * away.to, z: home.z }], []), away.mps, 2.4);
+    const leaveSec = shake.to + 0.35;
     // 勝った側は輪、負けた側は打球を見送った所
     const a = (l.slot / 9) * Math.PI * 2;
     const early: P2 | null = won ? { x: RING.x + Math.sin(a) * (1 + (i % 2) * 0.75), z: RING.z + Math.cos(a) * (1 + (i % 2) * 0.75) } : LEFT_AT[l.role] ?? null;
@@ -128,9 +130,8 @@ export function planClosing(winner: ClosingTeam, walkOff: boolean): ClosingPlan 
           // 待つ所に着いたら、話している2人のほうを見る
           return sec - leaveSec < leave.durSec ? m : { ...still(m, { x: 0, z: lineSlot(1, ACE_SLOT).z }) };
         }
-        if (!pair && sec >= stepSec) return { ...home, dirX: -l.side, dirZ: 0, speedMps: 0 };
         if (sec >= stepSec) {
-          const u = sec - stepSec - pair!.late;
+          const u = sec - stepSec - pair.late;
           const m = sampleWalk(near, u);
           return { ...m, dirX: -l.side, dirZ: 0, speedMps: u > 0 && u < near.durSec ? m.speedMps : 0 };
         }
