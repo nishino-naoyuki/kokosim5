@@ -37,7 +37,7 @@ export const RANK_KEYS: Record<RankRole, readonly RankKey[]> = {
     total('打撃・走力・守備を合わせた力'),
     ability('contact', 'ミート', 'バットに当てるうまさ'), ability('power', '長打力', '打球を遠くへ飛ばす力'), ability('eye', '選球眼', '球を見きわめる力'),
     ability('speed', '走力', '足の速さ'), ability('fielding', '捕球力', '打球を捕るうまさ'), ability('arm', '肩力', '投げる肩の強さ'),
-    { id: 'lead', label: 'リード', note: '捕手の配球のうまさ（捕手だけ）', of: (p) => (p.position === 'C' ? p.abilities.lead : 0) },
+    ability('lead', 'リード', '捕手の配球のうまさ（捕手のほかは30まで）'),
   ],
 };
 const WIDTH = Math.max(...Object.values(RANK_KEYS).map((k) => k.length));

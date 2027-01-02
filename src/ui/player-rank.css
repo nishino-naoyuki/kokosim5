@@ -14,3 +14,4 @@
 .pr-foot { margin: 0; padding: 8px 10px; font-size: var(--fs-dense); line-height: 1.5; color: #475569; }
 .pr-wait { flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: var(--fs-ui); font-weight: 700; } .pr-wait b { display: inline-block; min-width: 3em; color: #c2410c; }
 .pr-wait > div { width: 60%; height: 12px; border-radius: 99px; background: #e2e8f0; overflow: hidden; } .pr-wait i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #dc2626); }
+.pr-F th button.on { letter-spacing: -1px; }
