@@ -1,5 +1,7 @@
+import { closingShowOf } from '../game/closingShow';
 import { addSaid, entranceDue, entranceKey, endFilm, huddleKey, filmSeen, nextFilm, type Film } from '../game/films';
 import { anthemShowOf, freshmenShowOf, huddleShowOf, interviewShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
+import { draftPressShowOf, draftShowOf } from '../game/draftShows';
 import type { Fixture } from '../game/fixture';
 import { game, isTrial, touch } from '../game/state';
 import { wavOf, wavSamples } from '../koka/store';
@@ -10,7 +12,7 @@ import { playCeremony } from './ceremony';
 import { HAND, juniorTeam } from './format';
 import { releaseMain } from './screens/main';
 
-// 控えてある映像（円陣・校歌・インタビュー・土・引退式・入学式）を流して、見終えたしるしを残す
+// 控えてある映像（円陣・校歌・インタビュー・閉会式・土・引退式・ドラフト会議・入学式）を流して、見終えたしるしを残す
 
 /** 校歌の音声の置き場所の名前。確認用のゲームは、本当のセーブと分ける */
 export const wavSlot = (): string => (isTrial() ? 'trial' : 'own');
@@ -53,6 +55,18 @@ function buildOf(f: Film): { name: string; build: (() => Promise<CeremonyWorld>)
   if (f.kind === 'SAND') {
     const show = sandShowOf(s, f.note, schoolName);
     return { name: '試合のあとの場面', more: said(show), build: show && (async () => (await import('../render/ceremony/sandWorld')).buildSandWorld(show)) };
+  }
+  if (f.kind === 'DRAFT') {
+    const show = draftShowOf(s, schoolName);
+    return { name: 'ドラフト会議', more: said(show), build: show && (async () => (await import('../render/ceremony/draftWorld')).buildDraftWorld(show)) };
+  }
+  if (f.kind === 'DRAFT_PRESS') {
+    const show = draftPressShowOf(s, schoolName);
+    return { name: 'ドラフト指名会見', more: said(show), build: show && (async () => (await import('../render/ceremony/draftPressWorld')).buildDraftPressWorld(show)) };
+  }
+  if (f.kind === 'CLOSING') {
+    const show = closingShowOf(s, f.note, schoolName);
+    return { name: '閉会式', build: show && (async () => (await import('../render/ceremony/closingCeremonyWorld')).buildClosingCeremonyWorld(show)) };
   }
   const show = retireShowOf(s, schoolName);
   return { name: '引退式', more: said(show), build: show && (async () => (await import('../render/ceremony/retireWorld')).buildRetireWorld(show)) };

@@ -9,6 +9,8 @@
  *   anthem（試合に勝ったあとの校歌）：final=1 で、泣く部員のいる決勝、name=球場名、alps=1（一塁側）・alps=3（三塁側）で、歌ったあとアルプスへ走る
  *   interview・freshmen：n=1・2… で、別の言葉になる
  *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
+ * draft（ドラフト会議）・draftpress（指名のあとの会見）：pick=LOT（1位でくじ引き）・TOP（1位の単独指名）・MID（2位から）・FARM（育成）・THREE（3人）・MISS（指名なし）・NONE（志望届なし）
+ * closing（優勝した甲子園の閉会式）：cup=SENBATSU で春（紫紺の旗）、foe=県名 で相手校
  * press（日本代表の監督の記者会見）：n=1・2… で別の言葉、face=好きな文字 で監督の顔
  * loading（ロード画面）：walk=run・tumble・rest・jump で犬の動き（省くと、現れるたびに替わる）、t=秒 で止める
  * manager=1 で、引退式に、3年生のマネージャーもいっしょに引退する形にする。
@@ -23,7 +25,9 @@ import { decideBench, suggestBench } from '../game/bench';
 import { wavSamples } from '../koka/store';
 import { anthemShowOf, freshmenShowOf, huddleOf, interviewShowOf, pressShowOf, retireShowOf, sandShowOf } from '../game/filmShows';
 import { HUDDLE_PATTERNS, type HuddlePattern, type HuddleReason } from '../game/filmWords';
-import { joking, sampleAnthem, sampleHero, samplePress } from './filmSamples';
+import { closingShowOf } from '../game/closingShow';
+import { draftPressShowOf, draftShowOf } from '../game/draftShows';
+import { joking, sampleAnthem, sampleDraft, sampleHero, samplePress } from './filmSamples';
 import { getAllStadiumCatalog, STADIUMS } from '../render/stadium';
 import { stadiumByName } from './stadiumMatch';
 import { HAND, juniorTeam } from '../ui/format';
@@ -40,7 +44,7 @@ const kind = query.get('scene') ?? 'draw';
 const home = query.get('pref') ?? '鳥取県';
 const s = createNewGame(schoolsOf(home)[Number(query.get('school') ?? 0)], null, query.get('seed') ?? 'ceremony');
 
-const films = ['huddle', 'anthem', 'interview', 'sand', 'retire', 'freshmen', 'press'];
+const films = ['huddle', 'anthem', 'interview', 'sand', 'retire', 'freshmen', 'press', 'draft', 'draftpress', 'closing'];
 if (films.includes(kind)) {
   if (kind !== 'freshmen') s.date = { year: s.date.year, month: 8, day: 10 };
 } else if (kind === 'number') {
@@ -101,6 +105,15 @@ if (kind === 'loading') {
     samplePress(s);
     if (query.has('face')) s.coach = { family: '大河原', given: '鉄之介', face: coachPartsFromSeed(query.get('face')!) };
     return (await import('../render/ceremony/pressWorld')).buildPressWorld(pressShowOf(s, schoolName)!);
+  }
+  if (kind === 'draft' || kind === 'draftpress') {
+    sampleDraft(s, query.get('pick') ?? 'LOT');
+    if (kind === 'draft') return (await import('../render/ceremony/draftWorld')).buildDraftWorld(draftShowOf(s, schoolName)!);
+    return (await import('../render/ceremony/draftPressWorld')).buildDraftPressWorld(draftPressShowOf(s, schoolName)!);
+  }
+  if (kind === 'closing') {
+    const foe = schoolsOf(query.get('foe') ?? '大阪府').reduce((a, b) => (b.total > a.total ? b : a));
+    return (await import('../render/ceremony/closingCeremonyWorld')).buildClosingCeremonyWorld(closingShowOf(s, { cup: query.get('cup') === 'SENBATSU' ? 'SENBATSU' : 'KOSHIEN', year: s.date.year, foeId: foe.id, score: [5, 3] }, schoolName)!);
   }
   if (kind === 'freshmen') return (await import('../render/ceremony/freshmenWorld')).buildFreshmenWorld(freshmenShowOf(s, schoolName, (p) => `${HAND(p)}　${juniorTeam(p, s.school.prefecture)} 出身`)!);
   if (kind === 'number') return (await import('../render/ceremony/numberWorld')).buildNumberWorld(numberShowOf(s, schoolName)!);

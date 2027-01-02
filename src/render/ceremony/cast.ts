@@ -116,16 +116,17 @@ export function createMic(): THREE.Group {
   return g;
 }
 
-/** ひじを下にして、送球する手の手首を target（世界の座標）へ置く。届かないときは、その向きへ伸ばす */
-export function reachHand(f: AnimatedFielder3D, target: THREE.Vector3): void {
-  const { rShoulderBone: shoulder, rElbowBone: elbow } = f.bones;
+/** ひじを下にして、送球する手（left なら反対の手）の手首を target（世界の座標）へ置く。届かないときは、その向きへ伸ばす */
+export function reachHand(f: AnimatedFielder3D, target: THREE.Vector3, left = false): void {
+  const b = f.bones;
+  const [shoulder, elbow] = left ? [b.lShoulderBone, b.lElbowBone] : [b.rShoulderBone, b.rElbowBone];
   const torso = shoulder.parent!;
   torso.updateWorldMatrix(true, false);
   const [upper, fore] = [-elbow.position.y, -throwHand(f.bones).position.y];
   const to = torso.worldToLocal(target.clone()).sub(shoulder.position);
   const reach = Math.max(0.12, Math.min((upper + fore) * 0.985, to.length()));
   to.normalize();
-  const pole = new THREE.Vector3(0.3, -1, -0.12);
+  const pole = new THREE.Vector3(left ? -0.3 : 0.3, -1, -0.12);
   pole.addScaledVector(to, -pole.dot(to)).normalize();
   const along = (upper * upper + reach * reach - fore * fore) / (2 * reach);
   const bone = to.clone().multiplyScalar(along).addScaledVector(pole, Math.sqrt(Math.max(0, upper * upper - along * along))).normalize();

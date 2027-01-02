@@ -15,6 +15,25 @@ const [EYE_Y, MOUTH_Y] = [268, 356];
 const SMALL_MOUTH = 6;
 const CLOSED_EYES = 6;
 const SAD_BROW = 7;
+const SMILE_MOUTH = 8;
+
+/** 帽子を取った笑顔（記念写真）。show で、いつもの顔と入れ替える */
+export function createSmile(rig: AnimatedFielder3D, player: PlayerFace): { show: (on: boolean) => void; dispose: () => void } {
+  const mat = ((rig.bones.headBone.children[0] as THREE.Group).children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+  let smile: THREE.CanvasTexture | null = null;
+  let calm: THREE.Texture | null = null;
+  let [gone, shown] = [false, false];
+  const put = () => {
+    if (shown && smile && !calm) { calm = mat.uniforms.uMap.value as THREE.Texture; mat.uniforms.uMap.value = smile; }
+    if (!shown && calm) { mat.uniforms.uMap.value = calm; calm = null; }
+  };
+  void loadFaceSheets().then((sheets) => {
+    if (gone) return;
+    smile = createHeadTexture(1, (ctx) => drawFaceHead(ctx, 1, player, sheets, { mouth: SMILE_MOUTH, bare: true }));
+    put();
+  }).catch(() => { /* 読めないときは、いつもの顔のまま */ });
+  return { show(on) { shown = on; put(); }, dispose() { gone = true; shown = false; put(); smile?.dispose(); } };
+}
 
 function paintMouth(ctx: CanvasRenderingContext2D): void {
   ctx.save();

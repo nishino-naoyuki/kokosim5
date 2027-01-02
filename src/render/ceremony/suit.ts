@@ -6,7 +6,7 @@ import type { AnimatedFielder3D } from '../fielderRig';
 
 /** 胴体の前の面の、高さごとの [高さ, 左右の半径, 前の半径]（createCelTorsoGeometry と同じ形） */
 const CHEST = [[0.005, 0.146, 0.104], [0.045, 0.16, 0.117], [0.146, 0.151, 0.11], [0.269, 0.172, 0.124], [0.339, 0.186, 0.126], [0.388, 0.194, 0.112], [0.421, 0.166, 0.094], [0.436, 0.112, 0.078], [0.445, 0.076, 0.066]];
-function chestZ(x: number, y: number): number {
+export function chestZ(x: number, y: number): number {
   let i = 0;
   while (i < CHEST.length - 2 && CHEST[i + 1][0] < y) i++;
   const [a, b] = [CHEST[i], CHEST[i + 1]];
@@ -15,7 +15,7 @@ function chestZ(x: number, y: number): number {
   return rf * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2));
 }
 /** 胸に沿った布。rows は上から [高さ, 左の端, 右の端] */
-function cloth(rows: readonly (readonly [number, number, number])[], ahead: number): THREE.BufferGeometry {
+export function cloth(rows: readonly (readonly [number, number, number])[], ahead: number): THREE.BufferGeometry {
   const [N, M] = [6, 5];
   const pos: number[] = [];
   const idx: number[] = [];

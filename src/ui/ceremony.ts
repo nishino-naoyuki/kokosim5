@@ -86,6 +86,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
   root.innerHTML = `<div class="film-host"></div><div class="film-art" hidden></div><div class="film-bars"></div>
     <div class="film-title" hidden><b></b><span></span></div>
     <div class="film-plate" hidden><b></b><span></span></div>
+    <div class="film-photo" hidden><p><b></b><span></span><i></i></p></div>
     <div class="film-tv" hidden></div>
     <div class="film-say" hidden><i></i><p></p></div>
     <div class="film-song" hidden></div>
@@ -129,6 +130,11 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     el('.film-plate b').textContent = c.plate?.main ?? '';
     el('.film-plate span').textContent = c.plate?.sub ?? '';
     put(el('.film-plate'), !!c.plate);
+    el('.film-photo b').textContent = c.photo?.main ?? '';
+    el('.film-photo span').textContent = c.photo?.sub ?? '';
+    el('.film-photo i').textContent = c.photo?.date ?? '';
+    put(el('.film-photo'), !!c.photo);
+    root.classList.toggle('with-photo', !!c.photo);
     // テロップは、同じ人の間は出したままにする
     const tv = c.tv ? telopHtml(c.tv) : '';
     if (tv !== telop) {
