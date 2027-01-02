@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { pitchVelocity } from '../src/core/abilities';
+import { topSpeed } from '../src/core/abilities';
 import { overall } from '../src/core/lineup';
 import { createOpponentRoster, opponentCores, seasonOf } from '../src/core/opponents';
 import { allSchools, schoolsOf } from '../src/core/schools';
@@ -30,7 +30,7 @@ describe('選手のランキング', () => {
     const all = [...s.roster, ...schoolsOf(PREF).filter((x) => x.id !== s.school.id).flatMap((x) => createOpponentRoster(s.worldSeed, x, schoolYear, term, undefined, months))];
     for (const role of ['P', 'F'] as RankRole[]) for (const k of RANK_KEYS[role]) {
       const men = all.filter((p) => (p.position === 'P') === (role === 'P'));
-      const of = (p: (typeof men)[number]) => k.id === 'total' ? overall(p) : k.id === 'velocity' ? pitchVelocity(p.abilities.arm, p.abilities.form, p.traits) : p.abilities[k.id as 'control'];
+      const of = (p: (typeof men)[number]) => k.id === 'total' ? overall(p) : k.id === 'velocity' ? topSpeed(p) : p.abilities[k.id as 'control'];
       const r = playerRanking(s, role, k.id, PREF, 100);
       expect(r.count).toBe(men.length);
       expect(r.top).toHaveLength(100);

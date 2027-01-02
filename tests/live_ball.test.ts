@@ -57,12 +57,13 @@ describe('暴投・捕逸', () => {
     return { wild: n.wild / games, passed: n.passed / games };
   };
   it('強豪どうしでは、甲子園の実際の回数に近い', () => {
-    const top = count('top', 90);
+    // 捕逸は1試合に0.4回ほどと少ないので、偶然で外れないだけの試合数を行う
+    const top = count('top', 200);
     expect(top.wild).toBeGreaterThan(0.9);
     expect(top.wild).toBeLessThan(2.3);
     expect(top.passed).toBeGreaterThan(0.03);
     expect(top.passed).toBeLessThan(0.5);
-  }, 60000);
+  }, 120000);
   it('力の低い学校どうしのほうが多い', () => {
     const low = count('low', 60);
     expect(low.wild).toBeGreaterThan(2.2);

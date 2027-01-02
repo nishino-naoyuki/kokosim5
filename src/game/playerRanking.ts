@@ -1,6 +1,6 @@
 import { topSpeed } from '../core/abilities';
 import { overall } from '../core/lineup';
-import { createOpponentRoster, opponentCores, seasonOf } from '../core/opponents';
+import { createOpponentRoster, seasonOf, type Season } from '../core/opponents';
 import type { SchoolPowers } from '../core/schoolPower';
 import { allSchools, findSchool, schoolsOf, type SchoolEntry } from '../core/schools';
 import type { Abilities, Player } from '../core/types';
@@ -10,11 +10,12 @@ import { keepStrengths, seasonStrength } from './strength';
 /**
  * 全国の投手と打者の順位。相手校は、対戦するときと同じ名簿の能力で比べる。
  * 相手校の部員は毎月1日に伸びるので、順位も月ごとに1度だけ作り直す。
- * 全国だと約11万人になるので、能力だけを少しずつ計算し、上位の選手・値の分布・学校の戦力にまとめて端末に残す（全国表）。
- * 名前と顔は、画面に出す選手の学校だけ作る。自校の部員は毎日変わるので、見るたびに今の能力で差し込む。
+ * 全国だと約11万人になるので、少しずつ計算し、上位の選手・値の分布・学校の戦力にまとめて端末に残す（全国表）。
+ * 自校の部員は毎日変わるので、見るたびに今の能力で差し込む。
  */
 export type RankRole = 'P' | 'F';
-type Rated = Pick<Player, 'position' | 'abilities' | 'traits'>;
+/** 球速は投球フォームの型でも変わり、型は顔の番号から決まるので、顔の番号も要る */
+type Rated = Pick<Player, 'position' | 'abilities' | 'traits' | 'faceSeed' | 'forms'>;
 
 export interface RankKey {
   id: string;
@@ -59,6 +60,8 @@ function measure(school: SchoolEntry, men: readonly Rated[]): SchoolMen {
 }
 
 type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster'>;
+/** 対戦するときと同じ、相手校の名簿 */
+const rosterIn = (w: World, x: SchoolEntry, { schoolYear, term, months }: Season): Player[] => createOpponentRoster(w.worldSeed, x, schoolYear, term, undefined, months);
 
 // ---------------------------------------------------------------------------
 // 全国表（自校のほかの全国の部員を、1つの月についてまとめたもの）
@@ -121,8 +124,8 @@ function markOfData(): string {
 }
 
 /** 選手の作り方を変えたら番号を上げて、前の版の表を使わない */
-const STORE_KEY = 'kokosim5.ranking.v5';
-const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2', 'kokosim5.ranking.v3', 'kokosim5.ranking.v4'];
+const STORE_KEY = 'kokosim5.ranking.v6';
+const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2', 'kokosim5.ranking.v3', 'kokosim5.ranking.v4', 'kokosim5.ranking.v5'];
 interface Stored {
   key: string;
   /** 学校ごとの4つの戦力（36進の1文字ずつ）。並びは allSchools と同じで、自校の所は空ける */
@@ -171,7 +174,7 @@ function load(w: World, key: string): National | null {
     const season = seasonOf(w.date);
     for (const role of ROLES) for (const [k, b] of boards[role].entries()) {
       const { id, i, v } = b.top[0];
-      const men = opponentCores(w.worldSeed, findSchool(id)!, season);
+      const men = rosterIn(w, findSchool(id)!, season);
       if ((men[i].position === 'P') !== (role === 'P') || markOf(RANK_KEYS[role][k].of(men[i]), k) !== v) return null;
     }
     const powers = new Map<string, SchoolPowers>();
@@ -206,7 +209,7 @@ function open(w: World): National {
 
 const menOf = (w: World, x: SchoolEntry): SchoolMen => {
   const season = seasonOf(w.date);
-  const men = opponentCores(w.worldSeed, x, season);
+  const men = rosterIn(w, x, season);
   seasonStrength(w.worldSeed, x, season, men);
   return measure(x, men);
 };
@@ -290,10 +293,10 @@ export function playerRanking(w: World, role: RankRole, keyId: string, pref: str
     count += board.spread[v] + mine.spread[v];
   }
 
-  const { schoolYear, term, months } = seasonOf(w.date);
+  const season = seasonOf(w.date);
   const rosterOf = (school: SchoolEntry): Player[] => {
     let r = rosters.get(school.id);
-    if (!r) rosters.set(school.id, (r = createOpponentRoster(w.worldSeed, school, schoolYear, term, undefined, months)));
+    if (!r) rosters.set(school.id, (r = rosterIn(w, school, season)));
     return r;
   };
   const man = (e: Board['top'][number]): RankedMan => {
