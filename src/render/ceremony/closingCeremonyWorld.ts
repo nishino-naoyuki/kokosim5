@@ -12,11 +12,11 @@ import { STADIUMS } from '../stadium';
 import { buildSky, setAttendance } from '../stadiumParts';
 import { playerStyle } from '../uniformStyle';
 import { createGirl, createPeople, createPlacard, disposeScene, dressShirt, pose, SCHOOL_SHIRT, STAND, type Person } from './actors';
-import { blend, capOf, createCast, crouch, faceY, kneel, reachHand, type Cast } from './cast';
+import { blend, capOf, createCast, crouch, faceY, reachHand, type Cast } from './cast';
 import { createGreatFlag } from './greatFlag';
 import { createSmile } from './singFace';
 import { ease, glide, mix, type CeremonyWorld, type Cut, type Shot } from './stage';
-import { planStrides, STEP_SEC, strideCount, walkStrides, type Strides } from './strides';
+import { planStrides, STEP_SEC, strideAt, strideCount, walkStrides, type Strides } from './strides';
 import { chestZ, cloth } from './suit';
 
 export interface ClosingTeam {
@@ -331,32 +331,48 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
       if (pick) spots.push({ man: pick, row, x: (i - (r.n - 1) / 2) * r.gap, z: r.z, k: rnd() });
     }
   });
-  const photoPose = (s: (typeof spots)[number], t: number) => {
+  /** 歩き終えて立った姿（walkStrides の最後と同じ） */
+  const ARRIVED: BodyPose = { spine: 0.03, r: [0.02, 0, 0.1, -0.24], l: [0.02, 0, 0.1, -0.24] };
+  /** 両ひざを地面につく。sit は、かかとのほうへ腰を落とす角度 */
+  const onKnees = (sit: number, lean: number, more: BodyPose): BodyPose => ({ ...more, lean, hip: -sit - lean, knee: Math.PI / 2 + sit, ankle: 1.1, open: 0.16 });
+  const facing = (s: (typeof spots)[number]) => -s.x * 0.03;
+  /** 写真の構え。w は、立った姿（0）から構え（1）までの進み */
+  const photoPose = (s: (typeof spots)[number], t: number, w = 1) => {
     const { rig } = s.man;
-    stand(rig, s.x, s.z, -s.x * 0.03);
+    stand(rig, s.x, s.z, facing(s));
     const sway = 0.012 * Math.sin(t * 2.4 + s.k * 6);
     const cheer: BodyPose['r'] = s.k < 0.3 ? [-2.55, 0, 0.2, -0.5] : s.k < 0.55 ? [-0.75, -0.2, 0.2, -2.1] : [-0.5, -0.15, 0.1, -0.8];
-    if (s.row === 0) kneel(rig, 0.95, 0.02, { spine: 0.02 + sway, head: 0, r: s.k < 0.55 ? [-0.75, -0.2, 0.2, -2.1] : [-0.5, -0.1, 0.1, -0.7], l: [-0.5, -0.1, 0.1, -0.7] });
-    else if (s.row === 1) kneel(rig, 0.1, 0, { spine: 0.03 + sway, head: 0, r: s.k < 0.5 ? [-0.75, -0.2, 0.2, -2.1] : STAND.r, l: STAND.l });
-    else if (s.row === 2) pose(rig, crouch(0.2, 0.2, { spine: 0.06 + sway, head: -0.08, r: cheer, l: STAND.l }));
-    else pose(rig, { ...STAND, spine: sway, r: cheer });
+    let to: BodyPose = { ...STAND, spine: sway, r: cheer };
+    if (s.row === 0) to = onKnees(0.95, 0.02, { spine: 0.02 + sway, head: 0, r: s.k < 0.55 ? [-0.75, -0.2, 0.2, -2.1] : [-0.5, -0.1, 0.1, -0.7], l: [-0.5, -0.1, 0.1, -0.7] });
+    else if (s.row === 1) to = onKnees(0.1, 0, { spine: 0.03 + sway, head: 0, r: s.k < 0.5 ? [-0.75, -0.2, 0.2, -2.1] : STAND.r, l: STAND.l });
+    else if (s.row === 2) to = crouch(0.2, 0.2, { spine: 0.06 + sway, head: -0.08, r: cheer, l: STAND.l });
+    const now = blend(ARRIVED, to, w);
+    pose(rig, now);
+    // ひざをつく途中は、つま先立ちになる分だけ体が上がる
+    rig.group.position.y += Math.max(0, 0.17 * Math.sin(now.lean! + now.hip! + now.knee! + now.ankle!) - 0.08);
   };
   /** 立っている2列は、となりの選手と肩を組む */
-  const shoulders = () => spots.forEach((s, i) => {
+  const shoulders = (ready: (s: (typeof spots)[number]) => number) => spots.forEach((s, i) => {
     const q = spots[i + 1];
     if (s.row < 2 || !q || q.row !== s.row || i % 2 || s.man === captain || q.man === captain) return;
+    // 2人とも着いてから、腕を回す
+    const w = Math.min(ready(s), ready(q));
+    if (w <= 0) return;
     s.man.rig.group.updateWorldMatrix(true, true);
     q.man.rig.group.updateWorldMatrix(true, true);
     // 右に立つ人から見て近い肩へ、後ろから手を回す
     const near = [q.man.rig.bones.rShoulderBone, q.man.rig.bones.lShoulderBone].map((b) => b.getWorldPosition(new THREE.Vector3())).sort((a, b) => a.x - b.x);
     const mine = s.man.rig.bones;
     const left = mine.lShoulderBone.getWorldPosition(new THREE.Vector3()).x > mine.rShoulderBone.getWorldPosition(new THREE.Vector3()).x;
+    const arm = left ? [mine.lShoulderBone, mine.lElbowBone] : [mine.rShoulderBone, mine.rElbowBone];
+    const rest = arm.map((a) => a.quaternion.clone());
     reachHand(s.man.rig, near[0].add(V(0.03, 0.05, -0.05)), left ? 'l' : 'r');
+    arm.forEach((a, n) => a.quaternion.slerpQuaternions(rest[n], a.quaternion.clone(), w));
   });
   const edge = ROWS[2].gap * 5 + 0.25;
-  const photo = (t: number) => {
-    for (const s of spots) photoPose(s, t);
-    shoulders();
+  const photo = (t: number, ready: (s: (typeof spots)[number]) => number = () => 1) => {
+    for (const s of spots) photoPose(s, t, ready(s));
+    shoulders(ready);
     coaches.forEach((c, i) => { stand(c, (i ? -1 : 1) * edge, FRONT - 1.35, (i ? 1 : -1) * 0.1); pose(c, { ...STAND, spine: 0.01 }); });
     girls.forEach(({ girl }, i) => { girl.group.position.set((i ? -1 : 1) * (edge + (i ? 0.56 : 1.02)), GROUND, FRONT - 0.95); girl.group.rotation.y = (i ? 1 : -1) * 0.14; girl.pose(null, 0.16, 0.06, 0.5, 0); });
     manager.group.position.set(edge + 0.53, GROUND, FRONT - 1.1);
@@ -376,10 +392,25 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
   };
   // 集まる：列の並びの側から、それぞれの場所へ歩く
   const walks = spots.map((s) => {
-    const x0 = s.man.x * 0.42 + Math.sign(s.man.x) * 1.6;
+    // 遠い人は、もう近くまで来ている所から見せる
+    const far = s.man.x * 0.42 + Math.sign(s.man.x) * 1.6 - s.x;
+    const x0 = s.x + Math.sign(far) * Math.min(Math.abs(far), 2.9);
     const way = planStrides([{ x: x0, z: s.z - 1.4 + s.k * 2.4 }, { x: s.x, z: s.z }], []);
-    return { s, way, lag: s.k * 1.1, n: strideCount(way) };
+    const n = strideCount(way);
+    const yaw = strideAt(way, n).yaw;
+    const swing = Math.atan2(Math.sin(facing(s) - yaw), Math.cos(facing(s) - yaw));
+    const moves = s.man !== captain && s.man !== vice && s.man !== rival;
+    // 着いたら、その場で足を踏みかえて正面を向き、それから構える
+    const steps = Math.max(1, Math.round(Math.abs(swing) / 0.7));
+    const arrive = s.k * 1.1 + n * STEP_SEC;
+    return { s, way, lag: s.k * 1.1, n, yaw, swing, moves, steps, arrive, turned: arrive + steps * 0.28 };
   });
+  const walkOf = new Map(walks.map((w) => [w.s, w]));
+  const SETTLE = 0.8;
+  /** 構えに入った進み */
+  const settled = (s: (typeof spots)[number], t: number) => { const w = walkOf.get(s)!; return w.moves ? ease((t - w.turned + 0.1) / SETTLE) : 1; };
+  /** 全員が構え終わる時刻 */
+  const gathered = Math.max(...walks.map((w) => (w.moves ? w.turned + SETTLE : 0)));
 
   const high = (name: string) => (/高校$|高等学校$/.test(name) ? name : `${name}高校`);
   const [mine, theirs] = [high(show.own.name), high(show.foe.name)];
@@ -479,15 +510,27 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
   }, {
     sec: 5.4, text: 'ともに戦った夏を、忘れない。'.replace('夏', show.spring ? '春' : '夏'), sound: 'CHEER', enter: () => { set(); medals(own.length, foe.length); }, tick: (t) => inLine(t), cam: pan(own, 1, 12),
   }, {
-    sec: 5.6, who: 'カメラマン', text: '「両校の皆さん、いっしょに撮りましょう！　まざって、まざって！」', enter: () => { set({ photo: true, flag: true, shield: true, second: true }); medals(own.length, foe.length); },
+    sec: Math.max(5.6, gathered + 0.3), who: 'カメラマン', text: '「両校の皆さん、いっしょに撮りましょう！　まざって、まざって！」', enter: () => { set({ photo: true, flag: true, shield: true, second: true }); medals(own.length, foe.length); },
     tick: (t) => {
-      photo(t);
-      for (const { s, way, lag, n } of walks) {
-        const k = (t - lag) / STEP_SEC;
-        // 着いた人から、それぞれの構えに入る
-        if (k >= n || s.man === captain || s.man === vice || s.man === rival) continue;
-        walkStrides(s.man.rig, way, k);
-        s.man.rig.group.position.y = GROUND;
+      photo(t, (s) => settled(s, t));
+      for (const { s, way, lag, moves, yaw, swing, steps, arrive, turned } of walks) {
+        if (!moves || t >= turned) continue;
+        const { rig } = s.man;
+        if (t < arrive) {
+          walkStrides(rig, way, (t - lag) / STEP_SEC);
+          rig.group.position.y += GROUND;
+          continue;
+        }
+        const u = (t - arrive) / (turned - arrive);
+        rig.group.rotation.y = yaw + swing * ease(u);
+        // 左右の足を代わるがわる上げる
+        const at = u * steps;
+        const up = 0.26 * Math.sin(Math.PI * (at % 1)) ** 2;
+        const b = rig.bones;
+        const [hip, knee, ankle] = Math.floor(at) % 2 ? [b.rHipBone, b.rKneeBone, b.rAnkleBone] : [b.lHipBone, b.lKneeBone, b.lAnkleBone];
+        hip.rotation.x -= up;
+        knee.rotation.x += up * 2;
+        ankle.rotation.x -= up;
       }
     },
     cam: glide({ pos: [-3.6, 2.5, -4.4], look: [-0.3, 1.1, FRONT - 1], fov: 42 }, { pos: [-1.6, 2.3, -4.0], look: [0, 1.3, FRONT - 1], fov: 42 }),
