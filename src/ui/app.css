@@ -1917,6 +1917,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 /* タイトル画面。横長の画面では上下を切るので、顔と題字のある上側を残す */
 .title-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0b56d6; }
 .title-screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.title-version { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); margin: 0; padding: 1px 8px; border-radius: 6px; background: rgba(8, 20, 48, .6); color: #fff; font-size: var(--fs-note); font-weight: 700; pointer-events: none; }
 .title-menu { position: absolute; left: max(4%, env(safe-area-inset-left)); bottom: max(5%, env(safe-area-inset-bottom)); width: 25%; min-width: 216px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .title-btn { height: 48px; border: 2px solid #fff; border-radius: 999px; background: linear-gradient(180deg, #2f5fc4, #14306f); color: #fff; font-size: 20px; font-weight: 900; letter-spacing: .08em; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
 .title-btn:not(.main) { font-size: 15px; letter-spacing: 0; } .title-btn.main { grid-column: 1 / -1; } .title-btn:nth-child(4):last-child { grid-column: 1 / -1; }
