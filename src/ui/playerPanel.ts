@@ -24,7 +24,7 @@ export const BAT_ROWS: Row[] = [
   ['バント', (p) => rank(p.abilities.bunt)],
   ['度胸', (p) => rank(p.abilities.guts)],
 ];
-/** 捕手だけに出す行 */
+/** 捕手の配球のうまさ。並びが変わらないよう、全員に出す（捕手のほかは30まで） */
 export const LEAD_ROW: Row = ['リード', (p) => rank(p.abilities.lead)];
 export const PITCH_ROWS: Row[] = [
   ['球速', (p) => `<b>${Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits))}</b>km/h`],
@@ -93,7 +93,7 @@ export function playerPanel({ player: p, tag, pos, uniform, stats, statNote, jer
     </div>
     ${stamina === undefined ? '' : `<div class="ps-stam"><span>残り体力</span>${stamBar(stamina)}</div>`}
     <div class="tabset pp-tabs">${tabBtn('ab', '能力')}${tabBtn('st', '成績')}</div>
-    <div class="pp-ab">${traitPanel(p, '特性なし')}${abilityGrid(p, pitcher ? [...PITCH_ROWS, ...BAT_ROWS] : p.position === 'C' || pos === 'C' ? [LEAD_ROW, ...BAT_ROWS] : BAT_ROWS)}${pitcher ? pitchTable(p) : ''}
+    <div class="pp-ab">${traitPanel(p, '特性なし')}${abilityGrid(p, [...(pitcher ? PITCH_ROWS : []), ...BAT_ROWS, LEAD_ROW])}${pitcher ? pitchTable(p) : ''}
     <div class="bd-more"><span>守備: <b style="color:${color}">${POS_LONG[pos]} ${fit}</b></span>
       <span>守れる位置: ${POS_JA[p.position]}◎ ${subPositions(p)}</span></div></div>
     <div class="pp-st">${today ?? ''}${statTables(stats, pitcher)}${statNote ? `<p class="pp-note">${esc(statNote)}</p>` : ''}</div></div>`;

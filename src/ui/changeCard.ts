@@ -34,7 +34,7 @@ function skills(v: TeamMove, p: Player): string {
   const a = p.abilities;
   if (v.kind === 'PITCHER' || v.pos === 'P') return `制球${n(a.control)}　変化球${n(a.breaking)}`;
   if (v.kind === 'PINCH_HIT') return `ミート${n(a.contact)}　長打力${n(a.power)}`;
-  if (v.kind === 'PINCH_RUN') return `走力${n(a.speed)}　加速${n(a.accel)}`;
+  if (v.kind === 'PINCH_RUN') return `走力${n(a.speed)}　判断力${n(a.judgment)}`;
   return `捕球${n(a.fielding)}　肩${n(a.arm)}`;
 }
 

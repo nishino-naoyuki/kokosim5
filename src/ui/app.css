@@ -276,7 +276,6 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .ab-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3b82f6, #1e3a8a); }
 .ab-bar em { display: block; height: 100%; background: #a7c4f2; }
 .ab-bar.hot i { background: linear-gradient(90deg, #f59e0b, #dc2626); }
-.ab-bar.hidden i { background: linear-gradient(90deg, #94a3b8, #64748b); }
 
 /* 練習指示：1週間のメニュー */
 .fit.tw { display: flex; flex-direction: column; gap: 5px; } .tw > .board { flex: 1; min-height: 0; }

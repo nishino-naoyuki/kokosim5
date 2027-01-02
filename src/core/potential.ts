@@ -36,11 +36,21 @@ export const usualRoom = (ability: number): number => clamp(30 - (ability - 30) 
 const ROOM_LEFT: Record<Grade, number> = { 1: 1, 2: 0.6, 3: 0.3 };
 const LIMIT_MAX = 99;
 
+/** 捕手でない選手のリードの上限。能力も、練習で伸びる限界も、これを超えない */
+export const OTHER_LEAD_MAX = 30;
+/** 捕手でない選手のリードを上限に収める。上限がなかったころのセーブの部員にも使う */
+export function capLead(p: Pick<Player, 'position' | 'abilities' | 'potential'>): void {
+  if (p.position === 'C') return;
+  p.abilities.lead = Math.min(OTHER_LEAD_MAX, p.abilities.lead);
+  if (p.potential) p.potential.lead = Math.min(OTHER_LEAD_MAX, p.potential.lead);
+}
+
 /** 限界と成長の速さを決める。もう決まっている選手は変えない。同じ選手とゲームの種からは、いつも同じになる */
 export function givePotential(p: Player, worldSeed: string | number): void {
   if (p.potential) {
     // リードができる前のセーブの部員
     p.potential.lead ??= Math.round(Math.min(LIMIT_MAX, p.abilities.lead + usualRoom(p.abilities.lead) * ROOM_LEFT[p.grade]));
+    capLead(p);
     return;
   }
   const rng = new Rng(`${worldSeed}/potential/${p.id}`);
@@ -56,4 +66,5 @@ export function givePotential(p: Player, worldSeed: string | number): void {
   p.potential = potential;
   p.pace = rng.weighted(PACES.map((x, i) => [i, x.weight] as const));
   limit('lead', rng.fork('lead').normal(0, 4));
+  capLead(p);
 }

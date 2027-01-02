@@ -35,7 +35,7 @@ function sortValue(p: Player, jersey: Record<string, number>): number {
     case 'batting': return a.power * 0.45 + a.contact * 0.45 + a.eye * 0.1;
     case 'defense': return a.fielding * 0.35 + a.arm * 0.25 + a.speed * 0.2 + a.reaction * 0.2;
     case 'velocity': return p.position === 'P' ? pitchVelocity(a.arm, a.form, p.traits) : 0;
-    case 'lead': return p.position === 'C' ? a.lead : -1;
+    case 'lead': return a.lead;
     case 'grade': return p.grade;
     case 'jersey': return -(jersey[p.id] ?? 99);
   }
@@ -55,7 +55,7 @@ function playerDetail(p: Player): string {
   const a = p.abilities;
   const jNo = s.jersey[p.id] ?? 99;
   const kmh = pitchVelocity(a.arm, a.form, p.traits);
-  const bar = (label: string, k: AbilityKey, cls = '') => abilityBar(label, a[k], cls, p.potential?.[k]);
+  const bar = (label: string, k: AbilityKey) => abilityBar(label, a[k], '', p.potential?.[k]);
 
   // 実際に戦った試合の成績。通算には練習試合も入る
   const played = s.history ?? [];
@@ -83,12 +83,12 @@ function playerDetail(p: Player): string {
     ${tabbed('player-detail', [
       { key: 'ability', label: '能力', html: `<div class="pd-abs pane-scroll">
           <div class="pd-traits"><b>特性</b>${traitPanel(p)}</div>
-          ${p.position === 'C' ? bar('リード', 'lead') : ''}${bar('ミート力', 'contact')}${bar('走力', 'speed')}
+          ${bar('ミート力', 'contact')}${bar('走力', 'speed')}
           ${bar('長打力', 'power')}${bar('肩の強さ', 'arm')}
           ${bar('選球眼', 'eye')}${bar('捕球力', 'fielding')}
           ${bar('度胸', 'guts')}${bar('反応速度', 'reaction')}
           ${bar('判断力', 'judgment')}${bar('バント', 'bunt')}
-          ${bar('コントロール', 'control')}          ${bar('※加速(隠し)', 'accel', 'hidden')}
+          ${bar('制球', 'control')}${bar('リード', 'lead')}
           <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
         </div>` },
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
@@ -140,7 +140,7 @@ export function renderPlayers(): string {
   // 並べ替えに使った値を、そのまま行に出す
   const shown = (p: Player): string =>
     sortK === 'velocity' ? (p.position === 'P' ? `<b>${Math.round(sortValue(p, s.jersey))}</b>km/h` : '—')
-      : sortK === 'lead' ? (p.position === 'C' ? rank(p.abilities.lead) : '—')
+      : sortK === 'lead' ? rank(p.abilities.lead)
         : sortK === 'batting' || sortK === 'defense' ? rank(sortValue(p, s.jersey)) : rankOverall(overall(p));
   const rows = list.map((p) => `<button class="bd-row pl-row ${tone(p)} ${p === cur ? 'sel-a' : ''}" data-act="pl-select" data-id="${p.id}">
       ${faceImg(p, { size: 44, uniform: s.school.uniform })}

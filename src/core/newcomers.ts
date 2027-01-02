@@ -2,6 +2,7 @@ import { createAbilities } from './abilities';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from './constants';
 import { generateFaceSeed } from './face';
 import { overall } from './lineup';
+import { OTHER_LEAD_MAX } from './potential';
 import { FRESHMEN_PER_SCHOOL, applyMonster, type MonsterAssignment } from './monster';
 import { generateUniqueName } from './names';
 import { powerTotal, type SchoolPowers, steadinessFromStability } from './schoolPower';
@@ -173,7 +174,7 @@ export function buntTalent(a: Player['abilities'], rng: Rng): number {
  */
 export function leadTalent(a: Player['abilities'], position: Position, rng: Rng): number {
   const read = a.judgment * 0.5 + a.guts * 0.15;
-  return Math.round(position === 'C' ? clamp(read + 11 + rng.normal(0, 9), 5, 90) : clamp(read * 0.4 + rng.normal(0, 4), 5, 40));
+  return Math.round(position === 'C' ? clamp(read + 11 + rng.normal(0, 9), 5, 90) : clamp(read * 0.4 + rng.normal(0, 4), 5, OTHER_LEAD_MAX));
 }
 
 /** 名前と顔のほかの、試合や戦力に関わる部分 */

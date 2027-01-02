@@ -4050,7 +4050,7 @@ function timeSubHtml(m: LiveMatchState): string {
   const fit: Row = ['この後の守備', (p) => { const f = posFit(p, pos); return `<b style="color:${f.color}">${POS_LONG[pos] ?? pos} ${f.sym}</b>`; }];
   const rows: Row[] =
     kind === 'HIT' ? [ab('ミート', 'contact'), ab('長打力', 'power'), ab('選球眼', 'eye'), ab('走力', 'speed'), ab('肩の強さ', 'arm'), ab('捕球力', 'fielding'), cond, fit]
-      : kind === 'RUN' ? [['50m走', (p) => `${run50(p)}秒`], ab('走力', 'speed'), ab('加速', 'accel'), ab('判断力', 'judgment'), ab('ミート', 'contact'), ab('捕球力', 'fielding'), cond, fit]
+      : kind === 'RUN' ? [['50m走', (p) => `${run50(p)}秒`], ab('走力', 'speed'), ab('判断力', 'judgment'), ab('肩の強さ', 'arm'), ab('ミート', 'contact'), ab('捕球力', 'fielding'), cond, fit]
         : [['残り体力', (p) => (p === cur ? stamBar(stamPct) : stamBar(liveStamina(mine, p)))], ['球数', (p) => `${p === cur ? mine.pitcher.pitches : mine.mound[p.id]?.pitches ?? 0}球`], ['球速', (p) => `${speedKmh(p)}km/h`], ab('制球', 'control'), ab('変化球', 'breaking'), ab('スタミナ', 'stamina'), cond];
 
   const label = { HIT: `今の${slot + 1}番`, RUN: `${BASE_JA[runBase]}走者`, PITCHER: mine.needsPitcher ? '退いた投手' : '今の投手' }[kind];

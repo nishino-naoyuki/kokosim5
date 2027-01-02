@@ -11,7 +11,7 @@ const DRILL_LOOK: Record<DrillId, MenuLook> = {
   CATCH: { icon: '🧤', title: '捕球', sub: 'ノック。捕球力が大きく伸び、反応速度も少し' },
   REACTION: { icon: '⚡', title: '反応', sub: '近い距離のノック。反応速度が大きく伸びる' },
   JUDGE: { icon: '🧠', title: '判断', sub: '場面を決めたノック。判断力が大きく伸びる。疲れは少ない' },
-  SPRINT: { icon: '🏃', title: '走力', sub: 'ダッシュとベースランニング。走力と加速が伸びる' },
+  SPRINT: { icon: '🏃', title: '走力', sub: 'ダッシュとベースランニング。走力が伸びる' },
   ARM: { icon: '☄️', title: '肩', sub: '遠投。肩の強さが大きく伸びる' },
   CONTROL: { icon: '🎯', title: '制球', sub: '的をねらう投球。コントロールが大きく伸びる' },
   VELOCITY: { icon: '🔥', title: '球速', sub: '全力の投げ込み。投球フォームと肩が伸び、球が速くなる' },

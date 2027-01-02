@@ -159,7 +159,7 @@ function growthHtml(): string {
   const s = game();
   const base = s.growthBase ?? {};
   const men = s.roster.map((p) => {
-    const ups = ABILITY_KEYS.map((k, i) => ({ k, from: base[p.id]?.[i] ?? p.abilities[k], to: p.abilities[k] })).filter((u) => u.k !== 'accel' && (u.k !== 'lead' || p.position === 'C') && u.to - u.from >= 0.1).sort((a, b) => b.to - b.from - (a.to - a.from));
+    const ups = ABILITY_KEYS.map((k, i) => ({ k, from: base[p.id]?.[i] ?? p.abilities[k], to: p.abilities[k] })).filter((u) => u.k !== 'accel' && u.to - u.from >= 0.1).sort((a, b) => b.to - b.from - (a.to - a.from));
     return { p, ups, verdict: VERDICTS[judgeNow(p).verdict], total: ups.reduce((n, u) => n + u.to - u.from, 0) };
   }).sort((a, b) => b.total - a.total);
   return `<div class="board tw-growth"><div class="bd-panel"><div class="bd-head">今年度の伸び（よく伸びた順。押すと成長曲線）</div>

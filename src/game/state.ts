@@ -587,11 +587,10 @@ export function advanceGame(unit: AdvanceUnit | number, holdDraw = false): Advan
     },
   });
 
-  // 加速は隠しの能力、リードは捕手だけの能力なので、ほかは知らせない
-  const catchers = new Set(s.roster.filter((p) => p.position === 'C').map((p) => p.id));
+  // 加速は隠しの能力なので知らせない
   const rankUps = s.roster.flatMap((p) => ABILITY_KEYS.flatMap((ability, i): RankUp[] => {
     const rank = abilityRank(p.abilities[ability]);
-    return ability === 'accel' || (ability === 'lead' && !catchers.has(p.id)) || rank === ranksBefore.get(p.id)![i] ? [] : [{ name: p.name.family, ability, rank }];
+    return ability === 'accel' || rank === ranksBefore.get(p.id)![i] ? [] : [{ name: p.name.family, ability, rank }];
   }));
 
   s.date = result.date;

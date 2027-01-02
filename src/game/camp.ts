@@ -101,7 +101,7 @@ export function campGains(s: GameState, c: CampState): { player: Player; key: Ab
   return s.roster.flatMap((player) => {
     const base = c.base[player.id];
     if (!base) return [];
-    const list = ABILITY_KEYS.map((key, i) => ({ key, gain: player.abilities[key] - (base[i] ?? player.abilities[key]) })).filter((x) => x.key !== 'accel' && (x.key !== 'lead' || player.position === 'C'));
+    const list = ABILITY_KEYS.map((key, i) => ({ key, gain: player.abilities[key] - (base[i] ?? player.abilities[key]) })).filter((x) => x.key !== 'accel');
     const top = list.reduce((a, b) => (b.gain > a.gain ? b : a));
     return [{ player, ...top, total: list.reduce((n, x) => n + Math.max(0, x.gain), 0) }];
   }).sort((a, b) => b.total - a.total);

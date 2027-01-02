@@ -38,8 +38,8 @@ function detail(p: Player): string {
   const a = p.abilities;
   const st = stars(p);
   const bars: [string, AbilityKey][] = p.position === 'P'
-    ? [['コントロール', 'control'], ['変化球', 'breaking'], ['スタミナ', 'stamina']]
-    : [...(p.position === 'C' ? [['リード', 'lead']] as [string, AbilityKey][] : []), ['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
+    ? [['コントロール', 'control'], ['変化球', 'breaking'], ['スタミナ', 'stamina'], ['リード', 'lead']]
+    : [['リード', 'lead'], ['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
   return `<div class="pd-top ${tone(p)}">${faceImg(p, { size: 62, uniform: s.school.uniform })}
       <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b><span>#${s.jersey[p.id]}・${POS_LONG[p.position]}・${HAND(p)}</span><br><span>${esc(juniorTeam(p, s.school.prefecture))} 出身</span></div>
       <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>

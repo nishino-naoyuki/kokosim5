@@ -66,7 +66,7 @@ export const kanaHtml = (p: Player): string => (p.name.kana ? `<small class="kan
 
 type Row = (typeof BAT_ROWS)[number];
 /** 投手には投手能力も足す */
-const rowsFor = (ps: Player[]): Row[] => [...(ps.some((p) => p.position === 'P') ? PITCH_ROWS : []), ...(ps.some((p) => p.position === 'C') ? [LEAD_ROW] : []), ...BAT_ROWS];
+const rowsFor = (ps: Player[]): Row[] => [...(ps.some((p) => p.position === 'P') ? PITCH_ROWS : []), ...BAT_ROWS, LEAD_ROW];
 
 interface Picked {
   player: Player;

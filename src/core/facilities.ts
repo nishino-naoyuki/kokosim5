@@ -558,7 +558,7 @@ export function effectRows(it: FacilityItem): EffectRow[] {
     const { menus, abilities, months, bonus } = e.growth;
     out.push({
       when: `${months ? `${months.join('・')}月の` : ''}${menus ? `「${menus.map((m) => MENU_LABELS[m]).join('・')}」の練習` : '全部の練習'}`,
-      what: `${abilities ? abilities.map((a) => ABILITY_LABELS[a]).join('・') : '全能力'}の伸び`,
+      what: `${abilities ? abilities.filter((a) => a !== 'accel').map((a) => ABILITY_LABELS[a]).join('・') : '全能力'}の伸び`,
       value: pct(bonus),
     });
   }
@@ -583,7 +583,7 @@ export function growthPreview(it: FacilityItem, owned: readonly string[], month:
   for (const menu of g.menus ?? (Object.keys(MENU_TARGETS) as TrainingMenu[])) {
     const t = MENU_TARGETS[menu];
     for (const a of [...t.main, ...t.sub]) {
-      if (g.abilities && !g.abilities.includes(a)) continue;
+      if (a === 'accel' || (g.abilities && !g.abilities.includes(a))) continue; // 加速は隠しの能力
       const before = growthBonus(owned, menu, a, at);
       const after = growthBonus([...owned, it.id], menu, a, at);
       const old = out.get(a);
