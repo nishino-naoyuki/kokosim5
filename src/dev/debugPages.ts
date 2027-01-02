@@ -165,7 +165,9 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: 'ハイタッチ（試合画面）', url: '/?debug=test-game-set&kind=touch', note: '点の表示つき' },
       { name: '練習試合の見せ方（緊迫の寄り・背番号・試合後の場面なし）', url: '/?debug=match&practice=1' },
       { name: '自校が先攻の試合（開始の場面から）', url: '/?debug=opening&first=1' },
-      { name: '優勝（試合画面）', url: '/?debug=test-game-set&kind=final', note: '点の表示つき' },
+      { name: '初優勝（試合画面）', url: '/?debug=test-game-set&kind=final' },
+      { name: '3年ぶり3回目の優勝', url: '/?debug=test-game-set&kind=final&wins=2018,2027&year=2030' },
+      { name: '2年連続2回目の優勝', url: '/?debug=test-game-set&kind=final&wins=2029&year=2030' },
       { name: 'サヨナラの後（得点板）', url: '/?debug=test-game-set&kind=walkoff' },
     ],
   },
@@ -178,6 +180,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     title: '三振のあと', note: '打者と投手のしぐさ',
     pages: each({
       'SKY&called=1&pitcher=SMALL': '見逃し：天を仰ぐ・小さく拳', 'SLUMP&pitcher=BIG': '空振り：うなだれる・大きくガッツポーズ', REGRET: '空振り：残念がる（投手は動かない）', 'BUCKLE&pitcher=SMALL': '低めの変化球：腰砕け・小さく拳',
+      'NOD&called=1': '見逃し：うなずく', LEAVE: 'すぐに歩いて帰る', DASH: 'すぐに走って帰る', TAP: 'バットで頭をコツン', STARE: 'バットを見つめる', 'BRIM&called=1': '見逃し：つばを深く下げる', PRACTICE: 'その場で振って確かめる', THIGH: '太ももをたたく',
     }, (id) => `/?debug=test-strikeout&batter=${id}`),
   },
   {

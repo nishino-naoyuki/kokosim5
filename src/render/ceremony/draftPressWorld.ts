@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import type { CoachParts } from '../../core/coach';
 import type { Player } from '../../core/types';
 import type { ProClub } from '../../data/proClubs';
-import { canvasTexture, Mesher, seeded } from '../meshKit';
+import { canvasTexture, Mesher } from '../meshKit';
 import { coachFace } from '../playerHead';
 import type { BodyPose } from '../practiceItems';
 import { disposeScene, pose, STAND, SUIT } from './actors';
 import { blend, createCast, createHandMic, createMic, faceY, mouthOf, reachHand } from './cast';
 import { seated } from './draftWorld';
-import { createPressCorps } from './pressCorps';
+import { createPressCorps } from './pressRoom';
 import { createSingFace, speaking } from './singFace';
 import { ease, glide, mix, type CeremonyWorld, type Cut, type Shot } from './stage';
 import { dressSuit } from './suit';
@@ -56,7 +56,6 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
   const lamp = new THREE.DirectionalLight(0xffffff, 1.9);
   lamp.position.set(-3, 6, 7);
   scene.add(lamp, new THREE.HemisphereLight(0xffffff, 0x8f95a3, 1.2), new THREE.AmbientLight(0xffffff, 0.75));
-  const rnd = seeded(show.seed);
   const cast = createCast(SUIT, scene);
   const undress: (() => void)[] = [];
   // 本人たちと、右の端に監督。真ん中にそろえて座る
@@ -73,8 +72,6 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
   const boss = { rig: coach, x: xOf(n), face: createSingFace(coach, coachFace(show.coachFace), false) };
   const all = [...men, boss];
   for (const a of all) a.rig.group.position.set(a.x, 0, 0);
-  const asker = cast.add(undefined, 0, true);
-  undress.push(dressSuit(asker, '#26324a', '#2f6f8f'));
   const mic = createHandMic();
   scene.add(mic.group);
 
@@ -130,7 +127,8 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
     tag.position.set(a.x, 0.56, DESK.z + 0.3);
     scene.add(tag);
   });
-  const { flash } = createPressCorps(scene, rnd, 0.2);
+  const press = createPressCorps(scene, show.seed);
+  const flash = (t: number, rate: number) => { press.tick(t, -1, 0); press.flash(t, rate); };
 
   /** 座っている全員。talk の人が話し、ほかの人はその人のほうを向く */
   const HANDS: BodyPose = { ...seated(1), spine: 0.09, head: 0, r: [-0.72, -0.5, 0.1, -0.86], l: [-0.72, -0.5, 0.1, -0.86] };
@@ -142,7 +140,7 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
     pose(a.rig, { ...HANDS, turn, spine: 0.09 + 0.012 * Math.sin(t * 1.6 + i), head: nod * 0.24 + (on ? 0.02 * Math.sin(t * 5.1) + 0.02 * Math.sin(t * 7.7) : 0) });
     a.face.mouth(on && speaking(t, Infinity));
   });
-  const hide = () => { asker.group.visible = false; mic.hide(); };
+  const hide = () => mic.hide();
   hide();
   sitAll(0, -1, 0);
   const eyes = all.map((a) => faceY(a.rig));
@@ -164,15 +162,18 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
   });
   let side = 0;
   const ask = (q: string, to: number): Cut => {
-    const at = { x: side++ % 2 ? -1.5 : 1.7, z: 3.0 };
-    const yaw = Math.PI + Math.atan2(at.x - all[to].x, at.z);
+    const k = side++;
+    const asker = press.asker(k);
+    const at = asker.group.position.clone();
+    const yaw = asker.group.rotation.y;
     return {
-      sec: Math.min(5, 1.6 + q.length * 0.07), who: '記者', text: `「${q}」`, enter: () => { asker.group.visible = true; asker.group.position.set(at.x, 0, at.z); asker.group.rotation.y = yaw; },
+      sec: Math.min(5, 1.6 + q.length * 0.07), who: '記者', text: `「${q}」`, enter: hide,
       tick: (t) => {
         sitAll(t, -1, 0, ease((t - 1.6) / 0.3) * (1 - ease((t - 2) / 0.3)));
-        pose(asker, { ...STAND, head: 0.02 * Math.sin(t * 5), l: [0.03, 0, 0.1, -0.15] });
-        mic.hold(asker, mouthOf(asker, 0.07).add(new THREE.Vector3(0, -0.03, 0)), new THREE.Vector3(0, 0.8, -0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).setY(0.8));
-        flash(t, 0.5);
+        press.tick(t, k, ease(t / 0.6));
+        press.flash(t, 0.5);
+        if (t > 0.45) mic.hold(asker, mouthOf(asker, 0.07).add(new THREE.Vector3(0, -0.03, 0)), new THREE.Vector3(0, 0.8, -0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).setY(0.8));
+        else mic.hide();
       },
       // 記者の肩ごしに、答える本人を見る
       cam: glide({ pos: [at.x + Math.sign(at.x) * 0.62, 1.86, at.z + 1.25], look: [all[to].x * 0.7 + at.x * 0.3, 1.16, 0.5], fov: 38 }, { pos: [at.x + Math.sign(at.x) * 0.55, 1.82, at.z + 1.1], look: [all[to].x * 0.75 + at.x * 0.25, 1.16, 0.5], fov: 37 }),
@@ -180,7 +181,7 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
   };
 
   const cuts: Cut[] = [{
-    sec: 5.4, title: 'プロ野球ドラフト会議 指名会見', sub: `${show.prefecture}・${show.school}`, sound: ['SHUTTER', 'APPLAUSE'], enter: hide,
+    sec: 5.4, plate: { main: 'ドラフト会議 指名会見', sub: `${show.prefecture}・${show.school}` }, sound: ['SHUTTER', 'APPLAUSE'], enter: hide,
     tick: (t) => { sitAll(t, -1, 0, ease((t - 1.6) / 0.5) * (1 - ease((t - 2.8) / 0.5))); flash(t, 2.6); },
     cam: glide({ pos: [0.2, 2.1, 8.0], look: [0, 1.15, 0], fov: 38 }, { pos: [0.2, 1.75, 5.2], look: [0, 1.15, 0], fov: 37 }),
   }];
@@ -222,7 +223,7 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
     },
     cam: glide({ pos: [(standX(0) + standX(1)) / 2 + 0.2, 1.5, 4.5], look: [(standX(0) + standX(1)) / 2, 1.24, 1.3], fov: 32 }, { pos: [(standX(0) + standX(1)) / 2, 1.46, 4.1], look: [(standX(0) + standX(1)) / 2, 1.26, 1.3], fov: 31 }),
   }, {
-    sec: 5.6, title: n > 1 ? '夢の舞台へ' : `${show.men[0].player.name.family}、夢の舞台へ`, sub: show.men.length > 1 ? `${show.school}から、${n}人がプロへ` : `${show.men[0].club.name} ドラフト${show.men[0].round}`, sound: ['SHUTTER', 'APPLAUSE'], enter: hide,
+    sec: 5.6, plate: { main: n > 1 ? '夢の舞台へ' : `${show.men[0].player.name.family}、夢の舞台へ`, sub: n > 1 ? `${show.school}から、${n}人がプロへ` : `${show.men[0].club.name}　ドラフト${show.men[0].round}指名` }, sound: ['SHUTTER', 'APPLAUSE'], enter: hide,
     tick: (t) => { front(t, (i) => blend(STAND, i ? GUTS : { ...STAND, spine: 0.02 }, ease((t - 0.5) / 0.5))); flash(t, 3.4); },
     cam: glide({ pos: [0.3, 1.4, 4.9 + n * 0.25], look: [0, 1.12, 1.3], fov: 36 }, { pos: [-0.2, 1.4, 4.3 + n * 0.25], look: [0, 1.14, 1.3], fov: 36 }),
   });
@@ -230,6 +231,7 @@ export function buildDraftPressWorld(show: DraftPressShow): CeremonyWorld {
     scene, cuts, exposure: 1.0,
     dispose() {
       for (const a of all) a.face.dispose();
+      press.dispose();
       undress.forEach((f) => f());
       cast.dispose();
       disposeScene(scene);

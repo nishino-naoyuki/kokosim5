@@ -6,16 +6,19 @@ import type { ShowCut } from '../../match/showcase';
 import type { AnimatedBatter3D } from '../batterRig';
 import type { CameraPlacement } from '../cameraViews';
 import { pose } from '../ceremony/actors';
-import { arms, capOf, crouch, kneel } from '../ceremony/cast';
+import { arms, capOf, crouch, handAt, kneel, reachHand } from '../ceremony/cast';
 import { createSingFace, type SingFace } from '../ceremony/singFace';
 import { createFielderAssetPool, type AnimatedFielder3D, type FielderAssetPool } from '../fielderRig';
 import { jumpAt } from '../gameSet';
+import { openHand, pointHand } from '../hands';
 import type { PlayerStyleOptions } from '../matchPlayers';
 import { dugoutOf, lineToField, type Side } from '../openingPlan';
 import { takeOffGlove, type BodyPose } from '../practiceItems';
 import { MOUND_DISTANCE, type StadiumSpec } from '../stadium';
 import { PrayingFans } from '../tvTension';
-import { addIndexFinger, StandCrew, type CrewKind } from './crew';
+import { meetBat, REPLAY_SEC, replayAt, replayBall, SAMPLE_HIT, swingAt, type ReplayHit } from './replay';
+import type { ScoreboardData } from '../stadiumParts';
+import { StandCrew, type CrewKind } from './crew';
 
 export interface ShowTeam {
   style: PlayerStyleOptions;
@@ -39,8 +42,13 @@ export interface ShowcaseShow {
   thrower?: string;
   /** 本塁でアウトになった走者 */
   out?: { face?: Player; jerseyNumber?: number };
+  /** 点が入った回と、点が入る前・入ったあとの得点板 */
+  run?: BoardRun;
+  /** カットが替わったとき（画面に「VTR」などを出すため） */
+  onCut?: (cut: ShowCut | WatchCut) => void;
   seed: string;
 }
+export interface BoardRun { side: 'A' | 'B'; inning: number; before: ScoreboardData; after: ScoreboardData }
 export interface ShowcaseOptions extends ShowcaseShow {
   scene: THREE.Scene;
   spec: StadiumSpec;
@@ -49,13 +57,18 @@ export interface ShowcaseOptions extends ShowcaseShow {
   runner: AnimatedBatter3D;
   bats: 'R' | 'L';
   aspect: () => number;
-  board: () => THREE.PerspectiveCamera;
+  /** 得点板の画。t はカットが始まってからの秒 */
+  board: (t: number) => THREE.PerspectiveCamera;
+  /** 本塁にしゃがむ捕手と球審。再生にも映す */
+  battery: THREE.Object3D[];
+  /** いま打った1球。なければ見本 */
+  hit: ReplayHit | null;
   onEnd: () => void;
 }
 
 /** 1カットの秒。ここにないものは CUT_SEC */
 const CUT_SEC = 1.9;
-const LONG: Partial<Record<ShowCut | WatchCut, number>> = { BENCH_ATTACK: 60, BENCH_DEFENSE: 60, CHANT_ATTACK: 60, CHANT_DEFENSE: 60, HR_SWING: 2.8, HR_TROT: 2.4, WIN_FINGERS: 3.6, WIN_LOSERS: 3, BENCH_FIVE: 2.3, TAG_CATCHER: 2.1 };
+const LONG: Partial<Record<ShowCut | WatchCut, number>> = { BENCH_ATTACK: 60, BENCH_DEFENSE: 60, CHANT_ATTACK: 60, CHANT_DEFENSE: 60, HR_SWING: REPLAY_SEC, SCOREBOARD: 4.2, HR_TROT: 2.4, WIN_FINGERS: 3.6, WIN_LOSERS: 3, BENCH_FIVE: 2.3, TAG_CATCHER: 2.1 };
 export const showCutSec = (cut: ShowCut | WatchCut): number => LONG[cut] ?? CUT_SEC;
 
 const CREW: Partial<Record<ShowCut | WatchCut, CrewKind>> = { CHANT_ATTACK: 'DAN', CHANT_DEFENSE: 'MEGA', STAND_MEGA: 'MEGA', STAND_DAN: 'DAN', STAND_GIRLS: 'GIRLS', STAND_MATES: 'MATES', TAG_STAND: 'MEGA' };
@@ -64,6 +77,13 @@ const BASES = { 1: { x: DIAG, z: -DIAG }, 2: { x: 0, z: -DIAG * 2 }, 3: { x: -DI
 const UP: NonNullable<BodyPose['r']> = [-2.85, 0, 0.16, -0.12];
 const REST: NonNullable<BodyPose['r']> = [0.02, 0, 0.12, -0.2];
 const ON_RAIL: NonNullable<BodyPose['r']> = [-0.85, 0, 0.16, -0.65];
+
+/** 本塁の手前で止められた走者。三塁から来たので、頭と手が本塁へ向く */
+const DOWN_AT = { x: -0.84, z: -0.84 };
+const DOWN_YAW = Math.PI / 4;
+
+/** バットの握りから芯まで */
+const SWEET_M = 0.62;
 
 const ease = (v: number): number => {
   const c = Math.max(0, Math.min(1, v));
@@ -104,7 +124,8 @@ export class ShowcaseScene {
   /** 表に出しておく試合の選手 */
   get keeps(): THREE.Object3D[] {
     const c = this.cuts[this.at];
-    return c === 'HR_TROT' || c === 'HR_SWING' || c === 'BATTER_BASE' ? [this.o.batter.group] : c === 'TAG_RUNNER' || c === 'TAG_CATCHER' ? [this.o.runner.group] : [];
+    if (c === 'HR_SWING') return [this.o.batter.group, ...this.o.battery];
+    return c === 'HR_TROT' || c === 'BATTER_BASE' ? [this.o.batter.group] : c === 'TAG_RUNNER' || c === 'TAG_CATCHER' ? [this.o.runner.group] : [];
   }
 
   update(dtSec: number): void {
@@ -163,6 +184,7 @@ export class ShowcaseScene {
     this.at = i;
     this.sec = 0;
     this.playing = this.build(this.cuts[i]);
+    this.o.onCut?.(this.cuts[i]);
     this.play(0, showCutSec(this.cuts[i]));
   }
 
@@ -187,7 +209,7 @@ export class ShowcaseScene {
       case 'TAG_RUNNER': return this.runnerDown();
       case 'WIN_FINGERS': return this.fingers();
       case 'WIN_LOSERS': return this.losers();
-      default: return { update: () => undefined, shot: () => o.board(), end: () => undefined };
+      default: return { update: () => undefined, shot: () => o.board(this.sec), end: () => undefined };
     }
   }
 
@@ -235,10 +257,9 @@ export class ShowcaseScene {
     return { update: (t, dt) => c.update(t, dt), shot: (u) => c.shot(Math.min(1, u)), end: () => { c.group.visible = false; } };
   }
 
-  /** 柵から身を乗り出して、拳や人さし指を突き上げる仲間 */
+  /** 柵から身を乗り出して、拳を突き上げる仲間 */
   private bench(team: ShowTeam): Playing {
     const men = team.bench.slice(0, 6).map((p, i) => this.man(team, 'BENCH', p, this.rail(team, i), { x: 0, z: -12 }, true));
-    men.forEach((m, i) => { if (i % 3 === 1) addIndexFinger(m); });
     const [a, b] = [this.rail(team, 1.9, -6), this.rail(team, 2.5)];
     return {
       update: (t, dtSec) => men.forEach((m, i) => {
@@ -260,6 +281,11 @@ export class ShowcaseScene {
     const line = team.bench.slice(0, 5).map((p, i) => this.man(team, 'BENCH', p, at(i, 0.9), at(i, 3), true));
     const hero = this.man(team, 'BENCH', team.bench[5] ?? team.bench[0], at(-1.4, 1.75), at(3, 1.75), true);
     const eye = at(7.4, 3.4);
+    // 本塁のほうへ走るので、ベンチは一塁側なら左、三塁側なら右。走る選手はベンチ側の手、並ぶ仲間は走ってくる側の手を出す
+    const [own, theirs] = team.side === 1 ? (['l', 'r'] as const) : (['r', 'l'] as const);
+    openHand(hero, own);
+    line.forEach((m) => openHand(m, theirs));
+    const touch = new THREE.Vector3();
     let clapped = 0;
     return {
       update: (t, dtSec) => {
@@ -272,15 +298,18 @@ export class ShowcaseScene {
         const p = at(now, 1.75);
         hero.group.position.set(p.x, 0.02, p.z);
         hero.setMotion({ mode: 'SPRINT', speedMps: 2.6, dtSec });
-        // 手を合わせる瞬間に、腕がそろって伸びる
-        const near = Math.max(...line.map((_, i) => 1 - Math.min(1, Math.abs(now - i) / 0.45)));
-        hero.bones.lShoulderBone.rotation.set(mix(-1.2, -2.2, near), 0.2, -0.75);
-        hero.bones.lElbowBone.rotation.set(-0.5 + 0.35 * near, 0, 0);
+        // 走る選手は手をかかげたまま進み、並ぶ仲間の手が、そこへ来て合う
+        const near = Math.max(...line.map((_, i) => 1 - Math.min(1, Math.abs(now - i) / 0.4)));
+        const palm = at(now + 0.16, 1.34);
+        touch.set(palm.x, 1.6 + 0.1 * ease(near), palm.z);
+        reachHand(hero, touch, own);
         line.forEach((m, i) => {
           m.setMotion({ mode: 'RELAX', cycleRad: t + i, dtSec });
-          const k = 1 - Math.min(1, Math.abs(now - i) / 0.7);
-          const after = now > i ? Math.abs(Math.sin((t + i) * 5)) : 0;
-          pose(m, { spine: 0.05, head: -0.08, r: mixArm(mixArm([-1.2, 0, 0.15, -1.6], UP, after * 0.7), [-2.05, 0.1, 0.05, -0.35], Math.max(0, k)), l: [-0.9, 0, 0.2, -1.3] });
+          const after = now > i + 0.4 ? Math.abs(Math.sin((t + i) * 5)) : 0;
+          const ready = mixArm([-1.5, 0, 0.15, -1.3], UP, after * 0.7);
+          pose(m, { spine: 0.05, head: -0.08, [theirs]: ready, [own]: [-0.9, 0, 0.2, -1.3] });
+          const k = ease((0.55 - Math.abs(now - i)) / 0.4);
+          if (k > 0) reachHand(m, handAt(m, theirs).lerp(touch, k), theirs);
         });
       },
       shot: (u) => { const l = at(1.6 - u * 0.6, 1.3); return { pos: { x: eye.x, y: 1.62, z: eye.z }, lookAt: { x: l.x, y: 1.35, z: l.z }, fov: 27 }; },
@@ -387,20 +416,57 @@ export class ShowcaseScene {
     };
   }
 
-  /** 打った瞬間のスイングを、ゆっくりもう一度 */
+  /** 打った瞬間のスロー再生。投球が来て、捉えて、飛び出すまでを、実際の1球の値で見せる */
   private swing(): Playing {
-    const { batter, bats } = this.o;
+    const { batter, bats, battery, scene } = this.o;
+    const pitched = this.o.hit ?? SAMPLE_HIT;
     const x = bats === 'L' ? 0.92 : -0.92;
+    const aim = pitched.pitchAt(0);
     batter.setBatVisible(true);
     batter.group.position.set(x, 0.02, 0.18);
     batter.group.rotation.set(0, 0, 0);
     batter.setHandedness(bats);
-    batter.setSwingTarget(0, 0.8);
+    batter.setSwingTarget(aim.x, aim.y);
+    // 当たる瞬間のバットの芯。球はその投手側の面に当たる
+    batter.setPhase(swingAt(0, pitched.flightSec));
+    const [at, turn] = [new THREE.Vector3(), new THREE.Quaternion()];
+    batter.getBatWorldTransform(at, turn);
+    at.add(new THREE.Vector3(0, SWEET_M, 0).applyQuaternion(turn)).add({ x: 0, y: 0, z: -0.065 } as THREE.Vector3);
+    const hit = meetBat(pitched, at);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0375, 18, 14), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x555555 }));
+    scene.add(ball);
+    const [catcher, umpire] = battery;
+    umpire.userData.setPose?.('CROUCH');
     const s = bats === 'L' ? -1 : 1;
     return {
-      update: (t) => batter.setPhase(Math.min(0.98, 0.18 + 0.8 * (t / 2.6))),
-      shot: (u) => ({ pos: { x: s * (4.6 - 0.8 * u), y: 1.0, z: -4.6 }, lookAt: { x: x * 0.75, y: 1.08, z: 0.1 }, fov: 27 - 2 * u }),
-      end: () => batter.setPhase(0),
+      update: (t, dtSec) => {
+        const sec = replayAt(t);
+        batter.setImpactGlow(sec >= 0 && sec < 0.009);
+        batter.setPhase(swingAt(sec, pitched.flightSec));
+        const p = replayBall(hit, sec);
+        ball.visible = p !== null;
+        if (p) ball.position.set(p.x, p.y, p.z);
+        // 捕手も、捕るつもりでミットを出している
+        catcher.userData.setTarget?.(at.x, at.y, ease(1 + sec / (hit.flightSec * 0.85)));
+        umpire.userData.update?.(dtSec * 0.2);
+      },
+      // 当たる所へ寄っていき、捉えた瞬間をいちばん大きく見せる
+      shot: (u) => {
+        const sec = replayAt(u * REPLAY_SEC);
+        const near = ease((sec + 0.3) / 0.27);
+        const away = ease((sec - 0.03) / 0.3);
+        const look = { x: mix(x * 0.7, mix(x * 0.3, at.x, 0.6), near), y: mix(1.05, at.y + 0.1, near) + 0.35 * away, z: mix(0.1, at.z + 0.1, near) };
+        return { pos: { x: s * 4.1, y: 1.15, z: -3.7 }, lookAt: look, fov: mix(27, 12, near) + 14 * away };
+      },
+      end: () => {
+        scene.remove(ball);
+        ball.geometry.dispose();
+        (ball.material as THREE.Material).dispose();
+        batter.setImpactGlow(true);
+        batter.setPhase(0);
+        catcher.userData.resetTarget?.();
+        umpire.userData.setPose?.('STAND');
+      },
     };
   }
 
@@ -410,14 +476,14 @@ export class ShowcaseScene {
   /** 球をつかんだまま、拳を引いてほえる捕手。足もとに走者が倒れている */
   private tagCatcher(): Playing {
     const team = this.o.defense;
-    const c = this.man(team, 'C', team.men.C, { x: -0.5, z: -0.7 }, { x: 1.6, z: -9 });
-    this.lie({ x: 0.95, z: 0.15 }, -2.2);
+    const c = this.man(team, 'C', team.men.C, { x: 0.62, z: -0.5 }, { x: 1.9, z: -9 });
+    this.lie(DOWN_AT, DOWN_YAW);
     return {
       update: (t, dtSec) => {
         c.setMotion({ mode: 'FIST_BIG', actionP: Math.max(0, t - 0.12), hasBall: true, dtSec });
         this.lieStill(t, dtSec);
       },
-      shot: (u) => ({ pos: { x: 2.1, y: 0.85, z: -7.2 }, lookAt: { x: -0.15, y: 1.02, z: -0.4 }, fov: 25 - 3 * u }),
+      shot: (u) => ({ pos: { x: 2.1, y: 0.85, z: -7.2 }, lookAt: { x: 0.25, y: 1.0, z: -0.5 }, fov: 25 - 3 * u }),
       end: this.clear([c]),
     };
   }
@@ -455,7 +521,7 @@ export class ShowcaseScene {
     const len = Math.hypot(tx - at.x, tz - at.z) || 1;
     const dir = { x: (tx - at.x) / len, z: (tz - at.z) / len };
     const p = this.man(team, 'P', team.men.P, at, { x: tx, z: tz });
-    addIndexFinger(p);
+    pointHand(p);
     return {
       update: (t, dtSec) => {
         p.setMotion({ mode: 'RELAX', cycleRad: t * 2, dtSec });
@@ -471,17 +537,18 @@ export class ShowcaseScene {
   /** 倒れたまま起き上がれない走者。次の打者が手を差し出す */
   private runnerDown(): Playing {
     const team = this.o.attack;
-    this.lie({ x: 0.5, z: -0.1 }, -2.5);
-    const mate = this.man(team, 'BENCH', team.bench[0], { x: 2.6, z: 1.5 }, { x: 0.3, z: -0.3 }, true);
+    this.lie(DOWN_AT, DOWN_YAW);
+    const [from, to] = [{ x: -2.6, z: 1.9 }, { x: -1.12, z: 0.42 }];
+    const mate = this.man(team, 'BENCH', team.bench[0], from, { x: -0.55, z: -0.5 }, true);
     return {
       update: (t, dtSec) => {
         this.lieStill(t, dtSec);
         const go = ease(t / 1.1);
-        mate.group.position.set(mix(2.6, 1.05, go), 0.02, mix(1.5, 0.35, go));
+        mate.group.position.set(mix(from.x, to.x, go), 0.02, mix(from.z, to.z, go));
         mate.setMotion({ mode: 'RELAX', dtSec });
         if (go >= 1) pose(mate, crouch(0.5, 0.55, { spine: 0.35, head: 0.15, r: [-1.1, 0, 0.05, -0.1], l: [-0.5, 0, 0.1, -0.6] }));
       },
-      shot: (u) => ({ pos: { x: -5.6, y: 1.15, z: -1.2 }, lookAt: { x: 0.45, y: 0.72, z: 0.1 }, fov: 26 - 2.5 * u }),
+      shot: (u) => ({ pos: { x: 4.2, y: 1.15, z: -4.2 }, lookAt: { x: -0.6, y: 0.66, z: -0.35 }, fov: 27 - 2.5 * u }),
       end: this.clear([mate]),
     };
   }
@@ -503,7 +570,7 @@ export class ShowcaseScene {
       // 真ん中を向きつつ、顔は少し手前へ
       rig.group.rotation.y = Math.sin(a) * -0.7 + 0.1;
       if (i % 4 === 2) capOf(rig).visible = false;
-      addIndexFinger(rig);
+      pointHand(rig);
       return rig;
     });
     return {

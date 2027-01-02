@@ -11,16 +11,6 @@ import { takeOffGlove, throwHand, type BodyPose } from '../practiceItems';
 
 /** 喜ぶ場面の生徒と、手に持つもの */
 
-const skinOf = (f: AnimatedFielder3D): THREE.Material => (f.bones.headBone.parent!.children[0].children[0] as THREE.Mesh).material as THREE.Material;
-
-/** 右手の人さし指を立てる。付けた指を返す（使わないときは visible を下ろす） */
-export function addIndexFinger(f: AnimatedFielder3D): THREE.Object3D {
-  const finger = createCelMesh(new THREE.CapsuleGeometry(0.0125, 0.062, 4, 10), skinOf(f));
-  finger.position.set(0.008, -0.098, 0.004);
-  throwHand(f.bones).add(finger);
-  return finger;
-}
-
 /** 口の広がったメガホン。にぎる所が原点で、-Y の先へ広がる */
 function createMegaphone(color: string): THREE.Group {
   const g = new THREE.Group();

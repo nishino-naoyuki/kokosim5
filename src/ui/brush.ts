@@ -47,5 +47,5 @@ export function brushSvg(text: string, set: BrushGlyphs, vertical: boolean): str
   return `<svg class="brush" role="img" aria-label="${esc(text)}" viewBox="0 0 ${w} ${h}" style="width:${w / EM}em;height:${h / EM}em">${marks}</svg>`;
 }
 
-/** 決勝で勝ったときの「優勝！」 */
-export const victorySvg = (): string => brushSvg('優勝！', VICTORY as BrushGlyphs, false);
+/** 決勝で勝ったときの「優勝！」と、「初優勝」「3年ぶり2回目」 */
+export const victorySvg = (text = '優勝！'): string => brushSvg(text, VICTORY as unknown as BrushGlyphs, false);

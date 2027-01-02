@@ -2286,10 +2286,14 @@ table.tbl tr.sel { background: #dbeafe !important; }
   font-size: var(--fs-ui);
   font-weight: 700;
 }
-.game-set.champion b { font-size: 100px; line-height: 1; letter-spacing: 0; color: #ffd60a; -webkit-text-stroke-width: 0; --brush-edge: #8f1420; --brush-line: 46; }
+/* 優勝：喜ぶ輪に重ならないよう、点の表示を引っ込めて、輪より上に文字を2段で収める */
+.game-set.champion { padding: 10px 0 12px; }
+.koshien-match-screen:has(> .game-set.champion) > .tv-scoreboard { display: none; }
+.game-set.champion b { font-size: 84px; line-height: 1; letter-spacing: 0; color: #ffd60a; -webkit-text-stroke-width: 0; --brush-edge: #8f1420; --brush-line: 46; }
+.game-set em { margin: 5px 0 auto; color: #fff; --brush-edge: #12305e; --brush-line: 60; font-size: 44px; font-style: normal; line-height: 1; animation: game-set-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) 2.1s both; }
 .game-set.champion span { background: #8f1420; }
 @keyframes game-set-in { from { opacity: 0; transform: scale(1.7); } to { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .game-set b { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .game-set :is(b, em) { animation: none; } }
 /* 喜ぶ選手を隠さないよう、点の表示のほかは引っ込める */
 .koshien-match-screen:has(> .game-set) > :not(.game-set, .match-canvas-host, .tv-scoreboard) { display: none; }
 /* 開発用の場面ボタン：長い名前は折り返して、枠からはみ出さないようにする */

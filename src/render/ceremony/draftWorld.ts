@@ -427,7 +427,7 @@ export function buildDraftWorld(show: DraftShow): CeremonyWorld {
   const SCREEN_FULL: [Shot, Shot] = [{ pos: [0, 3.9, 4.2], look: [0, 3.55, -4.7], fov: 37 }, { pos: [0, 3.9, 3.7], look: [0, 3.55, -4.7], fov: 37 }];
   const OVER: [Shot, Shot] = [{ pos: [0.5, 1.62, -1.15], look: [-0.5, 1.1, 3.4], fov: 52 }, { pos: [0.45, 1.58, -1.05], look: [-0.45, 1.14, 3.4], fov: 48 }];
   const cuts: Cut[] = [
-    { sec: 5.6, title: `${show.year}年 プロ野球ドラフト会議`, sub: '12球団が、未来のスターを選ぶ日', sound: 'APPLAUSE', enter: () => { go('HALL'); screen.title(); }, cam: glide({ pos: [0, 5.6, 16.5], look: [0, 2.4, -3], fov: 46 }, { pos: [0, 4.2, 11.5], look: [0, 2.7, -4], fov: 46 }) },
+    { sec: 5.6, text: `${show.year}年、プロ野球ドラフト会議。12球団が、未来のスターを選ぶ日です。`, sound: 'APPLAUSE', enter: () => { go('HALL'); screen.title(); }, cam: glide({ pos: [0, 5.6, 16.5], look: [0, 2.4, -3], fov: 46 }, { pos: [0, 4.2, 11.5], look: [0, 2.7, -4], fov: 46 }) },
     { sec: 4.4, text: '各球団のテーブルに、監督とスカウトが着きました。', enter: () => { go('HALL'); screen.title(); }, cam: glide({ pos: [-2.2, 2.7, -1.2], look: [-4.6, 0.7, 6], fov: 46 }, { pos: [2.2, 2.7, -1.2], look: [4.6, 0.7, 6], fov: 46 }) },
   ];
   if (has) {

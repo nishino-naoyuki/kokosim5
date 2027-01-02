@@ -34,6 +34,7 @@ import {
   createCelGloveGeometry,
   createCelHeadGeometry,
   createCelMesh,
+  createCelPointGeometry,
   createCelShoeGeometry,
   createCelSoleGeometry,
   createCelTorsoGeometry,
@@ -1530,14 +1531,16 @@ export function createRealisticOfficial(
   rHand.position.set(0, -0.21, 0);
   rElbowBone.add(rHand);
 
-  // 塁審を指すときだけ出す人さし指
-  const pointer = createCelMesh(new THREE.CapsuleGeometry(0.011, 0.075, 4, 10), skinMat);
-  pointer.position.set(0, -0.285, 0);
+  // 塁審を指すときだけ、握りこぶしの代わりに出す、人さし指を伸ばした手
+  const pointer = createCelMesh(createCelPointGeometry().rotateY(Math.PI), skinMat);
+  pointer.scale.x = -1;
+  pointer.position.copy(rHand.position);
   pointer.visible = false;
   rElbowBone.add(pointer);
 
   function restRightArm() {
     pointer.visible = false;
+    rHand.visible = true;
     rShoulderBone.rotation.set(0.32, 0.15, -0.28);
     rElbowBone.rotation.set(-0.92, 0, 0.45);
   }
@@ -1712,6 +1715,7 @@ export function createRealisticOfficial(
       rShoulderBone.quaternion.slerp(_pointQ.setFromUnitVectors(_armDownAxis, _pointDir), u);
       rElbowBone.quaternion.slerp(_straight, u);
       pointer.visible = u > 0.5;
+      rHand.visible = !pointer.visible;
       g.updateMatrixWorld(true);
       return mitt.seat(ball);
     },

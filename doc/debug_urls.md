@@ -96,15 +96,15 @@ npx vite --port 5173
 | `?debug=test-callout&kind=STRIKEOUT` | 判定の文字。`&kind=HOMERUN&runs=3&lead=-1` でホームランの文字（`runs` 打点、`lead` 打つ前の点差、`walkoff=1` サヨナラ） |
 | `?debug=test-tactic&strikes=2&want=kSwing` | 判定の文字を、実際の投球・打球から見る。`want` は `strike` 見逃し・`miss` 空振り・`ball`・`foul`・`kSwing`／`kLook` 三振（`&strikes=2`）・`walk`（`&balls=3`）・`hbp` 死球・`out` 内野ゴロ・`fly`・`liner`・`infieldHit` 内野安打。打球の音は `justOut` 会心で好捕・`justHit` 会心でヒット・`normalHit` 普通。盗塁は `&tactic=STEAL&bases=1&want=stolen`／`caught` |
 | `?debug=test-tactic&want=homer&bases=12&lead=-2` | ホームランを打球から再生（`bases` 走者、`lead` 打つ前の点差。負けていればマイナス、`walkoff=1` で9回裏のサヨナラ） |
-| `?debug=test-game-set&kind=final` | 試合終了（`touch`・`final`・`walkoff`）。`&flow=1` で、続けて整列・礼・握手まで |
+| `?debug=test-game-set&kind=final` | 試合終了（`touch`・`final`・`walkoff`）。`&flow=1` で、続けて整列・礼・握手まで。`&wins=2018,2027&year=2030` で「3年ぶり3回目」（`wins` は前に優勝した年。省くと初優勝） |
 | `?debug=test-closing&kind=normal` | 試合終了の整列・礼・握手と、大きな結果（`normal`・`walkoff`・`final`）。`&lose=1` で自校の負け、`&win=`・`&lost=` で点、`&innings=10` で延長 |
-| `?debug=test-show&event=SCORE&nth=0` | プレーのあとの見せ方（`SCORE` 得点・`HOMERUN` 本塁打・`TAG_OUT` 本塁タッチアウト・`VICTORY` 優勝）。`nth` で何番目の見せ方か、`&local=1` で地方大会、`&cuts=STAND_DAN,BENCH_FIVE` で好きなカットだけ（記号は `src/match/showcase.ts`） |
+| `?debug=test-show&event=SCORE&nth=0` | プレーのあとの見せ方（`SCORE` 得点・`HOMERUN` 本塁打・`TAG_OUT` 本塁タッチアウト・`VICTORY` 優勝）。`nth` で何番目の見せ方か、`&local=1` で地方大会、`&cuts=STAND_DAN,BENCH_FIVE` で好きなカットだけ。得点板は `&runs=3&inning=7&side=B` で、入った点・回・打った側（記号は `src/match/showcase.ts`） |
 | `?debug=test-cheer&scene=hr` | 打球から続けて、あとの見せ方まで（`scene` は `play` と同じ）。`&nth=` と `&local=1` も使える |
 | `?debug=test-tension&cuts=DUEL` | 緊迫の場面（`DUEL` 左右割り・`WIDE` ネット裏・`FIELDERS` 内野手・`BENCH_ATTACK`・`BENCH_DEFENSE` ベンチ・`CHANT_ATTACK`・`CHANT_DEFENSE` 応援団 など。カンマで続けて見る） |
 | `?debug=set-shift&val=FORWARD` | 守備の位置取り |
 | `?debug=test-tactic&tactic=SQUEEZE&bases=3&want=run` | 作戦を、結果を決めて再生（`tactic` 作戦、`third` 三塁走者への指示、`bases` 走者、`want` 結果）。`&want=ground` でエンタイトル二塁打。`&inning=9&outs=2&want=out` でタイブレークへ、`&pinch=1&outs=2&want=out` で投手に代打を出したあとの投手選び（どちらもそのまま自動で進む） |
 | `?debug=test-messenger&kind=OFFENSE` | 伝令（`OFFENSE`・`DEFENSE`）。`&style=` で見せ方（守備 `SALUTE`・`LAUGH`・`SHOULDERS`・`SWEAT`、攻撃 `CLAP`・`FIST`）。`&foe=1` を付けると相手校の伝令（8回・同点・二塁） |
-| `?debug=test-strikeout&batter=SLUMP&pitcher=BIG` | 三振のあとのしぐさ。`batter`＝`SKY` 天を仰ぐ・`SLUMP` うなだれる・`REGRET` 残念がる・`BUCKLE` 腰砕け、`pitcher`＝`SMALL`・`BIG`（省くと動かない）、`called=1` で見逃し、`x`・`z` で球の来る所 (m) |
+| `?debug=test-strikeout&batter=SLUMP&pitcher=BIG` | 三振のあとのしぐさ。`batter`＝`SKY` 天を仰ぐ・`SLUMP` うなだれる・`REGRET` 残念がる・`BUCKLE` 腰砕け・`NOD` うなずく・`LEAVE` 歩いて帰る・`DASH` 走って帰る・`TAP` バットで頭をコツン・`STARE` バットを見つめる・`BRIM` つばを下げる・`PRACTICE` 振って確かめる・`THIGH` 太ももをたたく（`side=A` で三塁側のベンチへ帰る）、`pitcher`＝`SMALL`・`BIG`（省くと動かない）、`called=1` で見逃し、`x`・`z` で球の来る所 (m) |
 | `?debug=panel&tab=PHYSICS_LAB` | 試合画面の「開発用」パネル（`SIMULATION`・`FORM_EDITOR`・`BATTER_EDITOR`・`PHYSICS_LAB`・`EFFECTS_TEST`） |
 
 **連続写真にする**: 場面を再生するURLに `&shots=20&from=1&to=8&cols=5` を足すと、1〜8秒の20枚を1画面に並べる。

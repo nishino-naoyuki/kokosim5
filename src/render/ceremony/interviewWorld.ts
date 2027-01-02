@@ -6,10 +6,13 @@ import { canvasTexture, Mesher, seeded } from '../meshKit';
 import type { BodyPose } from '../practiceItems';
 import { STADIUMS } from '../stadium';
 import { buildSky, setAttendance } from '../stadiumParts';
+import { coachFace } from '../playerHead';
+import { coachPartsFromSeed } from '../../core/coach';
 import { playerStyle } from '../uniformStyle';
 import { createFlag, createPeople, disposeScene, pose, STAND, SUIT, type Person } from './actors';
 import { blend, createCast, createHandMic, mouthOf } from './cast';
 import { ease, glide, type CeremonyWorld, type Cut, type CutSound, type Telop } from './stage';
+import { dressSuit } from './suit';
 
 export interface Speaker {
   player: Player;
@@ -164,7 +167,8 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
     return { s, rig };
   });
   // 聞き手。画面の右から、マイクを差し出す
-  const asker = staff.add(undefined, 0, true);
+  const asker = staff.add(coachFace(coachPartsFromSeed(`${show.seed}/asker`)), 0, true);
+  const undress = dressSuit(asker, '#26324a', '#2f6f8f');
   const mic = createHandMic();
   scene.add(mic.group);
   /** 顔の中心の高さ（背の高さで変わる） */
@@ -176,11 +180,11 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
   const faces = heroes.map(({ rig }) => faceOf(rig));
   const X = [O.x + (show.second ? 0.42 : 0), O.x - 0.6];
   /** 相手の口もとと、自分の口もとへ向けたときの、マイクの柄から頭への向き */
-  const [OUT, OWN] = [new THREE.Vector3(-0.62, 0.74, -0.26), new THREE.Vector3(0.62, 0.72, -0.3)];
+  const [OUT, OWN] = [new THREE.Vector3(-0.42, 0.88, -0.2), new THREE.Vector3(0.5, 0.82, -0.2)];
   /** 聞く相手を画面の中ほどへ置き、聞き手を、マイクが口もとへ届く所に立たせる */
   const place = (i: number) => {
     heroes.forEach(({ rig }, k) => { rig.group.position.x = k === i ? X[0] : X[1]; });
-    asker.group.position.set(X[0] + 0.66, final ? 0.36 : 0.02, O.z + 0.12);
+    asker.group.position.set(X[0] + 0.56, final ? 0.36 : 0.02, O.z + 0.16);
     asker.group.rotation.y = -Math.PI * 0.4;
   };
   /** 話している人の口もとへマイクを向ける */
@@ -248,6 +252,7 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
   return {
     scene, cuts, exposure: final ? 1.1 : 1.0,
     dispose() {
+      undress();
       cast.dispose();
       staff.dispose();
       if (field) {

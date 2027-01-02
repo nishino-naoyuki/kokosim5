@@ -30,8 +30,21 @@
 .showcase-scene { position: absolute; inset: 0; z-index: 26; cursor: pointer; }
 .koshien-match-screen:has(> .showcase-scene) > :not(.showcase-scene, .match-canvas-host, .tv-scoreboard) { display: none; }
 
+/* 得点板の大写しとスロー再生では、点の表示も引っ込める */
+.koshien-match-screen:has(> .showcase-scene:is([data-cut="HR_SWING"], [data-cut="SCOREBOARD"])) > .tv-scoreboard { display: none; }
+/* スロー再生。左上の「VTR」と細い枠で、いまのプレーではないと分かるようにする。出入りは、斜めの帯が画面を横切る */
+.showcase-scene .vtr { display: none; }
+.showcase-scene[data-cut="HR_SWING"] { overflow: hidden; }
+.showcase-scene[data-cut="HR_SWING"] .vtr { position: absolute; inset: 10px; display: flex; align-items: flex-start; gap: 0; margin: 0; border: 2px solid rgba(255, 255, 255, .75); color: #fff; font-weight: 900; line-height: 1; white-space: nowrap; }
+.vtr b { padding: 7px 14px; background: #c4122f; font-size: 25px; letter-spacing: .06em; }
+.vtr span { padding: 10px 14px 9px; background: rgba(8, 14, 26, .82); font-size: 20px; }
+.showcase-scene[data-cut="HR_SWING"]::after { content: ""; position: absolute; inset: 0 -30%; background: linear-gradient(100deg, transparent 6%, #0f2347 6.5%, #0f2347 30%, #f5f7fb 30.5%, #f5f7fb 34%, #c4122f 34.5%, #c4122f 66%, #f5f7fb 66.5%, #f5f7fb 70%, #0f2347 70.5%, #0f2347 94%, transparent 94.5%); animation: vtr-out .5s ease-in both, vtr-in .4s ease-out 4.28s forwards; }
+@keyframes vtr-out { from { transform: translateX(0); } to { transform: translateX(105%); } }
+@keyframes vtr-in { from { transform: translateX(-105%); } to { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .showcase-scene[data-cut="HR_SWING"]::after { display: none; } }
+
 /* 優勝の続きのカットでは、顔を隠さないよう大きな文字を引っ込める */
-.game-set.in-cuts b { visibility: hidden; }
+.game-set.in-cuts :is(b, em) { visibility: hidden; }
 /* 決めた投手のおたけび（match3d の ROAR_SEC）が終わってから、文字を出す */
 .game-set.champion b { animation-delay: 1.5s; }
 

@@ -57,7 +57,7 @@ function grab(f: AnimatedFielder3D, p: THREE.Vector3, q: THREE.Vector3): void {
   const l = f.bones.lShoulderBone.getWorldPosition(new THREE.Vector3());
   const straight = r.distanceTo(p) + l.distanceTo(q) <= r.distanceTo(q) + l.distanceTo(p);
   reachHand(f, straight ? p : q);
-  reachHand(f, straight ? q : p, true);
+  reachHand(f, straight ? q : p, 'l');
 }
 
 /** 首に掛けたメダル */
@@ -337,7 +337,7 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
     const near = [q.man.rig.bones.rShoulderBone, q.man.rig.bones.lShoulderBone].map((b) => b.getWorldPosition(new THREE.Vector3())).sort((a, b) => a.x - b.x);
     const mine = s.man.rig.bones;
     const left = mine.lShoulderBone.getWorldPosition(new THREE.Vector3()).x > mine.rShoulderBone.getWorldPosition(new THREE.Vector3()).x;
-    reachHand(s.man.rig, near[0].add(V(0.03, 0.05, -0.05)), left);
+    reachHand(s.man.rig, near[0].add(V(0.03, 0.05, -0.05)), left ? 'l' : 'r');
   });
   const edge = ROWS[2].gap * 5 + 0.25;
   const photo = (t: number) => {
@@ -382,7 +382,7 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
   };
 
   const cuts: Cut[] = [{
-    sec: 6.4, title: `${show.title} 閉会式`, sub: `優勝 ${mine}`, sound: 'CHEER', enter: () => { set({ caps: true }); medals(0, 0); inLine(0); },
+    sec: 6.4, title: show.title, sub: `閉会式　優勝 ${mine}`, sound: 'CHEER', enter: () => { set({ caps: true }); medals(0, 0); inLine(0); },
     cam: glide({ pos: [-7, 11, 13], look: [0, 1.5, -17], fov: 46 }, { pos: [0, 5.2, 3.5], look: [0, 1.6, -18], fov: 46 }),
   }, {
     sec: 5.4, text: `決勝は <b>${show.score[0]} - ${show.score[1]}</b>。戦い終えた両校が、内野に整列しました。`, enter: () => set({ caps: true }), tick: (t) => inLine(t),

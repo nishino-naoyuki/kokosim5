@@ -63,9 +63,9 @@ export function gripOf(f: AnimatedFielder3D): THREE.Vector3 {
   f.group.updateWorldMatrix(true, true);
   return throwHand(f.bones).getWorldPosition(new THREE.Vector3()).add(catchHand(f.bones).getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
 }
-export const handAt = (f: AnimatedFielder3D): THREE.Vector3 => {
+export const handAt = (f: AnimatedFielder3D, side: 'r' | 'l' = 'r'): THREE.Vector3 => {
   f.group.updateWorldMatrix(true, true);
-  return throwHand(f.bones).getWorldPosition(new THREE.Vector3());
+  return (side === 'r' ? throwHand : catchHand)(f.bones).getWorldPosition(new THREE.Vector3());
 };
 
 /** 場面の中の座標。+z がグラウンドの内側、x が横 */
@@ -116,17 +116,16 @@ export function createMic(): THREE.Group {
   return g;
 }
 
-/** ひじを下にして、送球する手（left なら反対の手）の手首を target（世界の座標）へ置く。届かないときは、その向きへ伸ばす */
-export function reachHand(f: AnimatedFielder3D, target: THREE.Vector3, left = false): void {
-  const b = f.bones;
-  const [shoulder, elbow] = left ? [b.lShoulderBone, b.lElbowBone] : [b.rShoulderBone, b.rElbowBone];
+/** ひじを下にして、送球する手（side が 'l' なら反対の手）の手首を target（世界の座標）へ置く。届かないときは、その向きへ伸ばす */
+export function reachHand(f: AnimatedFielder3D, target: THREE.Vector3, side: 'r' | 'l' = 'r'): void {
+  const [shoulder, elbow, wrist] = side === 'r' ? [f.bones.rShoulderBone, f.bones.rElbowBone, throwHand(f.bones)] : [f.bones.lShoulderBone, f.bones.lElbowBone, catchHand(f.bones)];
   const torso = shoulder.parent!;
   torso.updateWorldMatrix(true, false);
-  const [upper, fore] = [-elbow.position.y, -throwHand(f.bones).position.y];
+  const [upper, fore] = [-elbow.position.y, -wrist.position.y];
   const to = torso.worldToLocal(target.clone()).sub(shoulder.position);
   const reach = Math.max(0.12, Math.min((upper + fore) * 0.985, to.length()));
   to.normalize();
-  const pole = new THREE.Vector3(left ? -0.3 : 0.3, -1, -0.12);
+  const pole = new THREE.Vector3(side === 'r' ? 0.3 : -0.3, -1, -0.12);
   pole.addScaledVector(to, -pole.dot(to)).normalize();
   const along = (upper * upper + reach * reach - fore * fore) / (2 * reach);
   const bone = to.clone().multiplyScalar(along).addScaledVector(pole, Math.sqrt(Math.max(0, upper * upper - along * along))).normalize();
@@ -137,7 +136,7 @@ export function reachHand(f: AnimatedFielder3D, target: THREE.Vector3, left = fa
 }
 
 /** マイクの頭の中心と、握る所の間（m） */
-const MIC_GRIP = 0.16;
+const MIC_GRIP = 0.185;
 /** 手首は、握った所からこれだけ離れる */
 const WRIST_M = 0.05;
 export interface HandMic {
