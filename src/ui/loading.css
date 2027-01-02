@@ -1,14 +1,10 @@
 /* 「ロード中・・・」：跳ねるボールを、キャラクターが右から左へ追いかける（ui/loading.ts） */
-.ld { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; overflow: hidden; container-type: inline-size; background: radial-gradient(circle at 50% 40%, #17305e 0%, #0b1730 78%); color: #fff; }
+.ld { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 22px; overflow: hidden; container-type: inline-size; background: radial-gradient(circle at 50% 40%, #17305e 0%, #0b1730 78%); color: #fff; }
 .ld p { margin: 0; text-align: center; font-size: 24px; font-weight: 800; letter-spacing: .08em; } .ld p i { font-style: normal; animation: ld-dot 1.2s infinite; } .ld p i:nth-child(2) { animation-delay: .2s; } .ld p i:nth-child(3) { animation-delay: .4s; }
 .ld-road { border-bottom: 3px solid rgba(245, 183, 60, .7); }
 /* 絵の用意ができるまでは、ボールも出さない（startLoading が on を付ける） */
-.ld-walk:not(.on) { visibility: hidden; animation-play-state: paused !important; }
-.ld-walk { display: flex; align-items: flex-end; width: max-content; will-change: transform; animation: ld-enter linear, ld-cross linear infinite; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation: ld-step infinite; }
-/* 1回目だけは、ボールもキャラクターも全身が見える右端から始める。読み込みが短くても、ボールだけで終わらない */
-@keyframes ld-enter { from { transform: translateX(calc(100cqw - 100% - 12px)); } to { transform: translateX(-100%); } }
-@keyframes ld-cross { from { transform: translateX(100cqw); } to { transform: translateX(-100%); } }
-@keyframes ld-step { to { transform: translateX(-100%); } }
+.ld-walk:not(.on) { visibility: hidden; } .ld-walk:not(.on), .ld-walk:not(.on) .ld-frame img { animation-play-state: paused !important; }
+.ld-walk { display: flex; align-items: flex-end; width: max-content; will-change: transform; animation-timing-function: linear; } .ld-frame { overflow: hidden; } .ld-frame img { display: block; max-width: none; will-change: transform; animation-timing-function: step-end; transform-origin: 0 0; }
 @keyframes ld-dot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
 /* ボール：逃げたり追いつかれそうになったりしながら（ld-ball）、跳ねて（div）、回る（span）。u は地面の影 */
 .ld-ball { position: relative; width: 34px; height: 34px; margin-right: 44px; will-change: transform; animation: ld-tease 2s ease-in-out infinite alternate; }

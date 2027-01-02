@@ -49,6 +49,7 @@ npx vite --port 5173
 | ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
 | 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |
 | 日本代表の監督の記者会見 | <http://localhost:5173/ceremony-view.html?scene=press> | 就任のあいさつ、20人の読み上げ、質問、礼。`face=文字` で監督の顔、`n=1` などで別の言葉 |
+| ロード画面の犬 | <http://localhost:5173/ceremony-view.html?scene=loading> | `walk=run`（走る）・`tumble`（コケる）・`rest`（休む）・`jump`（ジャンプ）で動きを決める。省くとランダム。`t=秒` で止める |
 | 3年生の引退式 | <http://localhost:5173/ceremony-view.html?scene=retire> | 最後の夏のあとの引退式を見る |
 | 入学式の自己紹介 | <http://localhost:5173/ceremony-view.html?scene=freshmen> | 新入生が1人ずつ名のる。`n=1`・`2`… で別の言葉になる |
 | ヘッドスライディング | <http://localhost:5173/tv-view.html?play=headOut> | 9回二死の内野ゴロ。`play=headSafe` でセーフ。形だけなら「フォームの確認」の走塁 |
