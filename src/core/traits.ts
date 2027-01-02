@@ -199,11 +199,17 @@ export const traitPool = (position: Position): (readonly [TraitId, number])[] =>
 /** 今の特性に加えられるか。同じものと、相反するものは付けない */
 export const canAdd = (have: readonly TraitId[], id: TraitId): boolean => !have.includes(id) && !have.some((t) => traitDef(id).against === t);
 
-/** 新入生に、生まれつきの特性を付ける。能力は見ない。能力を決める乱数とは別の枝を渡す */
-export function rollTraits(position: Position, rng: Rng): TraitId[] {
+/** 1.4 で足した特性。1.3 までの版で行った大会を作り直すときは、これを除いて付ける（game/cupMonths.ts の cupTraits） */
+const FIRST_TRAITS: ReadonlySet<TraitId> = new Set<TraitId>([
+  'MONSTER_P', 'MONSTER_B', 'PULL', 'ARTIST', 'CHANCE_UP', 'CHANCE_DOWN', 'OPPO', 'PRESENCE', 'PINCH_HIT', 'BEHIND', 'HIGH_BALL', 'LOW_BALL', 'LOADED', 'FIRST_BALL', 'STICKY', 'WHIFF', 'VS_LEFT',
+  'HEAVY', 'LIGHT', 'GOPHER', 'OPENING_UP', 'OPENING_DOWN', 'JAM_UP', 'JAM_DOWN', 'DR_K', 'QUICK_UP', 'QUICK_DOWN', 'LEAD_PLUS', 'STEAL_UP', 'STEAL_DOWN', 'RICH', 'FRAIL', 'TOUGH',
+]);
+
+/** 新入生に、生まれつきの特性を付ける。能力は見ない。能力を決める乱数とは別の枝を渡す。old は、1.3 までの特性だけで付ける */
+export function rollTraits(position: Position, rng: Rng, old = false): TraitId[] {
   if (!rng.chance(TRAIT_RATE)) return [];
   const out: TraitId[] = [];
-  for (let n = rng.weighted(HOW_MANY); n > 0; n--) out.push(rng.weighted(traitPool(position).filter(([id]) => canAdd(out, id))));
+  for (let n = rng.weighted(HOW_MANY); n > 0; n--) out.push(rng.weighted(traitPool(position).filter(([id]) => canAdd(out, id) && (!old || FIRST_TRAITS.has(id)))));
   return out;
 }
 

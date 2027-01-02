@@ -9,3 +9,10 @@ import type { GameState } from './state';
  */
 export const cupMonths = (w: Pick<GameState, 'growthSince'>, open: GameDate): number | undefined =>
   w.growthSince && dateKey(open) <= w.growthSince ? undefined : monthsOf(open);
+
+/**
+ * 1.3 までの版で行った、春と夏の地方大会か。1.4 で相手校の選手の特性が増えたので、そのころの大会は、そのころの特性で作り直す。
+ * 続きの甲子園からは、もう新しい特性で戦っているので、変えない（1.3 で代表が決まり、1.5 で甲子園を戦ったセーブがあった。2027-01-02）
+ */
+export const cupTraits = (w: Pick<GameState, 'oldTraitsUntil'>, kind: string, year: number): boolean =>
+  year <= (w.oldTraitsUntil ?? 0) && (kind === 'SUMMER' || kind.startsWith('SPRING'));

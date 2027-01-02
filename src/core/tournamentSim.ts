@@ -22,6 +22,8 @@ export interface TournamentWorld {
   term?: Term;
   /** 相手校の部員が、今年度に伸びた回数（opponents.ts の monthsOf）。大会の間は、開幕した月のまま変えない */
   months?: number;
+  /** 1.3 までの版で行った大会（game/cupMonths.ts の cupTraits） */
+  oldTraits?: boolean;
   /** 同じ大会の予選と本戦で、名簿を使い回すときの控え */
   squads?: Map<string, TournamentSquad>;
   /** 投手の登板の記録。同じ大会の予選と本戦で、疲れを引き継ぐ */
@@ -34,7 +36,7 @@ export function squadOf(w: TournamentWorld, s: SchoolEntry): TournamentSquad {
   if (w.mine?.schoolId === s.id) return w.mine;
   const known = w.squads?.get(s.id);
   if (known) return known;
-  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term, undefined, w.months);
+  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term, undefined, w.months, w.oldTraits);
   const squad = { roster, starters: buildDhLineup(roster) };
   w.squads?.set(s.id, squad);
   return squad;

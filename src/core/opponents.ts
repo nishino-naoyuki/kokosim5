@@ -84,11 +84,11 @@ function grow(p: FreshmanCore, grade: Grade, months: number): void {
  * 同じ組み合わせからは必ず同じ選手になるので、保存しなくても、次の対戦や次の年にも同じ選手が出る。
  * 練習試合の相手も、他校同士の試合も、自校の最初の部員も、必ずこの名簿を使う。
  */
-export function createOpponentRoster(worldSeed: string, school: RosterSchool, schoolYear: number, term: Term = 'SUMMER', idPrefix = `opp_${school.id}_`, months = BASE_MONTHS[term]): Player[] {
+export function createOpponentRoster(worldSeed: string, school: RosterSchool, schoolYear: number, term: Term = 'SUMMER', idPrefix = `opp_${school.id}_`, months = BASE_MONTHS[term], oldTraits = false): Player[] {
   const roster = gradesIn(term).flatMap((grade) => {
     const entry = schoolYear - grade + 1;
     const list = generateFreshmen(school, entry, worldSeed, {
-      monster: monsterAt(worldSeed, school.id, entry), givenThird: entry % 3, idPrefix: `${idPrefix}${entry}_`,
+      monster: monsterAt(worldSeed, school.id, entry), givenThird: entry % 3, idPrefix: `${idPrefix}${entry}_`, oldTraits,
     });
     for (const p of list) {
       grow(p, grade, months);

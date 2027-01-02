@@ -32,6 +32,8 @@ export interface FreshmenOptions {
   givenThird?: number;
   /** 選手IDの前につける文字。何番目かの番号が続く */
   idPrefix?: string;
+  /** 1.3 までの特性だけを付ける（traits.ts の rollTraits） */
+  oldTraits?: boolean;
 }
 
 /** 新入生を作るときに使う学校の値。4つの戦力がなければ、基準戦力を4つに等しく分ける */
@@ -172,10 +174,35 @@ export function buntTalent(a: Player['abilities'], rng: Rng): number {
  * 捕手のリード（配球のうまさ）。判断力と度胸のある捕手ほど高いが、1人ずつの差が大きい。
  * 捕手をしていない選手は、球種のサインを出したことがないので低い
  */
-export function leadTalent(a: Player['abilities'], position: Position, rng: Rng): number {
+export function leadTalent(a: Player['abilities'], position: Position, rng: Rng, otherMax = OTHER_LEAD_MAX): number {
   const read = a.judgment * 0.5 + a.guts * 0.15;
-  return Math.round(position === 'C' ? clamp(read + 11 + rng.normal(0, 9), 5, 90) : clamp(read * 0.4 + rng.normal(0, 4), 5, OTHER_LEAD_MAX));
+  return Math.round(position === 'C' ? clamp(read + 11 + rng.normal(0, 9), 5, 90) : clamp(read * 0.4 + rng.normal(0, 4), 5, otherMax));
 }
+
+// ---------------------------------------------------------------------------
+// 作りかたを変えたとき
+// ---------------------------------------------------------------------------
+/**
+ * 相手校の選手も、よその大会の試合も保存せず、ゲームの種からいつでも作り直している。だから作りかたを変えると、
+ * 前の版から続けているゲームで、もう終わった県大会の優勝校まで変わり、甲子園に準優勝校が出ているように見える（2027-01-02）。
+ * そこで、もう在籍している選手は前の作りかたのまま変えず、新しい作りかたは、この年度に入る選手から使う。
+ * 始めから今の作りかたのゲームは、ここに入れない（GameState.intakeSince）
+ */
+const intakeSince = new Map<string, number>();
+const intakeListeners: (() => void)[] = [];
+/** 同じゲームの種で、作りかたを変える年が変わったときに呼ぶ。計算の控えを捨てるのに使う */
+export const onIntakeChange = (fn: () => void): void => { intakeListeners.push(fn); };
+export function useIntakeSince(worldSeed: string | number, year: number | undefined): void {
+  if ((intakeSince.get(String(worldSeed)) ?? 0) === (year ?? 0)) return;
+  intakeListeners.forEach((fn) => fn());
+  if (year) intakeSince.set(String(worldSeed), year);
+  else intakeSince.delete(String(worldSeed));
+}
+/** 2027-01-02 より前の作りかたで入った年度か */
+const isOldIntake = (worldSeed: string | number, year: number): boolean => year < (intakeSince.get(String(worldSeed)) ?? -Infinity);
+/** 前の作りかたの、その年の新入生全体のずれ（能力値の標準偏差）と、捕手でない選手のリードの上限 */
+const oldYearSpread = (steadiness: number): number => 6.2 - 1.05 * clamp(steadiness, 1, 5);
+const OLD_OTHER_LEAD_MAX = 40;
 
 /** 名前と顔のほかの、試合や戦力に関わる部分 */
 export type FreshmanCore = Pick<Player, 'position' | 'personality' | 'growthType' | 'abilities' | 'traits' | 'monster'>;
@@ -187,19 +214,21 @@ const rootOf = (school: Pick<SchoolMaster, 'id'>, year: number, worldSeed: strin
  * teamTotal を渡したときは、その年のずれは使わず、合計が同じになるように1人ずつ割り振る。
  * 名前と顔を作らないので、全国の学校の戦力をまとめて計算するときにも使える。
  */
-export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: string | number, opts: Pick<FreshmenOptions, 'scout' | 'monster' | 'teamTotal'> = {}): FreshmanCore[] {
+export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: string | number, opts: Pick<FreshmenOptions, 'scout' | 'monster' | 'teamTotal' | 'oldTraits'> = {}): FreshmanCore[] {
   const scout = opts.scout ?? 'NONE';
   const { monster } = opts;
   const rng = rootOf(school, year, worldSeed);
   const steadiness = school.steadiness ?? steadinessFromStability(school.stability);
   const each = school.baseRating / 4.8;
-  const powers = intakePowers(school.powers ?? { batting: each, defense: each, pitching: each, running: each });
+  const old = isOldIntake(worldSeed, year);
+  const base = school.powers ?? { batting: each, defense: each, pitching: each, running: each };
+  const powers = old ? base : intakePowers(base);
 
   // 当たり外れは別の乱数で引く。ここで1回引いておくのは、あとに続く1人ずつの抽選（守備位置・性格など）を前の版と変えないため
-  rng.normal();
-  const yearly = yearLuck(steadiness, rng.fork('year')) * ABILITY_PER_TOTAL + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
+  const oldLuck = rng.normal(0, oldYearSpread(steadiness));
+  const yearly = (old ? oldLuck : yearLuck(steadiness, rng.fork('year')) * ABILITY_PER_TOTAL) + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
   const tilt = POWER_KEYS.map(() => rng.normal(0, yearTilt(steadiness)));
-  const even = tilt.reduce((a, b) => a + b, 0) / tilt.length;
+  const even = old ? 0 : tilt.reduce((a, b) => a + b, 0) / tilt.length;
   const mean = {} as Record<keyof SchoolPowers, number>;
   POWER_KEYS.forEach((k, i) => { mean[k] = levelOfPower(powers[k]) + FRESHMAN_GAP[k] + yearly + tilt[i] - even; });
 
@@ -265,7 +294,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
     }
 
     abilities.bunt = buntTalent(abilities, rng.fork(`bunt${i}`));
-    abilities.lead = leadTalent(abilities, position, rng.fork(`lead${i}`));
+    abilities.lead = leadTalent(abilities, position, rng.fork(`lead${i}`), old ? OLD_OTHER_LEAD_MAX : undefined);
 
     const core: FreshmanCore = { position, personality, growthType, abilities, traits: [] };
     if (i === eliteSlot) {
@@ -275,7 +304,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
     }
     if (monster?.slot === i) applyMonster(core, monster.kind, rng.fork('monster'));
     // 特性は、能力とは別の乱数で決める。だから、能力の高い選手にも低い選手にも同じように付く
-    core.traits = [...core.traits, ...rollTraits(core.position, rng.fork(`trait${i}`))];
+    core.traits = [...core.traits, ...rollTraits(core.position, rng.fork(`trait${i}`), opts.oldTraits)];
     return core;
   });
 }

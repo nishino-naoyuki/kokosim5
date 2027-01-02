@@ -1,3 +1,4 @@
+import { onIntakeChange } from '../core/newcomers';
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, fixedEventsFor, MILESTONES, milestonesFor, nextMilestone, summerDaysOf, toUtc, type FixedEvent, type GameDate } from '../core/calendar';
 import { buildDhLineup, validStarters } from '../core/lineup';
@@ -9,7 +10,7 @@ import { bracketOf, champion, roundLabel, type Bracket, type BracketMatch, type 
 import { drawBracket, matchKey, playBracket, type OwnGame, type SimTournament, type TournamentSquad } from '../core/tournamentSim';
 import { SUMMER_ZONES, zoneOf } from '../data/cupZones';
 import { drawSummer, ensureSeason, openDay, ownSeasonCup, seasonEvents, type SeasonKind } from './season';
-import { cupMonths } from './cupMonths';
+import { cupMonths, cupTraits } from './cupMonths';
 import { moundDays } from './mound';
 import { ownNote, type OwnNote } from './ownNote';
 import type { GameState } from './state';
@@ -38,7 +39,7 @@ export interface QualifierState {
   note?: OwnNote;
 }
 
-type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'cupOf'>;
+type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'cupOf'> & Partial<Pick<GameState, 'oldTraitsUntil'>>;
 
 // ---------------------------------------------------------------------------
 // 大会の単位と日程
@@ -168,7 +169,7 @@ export function ensureQualifier(s: World): void {
 /** 49の地方大会の優勝校。どの大会も終わっている日（抽選の日より後）に使う。全国の試合を計算するので、初めては時間がかかる */
 function koshienSchools(w: World): SchoolEntry[] {
   return allSummerAreas().map((a) => {
-    const id = (isOthers(w, a) ? winners.get(cupSeed(w, schoolYearOf(w.date), a.id)) : undefined) ?? champion(summerSim(w, a).bracket)!.id;
+    const id = (isOthers(w, a) ? winners.get(winnerKey(w, schoolYearOf(w.date), a.id)) : undefined) ?? champion(summerSim(w, a).bracket)!.id;
     return id === w.school.id ? w.school : a.schools.find((s) => s.id === id)!;
   });
 }
@@ -384,11 +385,11 @@ function cupOf(w: World, q: QualifierState, dates: GameDate[], about: Pick<Quali
 
   const passed = dates.filter((d) => reached(w.date, d)).length;
   const seed = cupSeed(w, q.year, q.areaId);
-  const key = [seed, passed, ...Object.entries(q.games).map(([k, { game: g }]) => `${k}:${g.scoreA}-${g.scoreB}`)].join();
+  const key = [seed, passed, cupTraits(w, about.kind, q.year), ...Object.entries(q.games).map(([k, { game: g }]) => `${k}:${g.scoreA}-${g.scoreB}`)].join();
   let known = cached.get(about.kind);
   if (known?.key !== key) {
     const bracket = { ...bracketOf(entries.map((e) => e?.team ?? null)), ...(q.zoned ? { zoned: q.zoned } : {}), ...(q.redraw ? { redraw: q.redraw } : {}) };
-    const sim = playBracket(bracket, [...schools.values()], seed, { worldSeed: w.worldSeed, schoolYear: q.year, months: cupMonths(w, dates[0]) }, {
+    const sim = playBracket(bracket, [...schools.values()], seed, { worldSeed: w.worldSeed, schoolYear: q.year, months: cupMonths(w, dates[0]), oldTraits: cupTraits(w, about.kind, q.year) }, {
       rounds: passed,
       days: moundDays(w, dates),
       mercy: about.kind === 'SUMMER',
@@ -462,10 +463,13 @@ const others = new Map<string, SimTournament>();
 /** よその地方大会（cupSeed）→ 優勝校のID。大会の計算を捨てたあとも、甲子園の代表校を決めるのに使う。49大会の2年分 */
 const winners = new Map<string, string>();
 const WINNERS_KEPT = 98;
+const winnerKey = (w: World, year: number, areaId: string): string => `${cupSeed(w, year, areaId)}${cupTraits(w, 'SUMMER', year) ? '/old' : ''}`;
 /** 残っている計算の数（テスト用） */
 export const simsHeld = (): { national: number; summer: number; winners: number } => ({ national: nationals.size, summer: others.size, winners: winners.size });
 // 校名を直したら、前の校名で作った控えを捨てる（同じ種なので、作り直しても結果は変わらない）
-onSchoolEdit(() => { for (const m of [nationals, cached, others, winners]) m.clear(); });
+const forget = () => { for (const m of [nationals, cached, others, winners]) m.clear(); };
+onSchoolEdit(forget);
+onIntakeChange(forget);
 /** よその地方大会。今日までに終わった回だけを行う */
 export function otherQualifier(w: World, area: SummerArea): SimTournament {
   const year = schoolYearOf(w.date);
@@ -473,11 +477,13 @@ export function otherQualifier(w: World, area: SummerArea): SimTournament {
   const bracket = drawSummer(w, area.prefecture, area.schools, year, seed);
   const dates = roundDates(bracket.rounds, year, daysOf(w, area));
   const passed = dates.filter((d) => reached(w.date, d)).length;
-  const sim = recall(others, SIMS_KEPT.SUMMER, `${seed}/${passed}`, () =>
-    playBracket(bracket, area.schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, dates[0]) }, { rounds: passed, mercy: true, days: moundDays(w, dates) }));
+  const oldTraits = cupTraits(w, 'SUMMER', year);
+  const sim = recall(others, SIMS_KEPT.SUMMER, `${seed}/${passed}${oldTraits ? '/old' : ''}`, () =>
+    playBracket(bracket, area.schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, dates[0]), oldTraits }, { rounds: passed, mercy: true, days: moundDays(w, dates) }));
   const top = champion(sim.bracket);
-  if (top && !winners.has(seed)) {
-    winners.set(seed, top.id);
+  const key = winnerKey(w, year, area.id);
+  if (top && !winners.has(key)) {
+    winners.set(key, top.id);
     if (winners.size > WINNERS_KEPT) winners.delete(winners.keys().next().value!);
   }
   return sim;
