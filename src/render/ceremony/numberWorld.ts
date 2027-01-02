@@ -80,7 +80,7 @@ export function buildNumberWorld(show: NumberShow): CeremonyWorld {
   coach.group.position.set(C.x, 0.02, C.z);
   coach.group.rotation.y = Math.PI;
   scene.add(coach.group);
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager, mood: 'SMILE' });
   girl.group.position.set(C.x + 1.15, 0.02, C.z + 0.25);
   girl.group.rotation.y = Math.PI + 0.25;
   scene.add(girl.group);
