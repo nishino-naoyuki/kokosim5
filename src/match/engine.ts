@@ -21,7 +21,7 @@ import { clamp, Rng } from '../core/rng';
 import type { Handedness, Player, Position } from '../core/types';
 import { computeInfieldFielderActions } from '../render/fielderPlans';
 import { headSlides, scatteredGoal, THROW_SPOTS, type PlayRunContext } from '../render/playDirector';
-import { clampFieldPositionToWalls, FIELDER_CLEARANCE_BACKUP_M, FIELDER_CLEARANCE_CATCH_M, MOUND_DISTANCE, type StadiumSpec } from '../render/stadium';
+import { clampFieldPositionToWalls, FIELDER_CLEARANCE_BACKUP_M, FIELDER_CLEARANCE_CATCH_M, MOUND_DISTANCE, STADIUMS, type StadiumSpec } from '../render/stadium';
 import type {
   BatterBoxScore,
   DefenseShift,
@@ -40,7 +40,7 @@ import type {
 import { mercyLeadOf, rulesOf, stageOf, type MatchRules } from '../core/matchRules';
 import { battersOf, fitPlayers, validStarters } from '../core/lineup';
 import { keepBook, newBook } from './book';
-import { batterUp, contactOnPitch, finishSharp, launchTrait, pitcherUp, plus, type AtBat } from '../core/traits';
+import { batterUp, benchCheer, buntUp, contactOnPitch, finishSharp, hasTrait, launchTrait, pitchCost, pitcherUp, plus, tiredControl, tiredWild, type AtBat, type BenchCheer } from '../core/traits';
 import { callPitch, formToday, leadOf, placeMitt } from '../core/pitchCall';
 import { homeRelaySec, type InfieldHome, infieldReceiver, planDoubleOff, planHomeRelay, planInfieldHome, planLateHome, planLeadThrow, planOutfieldHome, planSecondOnGrounder, planSteal, stealOdds, relayAtSecond, returnHomeSec, runnerArrivesAt, type SecondRunnerPlay, SURE_START_SEC, sendsHome, throwsHome, tryNextBase } from './homePlay';
 import { chooseInfieldThrow, type InfieldTarget } from './infieldChoice';
@@ -307,23 +307,33 @@ const PITCH_OUT = [0.2, 0.2, 0.1, 0] as const;
 /** 次の塁が空いていて、盗塁できる走者がいるか */
 export const canSteal = ({ b1, b2, b3 }: LiveBases): boolean => Boolean((b1 && !b2) || (b2 && !b3));
 
+/** ベンチから声を出している選手の特性。途中で退いた選手も、ベンチに残っている */
+const benchOf = (team: LiveTeam): BenchCheer => benchCheer([...team.bench, ...team.bullpen, ...team.retired].filter((p) => p.traits.length && !isPlaying(team, p)));
+
 /** いまの打席の場面。特性が効くかどうかを決めるのに使う */
 export function atBatOf(state: LiveMatchState): AtBat {
   const { b1, b2, b3 } = state.bases;
-  const batting = state.isBottom ? state.teamB : state.teamA;
+  const [batting, defense] = state.isBottom ? [state.teamB, state.teamA] : [state.teamA, state.teamB];
+  const batter = batting.lineup[batting.currentBatterIndex % batting.lineup.length];
   return {
+    inning: stageOf(state), outs: state.outs, balls: state.balls, bottom: state.isBottom,
+    first: Boolean(b1), empty: !b1 && !b2 && !b3,
+    turn: (batting.batterHistory[batter.id]?.length ?? 0) + 1,
+    relief: Object.keys(defense.mound).some((id) => id !== defense.pitcher.player.id),
+    koshien: state.stadium.name === STADIUMS.koshien.name,
+    disturb: [b1, b2, b3].some((p) => p && hasTrait(p, 'DISTURB')),
+    batBench: benchOf(batting), pitBench: benchOf(defense),
     scoring: Boolean(b2 || b3),
     loaded: Boolean(b1 && b2 && b3),
     lead: state.isBottom ? state.scoreB - state.scoreA : state.scoreA - state.scoreB,
     pinchHit: batting.lineupPositions[batting.currentBatterIndex % batting.lineup.length] === 'PH',
-    thrown: (state.isBottom ? state.teamA : state.teamB).pitcher.pitches,
+    thrown: defense.pitcher.pitches,
   };
 }
 
 /** 伝令と特性の効果を足した打者。選手本人のデータは変えない */
 function batterToday(state: LiveMatchState, team: LiveTeam, batter: Player, pitcher: Player): Player {
   const told = withMessenger(team, batter, MESSENGER_BATTER_UP);
-  if (!batter.traits.length && !pitcher.traits.length) return told;
   const up = batterUp(batter, pitcher, atBatOf(state));
   if (!up.contact && !up.power && !up.eye) return told;
   const a = told.abilities;
@@ -522,14 +532,15 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   const isBreaking = pitchType !== 'ストレート';
   /** この球のキレ。伝令・特性・その日の出来も入れる */
   const sharp = clamp(skill.sharp + pitcherNow.breaking - pitcher.abilities.breaking + up.breaking + formToday(state.matchId, pitcher.id, pitchType) + finishSharp(pitcher, count.strikes, isBreaking), 0, 110);
-  const ctrl = clamp(skill.control + pitcherNow.control - pitcher.abilities.control + up.control, 0, 100);
+  const ctrl = clamp(skill.control + pitcherNow.control - pitcher.abilities.control + up.control + tiredControl(pitcher, staminaRatio), 0, 100);
 
   // 物理座標ベースの投球コース生成 ＆ 実寸ストライクゾーン判定
   const batterSide: 'R' | 'L' =
     batter.bats === 'S' ? (pitcher.throws === 'R' ? 'L' : 'R') : batter.bats;
   const aimed = samplePitchLocation({
     control: ctrl,
-    staminaRatio,
+    // しり上がりの投手は、疲れても制球が乱れない（球速とキレは落ちる）
+    staminaRatio: 1 - (1 - staminaRatio) * tiredWild(pitcher),
     condition: pitcher.condition,
     pitchType,
     count,
@@ -565,7 +576,7 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
 
   // 投球数・スタミナ消費
   pitcherState.pitches++;
-  pitcherState.stamina = Math.max(0, pitcherState.stamina - (alert ? 1.15 : 1.0));
+  pitcherState.stamina = Math.max(0, pitcherState.stamina - (alert ? 1.15 : 1.0) * pitchCost(pitcher));
 
   // 投手ボックススコアの更新
   const pBox = state.isBottom ? state.pitcherBoxA : state.pitcherBoxB;
@@ -668,7 +679,7 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
 
   /** バントの構えから、バットを引くか、当てるか */
   const offered = bunts(tactic)
-    ? tryBunt({ tactic, skill: buntSkill(state, batterNow), eye: batterEye, stuff: pitcherStuff, inZone: inStrikeZone, proximity: chaseProximity, rng })
+    ? tryBunt({ tactic, skill: buntSkill(state, batterNow, buntUp(batter)), eye: batterEye, stuff: pitcherStuff, inZone: inStrikeZone, proximity: chaseProximity, rng })
     : null;
   // ウエストには、バットが届かない
   const bunt = pitchOut && offered && offered !== 'TAKE' ? 'MISS' : offered;
@@ -779,8 +790,9 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   }
 
   // 2. スイングあり（コンタクト判定）
-  const away = pitchLoc.plateX * (batterSide === 'R' ? 1 : -1) > 0.06;
-  const batterContact = batterNow.contact + contactOnPitch(batter, { ...count, plateZ: pitchLoc.plateZ, away }) + sit + (tactic === 'CONTACT' ? 25 : 0) - (tactic === 'POWER' ? 18 : 0);
+  const outward = pitchLoc.plateX * (batterSide === 'R' ? 1 : -1);
+  const away = outward > 0.06;
+  const batterContact = batterNow.contact + contactOnPitch(batter, { ...count, plateZ: pitchLoc.plateZ, away, inside: outward < -0.06, breaking: isBreaking, outside: !inStrikeZone }) + sit + (tactic === 'CONTACT' ? 25 : 0) - (tactic === 'POWER' ? 18 : 0);
 
   // 2ストライク時の決め球補正（空振り誘導）。投手の球の良さと、打者のミートの差で決まる
   const twoStrikeBonus = count.strikes === 2 ? (pitcherStuff - batterContact) * 0.0042 : 0;
@@ -918,7 +930,7 @@ function resolveInPlay(
     } : {}),
     rng,
   });
-  if (!foul && tactic === 'SAFETY_BUNT' && buntQuality(buntSkill(state, withMessenger(battingTeam, batter, MESSENGER_BATTER_UP).abilities), rng) !== 'GOOD') {
+  if (!foul && tactic === 'SAFETY_BUNT' && buntQuality(buntSkill(state, withMessenger(battingTeam, batter, MESSENGER_BATTER_UP).abilities, buntUp(batter)), rng) !== 'GOOD') {
     // うまく転がせず、投手の正面へ強く行く
     launch.sprayAngleDeg = Number(rng.float(-13, 13).toFixed(1));
     launch.exitVelocityKmh = Math.round(rng.float(54, 68));
@@ -1706,7 +1718,7 @@ function resolveBunt(
   });
   const one = (v: number) => Number(v.toFixed(1));
 
-  const skill = buntSkill(state, withMessenger(battingTeam, batter, MESSENGER_BATTER_UP).abilities);
+  const skill = buntSkill(state, withMessenger(battingTeam, batter, MESSENGER_BATTER_UP).abilities, buntUp(batter));
   let quality = buntQuality(skill, rng);
   // 下手な選手ほど、球の勢いを殺せない
   const hard = clamp((58 - skill) * 0.2, -6, 8);

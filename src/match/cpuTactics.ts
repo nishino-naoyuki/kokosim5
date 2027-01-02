@@ -6,6 +6,7 @@ import { hash32 } from '../core/hash';
 import { stageOf } from '../core/matchRules';
 import { clamp, type Rng } from '../core/rng';
 import type { Player } from '../core/types';
+import { buntUp } from '../core/traits';
 import { bunts, buntSkill, tightness } from './batting';
 import { canSteal, stealChance } from './engine';
 import type { DefenseShift, LiveMatchState, LiveTeam, OffenseTactic, ThirdRunnerOrder } from './types';
@@ -19,7 +20,7 @@ function buntPlan(m: LiveMatchState, batter: Player, slot: number, diff: number,
   const { b1, b2, b3 } = m.bases;
   const { outs } = m;
   const inning = stageOf(m);
-  const skill = buntSkill(m, batter.abilities);
+  const skill = buntSkill(m, batter.abilities, buntUp(batter));
   const weak = (50 - batting(batter)) / 70;
   const close = tightness(m);
   const core = slot >= 2 && slot <= 4 ? 0.32 : 0;
@@ -133,7 +134,7 @@ export function manageCpuTactics(m: LiveMatchState, rng: Rng): void {
     m.thirdRunner = thirdOrder(m, diff, style, rng);
   } else if (bunts(m.offenseTactic)) {
     // 追い込まれたら、うまい選手だけが続ける。走者がいなくなったときもやめる
-    const skill = buntSkill(m, batter.abilities);
+    const skill = buntSkill(m, batter.abilities, buntUp(batter));
     const pointless = m.offenseTactic === 'SAFETY_BUNT' ? false : m.offenseTactic === 'BUNT' ? !b1 && !b2 : !b3;
     if (pointless || (m.strikes === 2 && skill < 78) || (m.balls === 3 && m.strikes < 2)) m.offenseTactic = 'NORMAL';
   } else m.offenseTactic = 'NORMAL';

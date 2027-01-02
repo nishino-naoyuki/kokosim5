@@ -223,7 +223,7 @@ export const ANSWERS = Object.fromEntries(Object.entries(FIRST_ANSWERS).map(([k,
 const ONE_CUT = 66;
 /** 記録に合わせた質問と答え。どの話も、その試合で本当にあったことだけを聞く */
 export function heroTalk(note: HeroNote, line: HeroLine, p: Player, seed: string, role: 'HERO' | 'CAPTAIN' = 'HERO', voice: Voice = createVoice(undefined, seed)): Talk[] {
-  const tone: HeroTone = p.personality === 'MOODMAKER' ? 'JOKE' : toneOf(p.personality);
+  const tone: HeroTone = p.personality === 'SHOWOFF' ? 'JOKE' : toneOf(p.personality);
   // 話の中身は場面ごとに、添えるひとことは口調ごとに、まだ使っていないものを順に出す
   const say = (a: AnswerKey) => `${voice.say(`HERO/${a}/${tone}`, ANSWERS[a][tone])}　${voice.say(`HERO/MORE/${tone}`, A_MORE[tone])}`;
   const name = p.name.family;

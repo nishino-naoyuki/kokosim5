@@ -65,7 +65,7 @@ export function personalityMultiplier(
       return CRAFT_ABILITIES.includes(ability) ? 1.35 : 0.85;
     case 'COMPETITIVE':
       return ctx.motivated ? 1.4 : 1.0;
-    case 'MOODMAKER':
+    case 'SHOWOFF':
       if (player.condition >= 3) return 1.4;
       if (player.condition <= -3) return 0.8;
       return 1.0;

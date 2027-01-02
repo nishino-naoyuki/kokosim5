@@ -105,7 +105,7 @@ export const DAILY: readonly Happening[] = [
   // --- 選ぶもの ----------------------------------------------------------------
   {
     id: 'MACHINE', title: '打撃マシンの故障', icon: '⚙️', art: 'equipment', m: [5, 9, 10, 11, 3], w: 0.8, cast: 1,
-    when: (c) => c.s.facilities.some((id) => /machine/.test(id)),
+    when: (c) => c.s.facilities.includes('rotor_machine') || c.s.facilities.includes('toss_machine'),
     open: ['「[がこん|きゅるる|ぼすん]」。打撃マシンが[変な音|白い煙]を出して止まりました。%Aが[ふたを開けて|耳を当てて]います。', '%Aが打とうとした瞬間、マシンが[ぴたりと|うなりながら]止まりました。[{num}年選手|働き者]のマシンも、お疲れのようです。'],
     choices: [
       { id: 'REPAIR', label: '修理に出す', note: '3週間、打撃の練習の効果が上がる。¥40,000', cost: 40_000, run: (f) => { f.say(['[油をさして|部品を替えて]もらったマシンは[新品のよう|絶好調]。「[前より速い|球が生きてる]！」と%aが喜んでいます。']); f.boost(21, 1.2, '直ったマシン', ['contact', 'power', 'eye']); } },

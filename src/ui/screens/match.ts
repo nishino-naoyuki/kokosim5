@@ -104,7 +104,7 @@ import { afterCounting, openTeamPopup } from '../teamPopup';
 import { ownTired, staminaLeft } from '../../game/mound';
 import { fullName, kanaHtml, lineupBoard, LineupPick, posFit, tone } from '../lineupBoard';
 import { lineupPick, lineupScreen } from './order';
-import { avgText, eraText, inningsText, recordText } from '../statTable';
+import { avgText, battingText, battingWithToday, eraText, inningsText, recordText } from '../statTable';
 import { plateColors } from '../teamColor';
 import { uniformMini } from '../uniformSvg';
 import { gameResultOf } from '../../match/book';
@@ -2934,11 +2934,10 @@ export function renderMatchScreen(): string {
   const bBox = batterBoxMap[batter.id];
   const ab = bBox?.atBats ?? 0;
   const hitsToday = bBox?.hits ?? 0;
-  const hrToday = bBox?.homeRuns ?? 0;
   // 大会の試合では、ここまでの大会成績に今日の分を足した数字を出す
-  const cupBatting = fixture?.records?.get(batter.id)?.bat;
-  const avgFormatted = avgText({ h: (cupBatting?.h ?? 0) + hitsToday, ab: (cupBatting?.ab ?? 0) + ab });
-  const hrFormatted = `${(cupBatting?.hr ?? 0) + hrToday}`;
+  const batting = battingWithToday(fixture?.records?.get(batter.id)?.bat, bBox, battingTeam.batterHistory[batter.id]?.length ?? 0);
+  const avgFormatted = avgText(batting);
+  const hrFormatted = `${batting.hr}`;
 
   const history = turnsOf(m, battingTeam, batter.id);
   // 5打席目以降は直近4打席を表示し、未打席の枠は空欄（ダミーは入れない）
@@ -2950,7 +2949,8 @@ export function renderMatchScreen(): string {
 
   const orderNo = (battingTeam.currentBatterIndex % battingTeam.lineup.length) + 1;
   const batterPos = (battingTeam.lineupPositions[orderNo - 1] || batter.position) as Player['position'];
-  const cupRecord = recordText(fixture?.records?.get(batter.id), false);
+  // 右のカードと同じ、今日の分を足した成績。練習試合には大会の成績がない
+  const cupRecord = fixture?.records ? battingText(batting) : '';
   const batterCaptionHtml = `
     <div id="tv-batter-caption" class="tv-batter-caption">
       <div class="bc-main">

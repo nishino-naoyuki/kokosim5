@@ -6,7 +6,7 @@ import { callWeights, mixOf } from '../src/core/pitchCall';
 import { pitchSkill, pitchTypesOf, polishPitch, POLISH_MAX, polishTarget, type BreakingPitch } from '../src/core/pitchTypes';
 import { Rng } from '../src/core/rng';
 import { allSchools, schoolsOf } from '../src/core/schools';
-import { batterUp, canAdd, contactOnPitch, launchTrait, pitcherUp, quickSec, rollTraits, stealStartSec, TRAIT_IDS, traitDef, traitPool, traitsOf, type AtBat, type TraitId } from '../src/core/traits';
+import { batterUp, benchCheer, buntUp, canAdd, growthRate, pitchCost, restRate, tiredControl, tiredRate, tiredWild, contactOnPitch, launchTrait, pitcherUp, quickSec, rollTraits, stealStartSec, TRAIT_IDS, traitDef, traitPool, traitsOf, type AtBat, type TraitId } from '../src/core/traits';
 import type { Player, Position } from '../src/core/types';
 import { labCount, labGame, type LabCount, type LabSetup } from '../src/dev/traitLabLogic';
 import { createNewGame, game, loadSave, setGame, setPolish } from '../src/game/state';
@@ -96,6 +96,69 @@ describe('特性の効果', () => {
     expect(stealStartSec(has('STEAL_DOWN'))).toBeGreaterThan(0);
     expect(quickSec(has('QUICK_UP'))).toBeLessThan(0);
     expect(launchTrait(man(), has('HEAVY'), { away: false, middle: false }).speed).toBeLessThan(1);
+  });
+
+  it('足した特性も、決まった場面だけで効く', () => {
+    const bat = (id: TraitId, on: Partial<AtBat>, off: Partial<AtBat>, pitcher = man()) => {
+      const sum = (x: Partial<AtBat>) => Object.values(batterUp(has(id), pitcher, at(x))).reduce((a, b) => a + b, 0);
+      expect(sum(off), id).toBe(0);
+      expect(sum(on) * (traitDef(id).tone === 'PLUS' ? 1 : -1), id).toBeGreaterThan(0);
+    };
+    const pit = (id: TraitId, on: Partial<AtBat>, off: Partial<AtBat>) => {
+      const sum = (x: Partial<AtBat>) => Object.values(pitcherUp(has(id), man(), null, at(x))).reduce((a, b) => a + b, 0);
+      expect(sum(off), id).toBe(0);
+      expect(sum(on) * (traitDef(id).tone === 'PLUS' ? 1 : -1), id).toBeGreaterThan(0);
+    };
+    bat('LEADOFF', { outs: 0, empty: true }, { outs: 1, empty: true });
+    bat('TWO_OUT', { outs: 2 }, { outs: 1 });
+    bat('WALKOFF', { bottom: true, inning: 9 }, { bottom: false, inning: 9 });
+    bat('ADAPT', { turn: 3 }, { turn: 2 });
+    bat('FIRST_PA', { turn: 1 }, { turn: 2 });
+    bat('LINK', { first: true }, { first: false });
+    bat('SHARP_EYE', { balls: 3 }, { balls: 2 });
+    for (const f of [bat, pit]) {
+      f('NERVE', { inning: 8, lead: 1 }, { inning: 8, lead: 5 });
+      f('TIMID', { inning: 8, lead: 1 }, { inning: 3, lead: 1 });
+      f('HOLY', { koshien: true }, { koshien: false });
+    }
+    pit('CLOSER', { inning: 9, lead: -1 }, { inning: 9, lead: 1 });
+    pit('RELIEF', { relief: true }, { relief: false });
+    pit('HEAD_UP', { outs: 0, empty: true }, { outs: 0, empty: false });
+    pit('HEAD_DOWN', { outs: 0, empty: true }, { outs: 2, empty: true });
+    pit('FULL_UP', { balls: 3 }, { balls: 1 });
+    pit('FULL_DOWN', { balls: 3 }, { balls: 1 });
+    expect(pitcherUp(man(), man(), has('LEAD_MINUS'), at()).control).toBeLessThan(0);
+    expect(pitcherUp(has('VS_LEFTY'), man({ bats: 'L' }), null, at()).control).toBeGreaterThan(pitcherUp(has('VS_LEFTY'), man({ bats: 'R' }), null, at()).control);
+    expect(buntUp(has('BUNT_ACE'))).toBeGreaterThan(0);
+  });
+
+  it('ムードメーカーは、ベンチにいて負けているときだけ全員に効き、逆境○と重なる', () => {
+    const batBench = benchCheer([man(), has('MOODMAKER')]);
+    expect(benchCheer([man()]).mood).toBe(false);
+    const mood = batterUp(man(), man(), at({ lead: -1, batBench })).contact;
+    const behind = batterUp(has('BEHIND'), man(), at({ lead: -1 })).contact;
+    expect(mood).toBeGreaterThan(0);
+    expect(mood).toBeLessThan(behind);
+    expect(batterUp(has('BEHIND'), man(), at({ lead: -1, batBench })).contact).toBe(mood + behind);
+    expect(batterUp(man(), man(), at({ lead: 0, batBench })).contact).toBe(0);
+    // lead は攻撃側から見た差。守る側は、相手がリードしているときに効く
+    expect(pitcherUp(has('BEHIND'), man(), null, at({ lead: 2, pitBench: batBench })).control).toBe(mood + behind);
+    expect(pitcherUp(man(), man(), null, at({ lead: -2, pitBench: batBench })).control).toBe(0);
+  });
+
+  it('しり上がりは疲れても制球が乱れず、ガス欠は疲れるほど下がる。練習と体の特性', () => {
+    expect(tiredWild(has('LATE_RISE'))).toBe(0);
+    expect(tiredWild(man())).toBe(1);
+    expect(tiredControl(has('GAS'), 1)).toBeCloseTo(0);
+    expect(tiredControl(has('GAS'), 0)).toBeLessThan(tiredControl(has('GAS'), 0.5));
+    expect(tiredControl(man(), 0)).toBe(0);
+    expect(pitchCost(has('SAVER'))).toBeLessThan(1);
+    expect(growthRate(has('PRACTICE_BUG'), 'BATTING', 'contact', 5)).toBeGreaterThan(1);
+    expect(growthRate(has('PRACTICE_BUG'), 'BATTING', 'contact', 5)).toBeLessThanOrEqual(1.15);
+    expect(growthRate(has('LAZY'), 'BATTING', 'contact', 5)).toBeLessThan(1);
+    expect(growthRate(has('WINTER'), 'BATTING', 'contact', 1)).toBeGreaterThan(growthRate(has('WINTER'), 'BATTING', 'contact', 5));
+    expect(tiredRate(has('SUMMER_BAD'), 8)).toBeGreaterThan(tiredRate(has('SUMMER_BAD'), 4));
+    expect(restRate(has('RECOVER'))).toBeGreaterThan(1);
   });
 
   const count = (o: LabSetup, games = 40): LabCount => {

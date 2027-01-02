@@ -13,7 +13,7 @@ export type StageSide = 'FRONT' | 'RIGHT' | 'BACK' | 'LEFT';
 
 /** 選手から見た向き。RIGHT は、選手の右の体側 */
 const YAW: Record<StageSide, number> = { FRONT: 0, RIGHT: -Math.PI / 2, BACK: Math.PI, LEFT: Math.PI / 2 };
-const FACES = { CAP: { faceSeed: 'uniform-model-7', personality: 'MOODMAKER' }, HELMET: { faceSeed: 'uniform-model-9' } } as const;
+const FACES = { CAP: { faceSeed: 'uniform-model-7', personality: 'SHOWOFF' }, HELMET: { faceSeed: 'uniform-model-9' } } as const;
 const DISTANCE = 4.5;
 const BODY_Y = 0.93;
 const LEGS_Y = 0.3;

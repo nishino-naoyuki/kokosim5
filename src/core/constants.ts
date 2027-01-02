@@ -7,7 +7,7 @@ export const PERSONALITY_TABLE: Record<Personality, { label: string; weight: num
   COOL: { label: '冷静・クール', weight: 15 },
   CRAFTSMAN: { label: '職人気質', weight: 12 },
   COMPETITIVE: { label: '負けず嫌い', weight: 10 },
-  MOODMAKER: { label: 'ムードメーカー', weight: 10 },
+  SHOWOFF: { label: 'お調子者', weight: 10 },
   LEADER: { label: 'キャプテン肌', weight: 8 },
   MYPACE: { label: 'マイペース', weight: 5 },
   SHY: { label: '内気・シャイ', weight: 4 },

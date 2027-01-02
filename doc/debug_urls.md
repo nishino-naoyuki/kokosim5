@@ -164,6 +164,9 @@ npx vite --port 5173
 | 合宿の予定えらび | <http://localhost:5173/?debug=happening&id=CAMP_WINTER> |
 | 夏の合宿の2日目 | <http://localhost:5173/?debug=happening&camp=SUMMER> |
 | 冬の合宿の2日目 | <http://localhost:5173/?debug=happening&camp=WINTER&course=RUN&load=HARD> |
+| 夏の甲子園の抽選会（「進める」を押す） | <http://localhost:5173/?debug=screen&date=2026-08-01&champ=1&bench=1#/main> |
+| 練習の虫の誘い | <http://localhost:5173/?debug=happening&id=BUG_INVITE> |
+| 特性の一覧（見出しの「特性」を押す） | <http://localhost:5173/?debug=screen&traits=ALL#/players> |
 | 小さなできごとのまとめ | <http://localhost:5173/?debug=happening&id=TIRE,STARS,YAKIIMO> |
 
 - `id=` … できごとの記号。一覧は [random_events_specification.md](random_events_specification.md) の0.4。

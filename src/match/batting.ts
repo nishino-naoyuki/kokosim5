@@ -78,9 +78,9 @@ export function tightness(m: Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' 
   return (inning >= 9 ? 1 : 0.7) * (gap === 2 ? 0.5 : 1);
 }
 
-/** この場面での、バントのうまさ。緊迫した場面では、度胸のない選手ほど手が縮む */
-export const buntSkill = (m: Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' | 'scoreB'>, a: Pick<Abilities, 'bunt' | 'guts'>): number =>
-  clamp((a.bunt ?? 45) + tightness(m) * ((a.guts ?? 50) - 62) * 0.5, 0, 100);
+/** この場面での、バントのうまさ。up は特性で足す値。緊迫した場面では、度胸のない選手ほど手が縮む */
+export const buntSkill = (m: Pick<LiveMatchState, 'inning' | 'rules' | 'scoreA' | 'scoreB'>, a: Pick<Abilities, 'bunt' | 'guts'>, up = 0): number =>
+  clamp((a.bunt ?? 45) + up + tightness(m) * ((a.guts ?? 50) - 62) * 0.5, 0, 100);
 
 interface BuntTry {
   tactic: OffenseTactic;

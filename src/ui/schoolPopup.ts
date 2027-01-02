@@ -44,7 +44,7 @@ export function openSchoolPopup(id: string): void {
   const wins = (w.champions ?? []).filter((c) => c.cup !== 'JINGU' && c.winner === s.name && c.winnerFrom === s.prefecture).length;
   openModal(`<div class="modal-back" data-act="close-modal-bg"><div class="modal school-pop">
     <div class="tp-head"><b>${esc(schoolFull(s.name))}</b><span>${s.id === w.school.id ? '★自校・' : ''}${esc(placeText(s))}</span><button data-act="close-modal" aria-label="閉じる">✕ 閉じる</button></div>
-    <div class="sp-body su-prev"><div class="su-bust">${uniformFigureSvg({ ...s.uniform, numberColor: s.uniform.numberColor ?? autoNumberColor(s.uniform) }, { mark: schoolName(s.name).slice(0, 4), headwear: 'CAP', face: { faceSeed: 'uniform-model-7', personality: 'MOODMAKER' }, crop: 'BUST', stage: false })}</div>
+    <div class="sp-body su-prev"><div class="su-bust">${uniformFigureSvg({ ...s.uniform, numberColor: s.uniform.numberColor ?? autoNumberColor(s.uniform) }, { mark: schoolName(s.name).slice(0, 4), headwear: 'CAP', face: { faceSeed: 'uniform-model-7', personality: 'SHOWOFF' }, crop: 'BUST', stage: false })}</div>
       <div class="su-info pane-scroll">
         <div class="su-rank"><b class="su-crest rk-${now.rank}">${now.rank}</b><span>総合 <b>${now.total}</b>/80<br>全国 <b>${nationalRank(s)}</b>位</span></div>
         ${coachHtml(s)}

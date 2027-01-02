@@ -73,7 +73,7 @@ const BY_PERSONALITY: Partial<Record<Personality, Partial<Record<FaceKey, number
   COMPETITIVE: { brow: [2, 4, 8], eye: [13, 14, 20, 38], mouth: [4] },
   COOL: { brow: [3, 11], eye: [4, 5, 8, 19], mouth: [0] },
   CRAFTSMAN: { brow: [0, 3], eye: [4, 5, 15, 19], mouth: [0] },
-  MOODMAKER: { eye: [7, 30, 37], mouth: [2, 8, 9] },
+  SHOWOFF: { eye: [7, 30, 37], mouth: [2, 8, 9] },
   LEADER: { brow: [0, 2], eye: [12, 24], mouth: [1] },
   DILIGENT: { brow: [0], eye: [12, 24], mouth: [1] },
   MYPACE: { brow: [5, 7], eye: [25, 26, 31], mouth: [6] },

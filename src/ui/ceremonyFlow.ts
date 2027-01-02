@@ -1,8 +1,8 @@
 import { numberShowOf, drawShowOf, isGrandStage, openingShowOf } from '../game/ceremony';
 import { addSaid } from '../game/films';
 import { pressShowOf } from '../game/filmShows';
-import { currentCup } from '../game/qualifier';
-import { clubGame, game, touch } from '../game/state';
+import { currentCup, drawWaits, prepareKoshien } from '../game/qualifier';
+import { clubGame, game, joinKoshienDraw, touch } from '../game/state';
 import type { CeremonyWorld } from '../render/ceremony/stage';
 import { afterEvent, requestRender, schoolName } from './core';
 import { playCeremony } from './ceremony';
@@ -21,10 +21,24 @@ function play(name: string, build: () => Promise<CeremonyWorld>, done: () => voi
 
 export const hasDrawShow = (): boolean => isGrandStage(currentCup(game()));
 
+/**
+ * 抽選会。夏の甲子園は、ロード画面を出してから、全国49の地方大会を計算して組み合わせを決める。
+ * 1つの大会ごとに画面へ番を返すので、計算の間もロード画面が止まらない
+ */
 afterEvent.draw = (next) => {
-  const show = drawShowOf(game(), schoolName);
-  if (!show) return next();
-  play('抽選会', async () => (await import('../render/ceremony/drawWorld')).buildDrawWorld(show), next);
+  if (!drawWaits(clubGame()) && !drawShowOf(game(), schoolName)) return next();
+  play('抽選会', async () => {
+    if (drawWaits(clubGame())) {
+      for (const _ of prepareKoshien(clubGame())) await new Promise((r) => setTimeout(r, 0));
+      joinKoshienDraw();
+    }
+    const show = drawShowOf(game(), schoolName)!;
+    return (await import('../render/ceremony/drawWorld')).buildDrawWorld(show);
+  }, () => {
+    // 映像を出せなかったときも、組み合わせは必ず決める
+    joinKoshienDraw();
+    next();
+  });
 };
 afterEvent.opening = (next) => {
   const show = openingShowOf(game(), schoolName);

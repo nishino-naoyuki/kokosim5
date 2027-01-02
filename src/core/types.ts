@@ -53,7 +53,7 @@ export type Personality =
   | 'COOL' // 冷静・クール
   | 'CRAFTSMAN' // 職人気質
   | 'COMPETITIVE' // 負けず嫌い
-  | 'MOODMAKER' // ムードメーカー
+  | 'SHOWOFF' // お調子者
   | 'LEADER' // キャプテン肌
   | 'MYPACE' // マイペース
   | 'SHY' // 内気・シャイ

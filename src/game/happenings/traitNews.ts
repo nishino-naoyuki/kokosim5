@@ -79,7 +79,8 @@ const AFTER: readonly Happening[] = [
 const weakTech = (p: Player): boolean => weakOf(p).some((id) => id !== 'FRAIL');
 const HOME: Partial<Record<TraitId, string>> = {
   CHANCE_DOWN: '走者を置いた打撃練習', WHIFF: '2ストライクからの打撃練習', LIGHT: '低めへの投げこみ', GOPHER: 'コースの角をねらう投げこみ', OPENING_DOWN: '試合前の肩の作り方',
-  JAM_DOWN: '走者を置いた投球練習', QUICK_DOWN: 'クイックの練習', STEAL_DOWN: 'スタートの反復練習',
+  JAM_DOWN: '走者を置いた投球練習', BREAK_MISS: '変化球だけの打撃練習', VS_LEFT_BAD: '左投手を打つ練習', TIMID: 'みんなの前で打つ1球勝負', GAS: '投げ終わりのころの制球練習', HEAD_DOWN: '回の先頭だけを想定した投球',
+  FULL_DOWN: '3ボールからの投球練習', FLAT: '指先で回転をかける投げこみ', LEAD_MINUS: '配球ノートの見直し', LAZY: '毎日の練習日誌', SUMMER_BAD: '水分と食事のとり方', WEARY: '朝の体操と睡眠', MOODY: '毎日同じ準備をする習慣', QUICK_DOWN: 'クイックの練習', STEAL_DOWN: 'スタートの反復練習',
 };
 const work = (f: Fx, rate: number): void => {
   const p = f.who[0];
@@ -93,8 +94,19 @@ const work = (f: Fx, rate: number): void => {
     f.up(p, 'guts', 1);
   }
 };
-/** コツをつかむもの。試合の活躍では付かない特性も入る */
-const knack = (p: Player): readonly (readonly [TraitId, number])[] => traitPool(p.position).filter(([id]) => traitDef(id).tone === 'PLUS' && id !== 'RICH' && id !== 'TOUGH' && canGain(p, id));
+/** 練習の虫と、誘われた仲間。けがをしていない2人 */
+const pair = (c: Ctx): Player[] | null => {
+  const bug = c.some(1, (p) => hasTrait(p, 'PRACTICE_BUG'))?.[0];
+  const mate = bug && c.some(1, (p) => p !== bug && (p.position === 'P') === (bug.position === 'P') && p.fatigue < 70)?.[0];
+  return bug && mate ? [bug, mate] : null;
+};
+const JOINT = { P: ['control', 'form', 'breaking', 'stamina'], F: ['contact', 'power', 'fielding', 'speed'] } as const;
+const together = (f: Fx, amount: number): void => {
+  const key = f.rng.pick(JOINT[f.who[0].position === 'P' ? 'P' : 'F']);
+  for (const p of f.who) f.up(p, key, amount);
+};
+/** コツをつかむもの。試合の活躍では付かない特性も入る。体や暮らしの特性は、練習の最中には身につかない */
+const knack = (p: Player): readonly (readonly [TraitId, number])[] => traitPool(p.position).filter(([id]) => traitDef(id).tone === 'PLUS' && !traitDef(id).roles.some((r) => r === 'LIFE' || r === 'TEAM') && canGain(p, id));
 const rich = (c: Ctx): Player[] | null => c.some(1, (p) => hasTrait(p, 'RICH'));
 
 export const TRAIT_NEWS: readonly Happening[] = [
@@ -122,6 +134,15 @@ export const TRAIT_NEWS: readonly Happening[] = [
     cast: (c) => c.some(1, (p) => knack(p).length > 0 && p.fatigue >= 10) ?? c.some(1, (p) => knack(p).length > 0),
     open: ['[{drill}の最中|練習の終わりぎわ|{num}回目のくり返しの途中]に、%Aが[急に動きを止めて|目を丸くして]「[これだ|わかった]！」と声をあげました。', '[毎日ひとりで居残っていた|人の倍は練習してきた|ずっと工夫を重ねてきた]%Aの動きが、[きのうまでと|見ちがえるほど]違います。', '「監督、[ちょっと見てください|できるようになりました]」。%Aが[自信のある顔|弾んだ声]で呼びに来ました。'],
     run: (f) => { f.say(GOT); const p = f.who[0]; f.trait(p, f.rng.weighted(knack(p)), true); },
+  },
+  {
+    // 部員がいる間だけ、毎月の枠（engine.ts の R）で、ときどき起きる
+    id: 'BUG_INVITE', title: 'いっしょに練習しよう', icon: '🐝', art: 'night-sky', m: [4, 5, 6, 9, 10, 11, 12, 1, 2, 3], w: 5, again: true, cast: pair,
+    open: ['練習が終わったのに、%Aが%Bの[肩をたたいて|バッグを引っぱって|前に立って]います。「[あと{num}本だけ|もう少しだけ|日が沈むまで]、{drill}につき合ってよ」', '[朝の6時|日曜の朝|片づけのあと]、%Aに誘われた%Bが、[眠そうな目で|苦笑いで|意外と楽しそうに]グラウンドに出てきました。[始まるのは|今日は]、{drill}だそうです。', '「[ひとりより|だまってやるより]、ふたりのほうが伸びるんだ」。%Aが、%Bを{drill}に誘っています。'],
+    choices: [
+      { id: 'GO', label: '気のすむまでやらせる', note: '2人の能力が上がる。疲れもたまる', run: (f) => { f.say(['[気づけば{num}セット|ボールが見えなくなるまで]。%bも[途中から本気になって|負けるものかと]、最後は[2人とも泥だらけ|笑いながら寝ころんで]いました。', '「[また明日もやろう|次はぼくが誘うよ]」と%b。[2人の声|ボールの音]が、[遅くまで|校舎の向こうまで]響いていました。']); together(f, f.rng.float(0.9, 1.5)); f.tired(f.who, 10, '2人の'); } },
+      { id: 'SHORT', label: '30分だけにする', note: '少しだけ上がる。疲れは少なく、調子も上がる', run: (f) => { f.say(['[短い時間|30分]と決めたら、[1球ずつが真剣|むだ話もなし]です。%bは「[これくらいなら毎日でも|ちょうどよかった]」と[笑って|汗をふいて]いました。', '[時計を見ながら|30分きっかり]で切り上げ。%aは[物足りなそう|まだやりたそう]でしたが、[2人で{food}を食べて|並んで]帰っていきました。']); together(f, f.rng.float(0.4, 0.7)); f.cond(f.who, 1, '2人の'); f.tired(f.who, 3, '2人の'); } },
+    ], usual: 'SHORT',
   },
   {
     id: 'RICH_GIFT', title: 'お父さんからの寄付', icon: '🎩', art: 'letter', group: 'RICH', again: true, stop: true, cast: rich,

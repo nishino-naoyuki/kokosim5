@@ -21,8 +21,19 @@ export const inningsText = (outs: number): string => `${Math.floor(outs / 3)}${[
 export function recordText(r: PlayerRecord | undefined, asPitcher: boolean): string {
   if (!r) return '';
   if (asPitcher && r.pit) return `防御率${eraText(r.pit)}`;
-  return r.bat.pa ? `打率${avgText(r.bat)}${r.bat.hr ? ` ${r.bat.hr}本` : ''}` : '';
+  return battingText(r.bat);
 }
+
+/** 大会のここまでの打撃に、今日の分（turns＝今日の打席の数）を足したもの。試合中に出す打率・本塁打は、どれもこれから作る */
+export function battingWithToday(past: BatLine | undefined, today: { atBats: number; hits: number; homeRuns: number } | undefined, turns: number): Pick<BatLine, 'pa' | 'ab' | 'h' | 'hr'> {
+  return {
+    pa: (past?.pa ?? 0) + turns, ab: (past?.ab ?? 0) + (today?.atBats ?? 0),
+    h: (past?.h ?? 0) + (today?.hits ?? 0), hr: (past?.hr ?? 0) + (today?.homeRuns ?? 0),
+  };
+}
+
+/** 「打率.412 2本」。まだ打席がなければ空 */
+export const battingText = (b: Pick<BatLine, 'pa' | 'ab' | 'h' | 'hr'>): string => (b.pa ? `打率${avgText(b)}${b.hr ? ` ${b.hr}本` : ''}` : '');
 
 const who = (p: Player): string => `<b>${esc(p.name.family)} ${esc(p.name.given)}</b><small>${p.grade}年</small>`;
 

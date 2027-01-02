@@ -30,6 +30,10 @@ export const DEBUG_GROUPS: DebugGroup[] = [
     ],
   },
   {
+    title: '夏の甲子園の抽選会', note: '地方大会で優勝した次の、8月1日から。「進める」を押すと、抽選会の日になる',
+    pages: [{ name: '抽選会に参加する', url: '/?debug=screen&date=2026-08-01&champ=1&bench=1#/main', note: 'マネージャーの知らせ → 参加 → ロード画面 → 映像' }],
+  },
+  {
     title: 'ライバル監督', note: '同じ年度に3度対戦した監督。seed= を変えると、性格と言葉が変わる',
     pages: [
       { name: '3度目の試合の前', url: '/?debug=rival&when=before' },

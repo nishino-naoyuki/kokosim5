@@ -7,8 +7,8 @@ import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM, PREFECTURES, schoolsO
 import { battingAverage, squadOf, tournamentRecords } from '../src/core/tournamentSim';
 import { buildLineup } from '../src/core/lineup';
 import { createCupFixture } from '../src/game/cupMatch';
-import { cupInProgress, currentCup, currentKoshien, currentQualifier, drawDate, homeArea, homeDays, matchToday, nationalKoshien, nextOfficial, otherQualifier, roundDates, schoolEvents, summerAreas } from '../src/game/qualifier';
-import { advanceGame, createNewGame, finishOfficialMatch, game, loadSave, setGame, type GameState } from '../src/game/state';
+import { cupInProgress, currentCup, currentKoshien, currentQualifier, drawDate, drawKoshien, drawWaits, homeArea, homeDays, matchToday, nationalKoshien, nextOfficial, otherQualifier, prepareKoshien, roundDates, schoolEvents, summerAreas } from '../src/game/qualifier';
+import { advanceGame, createNewGame, finishOfficialMatch, game, joinKoshienDraw, loadSave, setGame, type GameState } from '../src/game/state';
 import { gameResultOf } from '../src/match/book';
 import { createLiveMatch, stepPitch } from '../src/match/engine';
 import { STADIUMS } from '../src/render/stadium';
@@ -240,6 +240,31 @@ describe('勝ち上がりと敗退', () => {
     expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 3, stopReason: 'HAPPENING' });
     expect(game().happen!.waiting.some((c) => c.id === 'GIFT_KOSHIEN_ENTRY')).toBe(true);
     expect(advanceGame('WEEK').result).toMatchObject({ daysAdvanced: 2, stopReason: 'SCHOOL_EVENT', stopEvent: { kind: 'KOSHIEN_DRAW' } });
+  });
+
+  it('抽選会に参加するまで甲子園の組み合わせは決まらず、先に少しずつ計算しても同じ組み合わせになる', () => {
+    start();
+    while (currentQualifier(game())?.status !== 'CHAMPION') {
+      toMatch();
+      playToday(true);
+    }
+    while (advanceGame('WEEK', true).result.stopEvent?.kind !== 'KOSHIEN_DRAW');
+    const s = game();
+    expect(drawWaits(s)).toBe(true);
+    expect(currentKoshien(s)).toBeNull();
+    expect(nationalKoshien(s)).toBeNull();
+    expect(s.koshienFields ?? []).toEqual([]);
+    const straight = drawKoshien(s);
+    const steps = [...prepareKoshien(s)];
+    expect(steps).toHaveLength(49);
+    expect(steps.at(-1)).toBe(1);
+    joinKoshienDraw();
+    expect(drawWaits(s)).toBe(false);
+    expect(s.koshien!.slots).toEqual(straight.slots);
+    expect(s.koshienFields).toHaveLength(1);
+    const { slots } = s.koshien!;
+    joinKoshienDraw();
+    expect(s.koshien!.slots).toBe(slots);
   });
 
   it('県予選で優勝すると、8月2日の抽選で甲子園に出て、49代表と決勝まで戦える', () => {

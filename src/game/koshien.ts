@@ -2,7 +2,7 @@
 import { addDays, toUtc } from '../core/calendar';
 import { schoolYearOf } from '../core/opponents';
 import type { Bracket } from '../core/tournament';
-import { koshienDrawDate, nationalKoshien } from './qualifier';
+import { drawWaits, koshienDrawDate, nationalKoshien } from './qualifier';
 import type { GameState } from './state';
 
 export type KoshienCup = 'SUMMER' | 'SPRING';
@@ -15,11 +15,11 @@ export interface KoshienField {
 
 const kept = (s: Pick<GameState, 'koshienFields'>, cup: KoshienCup, year: number): boolean => !!s.koshienFields?.some((f) => f.cup === cup && f.year === year);
 
-/** 進めた先の日付で、夏の甲子園の出場校をまだ残していないか（残すときに、全国の地方大会を計算する） */
+/** 進めた先の日付で、夏の甲子園の出場校をまだ残していないか（残すときに、全国の地方大会を計算する）。自校が抽選会に参加する前は、まだ残せない */
 export const awaitsField = (s: GameState, days = 0): boolean => {
   const date = addDays(s.date, days);
   const year = schoolYearOf(date);
-  return toUtc(date) >= toUtc(koshienDrawDate(year)) && !kept(s, 'SUMMER', year);
+  return toUtc(date) >= toUtc(koshienDrawDate(year)) && !kept(s, 'SUMMER', year) && !drawWaits({ ...s, date });
 };
 
 const teamsOf = (b: Bracket): string[] => b.slots.flatMap((t) => (t ? [t.id] : []));

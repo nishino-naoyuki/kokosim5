@@ -1,5 +1,5 @@
 import { sfx } from '../../audio/sfx';
-import { FACILITY_ITEMS, MAX_GROWTH_BONUS, effectRows, effectText, growthPreview, type FacilityCategory, type FacilityItem } from '../../core/facilities';
+import { FACILITY_ITEMS, MAX_GROWTH_BONUS, ON_GROUND, effectRows, effectText, growthPreview, type FacilityCategory, type FacilityItem } from '../../core/facilities';
 import { SCOUT_TABLE, type ScoutTier } from '../../core/newcomers';
 import { game, touch } from '../../game/state';
 import { go, registerActions, requestRender, shell, toast } from '../core';
@@ -77,7 +77,7 @@ function itemsPage(): string {
       <div class="fc-side"><div class="fc-info pane-scroll"><h3>${esc(cur.name)}</h3><div class="fc-lab">効果</div>${effect}${capped}<p>${esc(cur.detail)}</p></div>`;
     const price = `<div class="fc-price"><span>値段</span><b>${yen(cur.price)}</b>${cur.monthly ? '<small>毎月</small>' : ''}</div>`;
     buy = owned
-      ? `${cur.monthly ? `${price}<button class="btn" data-act="fac-cancel" data-id="${cur.id}">解約する</button>` : ''}<button class="btn primary" data-act="fac-see" data-id="${cur.id}">グラウンドで見る ▶</button>`
+      ? `${cur.monthly ? `${price}<button class="btn" data-act="fac-cancel" data-id="${cur.id}">解約する</button>` : ''}${ON_GROUND.has(cur.id) ? `<button class="btn primary" data-act="fac-see" data-id="${cur.id}">グラウンドで見る ▶</button>` : cur.monthly ? '' : '<div class="fc-own">部室に置いて、毎日使っています</div>'}`
       : !cur.effect ? `${price}<div class="fc-own soon">準備中</div>`
       : `<div>${price}<div class="fc-left ${left < 0 ? 'dg' : ''}">${left < 0 ? `あと${yen(-left)}足りません` : `購入後の部費 ${yen(left)}`}</div></div>
          <button class="btn gold" data-act="fac-buy" data-id="${cur.id}" ${left < 0 ? 'disabled' : ''}>${left < 0 ? '部費不足' : cur.monthly ? '契約する' : '購入する'}</button>`;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BatLine } from '../src/core/matchSim';
+import { avgText, battingText, battingWithToday } from '../src/ui/statTable';
 import { createOpponentRoster, levelOfPower } from '../src/core/opponents';
 import { schoolsOf } from '../src/core/schools';
 import { champion } from '../src/core/tournament';
@@ -86,5 +87,16 @@ describe('他校同士の試合の成績', () => {
     const cup = simulateTournament(list, 'cup', { ...WORLD, mine: { schoolId: list[0].id, roster, starters } });
     const record = tournamentRecords(cup);
     expect(starters.every((l) => record.get(l.playerId)!.bat.pa > 0)).toBe(true);
+  });
+});
+
+describe('試合中に出す打率', () => {
+  it('打席のアップの字幕も右のカードも、大会の成績に今日の打席を足した同じ値になる', () => {
+    const past = { pa: 5, ab: 4, h: 1, hr: 0 } as BatLine;
+    const now = battingWithToday(past, { atBats: 2, hits: 2, homeRuns: 1 }, 3);
+    expect(now).toEqual({ pa: 8, ab: 6, h: 3, hr: 1 });
+    expect(battingText(now)).toBe(`打率${avgText(now)} 1本`);
+    expect(avgText(now)).toBe('.500');
+    expect(battingText(battingWithToday(undefined, undefined, 0))).toBe('');
   });
 });

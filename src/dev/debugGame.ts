@@ -32,7 +32,12 @@ import type { Gift } from '../game/happenings/types';
 import { beginCamp, type CampCourse, type CampLoad } from '../game/camp';
 import { allSchools } from '../core/schools';
 import { addDays, dateKey } from '../core/calendar';
-import { drawDate, drawQualifier, homeArea, officialMatchDates } from '../game/qualifier';
+import { currentQualifier, drawDate, drawQualifier, homeArea, officialMatchDates, recordOfficialMatch } from '../game/qualifier';
+import { simulateGame, type TeamProfile } from '../core/matchSim';
+import { createOpponentRoster } from '../core/opponents';
+import { buildLineup } from '../core/lineup';
+import { Rng } from '../core/rng';
+import type { Player } from '../core/types';
 import { ensureBench } from '../game/bench';
 import { addFilm, endFilm, entranceKey } from '../game/films';
 import { sampleAnthem, sampleHero } from './filmSamples';
@@ -87,6 +92,24 @@ function tuneRoster(s: GameState): void {
     if (sharp !== null && p.position === 'P') p.abilities.breaking = sharp;
     if (control !== null && p.position === 'P') p.abilities.control = control;
   }
+}
+
+/** 夏の地方大会を、決勝まで勝った所にする（確認用。本当の試合の結果は、ゲームの中で決まる） */
+function winSummer(s: GameState): void {
+  const back = s.date;
+  const side = (id: string, roster: Player[]): TeamProfile => {
+    const lineup = buildLineup(roster).map((l) => roster.find((p) => p.id === l.playerId)!);
+    return { id, name: id, lineup, pitchers: [lineup[8], ...roster.filter((p) => p.position === 'P' && p !== lineup[8])] };
+  };
+  for (let m = currentQualifier(s)?.next; m?.opponent; m = currentQualifier(s)?.next) {
+    s.date = m.date;
+    const rival = side(m.opponent.id, createOpponentRoster(s.worldSeed, m.opponent, s.date.year));
+    for (let i = 0; i < 500; i++) {
+      const g = simulateGame(rival, side(s.school.id, s.roster), new Rng(`debug/${m.round}/${i}`));
+      if (g.winnerId === s.school.id && recordOfficialMatch(s, g)) break;
+    }
+  }
+  s.date = back;
 }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -202,6 +225,7 @@ function openHappening(): void {
     else for (const p of s.roster) p.abilities.contact += (p.name.given.length + p.grade) * 0.6;
   }
   if (def?.group === 'TRAIT_WORK' || def?.group === 'RICH') s.roster[0].traits = ['RICH', 'FRAIL', s.roster[0].position === 'P' ? 'JAM_DOWN' : 'WHIFF'];
+  if (def?.id === 'BUG_INVITE') s.roster[0].traits = ['PRACTICE_BUG'];
   for (const id of ids) {
     const gift: Gift | undefined = id.startsWith('GIFT_') ? { key: id, date: '', kind: id.slice(5) as Gift['kind'], title: id === 'GIFT_PREF' ? '秋季県大会' : id === 'GIFT_KOSHIEN_ENTRY' ? '夏の甲陽園' : '春のセンバツ', place: id === 'GIFT_PREF' ? 4 : id === 'GIFT_NATIONAL' ? 2 : 0, amount: 300_000 } : undefined;
     if (!fireById(s, id, s.date, undefined, { gift })) throw new Error(`できごと「${id}」は、起こせませんでした`);
@@ -285,6 +309,8 @@ export async function startDebug(render: () => void): Promise<void> {
     // 夏の大会は、抽選の日に組み合わせを決めておく
     const drawn = drawDate(year, homeArea(start.school).id);
     if (month < 9 && dateKey(start.date) >= dateKey(drawn)) start.qualifier = drawQualifier({ ...start, date: drawn });
+    // champ=1 … 夏の地方大会で優勝したところから（8月1日から進めると、甲子園の抽選会）
+    if (query.has('champ')) winSummer(start);
   }
   tuneRoster(start);
   // 甲子園のガイドは、49の代表がそろってから出る。自校の試合を残したままにしない

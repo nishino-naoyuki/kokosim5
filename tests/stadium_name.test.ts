@@ -30,6 +30,7 @@ describe('画面に出す球場名', () => {
 describe('大会名', () => {
   it('前のセーブの題名と日記は、新しい名前になる。球場をひく名前と校名は変えない', () => {
     expect(renameCups('夏の甲子園 決勝／春の大志園／阪神甲子園球場／甲子園南')).toBe('夏の甲陽園 決勝／春の甲陽園／阪神甲子園球場／甲子園南');
+    expect(renameCups('{"personality":"MOODMAKER","traits":["MOODMAKER"]}')).toBe('{"personality":"SHOWOFF","traits":["MOODMAKER"]}');
     expect(renameCups('夏の由子園 決勝／由子園球場／由子園の土')).toBe('夏の甲陽園 決勝／阪神甲子園球場／甲陽園の土');
   });
 

@@ -37,7 +37,7 @@ export const FRESHMAN_WORDS: Record<Personality, readonly string[]> = {
     '県の1年生で、いちばんになります！', '昨日の自分にも、負けません！', 'ライバルは、ここにいる全員です！', '勝つまで、もう一本お願いします！',
     '{drill}の回数で、全員に勝ちます！', '{school}の点数でも、負けません！', '{play}では、先輩にも負けません！', '{kin}に負けてから、{drill}を欠かしていません！', '{food}の早食いも、本気でやります！', '{hobby}でも、負けると眠れません！', '{virtue}で一番になるまで、帰りません！', '{kin}には、{hobby}で一度も負けていません！', '{animal}にも、かけっこで勝ちたいです！',
   ],
-  MOODMAKER: [
+  SHOWOFF: [
     'ベンチの盛り上げも、任せてください！', '好きな食べ物は、母の唐揚げです！', '夏の遠征のバスでは、歌います！', '名前だけでも、覚えて帰ってください！',
     '笑顔なら、もうレギュラーです！', '声は一塁、心はいつもホームです！', '寝癖ではありません、気合いです！', '落ち込んだら、僕を呼んでください！',
     '昨日、うれしくて眠れませんでした！', '特技は、審判のまねです！', '給食は、いつもおかわりしていました！', 'このチーム、もう大好きです！',
@@ -90,7 +90,7 @@ export const FRESHMAN_ODD_WORDS: readonly string[] = [
   '「ん」から始まる言葉を、探しています！', '時々、自分がボールかバットか分からなくなります！', '昨日の夢で、もう優勝しました！', '静かにしてください。芝が話しています！',
 ];
 /** 意味の分からないひとことを言う割合。1年に2人まで */
-const ODD_RATE: Partial<Record<Personality, number>> = { MOODMAKER: 0.4, MYPACE: 0.35, GENIUS: 0.3 };
+const ODD_RATE: Partial<Record<Personality, number>> = { SHOWOFF: 0.4, MYPACE: 0.35, GENIUS: 0.3 };
 const ODD_MAX = 2;
 
 /** 入部した順のひとこと。使った言葉は voice が覚えていて、使い切るまで、年が変わっても重ならない */
@@ -122,4 +122,4 @@ export function huddleWords(reason: HuddleReason, pattern: HuddlePattern, voice:
 // ---------------------------------------------------------------------------
 export type Tone = 'HOT' | 'CALM' | 'SOFT';
 export const toneOf = (p: Personality): Tone =>
-  p === 'HOTBLOODED' || p === 'COMPETITIVE' || p === 'MOODMAKER' ? 'HOT' : p === 'SHY' || p === 'MYPACE' || p === 'GENIUS' ? 'SOFT' : 'CALM';
+  p === 'HOTBLOODED' || p === 'COMPETITIVE' || p === 'SHOWOFF' ? 'HOT' : p === 'SHY' || p === 'MYPACE' || p === 'GENIUS' ? 'SOFT' : 'CALM';

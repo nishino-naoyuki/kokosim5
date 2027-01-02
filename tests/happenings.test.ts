@@ -44,6 +44,7 @@ describe('できごとの中身', () => {
       const s = make(seed, { year: 2026, month: h.id === 'CAMP_SUMMER' ? 8 : 12, day: 12 });
       if (h.id === 'LOTTERY_DRAW') s.happen!.lotto = { year: 2026, n: 100 };
       if (h.group === 'TRAIT_WORK' || h.group === 'RICH') s.roster[0].traits = ['RICH', 'FRAIL', s.roster[0].position === 'P' ? 'JAM_DOWN' : 'WHIFF'];
+      if (h.id === 'BUG_INVITE') s.roster[0].traits = ['PRACTICE_BUG'];
       if (h.id === 'CAMP_END') beginCamp(s, 'WINTER', s.date, addDays(s.date, 4), 'ALL', 'NORMAL');
       expect(fireById(s, h.id, s.date, undefined, giftOf(h.id)), h.id).toBe(true);
       const card = [...s.happen!.waiting, ...s.happen!.news][0];

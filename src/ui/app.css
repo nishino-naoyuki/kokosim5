@@ -139,6 +139,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .navbtn.active { background: linear-gradient(180deg, #f6b73c, #c9810a); color: #2b1a00; border-color: #f5c96b; box-shadow: 0 0 10px rgba(245,183,60,.55); }
 .advbtn { flex: 1.4 1 auto; padding: 0 6px; border-radius: 8px; border: 1px solid #0b5a2e; background: linear-gradient(180deg, #1f8a4c, #0f6a38); color: #fff; font-size: var(--fs-ui); font-weight: 900; height: 44px; white-space: nowrap; }
 .advbtn:hover { filter: brightness(1.1); }
+.advbtn:disabled { border-color: #64748b; background: #64748b; color: #e2e8f0; cursor: default; filter: none; }
 .railbtn, .adv-rail { display: none; }
 /* ☰ で開く、画面の一覧 */
 .modal-back.nav-back { padding: 0; place-items: stretch end; }
@@ -222,7 +223,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .pl-head { display: flex; align-items: center; gap: 6px; padding: 3px 6px; }
 .pl-head > span { flex: 1; text-align: left; white-space: nowrap; }
 .pl-head select, .pl-head button { height: 44px; padding: 0 6px; border: 1px solid #5b6f9a; border-radius: 6px; background: #fff; color: var(--navy); font-family: inherit; font-size: var(--fs-ui); font-weight: 800; }
-.pl-head button { width: 44px; }
+.pl-head button { width: 44px; } .pl-head .pl-book { width: auto; padding: 0 8px; white-space: nowrap; }
 .board .pl-tabs.bd-view { flex-basis: 44px; margin: 0 0 3px; }
 .board .pl-tabs button { padding: 2px 4px; }
 .bd-bench .pl-row { flex-basis: 48px; gap: 6px; padding: 0 8px 0 4px; }

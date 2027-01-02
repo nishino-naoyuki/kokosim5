@@ -23,7 +23,7 @@ export function fatigueDelta(player: Pick<Player, 'personality' | 'position'>, m
     if (player.personality === 'HOTBLOODED') delta *= 1.15;
     if (player.personality === 'MYPACE') delta *= 0.75;
     delta *= care?.fatigueGain ?? 1;
-  } else if (player.position === 'P') delta *= care?.pitcherRecovery ?? 1;
+  } else delta *= (player.position === 'P' ? care?.pitcherRecovery ?? 1 : 1) * (care?.recovery ?? 1);
   return delta;
 }
 
@@ -75,6 +75,6 @@ export function processFatigueDay(
   } else {
     player.fatigue = clamp(player.fatigue + fatigueDelta(player, menu, rng, care), 0, 100);
   }
-  if (isSunday) player.fatigue = clamp(player.fatigue - SUNDAY_RECOVERY * (player.position === 'P' ? care?.pitcherRecovery ?? 1 : 1), 0, 100);
+  if (isSunday) player.fatigue = clamp(player.fatigue - SUNDAY_RECOVERY * (player.position === 'P' ? care?.pitcherRecovery ?? 1 : 1) * (care?.recovery ?? 1), 0, 100);
   return { injury };
 }

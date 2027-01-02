@@ -231,7 +231,7 @@ describe('入学式の言葉', () => {
         expect(t.text.length).toBeLessThanOrEqual(85);
       }
       for (const t of talk.filter((x) => x.who === 'ASK')) expect(t.text.length, t.text).toBeLessThanOrEqual(70);
-      expect(Object.keys(voice.used).filter((k) => k.startsWith('HERO/')).every((k) => k.endsWith('/JOKE'))).toBe(p.personality === 'MOODMAKER');
+      expect(Object.keys(voice.used).filter((k) => k.startsWith('HERO/')).every((k) => k.endsWith('/JOKE'))).toBe(p.personality === 'SHOWOFF');
     }
     expect(heard.size).toBe(total);
   });

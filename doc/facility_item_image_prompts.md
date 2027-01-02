@@ -1,5 +1,7 @@
 # 備品イメージ画像の生成プロンプト
 
+> 2027年1月2日に足した小さな備品32点の絵は、`scripts/build_facility_art.cjs` で描いたもの。仮の絵なので、[小さな備品32点のプロンプト](./facility_small_item_image_prompts.md)で画像を作ったら、`public/facility/<id>.webp`（640×640、透明な背景）を置きかえる。
+
 部費・設備画面の備品13点に付ける画像を、画像生成AIで作るためのプロンプト集です。対象は `src/core/facilities.ts` の `FACILITY_ITEMS` 全件です（2026年12月24日時点）。画面への組み込みは、画像ができてから行います。（同日、13枚とも `public/facility/` に640×640で組み込み済み）
 
 ## 1. 使い方

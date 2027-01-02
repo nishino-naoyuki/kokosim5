@@ -17,7 +17,7 @@ import { awaitsField } from '../game/koshien';
 import { benchDue } from '../game/bench';
 import { BENCH_SIZE } from '../core/bench';
 import { isGrandStage } from '../game/ceremony';
-import { awaitsKoshien, currentCup, matchToday } from '../game/qualifier';
+import { currentCup, drawWaits, matchToday } from '../game/qualifier';
 import { seasonHeavy } from '../game/season';
 import { esc, rankLabel, repLabel, yen } from './format';
 import { shade } from './uniformSvg';
@@ -99,7 +99,6 @@ export function navMenuHtml(active: string): string {
     <div class="nav-top"><b>メニュー</b><button class="nav-x" data-act="close-modal">✕ 閉じる</button></div>
     <div class="nav-grid">${NAV.map((n) => `<button class="${n.id === active ? 'active' : ''}" data-act="nav-go" data-to="${n.id}" ${n.id === active ? 'aria-current="page"' : ''}><i>${n.icon}</i><span><b>${navName(n)}</b><small>${n.note}</small></span></button>`).join('')}
       ${japan ? `<button data-act="nav-go" data-to="national" class="${active === 'national' ? 'active' : ''}"><i>🌏</i><span><b>日本代表</b><small>U-18の国際大会</small></span></button>` : ''}
-      <button data-act="guide-open"><i>📖</i><span><b>大会ガイド</b><small>展望・注目選手</small></span></button>
       <button data-act="tut-list"><span><b>遊び方</b><small>マネージャーの説明</small></span></button>
       <button data-act="open-anthem"><span><b>校歌</b><small>校歌を作る・聴く</small></span></button>
       <button data-act="graphics-open"><i>🖥️</i><span><b>画質</b><small>カクつくときに下げる</small></span></button></div>
@@ -112,7 +111,8 @@ export function shell(active: ScreenId, title: string | null, body: string): str
   const cap = s.school.uniform.capColor;
   const rep = Math.round(s.school.reputation);
   const members = s.roster.length;
-  const due = !!matchToday(s) || !!nationalToday(s);
+  // 試合の日は、終えるまで次の日へ進めない。押せると紛らわしいので、試合へは「公式戦へ」などのボタンだけから行く
+  const due = !!matchToday(s) || !!nationalToday(s) || !!suspendedInfo(s);
   const head = title === null ? '' : `
   <header class="m-head">
     <div class="crest clickable" data-act="go" data-to="main" style="cursor:pointer;background:${cap};color:#fff;border-color:${shade('#f5b73c', 0)}" title="トップ画面（グラウンド）へ戻る">${esc(s.school.name[0])}</div>
@@ -131,7 +131,7 @@ export function shell(active: ScreenId, title: string | null, body: string): str
     <button class="railbtn" data-act="nav-open" data-v="${active}" aria-haspopup="true"><i>☰</i>メニュー</button>
     <button class="railbtn rail-home" data-act="go" data-to="main"><i>🏟️</i>メイン</button>
     ${NAV.map((n) => `<button class="navbtn ${n.id === active ? 'active' : ''}" data-act="go" data-to="${n.id}">${n.label}</button>`).join('')}
-    <button class="advbtn" data-act="advance"><span class="adv-wide">${due ? '⚾ 試合へ ▶' : '日程を進める ▶'}</span><span class="adv-rail"><i>${due ? '⚾' : '▶'}</i>${due ? '試合へ' : '進める'}</span></button>
+    <button class="advbtn" data-act="advance" ${due ? 'disabled title="試合を終えると、次の日へ進めます"' : ''}><span class="adv-wide">${due ? '⚾ 今日は試合' : '日程を進める ▶'}</span><span class="adv-rail"><i>${due ? '⚾' : '▶'}</i>${due ? '試合日' : '進める'}</span></button>
   </footer>`;
 }
 
@@ -216,7 +216,7 @@ let eventStep: (() => boolean) | null = null;
 /** 話が終わったあとの映像など。next で、続きの話や画面へ進む（ceremonyFlow.ts が中身を入れる） */
 export const afterEvent: Record<string, (next: () => void) => void> = {};
 /** 映像のあとに話すことと、行き先 */
-let later: { lines: EventLine[]; to: string } | null = null;
+let later: { lines: EventLine[]; to: string; drawn?: boolean } | null = null;
 
 /** マネージャーの話。表情を付けない行は、ふだんの顔 */
 export type EventLine = string | readonly [text: string, mood: ManagerMood];
@@ -229,7 +229,7 @@ export function showEvent(lines: readonly EventLine[], afterKey?: string, outfit
     const [text, mood] = typeof line === 'string' ? [line, 'NORMAL' as const] : line;
     openModal(`<div class="ev-wrap" data-act="event-next" data-after="${afterKey ?? ''}">
       <div class="ev-chara">${managerImg(outfit, mood)}</div>
-      <div class="ev-msg"><span class="who">${esc(who)}</span><p>${text}</p><div class="go">${i < lines.length - 1 ? '▽' : afterEvent[afterKey ?? ''] ? '▶ 映像を見る' : '▶ 閉じる'}</div></div>
+      <div class="ev-msg"><span class="who">${esc(who)}</span><p>${text}</p><div class="go">${i < lines.length - 1 ? '▽' : afterKey === 'draw' ? '▶ 抽選会に参加する' : afterEvent[afterKey ?? ''] ? '▶ 映像を見る' : '▶ 閉じる'}</div></div>
     </div>`);
   };
   eventStep = () => {
@@ -282,7 +282,7 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   ENTRANCE: () => [['監督、入学式が終わりました！新入部員のみなさんが集まっています。', 'SMILE'], ['今年も10名の新しい仲間が加わりますよ。さっそくご挨拶に行きましょう！', 'GLAD']],
   MIDTERM_TEST: () => [['監督、中間テストの時期です。赤点を取ると練習に出られなくなってしまいます…。', 'WORRY'], '部員たちには勉強もがんばるよう伝えておきますね。'],
   DRAW_CEREMONY: () => [['監督、地方大会の組み合わせ抽選会の日です。', 'SERIOUS'], firstMatchText()],
-  KOSHIEN_DRAW: () => [['監督、いよいよ夏の甲陽園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], firstMatchText()],
+  KOSHIEN_DRAW: () => [['監督、いよいよ夏の甲陽園の組み合わせ抽選会です！ 全国の代表校が、大ホールに集まりました。', 'JOY'], ...(drawWaits(game()) ? [] : [firstMatchText()])],
   KOSHIEN_OPENING: () => [[`監督、今日は${currentCup(game())?.kind === 'SENBATSU' ? '春のセンバツ' : '夏の甲陽園'}の開会式です！ みんなの行進、しっかり見届けましょう。`, 'JOY'], ['みんな、堂々とした行進でしたね。…泣いてませんよ、汗です！', 'TEARS']],
   BENCH_SELECTION: () => [[`監督、ベンチ入りメンバーを決めてください。${game().roster.length > BENCH_SIZE ? `公式戦に出られるのは<b>${BENCH_SIZE}人</b>だけです。` : `部員は${game().roster.length}人なので、全員がベンチに入れます。`}`, 'SERIOUS'],
     benchDue(game())?.kind === 'SUMMER' && hasSeniors() ? ['夏の背番号は、3年生にとって最後の背番号です。決まったら、監督の手から一人ずつ渡してあげてください。', 'CALM'] : '背番号も、いっしょに決めましょう。'],
@@ -342,7 +342,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   }
   // 式の映像を先に見せ、決まった相手などは、そのあとで話す
   const cup = currentCup(s);
-  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : rep.event?.kind === 'FAREWELL' ? 'farewell' : (rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW') && cup?.next && isGrandStage(cup) ? 'draw' : '';
+  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : rep.event?.kind === 'FAREWELL' ? 'farewell' : (rep.event?.kind === 'KOSHIEN_DRAW' && drawWaits(s)) || (rep.event?.kind === 'CUP_DRAW' && cup?.next && isGrandStage(cup)) ? 'draw' : '';
   const ask = !!benchDue(s) && (!!next || rep.event?.kind === 'BENCH_SELECTION');
   if (ask && rep.event?.kind !== 'BENCH_SELECTION') lines.push(['監督、<b>ベンチ入りメンバーがまだ決まっていません</b>。試合の前に決めましょう。', 'WORRY']);
   if (r.stopReason === 'MAJOR_INJURY') {
@@ -359,7 +359,8 @@ export function reportAdvance(rep: AdvanceReport): void {
     const camp = rep.event?.kind === 'SUMMER_CAMP' || rep.event?.kind === 'WINTER_CAMP';
     const to = ask ? 'bench' : next || (film && film !== 'farewell') ? 'cup' : '';
     if (film) {
-      later = { lines: lines.slice(1), to };
+      // 夏の甲子園の相手は、抽選会に参加してから決まる。話すのも、そのあと
+      later = { lines: lines.slice(1), to, drawn: rep.event?.kind === 'KOSHIEN_DRAW' };
       return showEvent(lines.slice(0, 1), film);
     }
     showEvent(lines, to === 'bench' ? to : rep.event?.kind === 'ENTRANCE' && !s.entranceShown ? 'entrance' : rep.event?.kind === 'GRADUATION' && s.lastGraduates.length ? 'graduation' : next || rep.event?.kind === 'DRAW_CEREMONY' || rep.event?.kind === 'KOSHIEN_DRAW' || rep.event?.kind === 'CUP_DRAW' ? 'cup' : '', camp ? 'JERSEY' : undefined);
@@ -398,6 +399,11 @@ export function advanceBy(days: number): void {
   const s = game();
   // 監督の返事を待っているできごとは、先に見せる
   if (advanceHold.show()) return;
+  // 抽選会に参加する前にゲームを閉じていたら、もう一度誘う
+  if (drawWaits(s)) {
+    later = { lines: [], to: 'cup', drawn: true };
+    return showEvent(EVENT_TEXT.KOSHIEN_DRAW(s.date), 'draw');
+  }
   if (nationalHold(s) || nationalToday(s)) return go('national');
   if (matchToday(s)) return go('cup');
   if (heldByMatch()) return;
@@ -406,15 +412,15 @@ export function advanceBy(days: number): void {
   const run = () => {
     const { funds } = clubGame();
     sfx.play('day_next');
-    const rep = advanceGame(days);
+    const rep = advanceGame(days, true);
     closeModal();
     requestRender();
     reportAdvance(rep);
     if (clubGame().funds > funds) sfx.play('money_in', { delaySec: 0.9, waitMs: 1000 });
   };
-  if (!awaitsNational(s, days) && !awaitsKoshien(s) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days) && !fameWaits(days)) return run();
-  // 名声度のための大会の計算が間に合っていないときと、甲子園の抽選・秋の地区大会の抽選・選抜の選考・優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
-  // 先に知らせを出し、その間は画面を押せないようにする
+  if (!awaitsNational(s, days) && !awaitsChampion(s, days) && !awaitsField(s, days) && !seasonHeavy(s, days) && !fameWaits(days)) return run();
+  // 名声度のための大会の計算が間に合っていないときと、秋の地区大会の抽選・選抜の選考・優勝校の決定では、全国の大会をまとめて計算するので数秒かかる。
+  // 先に知らせを出し、その間は画面を押せないようにする（夏の甲子園の抽選は、抽選会のロード画面の間に計算する）
   openModal('<div class="modal-back"><div class="adv-wait" role="status">日程を進めています…<b></b></div></div>');
   setTimeout(() => waitFame(days, (done) => {
     const note = document.querySelector('.adv-wait b');
@@ -491,7 +497,11 @@ registerActions({
     if (after && afterEvent[after]) {
       const rest = later;
       later = null;
-      return afterEvent[after](() => (rest?.lines.length ? showEvent(rest.lines, rest.to) : go('cup')));
+      return afterEvent[after](() => {
+        const lines = [...(rest?.drawn ? [firstMatchText()] : []), ...(rest?.lines ?? [])];
+        if (lines.length) showEvent(lines, rest!.to);
+        else go('cup');
+      });
     }
     if (after === 'bench') return actions['bench-open']?.(el, new Event('open'));
     if (after === 'national') go('national');

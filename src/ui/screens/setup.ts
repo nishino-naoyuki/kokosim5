@@ -102,7 +102,7 @@ function prefSelect(cur: string): string {
 const powerBar = (label: string, v: number): string => `<div class="pw"><span>${label}</span><i>${Array.from({ length: 20 }, (_, i) => `<u class="${i < v ? 'on' : ''}"></u>`).join('')}</i><b>${v}</b></div>`;
 
 /** 帽子の選手と、ヘルメットの選手の見本 */
-const MODELS = { CAP: { faceSeed: 'uniform-model-7', personality: 'MOODMAKER' }, HELMET: { faceSeed: 'uniform-model-9' } } as const;
+const MODELS = { CAP: { faceSeed: 'uniform-model-7', personality: 'SHOWOFF' }, HELMET: { faceSeed: 'uniform-model-9' } } as const;
 const figure = (headwear: 'CAP' | 'HELMET', name: string, bust = false): string =>
   uniformFigureSvg({ ...d.uniform, numberColor: autoNumberColor(d.uniform) }, { mark: schoolName(name).slice(0, 4), headwear, face: MODELS[headwear], crop: bust ? 'BUST' : 'FULL', stage: false });
 

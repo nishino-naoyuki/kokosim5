@@ -111,9 +111,9 @@ describe('GrowthEngine', () => {
     expect(personalityMultiplier(cool, 'power', { menu: 'BATTING' })).toBe(1);
   });
 
-  it('ムードメーカー：絶好調+40% / 不調-20%', () => {
-    expect(personalityMultiplier(makePlayer({ personality: 'MOODMAKER', condition: 4 }), 'power', { menu: 'BATTING' })).toBeCloseTo(1.4);
-    expect(personalityMultiplier(makePlayer({ personality: 'MOODMAKER', condition: -4 }), 'power', { menu: 'BATTING' })).toBeCloseTo(0.8);
+  it('お調子者：絶好調+40% / 不調-20%', () => {
+    expect(personalityMultiplier(makePlayer({ personality: 'SHOWOFF', condition: 4 }), 'power', { menu: 'BATTING' })).toBeCloseTo(1.4);
+    expect(personalityMultiplier(makePlayer({ personality: 'SHOWOFF', condition: -4 }), 'power', { menu: 'BATTING' })).toBeCloseTo(0.8);
   });
 
   it('設備倍率・グラウンド整備が加算される', () => {

@@ -74,9 +74,9 @@ describe('変化球の見きわめと緩急', () => {
 
   it('追い込まれると、低めのボールになる変化球に4割前後 手が出る。その前は半分ほど', () => {
     const n = { two: [0, 0], early: [0, 0] };
-    // 1万球あまりの実測は37%。60試合では種によって35〜39%に揺れるので、選手を替えながら180試合を数える
+    // 450試合・1万3千球の実測は38%。同じ顔ぶれが続くと35〜39%に揺れるので、10試合ごとに選手を替えて180試合を数える
     for (let g = 0; g < 180; g++) {
-      const m = newMatch(g, null, `msg${Math.floor(g / 60)}`);
+      const m = newMatch(g, null, `msg${Math.floor(g / 10)}`);
       const rng = new Rng(`chase-${g}`);
       for (let i = 0; i < 1500 && !m.isGameOver; i++) {
         const c = n[m.strikes === 2 ? 'two' : 'early'];

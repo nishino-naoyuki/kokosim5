@@ -3,7 +3,7 @@ import { overall } from './lineup';
 import { gameStage, mercyLeadOf, STANDARD_RULES, type MatchRules } from './matchRules';
 import { clamp, type Rng } from './rng';
 import { leadOf, mixOf, USUAL_LEAD } from './pitchCall';
-import { batterUp, pitcherUp, quickSec, simUp, stealStartSec, type AtBat } from './traits';
+import { batterUp, benchCheer, buntUp, hasTrait, pitchCost, pitcherUp, quickSec, simUp, stealStartSec, tiredControl, tiredWild, type AtBat, type BenchCheer } from './traits';
 import { chooseReliever, pitchLimit, tiredDrop, type TiredMap } from './pitcherRest';
 import type { Player } from './types';
 
@@ -32,6 +32,8 @@ export interface TeamProfile {
   allowed?: Readonly<Record<string, number>>;
   /** 球数制限で投げられる投手が1人もいなくなったときだけ投げる、控えの野手 */
   emergency?: readonly Player[];
+  /** ベンチから声を出している、控えの特性 */
+  cheer?: BenchCheer;
 }
 
 /** 打者の成績。1試合分にも、大会の合計にも使う */
@@ -119,7 +121,7 @@ export function buildTeamProfile(id: string, name: string, roster: readonly Play
   const order: Player[] = [];
   const slots = [3, 0, 1, 2, 4, 5, 6, 7, 8]; // 打順1〜9 に入れる sorted の index
   for (const idx of slots) if (sorted[idx]) order.push(sorted[idx]);
-  return { id, name, lineup: order.length ? order : lineup, pitchers };
+  return { id, name, lineup: order.length ? order : lineup, pitchers, cheer: benchCheer(healthy.filter((p) => !lineup.includes(p) && p !== pitchers[0])) };
 }
 
 interface PitcherState {
@@ -166,7 +168,7 @@ function plateAppearance(batter: Player, pitcher: PitcherState, defense: Defense
   const lead = leadOf(defense.catcher);
   // 球種ごとの制球とキレを、捕手が要求する割合で平均したもの。エンジンと同じく、能力の値の代わりに使う
   const q = mixOf(thrower, lead);
-  const special = batter.traits.length || thrower.traits.length || defense.catcher?.traits.length;
+  const special = batter.traits.length || thrower.traits.length || defense.catcher?.traits.length || scene.disturb || scene.batBench?.mood || scene.batBench?.voice || scene.pitBench?.mood;
   const [bu, pu, su] = special ? [batterUp(batter, thrower, scene), pitcherUp(thrower, batter, defense.catcher, scene), simUp(batter, thrower)] : [NO_UP, NO_UP, NO_UP];
   /** 緩急と構える所の分。球種を選ぶ分は mixOf に入っている */
   const read = (lead - USUAL_LEAD) / 10;
@@ -174,14 +176,15 @@ function plateAppearance(batter: Player, pitcher: PitcherState, defense: Defense
   const tired = 1 - left;
   const contact = unit(a.contact + bu.contact + su.contact);
   const power = unit(a.power + bu.power);
-  const eye = unit(a.eye + bu.eye);
+  const eye = unit(a.eye + bu.eye + su.eye);
   const speed = unit(a.speed);
-  const control = unit(q.control + pu.control);
+  const wild = pu.control + su.control + tiredControl(thrower, left);
+  const control = unit(q.control + wild);
   /** 球の力。エンジンの pitcherStuff と同じ */
-  const stuff = unit((q.breaking + pu.breaking + su.breaking) * 0.5 + velocityScore(thrower) * 0.35 + (q.control + pu.control) * 0.15 - tiredDrop(left)) + read * LEAD_READ;
+  const stuff = unit((q.breaking + pu.breaking + su.breaking) * 0.5 + velocityScore(thrower) * 0.35 + (q.control + wild) * 0.15 - tiredDrop(left)) + read * LEAD_READ;
 
   // 四球・死球
-  const walk = -2.82 + 0.267 * eye - 0.28 * control + 0.083 * contact + 0.006 * stuff + 1.382 * tired - 0.03 * control ** 2 - 0.011 * eye ** 2 + 0.012 * eye * control;
+  const walk = -2.82 + 0.267 * eye - 0.28 * control + 0.083 * contact + 0.006 * stuff + 1.382 * tired * tiredWild(thrower) - 0.03 * control ** 2 - 0.011 * eye ** 2 + 0.012 * eye * control;
   if (rng.chance(chanceOf(walk))) return { outcome: 'BB', pitches: Math.round(rng.float(4.3, 8.3)) };
 
   const strikeout = -1.655 - 0.4 * contact + 0.596 * stuff - 0.108 * eye + 0.016 * control + 0.14 * tired - 0.04 * contact ** 2 - 0.031 * stuff ** 2 + 0.054 * contact * stuff;
@@ -209,7 +212,7 @@ function sacrifice(batter: Player, slot: number, bases: Bases, outs: number, lea
   if (!rng.chance(clamp(want, 0, 0.9))) return null;
   // 終盤の競った場面では、度胸も効く
   const nerve = inning >= 7 && Math.abs(lead) <= 1 ? (a.guts - 62) * 0.4 : 0;
-  const ok = rng.chance(clamp(0.42 + ((a.bunt ?? 45) + nerve) * 0.0055, 0.3, 0.93));
+  const ok = rng.chance(clamp(0.42 + ((a.bunt ?? 45) + buntUp(batter) + nerve) * 0.0055, 0.3, 0.93));
   return { outcome: ok ? 'SAC' : 'SAC_FAIL', pitches: Math.round(rng.float(1, 3.4)) };
 }
 
@@ -484,8 +487,10 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
       idx++;
       const pa = sacrifice(batter, slot, bases, outs, lead + runs, gameStage(inning, rules), rng) ?? plateAppearance(batter, pitcher, defense, Boolean(bases.b1), koshien, {
         scoring: Boolean(bases.b2 || bases.b3), loaded: Boolean(bases.b1 && bases.b2 && bases.b3), lead: lead + runs, pinchHit: false, thrown: pitcher.line.pitches,
+        inning: gameStage(inning, rules), outs, first: Boolean(bases.b1), empty: !bases.b1 && !bases.b2 && !bases.b3, turn: log[slot].turns.length + 1, bottom: Boolean(walkOffCheck),
+        relief: pitStack.length > 1, koshien, disturb: [bases.b1, bases.b2, bases.b3].some((r) => r && hasTrait(r.player, 'DISTURB')), batBench: batting.cheer, pitBench: pitching.cheer,
       }, rng);
-      pitcher.pitches += pa.pitches;
+      pitcher.pitches += pa.pitches * pitchCost(pitcher.player);
       const { outcome } = pa;
       const adv = advance(bases, outcome, { player: batter, pitcher, earned: outcome !== 'ERR' }, outs, defense.fielding, rng);
       const isHit = outcome === '1B' || outcome === '2B' || outcome === 'HR';

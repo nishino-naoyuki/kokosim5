@@ -20,7 +20,7 @@ export async function sampleAnthem(school: string, kana = ''): Promise<{ anthem:
 /** on なら、ヒーローをお調子者にする */
 export function joking(s: GameState, note: HeroNote, on: boolean): HeroNote {
   const man = s.roster.find((p) => p.id === note.hero.id);
-  if (on && man) man.personality = 'MOODMAKER';
+  if (on && man) man.personality = 'SHOWOFF';
   return note;
 }
 

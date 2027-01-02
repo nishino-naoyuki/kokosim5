@@ -156,6 +156,7 @@ export function renderPlayers(): string {
       <div class="bd-head pl-head"><span>部員 ${list.length}名</span>
         <select aria-label="学年" data-pl="grade">${options(GRADES, gradeF)}</select>
         <select aria-label="並べ方" data-pl="sort">${options(SORTS, sortK)}</select>
+        <button class="pl-book" data-act="trait-book" aria-label="特性の一覧を開く">特性</button>
         <button data-act="pl-dir" aria-label="${sortDesc ? '低い順にする' : '高い順にする'}">${sortDesc ? '▼' : '▲'}</button></div>
       <div class="tabset bd-view pl-tabs">${POS_TABS.map(([k, l]) => `<button class="${posF === k ? 'on' : ''}" data-act="pl-pos" data-v="${{ ALL: 'ALL', P: 'p', C: 'if', IF: 'if', OF: 'of' }[k]}" data-pos="${k}">${l}</button>`).join('')}</div>
       <div class="bd-bench pane-scroll">${rows || '<div class="bd-none">当てはまる部員はいません</div>'}</div>

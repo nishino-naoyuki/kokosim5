@@ -4,8 +4,9 @@ import { applyDailyGrowth, personalityMultiplier, polishRate, type GrowthContext
 import { injuryTriggersSafetyStop, processFatigueDay } from './fatigue';
 import { polishPitch, practicePitch } from './pitchTypes';
 import { paceOf } from './potential';
+import { growthRate, hasTrait, pitchLearnRate, restRate, TEACH_RATE, tiredRate } from './traits';
 import type { Rng } from './rng';
-import type { AbilityKey, Injury, Player, TrainingMenu } from './types';
+import { ABILITY_KEYS, type AbilityKey, type Injury, type Player, type TrainingMenu } from './types';
 
 export interface TrainingDayOptions {
   isSunday: boolean;
@@ -64,13 +65,21 @@ export function processTrainingDay(
     leadersByMenu.get(menu)!.add(p.id);
   }
 
+  /** 教え上手の部員がいる練習。1年生の伸びが増える（本人には効かない） */
+  const taught = (p: Player, base: TrainingMenu): boolean => p.grade === 1 && roster.some((t) => t !== p && t.traits.length > 0 && !t.injury && hasTrait(t, 'TEACHER') && baseMenu(assignments.get(t.id) ?? 'REST') === base);
+  const traitBoost = (p: Player, base: TrainingMenu, practice: Practice): Partial<Record<AbilityKey, number>> | undefined => {
+    const team = taught(p, base) ? TEACH_RATE : 1;
+    if (!p.traits.length && team === 1) return undefined;
+    return Object.fromEntries(ABILITY_KEYS.map((k) => [k, team * growthRate(p, base, k, opts.month ?? 0) * (practice === 'POLISH' && k === 'breaking' ? pitchLearnRate(p) : 1)]));
+  };
+
   const owned = opts.facilities ?? [];
   const care = facilityCare(owned);
   care.fatigueGain *= opts.fatigueGain ?? 1;
   for (const player of roster) {
     const menu = assignments.get(player.id) ?? 'REST';
     const wasInjured = player.injury !== null;
-    const result = processFatigueDay(player, menu, opts.isSunday, rng.fork(`fatigue/${player.id}`), care);
+    const result = processFatigueDay(player, menu, opts.isSunday, rng.fork(`fatigue/${player.id}`), { ...care, fatigueGain: care.fatigueGain * tiredRate(player, opts.month ?? 0), recovery: restRate(player) });
 
     if (result.injury) {
       report.injuries.push({ playerId: player.id, injury: result.injury });
@@ -84,7 +93,7 @@ export function processTrainingDay(
     const leaderAura = !!leaders && (leaders.size > 1 || !leaders.has(player.id));
     const ctx: GrowthContext = {
       menu,
-      facility: boosted(facilityGrowth(owned, base, opts.month ?? 0), opts.boost),
+      facility: boosted(boosted(facilityGrowth(owned, base, opts.month ?? 0), opts.boost), traitBoost(player, base, menu)),
       groundBonus: opts.groundBonus,
       motivated: opts.motivatedPlayerIds?.has(player.id) ?? false,
       leaderAura,
@@ -93,7 +102,7 @@ export function processTrainingDay(
     const gains = applyDailyGrowth(player, ctx);
     report.gains.set(player.id, gains);
     if (menu === 'NEWPITCH') {
-      const pitch = practicePitch(player, paceOf(player).rate * personalityMultiplier(player, 'breaking', { menu }));
+      const pitch = practicePitch(player, paceOf(player).rate * personalityMultiplier(player, 'breaking', { menu }) * pitchLearnRate(player) * growthRate(player, base, 'breaking', opts.month ?? 0));
       if (pitch) report.learned.push({ playerId: player.id, pitch });
     }
     if (menu === 'POLISH') {

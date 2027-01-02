@@ -167,14 +167,23 @@ export function ensureQualifier(s: World): void {
 // ---------------------------------------------------------------------------
 /** 49の地方大会の優勝校。どの大会も終わっている日（抽選の日より後）に使う。全国の試合を計算するので、初めては時間がかかる */
 function koshienSchools(w: World): SchoolEntry[] {
-  const home = homeArea(w.school).id;
-  const own = currentQualifier(w);
-  return PREFECTURES.flatMap((p) => summerAreas(p.name)).map((a) => {
-    // 自校が出そびれた年は、自校を除いて地元の代表を決める
-    const sim = a.id !== home ? otherQualifier(w, a) : own?.sim ?? otherQualifier(w, { ...a, schools: a.schools.filter((s) => s.id !== w.school.id) });
-    const { id } = champion(sim.bracket)!;
+  return allSummerAreas().map((a) => {
+    const { id } = champion(summerSim(w, a).bracket)!;
     return id === w.school.id ? w.school : a.schools.find((s) => s.id === id)!;
   });
+}
+const allSummerAreas = (): SummerArea[] => PREFECTURES.flatMap((p) => summerAreas(p.name));
+/** その地方大会の結果。自校が出そびれた年は、自校を除いて地元の代表を決める */
+const summerSim = (w: World, a: SummerArea): SimTournament => (a.id !== homeArea(w.school).id ? otherQualifier(w, a)
+  : currentQualifier(w)?.sim ?? otherQualifier(w, { ...a, schools: a.schools.filter((s) => s.id !== w.school.id) }));
+
+/** 抽選の前に、49の地方大会を1つずつ計算しておく。1つ終わるごとに止まるので、間に画面を動かせる。結果は控えに残り、drawKoshien がそのまま使う */
+export function* prepareKoshien(w: World): Generator<number> {
+  const areas = allSummerAreas();
+  for (const [i, a] of areas.entries()) {
+    summerSim(w, a);
+    yield (i + 1) / areas.length;
+  }
 }
 
 export const koshienBracket = (w: World, year: number, schools: SchoolEntry[]): Bracket => drawBracket(schools, cupSeed(w, year, KOSHIEN_ID), 0);
@@ -190,6 +199,9 @@ export function drawKoshien(w: World): QualifierState {
 /** 自校が代表に決まり、まだ甲子園の組み合わせが決まっていない */
 export const awaitsKoshien = (w: World): boolean =>
   w.koshien?.year !== w.date.year && currentQualifier(w)?.status === 'CHAMPION' && !reached(w.date, addDays(koshienDates(w.date.year)[0], 1));
+
+/** 抽選の日になったのに、まだ抽選会に参加していない（参加を押す前に閉じたときも、ここへ戻る） */
+export const drawWaits = (w: World): boolean => awaitsKoshien(w) && reached(w.date, koshienDrawDate(w.date.year));
 
 /** 行事の日程。代表になった年だけ、甲子園の抽選会が加わる */
 export function schoolEvents(w: World): readonly FixedEvent[] {
@@ -212,7 +224,8 @@ const nationals = new Map<string, SimTournament>();
 /** 今年の夏の甲子園。今日までに終わった試合だけが入っている。抽選の前なら null */
 export function nationalKoshien(w: World): SimTournament | null {
   const year = schoolYearOf(w.date);
-  if (!reached(w.date, koshienDrawDate(year))) return null;
+  // 抽選会に参加するまでは、まだ決まっていない（ここで計算すると、その間だけ画面が止まる）
+  if (!reached(w.date, koshienDrawDate(year)) || drawWaits(w)) return null;
   const mine = currentKoshien(w);
   if (mine) return mine.sim;
   const seed = cupSeed(w, year, KOSHIEN_ID);

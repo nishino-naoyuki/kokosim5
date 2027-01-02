@@ -5,12 +5,12 @@
  * 効果は、能力・制球・キレ・打球の向きや速さ・スタートの時刻に少しだけ足すもので、打席や盗塁の結果は決めない。
  */
 import { clamp, type Rng } from './rng';
-import type { Player, Position } from './types';
+import type { AbilityKey, Player, Position, TrainingMenu } from './types';
 
 export type TraitTone = 'PLUS' | 'MINUS';
-/** 何に効くか。BAT＝打者、PIT＝投手、CAT＝捕手、RUN＝走塁、LIFE＝体と暮らし */
-export type TraitRole = 'BAT' | 'PIT' | 'CAT' | 'RUN' | 'LIFE';
-export const ROLE_LABEL: Record<TraitRole, string> = { BAT: '打者', PIT: '投手', CAT: '捕手', RUN: '走塁', LIFE: '体・暮らし' };
+/** 何に効くか。BAT＝打者、PIT＝投手、CAT＝捕手、RUN＝走塁、TEAM＝チームの仲間、LIFE＝体と暮らし */
+export type TraitRole = 'BAT' | 'PIT' | 'CAT' | 'RUN' | 'TEAM' | 'LIFE';
+export const ROLE_LABEL: Record<TraitRole, string> = { BAT: '打者', PIT: '投手', CAT: '捕手', RUN: '走塁', TEAM: 'チーム', LIFE: '体・暮らし' };
 
 export interface TraitDef {
   name: string;
@@ -46,7 +46,24 @@ export const TRAIT_POWER = {
   startSec: 0.04, quickSec: 0.04,
   /** けがのしやすさと、治る速さの倍率 */
   frail: 2, frailOwn: 0.0004, tough: 0.4, toughHeal: 1.5,
+
+  // 打者（足す値）
+  leadOff: 6, twoOut: 6, walkOff: 8, adapt: 6, firstPa: 6, link: 5, bigPower: 6, bigContact: 4, inside: 9, hitBreak: 8, hitFast: 6, badBall: 12, bunt: 15, fullEye: 14,
+  // 投手（足す値）
+  lefty: 5, closer: 5, relief: 4, head: 6, threeBalls: 8, ride: 8, killer: 5, killerPower: 70, gas: 12,
+  /** 1球で使う体力の倍率 */
+  saver: 0.9,
+  // 打者と投手、捕手、走者
+  nerve: 4, timid: 5, holy: 4, partner: 4, leadMinus: 4, disturb: 3,
+  // ベンチから、チーム全員へ
+  mood: 2, voice: 2,
+  // 練習（倍率）
+  bug: 1.12, lazy: 0.92, dexterity: 1.3, eater: 1.2, season: 1.15, teacher: 1.08,
+  // 疲れと調子（倍率）
+  summerTired: 1.2, recover: 1.25, weary: 1.12, steady: 0.7, moody: 1.5,
 } as const;
+/** 割合の言い方。1.12 → 12% */
+const pct = (rate: number): string => `${Math.round(Math.abs(rate - 1) * 100)}%`;
 const W = TRAIT_POWER;
 
 export const TRAITS = {
@@ -67,7 +84,41 @@ export const TRAITS = {
   FIRST_BALL: T('初球○', 'PLUS', ['BAT'], 6, 1, '打席の1球目を打つとき', `ミート力が${W.first}上がる`),
   STICKY: T('粘り打ち', 'PLUS', ['BAT'], 6, 1, '2ストライクに追い込まれてから', `ミート力が${W.twoStrikes}上がり、しぶとく当てる`, 'WHIFF'),
   WHIFF: T('三振ぐせ', 'MINUS', ['BAT'], 7, 1, '2ストライクに追い込まれてから', `大振りになり、ミート力が${W.twoStrikes}下がる`, 'STICKY'),
-  VS_LEFT: T('左投手○', 'PLUS', ['BAT'], 6, 0.5, '左投手と対戦する打席', `ミート力が${W.leftArm}上がる`),
+  VS_LEFT: T('左投手○', 'PLUS', ['BAT'], 6, 0.5, '左投手と対戦する打席', `ミート力が${W.leftArm}上がる`, 'VS_LEFT_BAD'),
+
+  LEADOFF: T('切り込み隊長', 'PLUS', ['BAT'], 5, 0.5, 'ノーアウト・走者なしの打席', `ミート力と選球眼が${W.leadOff}上がる`),
+  TWO_OUT: T('二死から○', 'PLUS', ['BAT'], 4, 0.5, '2アウトの打席', `ミート力と選球眼が${W.twoOut}上がる`),
+  WALKOFF: T('サヨナラ男', 'PLUS', ['BAT'], 4, 0.5, '9回以降の裏、同点か負けている打席', `ミート力・長打力・選球眼が${W.walkOff}上がる`),
+  ADAPT: T('対応力', 'PLUS', ['BAT'], 5, 0.5, 'その試合の3打席目から', `相手の球に目が慣れて、ミート力と選球眼が${W.adapt}上がる`),
+  FIRST_PA: T('第一打席○', 'PLUS', ['BAT'], 5, 0.5, 'その試合の最初の打席', `ミート力と長打力が${W.firstPa}上がる`),
+  LINK: T('つなぎ役', 'PLUS', ['BAT'], 5, 0.5, '一塁に走者がいる打席', `ミート力が${W.link}上がり、後ろの打者へつなぐ`),
+  BIG_SWING: T('フルスイング', 'PLUS', ['BAT'], 5, 1, 'いつも', `長打力が${W.bigPower}上がるかわりに、ミート力が${W.bigContact}下がる`),
+  INSIDE: T('内角打ち', 'PLUS', ['BAT'], 5, 0.5, '内角の球を打つとき', `ミート力が${W.inside}上がる`),
+  BREAK_HIT: T('変化球打ち', 'PLUS', ['BAT'], 5, 0.5, '変化球を打つとき', `ミート力が${W.hitBreak}上がる`, 'BREAK_MISS'),
+  BREAK_MISS: T('変化球×', 'MINUS', ['BAT'], 5, 1, '変化球を打つとき', `ミート力が${W.hitBreak}下がる`, 'BREAK_HIT'),
+  FAST_HIT: T('速球に強い', 'PLUS', ['BAT'], 5, 0.5, 'ストレートを打つとき', `ミート力が${W.hitFast}上がる`),
+  BAD_BALL: T('悪球打ち', 'PLUS', ['BAT'], 4, 0.5, 'ストライクから外れた球を打つとき', `ミート力が${W.badBall}上がり、くさい球にも食らいつく`),
+  VS_LEFT_BAD: T('左投手×', 'MINUS', ['BAT'], 5, 0.5, '左投手と対戦する打席', `ミート力が${W.leftArm}下がる`, 'VS_LEFT'),
+  BUNT_ACE: T('バント職人', 'PLUS', ['BAT'], 5, 2, 'バントをするとき', `バントのうまさが${W.bunt}上がる`),
+  SHARP_EYE: T('四球をもぎ取る', 'PLUS', ['BAT'], 5, 0.5, '3ボールになってから', `選球眼が${W.fullEye}上がる`),
+
+  NERVE: T('強心臓', 'PLUS', ['BAT', 'PIT'], 4, 4, '7回以降、2点差以内のとき', `打者ならミート力と選球眼、投手なら制球とキレが${W.nerve}上がる。相手の「威圧感」も、いつでも効かない`, 'TIMID'),
+  TIMID: T('あがり症', 'MINUS', ['BAT', 'PIT'], 4, 4, '7回以降、2点差以内のとき', `打者ならミート力と選球眼、投手なら制球とキレが${W.timid}下がる`, 'NERVE'),
+  HOLY: T('聖地の申し子', 'PLUS', ['BAT', 'PIT'], 3, 3, '甲陽園での試合', `打者ならミート力と長打力、投手なら制球とキレが${W.holy}上がる`),
+
+  LATE_RISE: T('しり上がり', 'PLUS', ['PIT'], 0, 6, '長い回を投げて、疲れてきたとき', '疲れても、制球が乱れない。球速とキレは、ふつうに落ちる', 'GAS'),
+  GAS: T('ガス欠', 'MINUS', ['PIT'], 0, 5, '長い回を投げて、疲れてきたとき', `ふつうの投手より制球が乱れる。体力を使い切るころには、制球が${W.gas}ほど下がる`, 'LATE_RISE'),
+  SAVER: T('省エネ投法', 'PLUS', ['PIT'], 0, 5, '投げるとき', `1球で使う体力が${pct(W.saver)}少なく、長く投げられる`),
+  VS_LEFTY: T('左打者○', 'PLUS', ['PIT'], 0, 5, '左打席の打者に投げるとき', `制球とキレが${W.lefty}上がる`),
+  KILLER: T('強打者キラー', 'PLUS', ['PIT'], 0, 4, `長打力${W.killerPower}以上の打者に投げるとき`, `燃えて、制球とキレが${W.killer}上がる`),
+  CLOSER: T('守護神', 'PLUS', ['PIT'], 0, 5, '7回以降、3点差以内で勝っているとき', `制球とキレが${W.closer}上がる`),
+  RELIEF: T('火消し役', 'PLUS', ['PIT'], 0, 5, '先発ではなく、途中から投げるとき', `制球とキレが${W.relief}上がる`),
+  HEAD_UP: T('先頭打者○', 'PLUS', ['PIT'], 0, 5, 'ノーアウト・走者なしのとき', `制球とキレが${W.head}上がる`, 'HEAD_DOWN'),
+  HEAD_DOWN: T('先頭打者×', 'MINUS', ['PIT'], 0, 5, 'ノーアウト・走者なしのとき', `制球とキレが${W.head}下がる`, 'HEAD_UP'),
+  FULL_UP: T('勝負度胸', 'PLUS', ['PIT'], 0, 5, '3ボールになってから', `制球が${W.threeBalls}上がり、四球を出しにくい`, 'FULL_DOWN'),
+  FULL_DOWN: T('四球ぐせ', 'MINUS', ['PIT'], 0, 5, '3ボールになってから', `制球が${W.threeBalls}下がり、四球を出しやすい`, 'FULL_UP'),
+  RIDE: T('ノビ○', 'PLUS', ['PIT'], 0, 5, 'ストレートを投げるとき', `球のノビが${W.ride}上がる。球速は変わらない`, 'FLAT'),
+  FLAT: T('棒球', 'MINUS', ['PIT'], 0, 5, 'ストレートを投げるとき', `球のノビが${W.ride}下がる。球速は変わらない`, 'RIDE'),
 
   HEAVY: T('重い球', 'PLUS', ['PIT'], 0, 9, '打たれたとき', '打球の速さが3%落ち、打たれても飛びにくい', 'LIGHT'),
   LIGHT: T('軽い球', 'MINUS', ['PIT'], 0, 8, '打たれたとき', '打球の速さが3%上がり、当たると飛びやすい', 'HEAVY'),
@@ -80,10 +131,30 @@ export const TRAITS = {
   QUICK_UP: T('クイック○', 'PLUS', ['PIT'], 0, 6, '走者が盗塁をしかけたとき', `投げるまでが${W.quickSec}秒早く、走られにくい`, 'QUICK_DOWN'),
   QUICK_DOWN: T('クイック×', 'MINUS', ['PIT'], 0, 6, '走者が盗塁をしかけたとき', `投げるまでが${W.quickSec}秒遅く、走られやすい`, 'QUICK_UP'),
 
-  LEAD_PLUS: T('リード＋', 'PLUS', ['CAT'], 0, 0, '捕手として守っているとき', `投手が投げやすくなり、制球が${W.lead}上がる。能力の「リード」とは別に働く`),
+  LEAD_PLUS: T('リード＋', 'PLUS', ['CAT'], 0, 0, '捕手として守っているとき', `投手が投げやすくなり、制球が${W.lead}上がる。能力の「リード」とは別に働く`, 'LEAD_MINUS'),
 
+  LEAD_MINUS: T('リード−', 'MINUS', ['CAT'], 0, 0, '捕手として守っているとき', `配球が読まれやすく、投手の制球が${W.leadMinus}下がる。能力の「リード」とは別に働く`, 'LEAD_PLUS'),
+  PARTNER: T('恋女房', 'PLUS', ['CAT'], 0, 0, '捕手として守り、二塁か三塁に走者がいるとき', `投手を落ち着かせて、制球とキレを${W.partner}上げる`),
+
+  DISTURB: T('かく乱', 'PLUS', ['RUN'], 5, 0.5, '塁に出ているとき', `大きなリードで気をそらし、相手投手の制球を${W.disturb}下げる`),
   STEAL_UP: T('盗塁○', 'PLUS', ['RUN'], 7, 0.5, '盗塁するとき', `スタートが${W.startSec}秒早い。走力は変わらない`, 'STEAL_DOWN'),
   STEAL_DOWN: T('盗塁×', 'MINUS', ['RUN'], 6, 0.5, '盗塁するとき', `スタートが${W.startSec}秒遅れる。走力は変わらない`, 'STEAL_UP'),
+
+  MOODMAKER: T('ムードメーカー', 'PLUS', ['TEAM'], 5, 5, '試合に出ず、ベンチにいるとき', `チームが負けていると、味方の打者のミート力・長打力・選球眼と、投手の制球・キレが、全員${W.mood}ずつ上がる。「逆境○」と重なる。ふだんは、部のみんなの調子も少し上がりやすい`),
+  VOICE: T('応援団長', 'PLUS', ['TEAM'], 5, 5, '試合に出ず、ベンチにいるとき', `味方のチャンス（二塁か三塁に走者）で、打者のミート力と選球眼が${W.voice}上がる`),
+  TEACHER: T('教え上手', 'PLUS', ['TEAM'], 4, 4, '同じ種類の練習をしているとき', `いっしょに練習する1年生の伸びが${pct(W.teacher)}増える`),
+
+  PRACTICE_BUG: T('練習の虫', 'PLUS', ['LIFE'], 6, 6, '練習のとき', `練習の伸びが${pct(W.bug)}増える。ときどきチームメートを誘って、いっしょに練習する`, 'LAZY'),
+  LAZY: T('サボりぐせ', 'MINUS', ['LIFE'], 5, 5, '練習のとき', `練習の伸びが${pct(W.lazy)}減る`, 'PRACTICE_BUG'),
+  DEXTERITY: T('器用な指先', 'PLUS', ['LIFE', 'PIT'], 0, 5, '新しい球種・変化球の練習のとき', `球種を覚える速さと、みがく速さが${pct(W.dexterity)}増える`),
+  EATER: T('大食い', 'PLUS', ['LIFE'], 5, 5, 'フィジカルの練習のとき', `長打力とスタミナの伸びが${pct(W.eater)}増える`),
+  SUMMER: T('夏男', 'PLUS', ['LIFE'], 4, 4, '6〜9月の練習', `暑いほど燃えて、練習の伸びが${pct(W.season)}増える`, 'SUMMER_BAD'),
+  SUMMER_BAD: T('夏バテ', 'MINUS', ['LIFE'], 5, 5, '6〜9月の練習', `たまる疲れが${pct(W.summerTired)}増える`, 'SUMMER'),
+  WINTER: T('冬の鬼', 'PLUS', ['LIFE'], 4, 4, '12〜2月の練習', `寒さに負けず、練習の伸びが${pct(W.season)}増える`),
+  RECOVER: T('寝つきがいい', 'PLUS', ['LIFE'], 5, 5, '休養の日と日曜', `疲れの取れ方が${pct(W.recover)}増える`),
+  WEARY: T('疲れやすい', 'MINUS', ['LIFE'], 5, 5, '練習のとき', `たまる疲れが${pct(W.weary)}増える`),
+  STEADY: T('安定感', 'PLUS', ['LIFE'], 5, 5, 'いつも', `調子が下がる日が、${pct(W.steady)}少ない`, 'MOODY'),
+  MOODY: T('ムラっ気', 'MINUS', ['LIFE'], 5, 5, 'いつも', '調子の上がり下がりが激しい。絶好調にも絶不調にもなりやすい', 'STEADY'),
 
   RICH: T('金持ち', 'PLUS', ['LIFE'], 3, 3, '部にいる間', '家が裕福で、お父さんが、ときどき部へ寄付をしてくれる'),
   FRAIL: T('虚弱体質', 'MINUS', ['LIFE'], 6, 6, 'いつも', '練習でけがをしやすい。疲れがたまると、けがの心配は2倍になる', 'TOUGH'),
@@ -117,12 +188,12 @@ export const hasTrait = (p: Holder | null | undefined, id: TraitId): boolean =>
 export const TRAIT_RATE = 0.2;
 /** 持つ選手の、特性の数 */
 const HOW_MANY = [[1, 76], [2, 20], [3, 4]] as const;
-/** 捕手だけに付く特性は、捕手が少ない分だけ重くする */
-const CATCHER_WEIGHT = 14;
+/** 捕手だけに付く特性。捕手が少ない分だけ重くする */
+const CATCHER_WEIGHT: Partial<Record<TraitId, number>> = { LEAD_PLUS: 14, LEAD_MINUS: 9, PARTNER: 12 };
 
 /** その守備位置の選手に付く特性と、付きやすさ */
 export const traitPool = (position: Position): (readonly [TraitId, number])[] => TRAIT_IDS
-  .map((id) => [id, id === 'LEAD_PLUS' ? (position === 'C' ? CATCHER_WEIGHT : 0) : position === 'P' ? TRAITS[id].pit : TRAITS[id].bat] as const)
+  .map((id) => [id, CATCHER_WEIGHT[id] ? (position === 'C' ? CATCHER_WEIGHT[id]! : 0) : position === 'P' ? TRAITS[id].pit : TRAITS[id].bat] as const)
   .filter(([, w]) => w > 0);
 
 /** 今の特性に加えられるか。同じものと、相反するものは付けない */
@@ -149,14 +220,43 @@ export interface AtBat {
   pinchHit: boolean;
   /** 投手が、この試合で投げた球数 */
   thrown: number;
+  /** 回。7回制の試合では、最後の回が9になるようにずらした数（matchRules.ts の gameStage） */
+  inning?: number;
+  outs?: number;
+  /** 一塁に走者がいる */
+  first?: boolean;
+  /** 塁が空いている */
+  empty?: boolean;
+  /** 今のボールの数。簡易計算では分からない（simUp でならす） */
+  balls?: number;
+  /** この試合で何打席目か */
+  turn?: number;
+  /** 後攻の攻撃 */
+  bottom?: boolean;
+  /** 先発ではない投手 */
+  relief?: boolean;
+  /** 甲子園球場 */
+  koshien?: boolean;
+  /** 塁上に「かく乱」の走者がいる */
+  disturb?: boolean;
+  /** 攻撃側・守備側のベンチにいる、特性のある選手 */
+  batBench?: BenchCheer;
+  pitBench?: BenchCheer;
 }
+/** ベンチからチームを助ける特性。同じ特性が何人いても、効果は1人分 */
+export interface BenchCheer { mood: boolean; voice: boolean }
+export const benchCheer = (men: readonly Holder[]): BenchCheer => ({ mood: men.some((p) => hasTrait(p, 'MOODMAKER')), voice: men.some((p) => hasTrait(p, 'VOICE')) });
+const late = (at: AtBat): boolean => (at.inning ?? 0) >= 7 && Math.abs(at.lead) <= 2;
+const headOf = (at: AtBat): boolean => at.outs === 0 && at.empty === true;
 type BatUp = { contact: number; power: number; eye: number };
 type PitUp = { control: number; breaking: number };
 
 /** 打者の能力に足す値。pitcher の威圧感も入れる */
 export function batterUp(batter: Holder, pitcher: Pick<Player, 'traits' | 'throws'>, at: AtBat): BatUp {
   const up = { contact: 0, power: 0, eye: 0 };
-  if (hasTrait(pitcher, 'PRESENCE')) up.contact -= W.presence, up.eye -= W.presence;
+  if (at.lead < 0 && at.batBench?.mood) up.contact += W.mood, up.power += W.mood, up.eye += W.mood;
+  if (at.scoring && at.batBench?.voice) up.contact += W.voice, up.eye += W.voice;
+  if (hasTrait(pitcher, 'PRESENCE') && !hasTrait(batter, 'NERVE')) up.contact -= W.presence, up.eye -= W.presence;
   if (!batter.traits.length) return up;
   const has = (id: TraitId) => hasTrait(batter, id);
   const add = (v: number, keys: readonly (keyof BatUp)[]) => { for (const k of keys) up[k] += v; };
@@ -166,15 +266,31 @@ export function batterUp(batter: Holder, pitcher: Pick<Player, 'traits' | 'throw
   if (at.pinchHit && has('PINCH_HIT')) add(W.pinchHit, ['contact', 'power', 'eye']);
   if (at.lead < 0 && has('BEHIND')) add(W.behind, ['contact', 'power', 'eye']);
   if (pitcher.throws === 'L' && has('VS_LEFT')) add(W.leftArm, ['contact']);
+  if (pitcher.throws === 'L' && has('VS_LEFT_BAD')) add(-W.leftArm, ['contact']);
+  if (headOf(at) && has('LEADOFF')) add(W.leadOff, ['contact', 'eye']);
+  if (at.outs === 2 && has('TWO_OUT')) add(W.twoOut, ['contact', 'eye']);
+  if (at.bottom && (at.inning ?? 0) >= 9 && at.lead <= 0 && has('WALKOFF')) add(W.walkOff, ['contact', 'power', 'eye']);
+  if ((at.turn ?? 0) >= 3 && has('ADAPT')) add(W.adapt, ['contact', 'eye']);
+  if (at.turn === 1 && has('FIRST_PA')) add(W.firstPa, ['contact', 'power']);
+  if (at.first && has('LINK')) add(W.link, ['contact']);
+  if (has('BIG_SWING')) add(W.bigPower, ['power']), add(-W.bigContact, ['contact']);
+  if (at.balls === 3 && has('SHARP_EYE')) add(W.fullEye, ['eye']);
+  if (late(at) && has('NERVE')) add(W.nerve, ['contact', 'eye']);
+  if (late(at) && has('TIMID')) add(-W.timid, ['contact', 'eye']);
+  if (at.koshien && has('HOLY')) add(W.holy, ['contact', 'power']);
   return up;
 }
 
 /** 投手の制球とキレに足す値。打者の威圧感と、捕手のリード＋も入れる */
-export function pitcherUp(pitcher: Holder, batter: Holder, catcher: Holder | null | undefined, at: AtBat): PitUp {
+export function pitcherUp(pitcher: Holder & Partial<Pick<Player, 'throws'>>, batter: Holder & Partial<Pick<Player, 'bats' | 'abilities'>>, catcher: Holder | null | undefined, at: AtBat): PitUp {
   const up = { control: 0, breaking: 0 };
   const both = (v: number) => { up.control += v; up.breaking += v; };
-  if (hasTrait(batter, 'PRESENCE')) both(-W.presence);
+  if (at.lead > 0 && at.pitBench?.mood) both(W.mood);
+  if (at.disturb) up.control -= W.disturb;
+  if (hasTrait(batter, 'PRESENCE') && !hasTrait(pitcher, 'NERVE')) both(-W.presence);
   if (hasTrait(catcher, 'LEAD_PLUS')) up.control += W.lead;
+  if (hasTrait(catcher, 'LEAD_MINUS')) up.control -= W.leadMinus;
+  if (at.scoring && hasTrait(catcher, 'PARTNER')) both(W.partner);
   if (!pitcher.traits.length) return up;
   const has = (id: TraitId) => hasTrait(pitcher, id);
   if (at.thrown < W.openingPitches) {
@@ -186,23 +302,51 @@ export function pitcherUp(pitcher: Holder, batter: Holder, catcher: Holder | nul
     if (has('JAM_DOWN')) both(-W.jam);
   }
   if (at.lead > 0 && has('BEHIND')) both(W.behind);
+  if (has('VS_LEFTY') && (batter.bats === 'L' || (batter.bats === 'S' && pitcher.throws === 'R'))) both(W.lefty);
+  if (has('KILLER') && (batter.abilities?.power ?? 0) >= W.killerPower) both(W.killer);
+  if (has('CLOSER') && (at.inning ?? 0) >= 7 && at.lead < 0 && at.lead >= -3) both(W.closer);
+  if (has('RELIEF') && at.relief) both(W.relief);
+  if (headOf(at)) {
+    if (has('HEAD_UP')) both(W.head);
+    if (has('HEAD_DOWN')) both(-W.head);
+  }
+  if (at.balls === 3) {
+    if (has('FULL_UP')) up.control += W.threeBalls;
+    if (has('FULL_DOWN')) up.control -= W.threeBalls;
+  }
+  if (late(at) && has('NERVE')) both(W.nerve);
+  if (late(at) && has('TIMID')) both(-W.timid);
+  if (at.koshien && has('HOLY')) both(W.holy);
   return up;
 }
 
-/** ドクターK。追い込んでからの変化球のキレに足す値 */
-export const finishSharp = (pitcher: Holder, strikes: number, isBreaking: boolean): number => (strikes === 2 && isBreaking && hasTrait(pitcher, 'DR_K') ? W.strikeoutSharp : 0);
+/** この1球のキレに足す値。追い込んでからの変化球（ドクターK）と、直球のノビ（ノビ○・棒球） */
+export const finishSharp = (pitcher: Holder, strikes: number, isBreaking: boolean): number => (isBreaking
+  ? strikes === 2 && hasTrait(pitcher, 'DR_K') ? W.strikeoutSharp : 0
+  : hasTrait(pitcher, 'RIDE') ? W.ride : hasTrait(pitcher, 'FLAT') ? -W.ride : 0);
+
+/** 疲れで乱れる制球の割合。しり上がりは、疲れても乱れない */
+export const tiredWild = (pitcher: Holder): number => (hasTrait(pitcher, 'LATE_RISE') ? 0 : 1);
+/** 疲れたときに、制球に足す値（ガス欠）。left は残りの体力（0〜1） */
+export const tiredControl = (pitcher: Holder, left: number): number => (hasTrait(pitcher, 'GAS') ? -W.gas * (1 - left) : 0);
+/** 1球で使う体力の倍率 */
+export const pitchCost = (pitcher: Holder): number => (hasTrait(pitcher, 'SAVER') ? W.saver : 1);
+/** バントのうまさに足す値 */
+export const buntUp = (batter: Holder): number => (hasTrait(batter, 'BUNT_ACE') ? W.bunt : 0);
 
 /** 高めと低めの境（ホームベースの上での球の高さ、m） */
 const HIGH_Z = 0.84;
 const LOW_Z = 0.64;
-/** この1球への、ミート力に足す値。away は外角の球か */
-export function contactOnPitch(batter: Holder, ball: { balls: number; strikes: number; plateZ: number; away: boolean }): number {
+/** この1球への、ミート力に足す値。away は外角の球、inside は内角の球、outside はストライクから外れた球か */
+export function contactOnPitch(batter: Holder, ball: { balls: number; strikes: number; plateZ: number; away: boolean; inside?: boolean; breaking?: boolean; outside?: boolean }): number {
   if (!batter.traits.length) return 0;
   const has = (id: TraitId) => hasTrait(batter, id);
   return (ball.plateZ >= HIGH_Z && has('HIGH_BALL') ? W.high : 0) + (ball.plateZ <= LOW_Z && has('LOW_BALL') ? W.course : 0)
     + (ball.balls === 0 && ball.strikes === 0 && has('FIRST_BALL') ? W.first : 0)
     + (ball.strikes === 2 ? (has('STICKY') ? W.twoStrikes : 0) - (has('WHIFF') ? W.twoStrikes : 0) : 0)
-    + (ball.away && has('OPPO') ? W.away : 0);
+    + (ball.away && has('OPPO') ? W.away : 0) + (ball.inside && has('INSIDE') ? W.inside : 0) + (ball.outside && has('BAD_BALL') ? W.badBall : 0)
+    + (ball.breaking === true ? (has('BREAK_HIT') ? W.hitBreak : 0) - (has('BREAK_MISS') ? W.hitBreak : 0) : 0)
+    + (ball.breaking === false && has('FAST_HIT') ? W.hitFast : 0);
 }
 
 /** 打球の出方。pullDeg は引っ張る向きを正とした角度、arch は飛球が25〜30度に上がる割合を足す分 */
@@ -236,19 +380,48 @@ export const healSpeed = (p: Holder): number => (hasTrait(p, 'TOUGH') ? W.toughH
  * 他校どうしの簡易計算（matchSim.ts）で使う、1打席をならした効果。場面で決まるものは batterUp と pitcherUp をそのまま使い、
  * 1球ごとに決まるものだけを、エンジンの試合で数えた割合でならす。
  */
-export function simUp(batter: Holder, pitcher: Holder): { contact: number; breaking: number; homer: number; hit: number } {
+export function simUp(batter: Holder, pitcher: Holder): { contact: number; eye: number; breaking: number; control: number; homer: number; hit: number } {
   const b = (id: TraitId) => (batter.traits.length && hasTrait(batter, id) ? 1 : 0);
   const p = (id: TraitId) => (pitcher.traits.length && hasTrait(pitcher, id) ? 1 : 0);
   return {
     // 高め・低め・外角・初球・追い込まれてからの球が、振った球に占める割合
-    contact: 0.3 * W.high * b('HIGH_BALL') + 0.38 * W.course * b('LOW_BALL') + 0.18 * W.first * b('FIRST_BALL') + 0.5 * W.twoStrikes * (b('STICKY') - b('WHIFF')) + 0.4 * W.away * b('OPPO'),
-    // 追い込んでからの変化球の分
-    breaking: 0.3 * W.strikeoutSharp * p('DR_K'),
+    contact: 0.3 * W.high * b('HIGH_BALL') + 0.38 * W.course * b('LOW_BALL') + 0.18 * W.first * b('FIRST_BALL') + 0.5 * W.twoStrikes * (b('STICKY') - b('WHIFF')) + 0.4 * W.away * b('OPPO')
+      + 0.3 * W.inside * b('INSIDE') + 0.2 * W.badBall * b('BAD_BALL') + 0.5 * W.hitBreak * (b('BREAK_HIT') - b('BREAK_MISS')) + 0.5 * W.hitFast * b('FAST_HIT'),
+    eye: 0.2 * W.fullEye * b('SHARP_EYE'),
+    control: 0.2 * W.threeBalls * (p('FULL_UP') - p('FULL_DOWN')),
+    // 追い込んでからの変化球の分と、直球の分
+    breaking: 0.3 * W.strikeoutSharp * p('DR_K') + 0.5 * W.ride * (p('RIDE') - p('FLAT')),
     // 打球の速さと角度の違いは、本塁打と安打の出やすさ（ロジスティック回帰の値）に直す
     homer: 0.55 * (p('LIGHT') - p('HEAVY')) + 0.25 * p('GOPHER') + 0.3 * b('ARTIST') + 0.1 * b('PULL'),
     hit: 0.06 * (p('LIGHT') - p('HEAVY')) + 0.02 * p('GOPHER') + 0.04 * b('OPPO'),
   };
 }
+
+// ---------------------------------------------------------------------------
+// 練習・疲れ・調子
+// ---------------------------------------------------------------------------
+const isSummer = (month: number): boolean => month >= 6 && month <= 9;
+const isWinter = (month: number): boolean => month === 12 || month <= 2;
+/** 練習の伸びの倍率。month が 0 なら、季節の特性は効かない */
+export function growthRate(p: Holder, menu: TrainingMenu, ability: AbilityKey, month: number): number {
+  if (!p.traits.length) return 1;
+  return (hasTrait(p, 'PRACTICE_BUG') ? W.bug : hasTrait(p, 'LAZY') ? W.lazy : 1)
+    * (menu === 'PHYSICAL' && (ability === 'power' || ability === 'stamina') && hasTrait(p, 'EATER') ? W.eater : 1)
+    * (month && isSummer(month) && hasTrait(p, 'SUMMER') ? W.season : 1) * (month && isWinter(month) && hasTrait(p, 'WINTER') ? W.season : 1);
+}
+/** 新しい球種を覚える速さと、球種をみがく速さの倍率 */
+export const pitchLearnRate = (p: Holder): number => (hasTrait(p, 'DEXTERITY') ? W.dexterity : 1);
+/** 教え上手の部員と、同じ種類の練習をする1年生の伸びの倍率 */
+export const TEACH_RATE = W.teacher;
+/** 練習でたまる疲れの倍率 */
+export const tiredRate = (p: Holder, month: number): number => (hasTrait(p, 'WEARY') ? W.weary : 1) * (month && isSummer(month) && hasTrait(p, 'SUMMER_BAD') ? W.summerTired : 1);
+/** 休養の日と日曜の、疲れの取れ方の倍率 */
+export const restRate = (p: Holder): number => (hasTrait(p, 'RECOVER') ? W.recover : 1);
+/** 調子の、上がりやすさと下がりやすさの倍率 */
+export const moodSwing = (p: Partial<Holder>): { up: number; down: number } => {
+  const has = (id: TraitId) => Boolean(p.traits) && hasTrait(p as Holder, id);
+  return has('MOODY') ? { up: W.moody, down: W.moody } : { up: 1, down: has('STEADY') ? W.steady : 1 };
+};
 
 /** 能力に足して、0〜100に収める */
 export const plus = (value: number, up: number): number => (up ? clamp(value + up, Math.min(0, value), Math.max(100, value)) : value);

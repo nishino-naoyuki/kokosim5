@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createAbilities } from '../src/core/abilities';
-import { FACILITY_ITEMS, MAX_GROWTH_BONUS, effectRows, effectText, facilityCare, facilityGrowth, growthBonus, growthPreview } from '../src/core/facilities';
+import { FACILITY_ITEMS, MAX_GROWTH_BONUS, ON_GROUND, effectRows, effectText, facilityCare, facilityGrowth, growthBonus, growthPreview } from '../src/core/facilities';
+import { MENU_TARGETS } from '../src/core/constants';
 import { Rng } from '../src/core/rng';
 import { processTrainingDay } from '../src/core/training';
 import type { Player, TrainingMenu } from '../src/core/types';
@@ -87,6 +88,19 @@ describe('道具・設備の効果', () => {
     }
     expect(effectRows(item('o2_capsule')).map((r) => r.value)).toEqual(['-25%', '-30%']);
     expect(effectRows(item('weight_rack'))[0].value).toBe('+35%');
+  });
+
+  it('小さな備品は、全部そろえても1つの能力につき+15%まで。疲れとケガの減り方もひかえめ', () => {
+    const small = FACILITY_ITEMS.filter((x) => x.effect && !ON_GROUND.has(x.id)).map((x) => x.id);
+    expect(small).toHaveLength(32);
+    for (const menu of Object.keys(MENU_TARGETS) as TrainingMenu[]) {
+      for (const [k, v] of Object.entries(facilityGrowth(small, menu, 1))) expect(v, `${menu}/${k}`).toBeLessThanOrEqual(1.15 + 1e-9);
+    }
+    const care = facilityCare(small);
+    expect(care.fatigueGain).toBeGreaterThan(0.85);
+    expect(care.injuryRate).toBeGreaterThan(0.8);
+    expect(care.pitcherRecovery).toBe(1);
+    expect(new Set(FACILITY_ITEMS.map((x) => x.id)).size).toBe(FACILITY_ITEMS.length);
   });
 
   it('月額は毎月引かれ、足りなければ解約になる', () => {

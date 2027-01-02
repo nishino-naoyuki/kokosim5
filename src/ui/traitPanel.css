@@ -18,6 +18,16 @@ button.tc { cursor: pointer; box-shadow: 0 2px 0 rgba(15, 23, 42, .22); } button
 .tc-pop dl { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px 10px; margin: 12px 0; font-size: var(--fs-ui); line-height: 1.5; } .tc-pop dt { font-weight: 800; color: #475569; } .tc-pop dd { margin: 0; font-weight: 700; }
 .tc-x { width: 100%; min-height: 44px; border: 0; border-radius: 9px; background: var(--navy); color: #fff; font: inherit; font-size: var(--fs-ui); font-weight: 800; cursor: pointer; }
 
+.tc-TEAM { background: #0e7490; border-radius: 50% 50% 5px 5px !important; }
+
+/* 特性の一覧 */
+.tc-sheet { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; border-radius: 14px; overflow: hidden; background: #fff; color: var(--text); }
+.tc-bar { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 4px 6px 4px 14px; background: var(--navy); color: #fff; } .tc-bar b { font-size: 18px; } .tc-bar span { flex: 1; font-size: var(--fs-dense); } .tc-bar .tc-x { width: auto; padding: 0 16px; background: #fff; color: var(--navy); }
+.tc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tc-tabs { flex-shrink: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px; background: #e2e8f0; }
+.tc-tabs button { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: var(--navy); font: inherit; font-size: var(--fs-body); font-weight: 800; white-space: nowrap; cursor: pointer; } .tc-tabs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.tc-page { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; } .tc-page h3 { margin: 6px 0 0; font-size: var(--fs-body); color: var(--navy); } .tc-page h3 small { color: #475569; }
+
 /* 球種ごとの制球とキレ */
 .pk { width: 100%; border-collapse: collapse; font-size: var(--fs-body); } .pk th, .pk td { height: 27px; padding: 0 6px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
 .pk thead th { height: 21px; font-size: var(--fs-note); color: #475569; } .pk tbody th { font-weight: 800; color: var(--navy); } .pk tbody th small { margin-left: 5px; font-size: var(--fs-note); color: #b45309; }

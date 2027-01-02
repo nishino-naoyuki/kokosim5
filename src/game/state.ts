@@ -1,6 +1,6 @@
 import { Rng } from '../core/rng';
 import { FACILITY_ITEMS } from '../core/facilities';
-import { START_YEAR, addDays, advanceCalendar, ADVANCE_DAYS, dateKey, fixedEventOn, isSunday, toUtc, type AdvanceResult, type AdvanceUnit, type FixedEvent, type GameDate } from '../core/calendar';
+import { START_YEAR, addDays, advanceCalendar, ADVANCE_DAYS, dateKey, fixedEventOn, isSunday, type AdvanceResult, type AdvanceUnit, type FixedEvent, type GameDate } from '../core/calendar';
 import { ABILITY_KEYS, type AbilityKey, type Grade, type Player, type TrainingMenu } from '../core/types';
 import { abilityRank } from '../core/abilities';
 import type { MenuId, Practice } from '../core/drills';
@@ -25,6 +25,7 @@ import { keepChampion, keepSeasonChampions, type PlayedMatch, type SummerChampio
 import { keepKoshienFields, type KoshienField } from './koshien';
 import { keepKoshienWins, type CupWins } from './koshienWins';
 import { nextCondition } from '../core/condition';
+import { hasTrait } from '../core/traits';
 import { benchDue, benchEvent, cupKey, type BenchState } from './bench';
 import { managerOf, oldGeneration } from '../core/manager';
 import { renameCups } from './cupNames';
@@ -43,7 +44,7 @@ import { refreshFame, turnFameDay, type CoachChange } from './fame';
 import { addFilm, filmSeen, retireKey, type FilmState } from './films';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
-import { awaitsKoshien, currentCup, drawKoshien, drawQualifier, ensureQualifier, koshienDrawDate, matchToday, officialMatchDates, recordOfficialMatch, schoolEvents, type Qualifier, type QualifierState } from './qualifier';
+import { currentCup, drawKoshien, drawWaits, drawQualifier, ensureQualifier, matchToday, officialMatchDates, recordOfficialMatch, schoolEvents, type Qualifier, type QualifierState } from './qualifier';
 
 export { overall, type LineupSlot };
 
@@ -459,12 +460,22 @@ function nationalDates(s: GameState): string[] {
 }
 
 /** 練習メニューを使って日程を進める。単位か日数で指定する。固定イベント到達時はロールオーバー処理も行う。 */
-export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
+/** 夏の甲子園の抽選をする。もう済んでいれば、何もしない */
+export function joinKoshienDraw(): void {
+  const s = clubGame();
+  if (!drawWaits(s)) return;
+  s.koshien = drawKoshien(s);
+  keepKoshienFields(s);
+  touch();
+}
+
+/** holdDraw なら、夏の甲子園の抽選の日に止まるだけで、抽選はしない（抽選会に参加したときに joinKoshienDraw でする） */
+export function advanceGame(unit: AdvanceUnit | number, holdDraw = false): AdvanceReport {
   const s = clubGame();
   ensureQualifier(s);
   ensureSeason(s);
   // 甲子園の抽選を行わない版で8月2日を過ぎたセーブも、開幕に間に合えば出場する
-  if (awaitsKoshien(s) && toUtc(s.date) >= toUtc(koshienDrawDate(s.date.year))) {
+  if (drawWaits(s)) {
     s.koshien = drawKoshien(s);
     persist();
   }
@@ -513,7 +524,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
         pushLog(s, `⚾ ${dateKey(d)} ${text}`);
       }
       const next = addDays(d, 1);
-      const cheer = s.roster.filter((p) => p.personality === 'MOODMAKER' && !p.injury);
+      const cheer = s.roster.filter((p) => hasTrait(p, 'MOODMAKER') && !p.injury);
       for (const p of s.roster) p.condition = nextCondition(p, { rest: menus.get(p.id) === 'REST', cheer: cheer.length - Number(cheer.includes(p)) }, new Rng(`${s.worldSeed}/cond/${p.id}/${dateKey(next)}`));
       if (next.day === 1) {
         payMonthly(s, notices);
@@ -545,7 +556,7 @@ export function advanceGame(unit: AdvanceUnit | number): AdvanceReport {
 
   s.date = result.date;
   const event = result.stopEvent;
-  if (event) applyEventRollover(s, event, lines);
+  if (event && !(holdDraw && event.kind === 'KOSHIEN_DRAW')) applyEventRollover(s, event, lines);
   const manager = managerOf(s);
   const newManager = manager.generation !== s.managerMet;
   if (newManager) {

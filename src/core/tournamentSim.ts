@@ -4,6 +4,7 @@ import { battersOf, buildDhLineup, hasDh, overall, type LineupSlot } from './lin
 import { createOpponentRoster, type Term } from './opponents';
 import { chooseStarter, lineupLevel, starterPool, tiredOf, type Outing } from './pitcherRest';
 import { Rng, clamp } from './rng';
+import { benchCheer } from './traits';
 import type { SchoolEntry } from './schools';
 import { generateBracket, type Bracket, type BracketMatch } from './tournament';
 import { ABILITY_KEYS, type Player } from './types';
@@ -54,7 +55,7 @@ export function profileOf(s: Pick<SchoolEntry, 'id' | 'name' | 'steadiness'>, { 
   const ace = men.get(starters.find((l) => l.pos === 'P')!.playerId)!;
   const catcher = men.get(starters.find((l) => l.pos === 'C')?.playerId ?? '');
   const relief = roster.filter((p) => p.position === 'P' && p.id !== ace.id && !p.injury).sort((a, b) => overall(b) - overall(a)).slice(0, relievers);
-  return { id: s.id, name: s.name, lineup, pitchers: [ace, ...relief.map(today)], ...(catcher ? { catcher } : {}), ...(hasDh(starters) ? { dh: batters.findIndex((l) => l.pos === 'DH') } : {}) };
+  return { id: s.id, name: s.name, lineup, pitchers: [ace, ...relief.map(today)], cheer: benchCheer(roster.filter((p) => !p.injury && p.id !== ace.id && !lineup.some((x) => x.id === p.id))), ...(catcher ? { catcher } : {}), ...(hasDh(starters) ? { dh: batters.findIndex((l) => l.pos === 'DH') } : {}) };
 }
 
 /** 今日の先発を決めて、試合に出す形にする。指名打者のいないチームでは、先発は打順にも入る */
