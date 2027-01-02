@@ -40,7 +40,7 @@ import { Rng } from '../core/rng';
 import type { Player } from '../core/types';
 import { ensureBench } from '../game/bench';
 import { addFilm, endFilm, entranceKey } from '../game/films';
-import { sampleAnthem, sampleHero } from './filmSamples';
+import { sampleAnthem, sampleDraft, sampleHero } from './filmSamples';
 import { startSeason } from '../game/season';
 import { showFame } from '../ui/nationalRecords';
 import { coachTurnsOver } from '../core/coach';
@@ -321,7 +321,12 @@ export async function startDebug(render: () => void): Promise<void> {
   if (film === 'RETIRE') addFilm(start, { kind: 'RETIRE', key: 'debug' });
   else if (film === 'SAND') addFilm(start, { kind: 'SAND', key: 'debug', note: { cup: 'KOSHIEN', title: '夏の甲陽園', round: '2回戦', final: false, foe: '青葉台', score: [3, 4] } });
   else if (film === 'INTERVIEW') addFilm(start, { kind: 'INTERVIEW', key: 'debug', note: sampleHero(start, false, false) });
-  else if (!film) endFilm(start, entranceKey(start));
+  else if (film === 'CLOSING') addFilm(start, { kind: 'CLOSING', key: 'debug', note: { cup: 'KOSHIEN', year: start.date.year, foeId: allSchools().find((x) => x.id !== start.school.id)!.id, score: [5, 3] } });
+  else if (film === 'DRAFT') {
+    sampleDraft(start, query.get('pick') ?? 'LOT');
+    addFilm(start, { kind: 'DRAFT', key: 'debug' });
+    if (start.proDraft!.own.length) addFilm(start, { kind: 'DRAFT_PRESS', key: 'debug/PRESS' });
+  } else if (!film) endFilm(start, entranceKey(start));
   // 始めた日の入部式は出ないので、見たいときだけ出す
   else start.entranceShown = false;
   if (query.has('anthem')) {

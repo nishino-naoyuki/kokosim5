@@ -1,4 +1,5 @@
 import { PERSONALITY_TABLE } from '../src/core/constants';
+import * as D from '../src/game/draftWords';
 import { FRESHMAN_ODD_WORDS, FRESHMAN_ROLE_WORDS, FRESHMAN_WORDS } from '../src/game/filmWords';
 import { A_MORE, ANSWERS } from '../src/game/hero';
 import { ASKS, type AnswerKey, type HeroTone } from '../src/game/heroWords';
@@ -41,6 +42,11 @@ export const POOLS: readonly Pool[] = [
   ...tones('引退式', '主将', T.RETIRE_LAST, 20),
   { part: '引退式', name: '3年生のマネージャー', lines: T.RETIRE_MANAGER, need: 20 },
   ...tones('引退式', '後輩', T.RETIRE_JUNIOR, 20),
+  ...tones('ドラフト指名の記者会見', '指名された気持ち', D.DRAFT_FEEL, 20),
+  ...tones('ドラフト指名の記者会見', 'プロでの目標', D.DRAFT_AIM, 20),
+  ...tones('ドラフト指名の記者会見', '感謝', D.DRAFT_THANKS, 7),
+  { part: 'ドラフト指名の記者会見', name: '監督', lines: D.DRAFT_COACH, need: 7 },
+  ...tones('ドラフト会議', '指名されなかった3年生', D.DRAFT_MISSED, 3),
 ];
 
 const list = (lines: readonly string[]) => lines.map((l) => `- ${l}`).join('\n');
@@ -69,6 +75,7 @@ export function dialogueDoc(): string {
     if (p.part !== part) out.push(`## ${(part = p.part)}`, '');
     out.push(block(p.name, p.lines, count(p)));
   }
+  out.push('## ドラフト指名の記者会見：記者の質問', '', block('気持ちを聞く', D.DRAFT_ASK.FEEL), block('目標を聞く', D.DRAFT_ASK.AIM), block('感謝を聞く', D.DRAFT_ASK.THANKS));
   out.push('## 日本代表の監督の記者会見', '', block('はじめのあいさつ', P.PRESS_GREET), block('大会への思い', P.PRESS_AIM), block('名前を読み上げる前', P.PRESS_CALL), block('記者の質問 → 監督の答え', P.PRESS_ASK.map(([a, b]) => `${a} → ${b}`)), block('締めのあいさつ', P.PRESS_CLOSE));
   out.push('## ライバル監督', '', '監督の気質（熱い・静か・くせもの・おおらか）ごとに分かれます。', '');
   const byTemper = (name: string, x: Record<R.Temper, readonly string[]>) => R.TEMPERS.forEach((t) => out.push(block(`${name}（${R.TEMPER_LABELS[t]}）`, x[t])));

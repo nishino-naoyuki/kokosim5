@@ -107,7 +107,7 @@ const GIFTS: readonly Happening[] = [
 // 卒業生
 // ---------------------------------------------------------------------------
 const years = (a: Alumnus, s: GameState): string => { const n = Math.max(0, schoolYearOf(s.date) - a.year + (s.date.month < 4 ? 1 : 0)); return n <= 0 ? 'この春の卒業生' : `${a.year}年の卒業生`; };
-const intro = (f: { ob?: Alumnus; s: GameState }): string => `%Oは${years(f.ob!, f.s)}で、今は${CAREER_WORD[f.ob!.career]}。${f.ob!.note ? `在学中は${f.ob!.note}。` : ''}`;
+const intro = (f: { ob?: Alumnus; s: GameState }): string => `%Oは${years(f.ob!, f.s)}で、今は${f.ob!.club ? `${f.ob!.club}の選手` : CAREER_WORD[f.ob!.career]}。${f.ob!.note ? `在学中は${f.ob!.note}。` : ''}`;
 const P = (p: Player): boolean => p.position === 'P';
 const F = (p: Player): boolean => p.position !== 'P';
 /** 力のある卒業生ほど、教わって伸びる量が多い（0.8〜1.5倍） */

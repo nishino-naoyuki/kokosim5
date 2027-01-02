@@ -47,6 +47,8 @@ export interface Cut {
   /** 左下の名札（選手の紹介） */
   plate?: { main: string; sub: string };
   tv?: Telop;
+  /** 記念写真：シャッターの光のあと、白い枠の写真として見せる */
+  photo?: { main: string; sub: string; date: string };
   sound?: CutSound | CutSound[];
   /** この場面の間、くり返し流す音。続く場面も同じなら、切れ目なく流れる */
   loop?: 'march' | 'cicada';

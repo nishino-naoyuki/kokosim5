@@ -41,7 +41,9 @@ import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach
 import { bringRecruits, rollInvites, type PracticeInvite } from './famePower';
 import type { RivalState } from './rivals';
 import { refreshFame, turnFameDay, type CoachChange } from './fame';
-import { addFilm, filmSeen, retireKey, type FilmState } from './films';
+import { addFilm, draftKey, filmSeen, retireKey, type FilmState } from './films';
+import { roundText, runDraft, type DraftResult } from './proDraft';
+import { PRO_CLUBS } from '../data/proClubs';
 import { dropSuspended, setSuspendStore, suspendedInfo } from './suspend';
 import { ensureSeason, pruneSeason, selectSenbatsu, startSeason, type SeasonState } from './season';
 import { currentCup, drawKoshien, drawWaits, drawQualifier, ensureQualifier, matchToday, officialMatchDates, recordOfficialMatch, schoolEvents, type Qualifier, type QualifierState } from './qualifier';
@@ -84,6 +86,8 @@ export interface GameState {
   entranceShown: boolean;
   /** 9月に引退した3年生（3月の卒業式の画面と、夏の大会の記録で使う） */
   lastGraduates: Player[];
+  /** 最後に行った、プロ野球ドラフト会議（game/proDraft.ts）。3月の卒業式の進路まで使う */
+  proDraft?: DraftResult;
   /** 最後に、3年生のマネージャーが引退した日 YYYY-MM-DD（core/manager.ts） */
   managerOut?: string;
   /** あいさつを済ませた、いちばん新しいマネージャーの代 */
@@ -634,6 +638,11 @@ function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void
     // 8月のうちに引退式をできなかったときは、ここで行う
     if (seniors.length && !filmSeen(s, retireKey(s.date.year))) addFilm(s, { kind: 'RETIRE', key: retireKey(s.date.year) });
     if (seniors.length) lines.push(`🌻 3年生${seniors.length}名が引退しました。新チームは${s.roster.length}名です。`);
+  } else if (ev.kind === 'DRAFT') {
+    s.proDraft = runDraft(s);
+    addFilm(s, { kind: 'DRAFT', key: draftKey(s.date.year) });
+    if (s.proDraft.own.length) addFilm(s, { kind: 'DRAFT_PRESS', key: `${draftKey(s.date.year)}/PRESS` });
+    for (const p of s.proDraft.own) lines.push(`🎉 ${p.who.name.family}${p.who.name.given}が、プロ野球ドラフト会議で${PRO_CLUBS[p.club].name}から${roundText(p)}で指名されました！`);
   } else if (ev.kind === 'GRADUATION') {
     retireSeniors(s);
     if (s.lastGraduates.length) lines.push(`🌸 3年生${s.lastGraduates.length}名が卒業しました。`);

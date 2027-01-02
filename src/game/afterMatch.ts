@@ -1,10 +1,19 @@
 import type { Play } from '../match/highlights';
 import type { PaResultTile } from '../match/types';
 import { leaderOf } from './ceremony';
-import type { Film } from './films';
+import type { ClosingNote, Film } from './films';
 import { heroRanking, type HeroLine, type HeroRows } from './hero';
 import type { Qualifier } from './qualifier';
 import type { GameState } from './state';
+
+/** 甲子園の決勝に勝ったあとの閉会式。インタビューのあとに流す。優勝でなければ null */
+export function closingFilm(cup: Qualifier): Film | null {
+  if (cup.kind !== 'KOSHIEN' && cup.kind !== 'SENBATSU') return null;
+  const m = cup.path.filter((x) => x.score).at(-1);
+  if (!m?.score?.won || !m.opponent || m.round !== cup.sim.bracket.rounds - 1) return null;
+  const note: ClosingNote = { cup: cup.kind, year: cup.year, foeId: m.opponent.id, score: [m.score.mine, m.score.theirs] };
+  return { kind: 'CLOSING', key: `CLOSING/${cup.year}/${cup.kind}`, note };
+}
 
 /**
  * 甲子園で戦い終えたあとに流す映像。勝てばヒーローインタビュー、敗れれば土を集める場面。
