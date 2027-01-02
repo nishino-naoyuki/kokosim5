@@ -11,9 +11,9 @@ export type ShowCut =
   | 'STAND_MEGA' | 'STAND_DAN' | 'STAND_GIRLS' | 'STAND_MATES'
   /** ベンチ：身を乗り出して喜ぶ・ハイタッチの列・監督 */
   | 'BENCH_JOY' | 'BENCH_FIVE' | 'MANAGER'
-  /** グラウンド：がっくりする投手・塁上の打者・得点板 */
+  /** グラウンド：がっくりする投手・塁上の打者・得点板（点の入った回へ寄る） */
   | 'PITCHER_DOWN' | 'BATTER_BASE' | 'SCOREBOARD'
-  /** 本塁打：拳を上げて走る打者・スイングをゆっくりもう一度 */
+  /** 本塁打：拳を上げて走る打者・打った瞬間のスロー再生（VTR） */
   | 'HR_TROT' | 'HR_SWING'
   /** 本塁タッチアウト：捕手のおたけび・投げた野手の拳・投手が野手を指さす・倒れこんだ走者・守る側のベンチ・スタンド */
   | 'TAG_CATCHER' | 'TAG_THROWER' | 'TAG_POINT' | 'TAG_RUNNER' | 'TAG_BENCH' | 'TAG_STAND'
@@ -23,7 +23,7 @@ export type ShowCut =
 /** カットの短い名前（確認用の一覧に出す） */
 export const SHOW_NAMES: Record<ShowCut, string> = {
   STAND_MEGA: 'メガホンの生徒', STAND_DAN: 'ハチマキ応援団', STAND_GIRLS: '制服の女子', STAND_MATES: '肩を組む部員', BENCH_JOY: 'ベンチ', BENCH_FIVE: 'ハイタッチの列', MANAGER: '監督',
-  PITCHER_DOWN: 'うなだれる投手', BATTER_BASE: '塁上の打者', SCOREBOARD: '得点板', HR_TROT: '拳を上げて走る打者', HR_SWING: 'スイングをもう一度',
+  PITCHER_DOWN: 'うなだれる投手', BATTER_BASE: '塁上の打者', SCOREBOARD: '得点板', HR_TROT: '拳を上げて走る打者', HR_SWING: '打った瞬間のVTR',
   TAG_CATCHER: '捕手のおたけび', TAG_THROWER: '投げた野手の拳', TAG_POINT: '野手を指さす投手', TAG_RUNNER: '倒れこんだ走者', TAG_BENCH: '守る側のベンチ', TAG_STAND: '守る側のスタンド',
   WIN_FINGERS: '天を指す人さし指', WIN_LOSERS: '敗れた側',
 };

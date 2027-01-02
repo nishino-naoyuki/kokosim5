@@ -19,18 +19,16 @@ describe('試合終了の整列', () => {
       expect(at.speedMps).toBe(0);
       expect(Math.sign(at.dirX)).toBe(-Math.sign(at.x));
     }
-    // 握手をするのは何組かだけ。手の届く近さの2人が、同じ間だけ握る
+    // 握手は全員。手の届く近さの2人が、同じ間だけ握る。始まりも終わりも長さも、組ごとにちがう
     const pairs = p.men.filter((x) => x.team === 'A').map((a) => [a, p.men.find((x) => x.team === 'B' && x.slot === a.slot)!] as const);
-    const shaking = pairs.filter(([a]) => a.shake);
-    expect(shaking.length).toBeGreaterThanOrEqual(4);
-    expect(shaking.length).toBeLessThan(9);
-    expect(new Set(shaking.map(([a]) => a.shake!.from)).size).toBe(shaking.length);
+    expect(pairs).toHaveLength(9);
+    for (const of of [(a: (typeof pairs)[0][0]) => a.shake.from, (a: (typeof pairs)[0][0]) => a.shake.to, (a: (typeof pairs)[0][0]) => a.shake.to - a.shake.from]) {
+      const list = pairs.map(([a]) => of(a)).sort((x, y) => x - y);
+      list.slice(1).forEach((v, i) => expect(v - list[i]).toBeGreaterThan(0.04));
+      expect(list[8] - list[0]).toBeGreaterThan(1);
+    }
     for (const [m, n] of pairs) {
       expect(n.shake).toEqual(m.shake);
-      if (!m.shake) {
-        expect(shakeAmount(m, p.shakeSec + 1)).toBe(0);
-        continue;
-      }
       const hold = (m.shake.from + m.shake.to) / 2;
       expect(shakeAmount(m, hold)).toBeCloseTo(1);
       const [a, b] = [m.at(hold), n.at(hold)];

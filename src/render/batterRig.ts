@@ -1,5 +1,5 @@
 import { TextureSlot } from './lightTexture';
-import type { BatterGrief } from '../match/strikeoutScene';
+import { GRIEF_NAMES, type BatterGrief } from '../match/strikeoutScene';
 import { createCapMark } from './capMark';
 import { PlayerHead } from './playerHead';
 import type { UniformPattern } from '../core/types';
@@ -57,6 +57,8 @@ export interface AnimatedBatter3D {
   /** 今のバットの位置と向き（ワールド座標） */
   getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => void;
   setBatVisible: (visible: boolean) => void;
+  /** 打った瞬間の光を出すか（ふだんは出す）。スロー再生では、当たる前から光って見えないよう、呼ぶ側で決める */
+  setImpactGlow: (on: boolean) => void;
   setHandedness: (hands: 'R' | 'L') => void;
   /** 打撃フォームの型を変える */
   setBattingForm: (form: BattingFormId) => void;
@@ -106,6 +108,7 @@ export interface RunnerMotion {
 }
 
 type Vec3Arr = [number, number, number];
+const isGrief = (k: CheerKind): k is BatterGrief => k in GRIEF_NAMES;
 
 /** 全身の関節位置と各パーツの向き（リグ座標） */
 export interface BodyPose {
@@ -834,6 +837,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
   const swingTrail = createBatSwingTrail();
   rigRoot.add(swingTrail.mesh);
 
+  let impactGlow = true;
   const impactFX = createImpactFlashFX();
   rigRoot.add(impactFX.group);
 
@@ -1184,7 +1188,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     }
 
     // ⑩ インパクト時の閃光＆衝撃波リング (真のインパクト Frame 79.5 を中心に発光)
-    if (checking === 'NONE' && currentFrameFloat >= 77 && currentFrameFloat <= 82.5) {
+    if (impactGlow && checking === 'NONE' && currentFrameFloat >= 77 && currentFrameFloat <= 82.5) {
       const impDist = Math.abs(currentFrameFloat - 79.5);
       const intensity = Math.max(0, 1.0 - impDist / 2.8);
       const sweetSpot = new THREE.Vector3(
@@ -1435,11 +1439,35 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     return p;
   }
 
+  /** 右打者なら 1、左打者なら -1 */
+  const batSide = (): number => (isLefty ? -1 : 1);
+  /** 頭にバットが当たっている度合い。2度たたく */
+  const tapHit = (t: number): number => Math.max(0, 1 - Math.abs(t - 0.72) / 0.13, 1 - Math.abs(t - 1.22) / 0.13);
+  /** 確かめの素振りの、体のまわりの角度。0 が構えた側、π/2 が体の前 */
+  const practiceTurn = (t: number): number => { const u = Math.max(0, Math.min(1, (t - 0.6) / 0.95)); return 0.1 + 1.6 * u * u * (3 - 2 * u); };
+  /** しぐさの間の、手に持ったバットの向き（握りから先へ。体の向きの座標）。ふだんは下へさげる */
+  function griefBatDir(kind: BatterGrief, t: number, out: THREE.Vector3): THREE.Vector3 {
+    const ease = (from: number, sec: number) => { const u = Math.max(0, Math.min(1, (t - from) / sec)); return u * u * (3 - 2 * u); };
+    const toward = (x: number, y: number, z: number, w: number) => out.lerp(_batAim.set(x, y, z).normalize(), w).normalize();
+    out.copy(_carryDir);
+    if (kind === 'TAP') {
+      const off = 0.34 * (1 - tapHit(t));
+      return toward(0.13, 0.86 + off * 0.2, -0.42 + off, ease(0.1, 0.35) * (1 - ease(1.9, 0.5)));
+    }
+    if (kind === 'STARE') return toward(0.06, 0.98, 0.12, ease(0.1, 0.45));
+    if (kind === 'PRACTICE') {
+      const a = practiceTurn(t);
+      return toward(-batSide() * Math.cos(a), 0.55 * (1 - Math.sin(a)) - 0.08, Math.sin(a) * 0.95 - 0.1 * Math.cos(a), ease(0.1, 0.35));
+    }
+    return out;
+  }
+  const _batAim = new THREE.Vector3();
   /** 点が入って喜ぶ姿。跳ねている間は、足も地面を離れる */
   /** 三振した打者。t=0 から崩れていき、そのまま止まる。バットは右手にさげる */
   function griefPosture(kind: BatterGrief, t: number, step: GaitPose | null, stepW: number): BodyPose {
     const ease = (from: number, sec: number) => { const u = Math.max(0, Math.min(1, (t - from) / sec)); return u * u * (3 - 2 * u); };
     const breath = Math.sin(t * 2.6) * 0.006;
+    const side = batSide();
     if (kind === 'SKY') {
       // 空を見上げ、息を吐いて肩を落とす
       const up = ease(0.05, 0.6);
@@ -1475,6 +1503,60 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         elbowR: [-0.6, y + 0.1, -0.2], elbowL: [0.8, y + 0.5, 0.2], footR: [0, -0.2], footL: [0, 0.2],
       }, step, stepW);
     }
+    // ここからは、軽く足を開いて立ったまま、上半身だけを動かす
+    const stand = (o: Pick<PostureSpec, 'lean' | 'wristR' | 'wristL'> & Partial<PostureSpec>): BodyPose => buildPosture({
+      pelvis: [0, 0.875, 0], ankleR: [-0.18, 0.055, -0.05], ankleL: [0.17, 0.055, 0.07], kneeR: [-0.23, 0.5, 0.7], kneeL: [0.22, 0.5, 0.7],
+      elbowR: [-0.42, 0.97, -0.5], elbowL: [0.42, 0.97, -0.5], footR: [0, -0.2], footL: [0, 0.2], ...o,
+    }, step, stepW);
+    const lerp = (a: Vec3Arr, b: Vec3Arr, w: number): Vec3Arr => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+    const [downR, downL]: Vec3Arr[] = [[-0.3, 0.84 + breath, 0.05], [0.3, 0.84 + breath, 0.03]];
+    if (kind === 'NOD') {
+      // 投手を見て、やられたというふうに2度、3度うなずく
+      const nod = Math.max(0, Math.sin((t - 0.45) * 6.2)) * ease(0.4, 0.15) * (1 - ease(2, 0.4));
+      return stand({ lean: 0.05 + 0.05 * nod, headPitch: -0.06 + 0.42 * nod, headYaw: 0, wristR: downR, wristL: downL });
+    }
+    if (kind === 'LEAVE') {
+      // 首を少し落として、さっさと歩いて帰る。腕は歩みに合わせて振る
+      const s = Math.sin(t * 7.2) * 0.13 * ease(0.1, 0.4);
+      return stand({ lean: 0.1, headPitch: 0.22, wristR: [-0.29, 0.85, 0.06 - s * 0.5], wristL: [0.28, 0.85, 0.05 + s] });
+    }
+    if (kind === 'TAP') {
+      // バットを体の前に立て、ヘルメットを軽く2度たたく
+      const up = ease(0.1, 0.4) * (1 - ease(1.9, 0.5));
+      return stand({
+        lean: 0.05 + 0.04 * up, headPitch: 0.1 + 0.16 * up + 0.05 * tapHit(t), wristR: lerp(downR, [-0.1, 1.16, 0.37], up), wristL: lerp(downL, [0.02, 1.05, 0.38], up),
+        elbowR: [-0.7, 0.7, 0], elbowL: [0.7, 0.7, 0],
+      });
+    }
+    if (kind === 'STARE') {
+      // バットを目の高さへ立てて、芯のあたりを見つめる。最後に首をかしげる
+      const up = ease(0.1, 0.5);
+      return stand({ lean: 0.04, headPitch: 0.02 - 0.07 * up, headYaw: -0.34 * up + 0.16 * ease(1.5, 0.4), wristR: lerp(downR, [-0.2, 1.12, 0.36], up), wristL: downL, elbowR: [-0.7, 0.7, 0] });
+    }
+    if (kind === 'BRIM') {
+      // つばをつまんで深く下げ、顔を隠す
+      const up = ease(0.1, 0.4);
+      const pull = ease(0.6, 0.35);
+      const off = ease(1.9, 0.5);
+      return stand({ lean: 0.08 + 0.1 * pull, headPitch: 0.05 + 0.42 * pull, wristR: downR, wristL: lerp(downL, [0.07, 1.66 - 0.09 * pull, 0.29 + 0.03 * pull], up * (1 - off)), elbowL: [0.7, 1.2, 0.2] });
+    }
+    if (kind === 'PRACTICE') {
+      // 両手で持って、ゆっくり振り、当たる所で止めて首をひねる
+      const w = ease(0.1, 0.35);
+      const a = practiceTurn(t);
+      const hand: Vec3Arr = [-side * 0.24 * Math.cos(a), 1.1 - 0.06 * Math.sin(a), 0.16 + 0.26 * Math.sin(a)];
+      const other: Vec3Arr = [hand[0] - side * 0.02, hand[1] - 0.05, hand[2] + 0.06];
+      return stand({
+        lean: 0.12 * w, headPitch: 0.24 * w, headYaw: side * 0.2 * ease(1.7, 0.3), wristR: lerp(downR, hand, w), wristL: lerp(downL, other, w),
+        elbowR: [-0.7, 0.75, 0.1], elbowL: [0.7, 0.75, 0.1], ankleR: [-0.25, 0.055, -0.05], ankleL: [0.25, 0.055, 0.05],
+      });
+    }
+    if (kind === 'THIGH') {
+      // 左のこぶしで、太ももを2度、3度たたく
+      const hit = Math.abs(Math.cos((t - 0.35) * 6.4));
+      const on = ease(0.1, 0.25) * (1 - ease(1.75, 0.4));
+      return stand({ lean: 0.16 + 0.1 * on * (1 - hit), headPitch: 0.34 * ease(0.1, 0.3), wristR: downR, wristL: lerp(downL, [0.24 + 0.1 * hit, 0.78 + 0.24 * hit, 0.13 + 0.1 * hit], on), elbowL: [0.9, 1.0, -0.1] });
+    }
     // 腰砕け：泳いだ体を支えきれず、後ろの膝をつく。バットを杖にする
     const fall = ease(0, 0.5);
     const y = 0.8 - 0.33 * fall;
@@ -1505,7 +1587,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
         footR: [0.2 * hop, -0.15], footL: [0.2 * hop, 0.15],
       }, step, stepW);
     }
-    if (kind === 'SKY' || kind === 'SLUMP' || kind === 'REGRET' || kind === 'BUCKLE') return griefPosture(kind, t, step, stepW);
+    if (isGrief(kind)) return griefPosture(kind, t, step, stepW);
     if (kind === 'WHISPER') {
       const talk = Math.sin(t * 7) * 0.012;
       return buildPosture({
@@ -1765,6 +1847,7 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
 
   let carryFrom: THREE.Quaternion | null = null;
   const _carryDir = new THREE.Vector3(-0.12, -0.74, 0.66).normalize();
+  const _batDirNow = new THREE.Vector3();
   let palmOut = false;
   function setRunnerMotion(m: RunnerMotion) {
     palmOut = m.posture === 'CHEER' && m.cheer?.kind === 'CLAP';
@@ -1772,7 +1855,8 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     moveRunner(m);
     if (!m.bat || !isRunningPose) return;
     if (from) carryFrom = from.premultiply(rootGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
-    const q = batGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _carryDir);
+    const grief = m.posture === 'CHEER' && m.cheer && isGrief(m.cheer.kind) ? m.cheer.kind : null;
+    const q = batGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), grief ? griefBatDir(grief, m.cheer!.t, _batDirNow) : _carryDir);
     if (!blendFrom) carryFrom = null;
     // 振り終わりのバットの向きから、さげ持つ向きへ
     if (carryFrom) q.copy(carryFrom.clone().slerp(q.clone(), blendT * blendT * (3 - 2 * blendT)));
@@ -2023,6 +2107,9 @@ export function create3DBatterRig(options: PlayerStyleOptions): AnimatedBatter3D
     getBatWorldTransform: (pos: THREE.Vector3, quat: THREE.Quaternion) => {
       batGroup.updateWorldMatrix(true, false);
       batGroup.matrixWorld.decompose(pos, quat, new THREE.Vector3());
+    },
+    setImpactGlow: (on: boolean) => {
+      impactGlow = on;
     },
     setBatVisible: (visible: boolean) => {
       batVisibleFlag = visible;

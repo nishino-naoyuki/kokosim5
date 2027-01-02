@@ -204,7 +204,7 @@ export class ClosingScene {
       rig.group.rotation.y = c.yaw;
       c.cap.visible = !bare;
       // 握手をする人は、手を出す前に左手へ持ちかえる（手を放したら、また右手に見せる）
-      c.held.visible = bare && shake < 0.05 && !(man.shake && sec > plan.stepSec && sec < man.shake.to);
+      c.held.visible = bare && shake < 0.05 && !(sec > plan.stepSec && sec < man.shake.to);
       if (jump) rig.setMotion({ mode: 'JOY', actionP: jump.dip, dtSec });
       // 歩くときは、体を起こしたまま足だけ運ぶ
       else if (m.speedMps > 0.05 && m.speedMps < 2.2 && !intro && sec > plan.stepSec) {
@@ -275,7 +275,7 @@ export class ClosingScene {
     if (shake > 0.02) {
       const at = man.at(sec);
       const rest = throwHand(rig.bones).getWorldPosition(this.hand);
-      const pump = 0.035 * Math.sin((sec - this.plan.shakeSec) * 9 + man.slot) * shake;
+      const pump = 0.035 * Math.sin((sec - man.shake.from) * (7.4 + ((man.slot * 5) % 4) * 0.9)) * shake;
       // 手首は、握った所から自分の側へ少し離れる
       const side = Math.sign(at.x);
       const goal = new THREE.Vector3(side * 0.075, SHAKE_Y_M + pump, at.z);

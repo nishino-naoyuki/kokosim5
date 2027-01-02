@@ -164,6 +164,8 @@ export interface TapeHead {
   /** 先攻・後攻の順 */
   teams: [TapeSide, TapeSide];
   won: boolean;
+  /** 優勝した試合の「初優勝」「3年ぶり2回目」。見るときに今の記録から数え直すと、回数が変わってしまう */
+  champion?: string;
   pitches: number;
   /** 途中からの録画なら、その始まり */
   from?: string;

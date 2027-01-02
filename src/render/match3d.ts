@@ -39,7 +39,8 @@ import { checkSwingPhaseAt, swingPhaseAt, type CheckSwing } from '../match/check
 import { ballRollAt } from '../match/looseBall';
 import { DUGOUT_DEPTH_M, dugoutOf, GATE_HALF_M, lineToField, NET_POST_STEP_M } from './openingPlan';
 import { ClosingScene, type ClosingHooks, type ClosingShow } from './closingScene';
-import { isWatchCut, playableCuts, ShowcaseScene, type ShowcaseShow } from './showcase/showcaseScene';
+import type { ReplayHit } from './showcase/replay';
+import { isWatchCut, type BoardRun, playableCuts, ShowcaseScene, type ShowcaseShow } from './showcase/showcaseScene';
 import { OpeningScene, type DefenseFaces, type OpeningHooks, type OpeningTeams, type RoleFaces } from './openingScene';
 import { PitchType, PitchParams, pitchPosition, flightTime } from '../core/pitch';
 import {
@@ -2570,6 +2571,61 @@ export function initMatch3D(
     if (on === (boardViewSince !== null)) return;
     boardViewSince = on ? performance.now() : null;
   }
+  /**
+   * 得点板の中で、その回の得点が書かれる所（盤面の中心からの m）。球場ごとに盤の割り付けが違うので、
+   * その欄だけが空の盤と、数字の入った盤を描いて、変わった所を探す。見つからなければ null
+   */
+  function boardCellOf(face: THREE.Mesh<THREE.PlaneGeometry>, { side, inning, after }: BoardRun): { x: number; y: number; h: number } | null {
+    const paint = fieldGroup.userData.paintScoreboard as ScoreboardPainter | undefined;
+    const canvas = ((face.material as THREE.MeshBasicMaterial).map?.image ?? null) as HTMLCanvasElement | null;
+    const c = canvas?.getContext?.('2d', CPU_CANVAS);
+    if (!paint || !canvas || !c) return null;
+    const key = side === 'A' ? 'lineA' : 'lineB';
+    const shot = (v: string | null) => {
+      paint({ ...after, [key]: after[key].map((w, i) => (i === inning - 1 ? v : w)) });
+      return new Uint32Array(c.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+    };
+    const [blank, full] = [shot(null), shot('8')];
+    scoreboardKey = '';
+    let [x0, x1, y0, y1] = [canvas.width, -1, canvas.height, -1];
+    for (let i = 0; i < full.length; i++) {
+      if (full[i] === blank[i]) continue;
+      const [x, y] = [i % canvas.width, Math.floor(i / canvas.width)];
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    if (x1 < 0) return null;
+    const { width, height } = face.geometry.parameters;
+    return { x: ((x0 + x1 + 1) / 2 / canvas.width - 0.5) * width, y: (0.5 - (y0 + y1 + 1) / 2 / canvas.height) * height, h: ((y1 - y0 + 1) / canvas.height) * height };
+  }
+  /** 引きの画から、点の入った回へ寄っていき、欄の数字が替わるところを大写しで見せる */
+  const BOARD_ZOOM = { from: 0.7, to: 1.9, flip: 2.25, blank: 0.14 };
+  function createRunBoardShot(run: BoardRun | undefined): (t: number) => THREE.PerspectiveCamera {
+    let cell: ReturnType<typeof boardCellOf> | undefined;
+    return (t) => {
+      const wide = placeBoardCamera(performance.now());
+      const face = fieldGroup.getObjectByName(SCOREBOARD_FACE) as THREE.Mesh<THREE.PlaneGeometry> | undefined;
+      if (!run || !face) return wide;
+      if (cell === undefined) cell = boardCellOf(face, run);
+      const key = run.side === 'A' ? 'lineA' : 'lineB';
+      setScoreboard(t < BOARD_ZOOM.flip ? run.before : t < BOARD_ZOOM.flip + BOARD_ZOOM.blank ? { ...run.before, [key]: run.before[key].map((v, i) => (i === run.inning - 1 ? null : v)) } : run.after);
+      if (!cell) return wide;
+      const w = THREE.MathUtils.smoothstep(t, BOARD_ZOOM.from, BOARD_ZOOM.to);
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(face.getWorldQuaternion(new THREE.Quaternion()));
+      const at = face.localToWorld(new THREE.Vector3(cell.x, cell.y + (run.side === 'B' ? cell.h * 0.75 : 0), 0));
+      const tan = Math.tan(THREE.MathUtils.degToRad(wide.fov / 2));
+      // 画面の高さの2割が数字になる近さ。下の段なら少し上へずらして、回の見出しまで入れる
+      const near = at.clone().addScaledVector(normal, cell.h / 0.2 / (2 * tan));
+      const look = wide.getWorldDirection(new THREE.Vector3()).multiplyScalar(wide.position.distanceTo(face.getWorldPosition(new THREE.Vector3()))).add(wide.position);
+      wide.position.lerp(near, w);
+      wide.lookAt(look.lerp(at, w));
+      wide.updateProjectionMatrix();
+      return wide;
+    };
+  }
+
   /** 盤面が画面いっぱいに入る距離で正面に立ち、少しだけ寄っていく */
   function placeBoardCamera(nowMs: number): THREE.PerspectiveCamera {
     const face = fieldGroup.getObjectByName(SCOREBOARD_FACE) as THREE.Mesh<THREE.PlaneGeometry> | undefined;
@@ -2893,7 +2949,7 @@ export function initMatch3D(
       if (isWatchCut(cut)) {
         watching = new ShowcaseScene({
           ...tension.teams!, cuts: [cut], base: 1, scene, spec: currentStadiumSpec, batter, runner: baseRunners.b1, bats: currentBatterHandedness,
-          aspect: () => camera.aspect, board: () => camera, onEnd: () => undefined,
+          aspect: () => camera.aspect, board: () => camera, battery: [], hit: null, onEnd: () => undefined,
         });
       }
       if (praying) {
@@ -3323,14 +3379,16 @@ export function initMatch3D(
   // 試合開始の場面（球場を上空から → 両校の挨拶）
   // -------------------------------------------------------------
   // 試合終了の整列も、同じ仕組みで見せる
+  /** いちばん新しく前へ飛んだ打球。本塁打のスロー再生で、同じ1球を見せる */
+  let lastHit: ReplayHit | null = null;
   let opening: OpeningScene | ClosingScene | ShowcaseScene | null = null;
 
   /** 挨拶に出る選手は別に作るので、試合用の選手は隠しておく */
   function hideMatchActors() {
     const actors = [pitcher.group, batter.group, catcherMesh, inPlayCatcher.group, ...fielders.map((f) => f.group), ...Object.values(baseRunners).map((r) => r.group)];
     for (const a of actors) a.visible = false;
-    if (opening instanceof ShowcaseScene) for (const a of opening.keeps) a.visible = true;
     for (const u of umpires) u.visible = opening?.showsUmpires ?? false;
+    if (opening instanceof ShowcaseScene) for (const a of opening.keeps) a.visible = true;
   }
 
   function playOpening(teams: OpeningTeams, faces: DefenseFaces, show: { ceremony: boolean; quick: boolean }, hooks: OpeningHooks) {
@@ -3389,7 +3447,9 @@ export function initMatch3D(
       runner: baseRunners.b1,
       bats: currentBatterHandedness,
       aspect: () => camera.aspect,
-      board: () => placeBoardCamera(performance.now()),
+      board: createRunBoardShot(show.run),
+      battery: [catcherMesh, umpireMesh],
+      hit: lastHit,
       onEnd: () => {
         closeOpening();
         closeScene();
@@ -3837,13 +3897,30 @@ export function initMatch3D(
     let joyFrom: { x: number; z: number } | null = null;
     let griefShot = -1;
     const griefHead = new THREE.Vector3();
+    /** バットを持ったまま、自分のベンチへまっすぐ帰る。捕手の前を通る */
+    const benchSide = grief?.bench ?? 1;
+    const homeward = { x: benchSide * 0.94, z: benchSide === (currentBatterHandedness === 'L' ? 1 : -1) ? 0.34 : -0.3 };
+    function goHome(t: number, dt: number, mps: number, facing: number) {
+      const speed = mps * THREE.MathUtils.smoothstep(t, 0.1, 0.55);
+      const want = Math.atan2(homeward.x, homeward.z);
+      batter.group.rotation.y = facing + Math.atan2(Math.sin(want - facing), Math.cos(want - facing)) * THREE.MathUtils.smoothstep(t, 0, 0.45);
+      batter.group.position.x += homeward.x * speed * dt;
+      batter.group.position.z += homeward.z * speed * dt;
+      if (mps > 2) batter.setRunnerMotion({ posture: 'RUN', bat: true, cycleRad: t * 9, speedMps: speed, dtSec: dt });
+      else batter.setRunnerMotion({ posture: 'CHEER', bat: true, cheer: { kind: 'LEAVE', t }, cycleRad: 0, speedMps: speed, dtSec: dt });
+    }
     function playGrief(sec: number) {
       if (!grief) return;
       const dt = Math.max(0.001, Math.min(0.1, sec - griefPrev));
       griefPrev = sec;
       if (sec >= batterGriefSec) {
-        batter.group.rotation.y = currentBatterHandedness === 'L' ? -2.1 : 2.1;
-        batter.setRunnerMotion({ posture: 'CHEER', bat: true, cheer: { kind: grief.batter, t: sec - batterGriefSec }, cycleRad: 0, speedMps: 0, dtSec: dt });
+        const t = sec - batterGriefSec;
+        const facing = currentBatterHandedness === 'L' ? -2.1 : 2.1;
+        if (grief.batter === 'LEAVE' || grief.batter === 'DASH') goHome(t, dt, grief.batter === 'DASH' ? 3.4 : 1.45, facing);
+        else {
+          batter.group.rotation.y = facing;
+          batter.setRunnerMotion({ posture: 'CHEER', bat: true, cheer: { kind: grief.batter, t }, cycleRad: 0, speedMps: 0, dtSec: dt });
+        }
       }
       const pBones = pitcher.rigBones;
       if (grief.pitcher && pBones && sec >= joySec) {
@@ -3867,7 +3944,7 @@ export function initMatch3D(
       else griefHead.lerp(now, 1 - Math.exp(-dt * 5));
       griefShot = at;
       griefCam = true;
-      placeCamera(strikeoutShot(who, griefHead, currentBatterHandedness, (sec - STRIKEOUT_CUT_AT) / STRIKEOUT_CUT_SEC - at));
+      placeCamera(strikeoutShot(who, griefHead, grief.batter === 'LEAVE' || grief.batter === 'DASH' ? (benchSide === 1 ? 'R' : 'L') : currentBatterHandedness, (sec - STRIKEOUT_CUT_AT) / STRIKEOUT_CUT_SEC - at));
       camera.updateProjectionMatrix();
     }
 
@@ -4091,6 +4168,11 @@ export function initMatch3D(
 
       // 打った瞬間から打球・野手・走者を1つの時計で動かし、続きはそちらに任せる
       if (isBatted) {
+        const { exitVelocityKmh = 0, launchAngleDeg = 0, sprayAngleDeg = 0 } = outcome.tracking;
+        lastHit = {
+          flightSec: realFlightSec, exitKmh: exitVelocityKmh, launchDeg: launchAngleDeg, sprayDeg: sprayAngleDeg,
+          pitchAt: (sec) => { const p = pitchPosition(pParams, realFlightSec + sec); return { x: p.x, y: hopZ(p.z), z: 0.2 - p.y }; },
+        };
         playBattedBallAnimation(outcome, onComplete, onRunProgress, playOpts, handoverAt());
         return;
       }

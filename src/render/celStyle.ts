@@ -705,6 +705,34 @@ export function createCelFistGeometry(k = 1.3): THREE.BufferGeometry {
   return geo;
 }
 
+/** 人さし指だけを伸ばした手。向きは握りこぶしと同じ（手首が原点で -Y へ伸び、手のひらと親指は +Z・+X 側） */
+export function createCelPointGeometry(k = 1.3): THREE.BufferGeometry {
+  const palm = new THREE.SphereGeometry(1, 16, 12);
+  palm.scale(0.034, 0.042, 0.022);
+  palm.translate(0, -0.03, 0);
+  const parts: THREE.BufferGeometry[] = [palm];
+  const rod = (r: number, a: [number, number, number], b: [number, number, number]) => {
+    const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+    const g = new THREE.CapsuleGeometry(r, p.distanceTo(q), 4, 10);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()));
+    g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    parts.push(g);
+  };
+  // 小指・薬指・中指は、付け根から折って手のひらへ巻く
+  for (let i = 0; i < 3; i++) {
+    const x = -0.027 + i * 0.0172;
+    rod(0.0105, [x, -0.056, 0.004], [x, -0.064, 0.02]);
+    rod(0.0105, [x, -0.06, 0.024], [x + 0.002, -0.034, 0.027]);
+  }
+  // 人さし指は、いちばん親指に近い側から、まっすぐ長く
+  rod(0.0112, [0.0245, -0.045, 0.004], [0.028, -0.128, 0.002]);
+  // 親指は、折った中指を上から押さえる
+  rod(0.0118, [0.034, -0.02, 0.014], [0.006, -0.046, 0.038]);
+  const geo = mergeGeometries(parts);
+  geo.scale(k, k, k);
+  return geo;
+}
+
 /** 開いた手。手首が原点で、指は +Y へ伸び、手のひらは +Z、親指は +X 側（右手。左手は X を反転して使う） */
 export function createCelOpenHandGeometry(): THREE.BufferGeometry {
   const palm = new THREE.SphereGeometry(1, 16, 12);

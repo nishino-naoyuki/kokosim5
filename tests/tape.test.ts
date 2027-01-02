@@ -4,7 +4,7 @@ import { fromGraphJson, toGraphJson } from '../src/core/graphJson';
 import { Rng } from '../src/core/rng';
 import { schoolsOf } from '../src/core/schools';
 import { billingTitles, createFixture, type Fixture } from '../src/game/fixture';
-import { film, filmedCount, filmedTape, filmState, resumeFilming, saveFilmed, startFilming } from '../src/game/filming';
+import { film, filmChampion, filmedCount, filmedTape, filmState, resumeFilming, saveFilmed, startFilming } from '../src/game/filming';
 import { currentLineup } from '../src/game/lineup';
 import { createNewGame, game, setGame } from '../src/game/state';
 import { trimFixture } from '../src/game/suspend';
@@ -172,6 +172,8 @@ describe('試合の録画', () => {
     film('PITCH', m, { outcome: stepPitch(m, new Rng('x')) });
     m.isGameOver = true;
     expect(filmState()).toBe('READY');
+    filmChampion(m, '3年ぶり2回目');
+    expect((await filmedTape((t) => t))!.head).toMatchObject({ champion: '3年ぶり2回目', pitches: 1 });
     expect((await filmedTape((t) => t))!.head.from).toBeUndefined();
     expect(await saveFilmed((t) => t)).toBe('FAIL');
     // 前の分が読めないときは、続きだけの録画になる

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { ManagerParts } from '../../core/manager';
 import { createManagerHead } from '../managerHead';
 import { CEL_SKIN, createAnimeCelMaterial, createCelHeadGeometry, createCelMesh, createCelTube, drawAnimeHead } from '../celStyle';
+import { blouseGeometry, blouseTexture, bowGeometry, calfGeometry, collarGeometry, girlHandGeometry, loaferGeometry, skirtGeometry, thighGeometry, waistGeometry } from './girlParts';
 import type { AnimatedFielder3D, FielderRigBones } from '../fielderRig';
+import type { ManagerMood } from '../managerPortrait';
 import type { PlayerStyleOptions } from '../matchPlayers';
 import { canvasTexture } from '../meshKit';
 import { poseBody, takeOffGlove, type BodyPose } from '../practiceItems';
@@ -200,7 +202,7 @@ const girlFace = (hair: string, bangs = false): THREE.CanvasTexture => canvasTex
 });
 
 /** manager を渡すと、そのマネージャーの顔と髪にする。praying は、大写しに耐える形（前髪・えり・組んだ両手）で、目を閉じて祈る。awake を足すと、目を開けてほほえむ */
-export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; awake?: boolean; short?: boolean; ribbon?: string; manager?: ManagerParts }): GirlRig {
+export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: string; vest: boolean; praying?: boolean; awake?: boolean; short?: boolean; ribbon?: string; manager?: ManagerParts; mood?: ManagerMood }): GirlRig {
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -217,19 +219,46 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     mesh.position.y = y;
     return mesh;
   };
-  const own = o.manager ? createManagerHead(o.manager, 0.102, o.awake ? 'SMILE' : o.praying ? 'CALM' : 'NORMAL') : null;
-  const [skin, top, skirt, hair, white, shoe] = [mat(own?.skin ?? CEL_SKIN, true), mat(o.top), mat(o.skirt), mat(o.hair), mat('#ffffff'), mat('#2a1d18')];
+  const own = o.manager ? createManagerHead(o.manager, 0.119, o.mood ?? (o.awake ? 'SMILE' : o.praying ? 'CALM' : 'NORMAL')) : null;
+  const [skin, skirt, hair, white, shoe, sock] = [mat(own?.skin ?? CEL_SKIN, true), mat(o.skirt), mat(o.hair), mat('#ffffff'), mat('#2a1d18'), mat(o.hat ? '#ffffff' : '#1d2644')];
+  const solid = (g: THREE.BufferGeometry, m: THREE.Material) => { geos.push(g); return createCelMesh(g, m); };
+  const ribbon = o.ribbon ?? (own ? '#2b3f68' : undefined);
   const body = new THREE.Group();
   body.position.y = 0.83;
   group.add(body);
-  body.add(tube([[-0.42, 0.265], [-0.2, 0.2], [0, 0.135], [0.07, 0.104]], skirt, 0, 0.82));
-  body.add(tube([[0.04, 0.1], [0.16, 0.112], [0.3, 0.14], [0.38, 0.125], [0.43, 0.06]], o.vest ? skirt : top, 0, 0.74));
-  if (o.vest) body.add(tube([[0.33, 0.13], [0.4, 0.118], [0.44, 0.06]], top, 0.004, 0.78));
-  body.add(tube([[0.42, 0.043], [0.52, 0.04]], skin, 0));
+  // プリーツのスカートと、腰の帯
+  const pleats = skirtGeometry();
+  geos.push(pleats.fold);
+  skirt.side = THREE.DoubleSide;
+  const crease = new THREE.MeshBasicMaterial({ color: new THREE.Color(o.skirt).multiplyScalar(0.3), side: THREE.DoubleSide, toneMapped: false });
+  mats.push(crease);
+  body.add(solid(pleats.cloth, skirt), new THREE.Mesh(pleats.fold, crease), solid(waistGeometry(), skirt));
+  const blouseTex = new THREE.CanvasTexture(blouseTexture(o.top, own?.skin ?? CEL_SKIN));
+  blouseTex.colorSpace = THREE.SRGBColorSpace;
+  blouseTex.anisotropy = 8;
+  const top = mat(o.top);
+  const front = createAnimeCelMaterial({ map: blouseTex });
+  mats.push(front);
+  body.add(solid(blouseGeometry(), o.vest ? skirt : front));
+  // 首と、えりの開いた所の肌
+  body.add(tube([[0.4, 0.05], [0.425, 0.041], [0.45, 0.036], [0.54, 0.0355]], skin, 0));
+  const collar = collarGeometry();
+  white.side = THREE.DoubleSide;
+  geos.push(collar.edge);
+  const ink = new THREE.MeshBasicMaterial({ color: '#2b3550', toneMapped: false });
+  mats.push(ink);
+  body.add(solid(collar.cloth, white), new THREE.Mesh(collar.edge, ink));
+  if (ribbon) {
+    const bow = solid(bowGeometry(), mat(ribbon));
+    bow.position.set(0, 0.374, 0.099);
+    bow.rotation.x = -0.3;
+    body.add(bow);
+  }
   const hands = new THREE.Group();
   const head = new THREE.Group();
-  head.position.y = o.praying ? (own ? 0.592 : 0.572) : 0.6;
-  if (o.praying) head.scale.setScalar(1.24);
+  head.position.y = own ? 0.625 : o.praying ? 0.585 : 0.605;
+  // 絵の顔は、体に合う大きさにする
+  if (!own) head.scale.setScalar(o.praying ? 1.24 : 1.1);
   body.add(head);
   let faceTex: THREE.Texture | null = null;
   if (own) head.add(own.group);
@@ -245,7 +274,7 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     back.translate(0, 0.012, -0.02);
     geos.push(back);
     head.add(createCelMesh(back, hair));
-    const fringe = new THREE.SphereGeometry(0.112, 20, 8, 0, Math.PI * 2, 0, 1.12);
+    const fringe = new THREE.SphereGeometry(0.112, 20, 8, 0, Math.PI * 2, 0, o.praying ? 1.32 : 1.12);
     fringe.translate(0, 0.012, 0.004);
     geos.push(fringe);
     head.add(createCelMesh(fringe, hair));
@@ -263,16 +292,6 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     }
   }
   if (o.praying) {
-    // 開いたえり
-    for (const s of [-1, 1]) {
-      const flap = new THREE.ConeGeometry(0.05, 0.085, 3);
-      flap.scale(1, 1, 0.28);
-      geos.push(flap);
-      const m = createCelMesh(flap, white);
-      m.position.set(s * 0.043, 0.405, 0.074);
-      m.rotation.set(-0.75, s * 0.4, Math.PI + s * 0.5);
-      body.add(m);
-    }
     // 組んだ両手：左右の指を互い違いに重ねる
     for (const s of [-1, 1]) {
       const palm = new THREE.SphereGeometry(0.034, 14, 10);
@@ -298,37 +317,6 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     }
     body.add(hands);
   }
-  if (o.ribbon && own) {
-    // 立ち絵の制服と同じ、ちょう結びのリボン
-    const bow = new THREE.Group();
-    const cloth = mat(o.ribbon);
-    for (const s of [-1, 1]) {
-      const wing = new THREE.ConeGeometry(0.026, 0.056, 12);
-      wing.scale(1, 1, 0.45);
-      const ribbonEnd = createCelTube([[-0.075, 0.011], [0, 0.005]], 8, 2);
-      ribbonEnd.scale(1, 1, 0.3);
-      geos.push(wing, ribbonEnd);
-      const w = createCelMesh(wing, cloth);
-      w.position.set(s * 0.03, 0.002, 0);
-      w.rotation.z = s * (Math.PI / 2 + 0.12);
-      const e = createCelMesh(ribbonEnd, cloth);
-      e.rotation.z = s * 0.3;
-      bow.add(w, e);
-    }
-    const tie = new THREE.SphereGeometry(0.011, 10, 8);
-    geos.push(tie);
-    bow.add(createCelMesh(tie, cloth));
-    bow.position.set(0, 0.372, 0.112);
-    bow.rotation.x = -0.12;
-    body.add(bow);
-  } else if (o.ribbon) {
-    const ribbon = new THREE.OctahedronGeometry(0.034);
-    ribbon.scale(1.5, 1, 0.5);
-    geos.push(ribbon);
-    const knot = createCelMesh(ribbon, mat(o.ribbon));
-    knot.position.set(0, 0.36, 0.112);
-    body.add(knot);
-  }
   if (o.hat) {
     const brim = new THREE.CylinderGeometry(0.2, 0.215, 0.012, 28);
     const crown = createCelTube([[0, 0.121], [0.06, 0.116], [0.1, 0.09], [0.115, 0.03]], 24, 6);
@@ -341,24 +329,34 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     hat.rotation.x = -0.1;
     head.add(hat);
   }
+  const hem = mat('#c3cddd');
   const arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   const legs: { hip: THREE.Group; knee: THREE.Group }[] = [];
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.135, 0.365, 0);
-    shoulder.add(tube([[-0.1, 0.032], [-0.0995, 0.05], [0, 0.056], [0.03, 0.046], [0.05, 0.022], [0.056, 0.001]], top, 0), tube([[-0.253, 0.001], [-0.247, 0.016], [-0.235, 0.027], [-0.22, 0.032], [-0.08, 0.036]], skin, 0));
+    shoulder.position.set(side * 0.124, 0.345, 0);
+    // そで：肩からなだらかに下り、そで口が少し開く
+    shoulder.add(tube([[-0.1175, 0.033], [-0.118, 0.049], [-0.06, 0.0475], [-0.01, 0.0435], [0.02, 0.034], [0.036, 0.018], [0.041, 0.001]], top, 0), tube([[-0.1065, 0.0502], [-0.1045, 0.0502]], hem, 0));
+    shoulder.add(tube([[-0.25, 0.001], [-0.245, 0.014], [-0.235, 0.0228], [-0.22, 0.0262], [-0.15, 0.0285], [-0.08, 0.032]], skin, 0));
     const elbow = new THREE.Group();
     elbow.position.y = -0.22;
-    elbow.add(tube([[-0.2, 0.024], [0, 0.032], [0.015, 0.027], [0.027, 0.016], [0.033, 0.001]], skin, 0), tube([[-0.285, 0.001], [-0.278, 0.018], [-0.25, 0.034], [-0.22, 0.034], [-0.19, 0.026]], o.hat ? white : skin, 0));
+    elbow.add(tube([[-0.212, 0.0155], [-0.19, 0.0162], [-0.1, 0.0222], [-0.03, 0.0258], [0.005, 0.0258], [0.02, 0.018], [0.027, 0.001]], skin, 0));
+    if (o.hat) elbow.add(tube([[-0.28, 0.001], [-0.273, 0.016], [-0.248, 0.029], [-0.22, 0.029], [-0.19, 0.021]], white, 0));
+    else if (o.praying) elbow.add(tube([[-0.245, 0.001], [-0.24, 0.012], [-0.212, 0.018]], skin, 0));
+    else {
+      const hand = solid(girlHandGeometry(side), skin);
+      hand.position.y = -0.208;
+      elbow.add(hand);
+    }
     shoulder.add(elbow);
     body.add(shoulder);
     arms.push({ shoulder, elbow, side });
     const hip = new THREE.Group();
-    hip.position.set(side * 0.075, -0.06, 0);
-    hip.add(tube([[-0.39, 0.047], [-0.1, 0.066]], skin, 0));
+    hip.position.set(side * 0.062, -0.06, 0);
+    hip.add(solid(thighGeometry(), skin));
     const knee = new THREE.Group();
     knee.position.y = -0.38;
-    knee.add(tube([[-0.2, 0.05], [0, 0.047]], skin, 0), tube([[-0.36, 0.033], [-0.18, 0.05]], white, 0), tube([[-0.395, 0.05], [-0.355, 0.045]], shoe, 0, 1.7));
+    knee.add(solid(calfGeometry(-0.16, 0.012), skin), solid(calfGeometry(-0.36, o.hat ? -0.2 : -0.1, 0.0022), sock), solid(loaferGeometry(-0.388), shoe));
     hip.add(knee);
     body.add(hip);
     legs.push({ hip, knee });
@@ -392,6 +390,7 @@ export function createGirl(o: { hat: boolean; skirt: string; top: string; hair: 
     dispose() {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
+      blouseTex.dispose();
       faceTex?.dispose();
       own?.dispose();
     },

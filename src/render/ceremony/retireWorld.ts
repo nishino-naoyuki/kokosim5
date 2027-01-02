@@ -123,9 +123,9 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
   coach.group.position.set(K.x, 0.02, K.z);
   coach.group.rotation.y = Math.PI - 0.9;
   const { leaving } = show.manager;
-  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager.look, ...(leaving ? { praying: true, awake: true, ribbon: '#2b3f68' } : {}) });
+  const girl = createGirl({ hat: false, skirt: '#23305a', top: '#ffffff', hair: '#2a2024', vest: false, manager: show.manager.look, mood: 'SMILE', ...(leaving ? { praying: true, awake: true, ribbon: '#2b3f68' } : {}) });
   // 引退する3年生のマネージャーは、選手と同じ列の左の端に並ぶ
-  const G = leaving ? { x: C.x - ((n + 1) / 2) * GAP, z: LINE, turn: 0 } : { x: K.x - 1, z: K.z + 0.3, turn: Math.PI - 0.9 };
+  const G = leaving ? { x: C.x - ((n + 1) / 2) * GAP, z: LINE, turn: 0 } : { x: K.x - 0.75, z: K.z - 0.5, turn: Math.PI - 0.9 };
   girl.group.position.set(G.x, 0.02, G.z);
   girl.group.rotation.y = G.turn;
   const gift = createBouquet();
@@ -151,7 +151,8 @@ export function buildRetireWorld(show: RetireShow): CeremonyWorld {
     face.mouth(talking && speaking(t, 5.2));
     pose(coach, talking ? { spine: 0.03 + 0.02 * Math.sin(t * 2), head: 0.05 * Math.sin(t * 4.3), r: [-0.5 - 0.12 * Math.sin(t * 1.7), 0.1, 0.12, -0.9], l: [0.02, 0, 0.09, -0.1] } : { ...STAND, spine: 0.03 });
     if (leaving) girl.pray(Math.sin(t * 0.9) * 0.4, 0);
-    else girl.pose(null, 0.55, 0.0, 1.2, 0.7);
+    // 体の前で、そっと手を重ねる
+    else girl.pose(null, 0.33, -0.3, 0.3);
   };
   /** マネージャーが胸の前に持つ花束 */
   const giftAt = () => {
