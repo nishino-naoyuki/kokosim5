@@ -36,3 +36,10 @@
 .film-song p + p { margin-top: 1.5em; }
 .ceremony.with-song { cursor: default; } .ceremony.with-song .film-hint { display: none; } .ceremony.with-song .film-skip { top: auto; right: auto; left: 10px; bottom: 10px; }
 .ceremony.with-song .film-bars { background: linear-gradient(270deg, rgba(5, 8, 16, .5), rgba(5, 8, 16, .28) 14%, transparent 34%); }
+/* 記念写真：光ったあと、白い枠の写真になる */
+.film-photo { position: absolute; inset: 0; display: flex; align-items: flex-end; border: 14px solid #fdfdfa; border-bottom: 0; pointer-events: none; animation: film-photo .5s both; } .film-photo[hidden] { display: none; }
+.film-photo::before { content: ""; position: absolute; inset: -14px; background: #fff; animation: film-flash .9s both; }
+.film-photo p { flex: 1; display: flex; align-items: baseline; gap: 16px; margin: 0; padding: 7px 10px 9px; background: #fdfdfa; color: #1b1d24; white-space: nowrap; } .film-photo b { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-size: 20px; font-weight: 900; } .film-photo span { font-size: 14px; font-weight: 700; color: #4a5060; } .film-photo i { margin-left: auto; font-style: normal; font-size: 14px; font-weight: 700; color: #c2642a; }
+.ceremony.with-photo .film-bars, .ceremony.with-photo .film-hint { display: none; } .ceremony.with-photo .film-skip { right: 24px; top: 24px; }
+@keyframes film-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes film-photo { from { transform: scale(1.06); } }

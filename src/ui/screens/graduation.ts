@@ -1,5 +1,8 @@
 import type { Player } from '../../core/types';
-import { game, overall } from '../../game/state';
+import { COMPANIES, PRO_CLUBS, SPORTS_SHOP, UNIVERSITIES } from '../../data/proClubs';
+import { careerOf } from '../../game/alumni';
+import { draftedPick, roundText } from '../../game/proDraft';
+import { game } from '../../game/state';
 import { go, registerActions, requestRender, schoolFull } from '../core';
 import { POS_LONG, esc, hash32 } from '../format';
 import { fullName, kanaHtml } from '../lineupBoard';
@@ -14,39 +17,37 @@ interface CareerPath {
 }
 
 function decideCareer(p: Player): CareerPath {
-  const ov = overall(p);
+  const career = careerOf(game(), p);
   const h = hash32(p.id);
-  if (ov >= 78 || p.monster) {
-    const npb = ['福岡ソフトバンク', '阪神タイガース', '読売ジャイアンツ', '北海道日本ハム', '横浜DeNA', '広島東洋'];
+  if (career === 'PRO') {
+    const pick = draftedPick(game(), p.id);
     return {
       badge: '【プロ野球】',
-      team: `${npb[h % npb.length]} (ドラフト指名)`,
+      team: pick ? `${PRO_CLUBS[pick.club].name}（ドラフト${roundText(pick)}）` : `${PRO_CLUBS[h % PRO_CLUBS.length].name}（ドラフト指名）`,
       benefit: 'OB効果: 高額部費寄付 ＆ 最高級マシン寄贈',
       color: 'gold',
     };
   }
-  if (ov >= 65) {
-    const corp = ['トヨタ自動車', 'ENEOS', 'Honda', '日本生命', '東京ガス'];
+  if (career === 'COMPANY') {
     return {
       badge: '【社会人野球】',
-      team: `${corp[h % corp.length]} (名門企業チーム)`,
+      team: `${COMPANIES[h % COMPANIES.length]}（名門企業チーム）`,
       benefit: 'OB効果: 臨時コーチ参加 (指定練習の成長率2倍)',
       color: 'navy',
     };
   }
-  if (ov >= 52) {
-    const univ = ['明治大学', '早稲田大学', '慶應義塾大学', '法政大学', '亜細亜大学', '九州産業大学'];
+  if (career === 'COLLEGE') {
     return {
       badge: '【大学野球】',
-      team: `${univ[h % univ.length]} (大学野球連盟)`,
+      team: `${UNIVERSITIES[h % UNIVERSITIES.length]}学（大学野球連盟）`,
       benefit: 'OB効果: 合同練習・実戦アドバイス (度胸UP)',
       color: 'navy',
     };
   }
-  if (h % 2 === 0) {
+  if (career === 'SHOP') {
     return {
       badge: '【スポーツ用品店】',
-      team: 'ミズノ・地域支社',
+      team: SPORTS_SHOP,
       benefit: 'OB効果: 練習器具・バット割引クーポン提供',
       color: 'green',
     };

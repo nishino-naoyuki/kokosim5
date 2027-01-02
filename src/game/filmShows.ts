@@ -32,7 +32,7 @@ type NameOf = (name: string) => string;
 const full = (p: Player): string => `${p.name.family} ${p.name.given}`;
 
 /** 背番号の順のベンチ入り。主将が先頭 */
-function benchLine(s: GameState): { members: Player[]; leader: Player } {
+export function benchLine(s: GameState): { members: Player[]; leader: Player } {
   const squad = squadFor(s);
   const leader = leaderOf(squad);
   const members = [leader, ...squad.filter((p) => p !== leader).sort((a, b) => (s.jersey[a.id] ?? 99) - (s.jersey[b.id] ?? 99))].slice(0, 20);

@@ -23,7 +23,7 @@ export function leaderOf(squad: readonly Player[]): Player {
 /** 甲子園で行う大会（夏の選手権・春の選抜）か */
 export const isGrandStage = (cup: Pick<Qualifier, 'kind'> | null | undefined): boolean => cup?.kind === 'KOSHIEN' || cup?.kind === 'SENBATSU';
 
-const cupTitleOf = (cup: Qualifier): string =>
+export const cupTitleOf = (cup: Qualifier): string =>
   cup.kind === 'SENBATSU' ? `第${seasonNumber('SENBATSU', cup.year)}回 選抜高校野球大会` : `第${cupNumber(cup.year)}回 全国高校野球選手権大会`;
 
 /** その学校の主将。相手校は、大会で戦う名簿から選ぶ */

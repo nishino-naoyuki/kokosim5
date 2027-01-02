@@ -123,7 +123,7 @@ import { rivalBefore } from '../rivalTalk';
 import { chooseTurn, throwHand, tossOf, type Hand } from '../../game/toss';
 import { playHuddle, playWaiting } from '../filmFlow';
 import { victorySvg } from '../brush';
-import { filmAfterMatch } from '../../game/afterMatch';
+import { closingFilm, filmAfterMatch } from '../../game/afterMatch';
 import { GRAND_SHOWS, homeTagThrower, LOCAL_SHOW, messengerStyle, type MessengerStyle, showcaseCuts, showEventOf, type ShowCut, type ShowEvent } from '../../match/showcase';
 import type { ShowcaseShow, ShowTeam } from '../../render/showcase/showcaseScene';
 import { traitsAfterMatch } from '../../game/traitDeeds';
@@ -2083,6 +2083,9 @@ function settleMatch(m: LiveMatchState): void {
   // 甲子園の試合のあとは、インタビューか、土を集める場面を流す
   const film = isOfficial(f) && filmAfterMatch(game(), currentCup(game())!, { rows: rows[first ? 0 : 1], plays: m.book.plays, bottom: !first, tilesOf: (id) => mine.batterHistory[id] ?? [] });
   if (film) addFilm(game(), film);
+  // 優勝したら、続けて閉会式
+  const ending = isOfficial(f) && closingFilm(currentCup(game())!);
+  if (ending) addFilm(game(), ending);
   // 活躍した部員に、特性が付くことや、弱点が消えることがある（日本代表の試合は除く）
   if (game() === clubGame()) traitsAfterMatch(game(), { key: `${dateKey(game().date)}/${game().history!.length}`, practice: !isOfficial(f), bat: rows[first ? 0 : 1].bat, pit: rows[first ? 0 : 1].pit, plays: m.book.plays, bottom: !first, tilesOf: (id) => mine.batterHistory[id] ?? [] });
   touch();

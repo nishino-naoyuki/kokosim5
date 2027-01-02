@@ -48,6 +48,9 @@ npx vite --port 5173
 | 校歌のあと、アルプスへ走る | <http://localhost:5173/ceremony-view.html?scene=anthem&final=1&alps=1> | 甲子園で優勝したときだけの続き。`alps=1` で一塁側、`alps=3` で三塁側 |
 | 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
 | ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
+| 優勝した甲子園の閉会式 | <http://localhost:5173/ceremony-view.html?scene=closing> | 優勝旗・優勝盾・メダルの授与から、両校がまざった記念写真まで。`cup=SENBATSU` で春（紫紺の旗）、`foe=県名` で相手校 |
+| ドラフト会議 | <http://localhost:5173/ceremony-view.html?scene=draft> | `pick=LOT`（1位・くじ引き）・`TOP`（1位・単独）・`MID`（2位より下）・`FARM`（育成）・`THREE`（3人）・`MISS`（指名なし）・`NONE`（志望届なし） |
+| ドラフト指名の記者会見 | <http://localhost:5173/ceremony-view.html?scene=draftpress> | `pick=` は上と同じ。`THREE` で3人が並ぶ |
 | 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |
 | 日本代表の監督の記者会見 | <http://localhost:5173/ceremony-view.html?scene=press> | 就任のあいさつ、20人の読み上げ、質問、礼。`face=文字` で監督の顔、`n=1` などで別の言葉 |
 | ロード画面の犬 | <http://localhost:5173/ceremony-view.html?scene=loading> | `walk=run`（走る）・`tumble`（コケる）・`rest`（休む）・`jump`（ジャンプ）だけをくり返す。省くと、現れるたびに替わる。`t=秒` で止める |
@@ -71,7 +74,7 @@ npx vite --port 5173
 
 **ゲーム本体を確認用に開く**: `/?debug=…` を付けると、作りたてのチームで途中から始まる。セーブデータは読まず、変えもしない（開発サーバーだけ）。`name=球場名の一部`・`speed=1`（1・2・4・8・10倍）・`school=番号` を足せる。
 
-**行事の映像を、ゲームの流れの中で確かめる**: 画面を確認用に開くと、入学式の映像は流れない。`film=1` で入学式、`film=RETIRE`・`SAND`・`INTERVIEW` で控えてある映像が、その画面で流れる。例: <http://localhost:5173/?debug=screen&film=1#/entrance>、<http://localhost:5173/?debug=screen&film=RETIRE#/main>
+**行事の映像を、ゲームの流れの中で確かめる**: 画面を確認用に開くと、入学式の映像は流れない。`film=1` で入学式、`film=RETIRE`・`SAND`・`INTERVIEW`・`CLOSING`・`DRAFT`（`pick=` も使える）で控えてある映像が、その画面で流れる。例: <http://localhost:5173/?debug=screen&film=1#/entrance>、<http://localhost:5173/?debug=screen&film=RETIRE#/main>
 
 | 指定 | 開くもの |
 |---|---|

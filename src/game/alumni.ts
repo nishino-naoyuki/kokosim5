@@ -5,13 +5,16 @@ import { pitchTypesOf } from '../core/pitchTypes';
 import { Rng } from '../core/rng';
 import { ABILITY_KEYS, type AbilityKey, type Player, type Position } from '../core/types';
 import { totalsOf } from './history';
+import { draftedPick, draftOf } from './proDraft';
 import type { GameState } from './state';
+import { PRO_CLUBS } from '../data/proClubs';
 
-/** 卒業後の進路。画面の「卒業式」と、OBが訪ねてくるイベントで同じものを使う */
+/** 卒業後の進路。画面の「卒業式」と、OBが訪ねてくるイベントで同じものを使う。プロへ進むのは、ドラフト会議で指名された選手だけ */
 export type Career = 'PRO' | 'COMPANY' | 'COLLEGE' | 'SHOP' | 'OFFICE';
-export function careerOf(p: Player): Career {
+export function careerOf(s: Pick<GameState, 'date' | 'proDraft'>, p: Player): Career {
   const ov = overall(p);
-  if (ov >= 78 || p.monster) return 'PRO';
+  // 会議を行う前の版で秋を過ぎたセーブは、これまでどおり力で決める
+  if (draftOf(s) ? draftedPick(s, p.id) : ov >= 78 || p.monster) return 'PRO';
   if (ov >= 65) return 'COMPANY';
   if (ov >= 52) return 'COLLEGE';
   return hash32(p.id) % 2 === 0 ? 'SHOP' : 'OFFICE';
@@ -31,6 +34,8 @@ export interface Alumnus {
   /** 卒業した年（3月） */
   year: number;
   career: Career;
+  /** プロへ進んだ人の球団 */
+  club?: string;
   /** 卒業した時の能力（ABILITY_KEYS の順） */
   v: number[];
   pitches: string[];
@@ -56,9 +61,13 @@ export function keepAlumni(s: GameState): void {
   const known = new Set((s.alumni ?? []).map((a) => a.id));
   const fresh = s.lastGraduates.filter((p) => !known.has(p.id));
   if (!fresh.length) return;
+  const clubOf = (p: Player): { club?: string } => {
+    const pick = draftedPick(s, p.id);
+    return pick ? { club: PRO_CLUBS[pick.club].name } : {};
+  };
   const list = [...(s.alumni ?? []), ...fresh.map((p): Alumnus => ({
     id: p.id, family: p.name.family, given: p.name.given, faceSeed: p.faceSeed, position: p.position, personality: p.personality,
-    year, career: careerOf(p), v: ABILITY_KEYS.map((k) => Math.round(p.abilities[k])), pitches: pitchTypesOf(p), note: noteOf(s, p),
+    year, career: careerOf(s, p), ...clubOf(p), v: ABILITY_KEYS.map((k) => Math.round(p.abilities[k])), pitches: pitchTypesOf(p), note: noteOf(s, p),
   }))];
   if (list.length > KEPT) {
     const old = list.filter((a) => a.year < year - 1).sort((a, b) => levelOf(a) - levelOf(b));

@@ -19,6 +19,8 @@ import { BENCH_SIZE } from '../core/bench';
 import { isGrandStage } from '../game/ceremony';
 import { currentCup, drawWaits, matchToday } from '../game/qualifier';
 import { seasonHeavy } from '../game/season';
+import { draftOf, roundText } from '../game/proDraft';
+import { PRO_CLUBS } from '../data/proClubs';
 import { esc, rankLabel, repLabel, yen } from './format';
 import { shade } from './uniformSvg';
 import type { ManagerMood, ManagerOutfit } from '../render/managerPortrait';
@@ -296,7 +298,19 @@ const EVENT_TEXT: Record<string, (d: GameDate) => EventLine[]> = {
   RETIREMENT: () => [...(!game().lastGraduates.length ? [['監督、9月になりました。ほかの高校では3年生が引退して、新チームになります。', 'NORMAL'], ['うちは3年生がいないので、同じメンバーで秋に向かいます。経験の差を見せましょう！', 'SMILE']] : [['監督、3年生が引退して、今日から新チームです。部員は1・2年生だけになりました。', 'SAD'], ['オーダーと練習メニューを見直しましょう。新しいチームでも、みんなで甲陽園を目指しましょう！', 'SMILE']]) as EventLine[], ...managerFarewell()],
   SUMMER_CAMP: () => [['監督、夏季強化合宿が始まります！体力づくりの大チャンスですね。', 'SMILE']],
   SPORTS_FESTIVAL: () => [['監督、体育祭の日です！部活対抗リレーでは野球部も出場しますよ。', 'WINK']],
-  DRAFT: () => [['監督、今日はプロ野球ドラフト会議の日です。', 'SERIOUS'], [`${game().lastGraduates.length ? 'プロ志望届を出した3年生の運命の日…ドキドキしますね。' : 'うちにはまだ3年生がいませんが、いつか指名される選手を育てたいですね。'}`, 'SURPRISE']],
+  // 1行目は会議の映像の前、そのあとは映像のあとに話す
+  DRAFT: () => {
+    const s = game();
+    const r = draftOf(s);
+    const men = s.lastGraduates.filter((p) => r?.entered.includes(p.id)).map((p) => `<b>${esc(p.name.family)}</b>くん`);
+    const own = r?.own ?? [];
+    return [
+      [`監督、今日はプロ野球ドラフト会議の日です。${men.length ? `うちからは、${men.slice(0, 4).join('、')}${men.length > 4 ? `たち${men.length}人` : ''}がプロ志望届を出しています。…ドキドキしますね。` : '全国から、どんな選手が選ばれるんでしょう。'}`, 'SERIOUS'],
+      ...(own.length ? own.map((p): EventLine => [`${esc(p.who.name.family)}くん、<b>${PRO_CLUBS[p.club].name}</b>から<b>${roundText(p)}</b>指名です！！ 本当におめでとうございます！`, 'TEARS'])
+        : men.length ? [['今年は、名前を呼ばれませんでした…。でも、野球はこれからも続きます。みんなで、次の進路を応援しましょう。', 'SAD'] as EventLine]
+          : [['いつか、うちの選手の名前が呼ばれる日が来るといいですね。その日まで、しっかり育てていきましょう！', 'SMILE'] as EventLine]),
+    ];
+  },
   WINTER_BAN_START: () => ['監督、今日から対外試合禁止期間に入ります。じっくり基礎を固めましょう。'],
   WINTER_CAMP: () => [['監督、冬季強化合宿が始まります！筋力と守備の基礎を鍛えましょう。', 'SMILE']],
   SENBATSU_SELECTION: () => {
@@ -342,7 +356,7 @@ export function reportAdvance(rep: AdvanceReport): void {
   }
   // 式の映像を先に見せ、決まった相手などは、そのあとで話す
   const cup = currentCup(s);
-  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : rep.event?.kind === 'FAREWELL' ? 'farewell' : (rep.event?.kind === 'KOSHIEN_DRAW' && drawWaits(s)) || (rep.event?.kind === 'CUP_DRAW' && cup?.next && isGrandStage(cup)) ? 'draw' : '';
+  const film = rep.event?.kind === 'KOSHIEN_OPENING' ? 'opening' : rep.event?.kind === 'FAREWELL' || rep.event?.kind === 'DRAFT' ? 'farewell' : (rep.event?.kind === 'KOSHIEN_DRAW' && drawWaits(s)) || (rep.event?.kind === 'CUP_DRAW' && cup?.next && isGrandStage(cup)) ? 'draw' : '';
   const ask = !!benchDue(s) && (!!next || rep.event?.kind === 'BENCH_SELECTION');
   if (ask && rep.event?.kind !== 'BENCH_SELECTION') lines.push(['監督、<b>ベンチ入りメンバーがまだ決まっていません</b>。試合の前に決めましょう。', 'WORRY']);
   if (r.stopReason === 'MAJOR_INJURY') {
