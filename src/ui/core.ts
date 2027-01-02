@@ -85,7 +85,7 @@ const NAV: { id: ScreenId; label: string; icon: string; note: string }[] = [
   { id: 'training', label: '練習指示', icon: '🏋️', note: '1週間の練習' },
   { id: 'order', label: 'オーダー', icon: '📋', note: '打順・守備' },
   { id: 'facility', label: '部費・設備', icon: '🧰', note: '練習の道具' },
-  { id: 'records', label: '記録室', icon: '🏆', note: '大会・全国の高校' },
+  { id: 'records', label: '記録室', icon: '🏆', note: '大会・全国の高校・録画' },
 ];
 const navName = (n: (typeof NAV)[number]): string => n.label.replace(`${n.icon} `, '');
 

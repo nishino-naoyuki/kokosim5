@@ -210,6 +210,9 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: '公式戦の中断を作り直す', url: '/?debug=suspend&official=1&reset=1' },
       { name: '中断データが壊れているとき', url: '/?debug=suspend&broken=1', note: '知らせを出し、その試合だけを捨てる' },
       { name: '中断データの版が古いとき', url: '/?debug=suspend&old=1' },
+      { name: '録画（練習試合を2本）', url: '/?debug=video', note: '記録室の「録画」から。本当の録画は変わらない' },
+      { name: '録画（公式戦を1本）', url: '/?debug=video&official=1&count=1', note: '整列・礼から始まる' },
+      { name: '録画がいっぱい（5本）', url: '/?debug=video&count=5' },
     ],
   },
   {

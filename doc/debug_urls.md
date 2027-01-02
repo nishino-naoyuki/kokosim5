@@ -90,6 +90,7 @@ npx vite --port 5173
 | `?debug=trigger-demo-check-swing&swung=1&ask=1` | ハーフスイング（`swung`: 1で空振り・0で止めた、`ask=1` で塁審に聞く、`side=L` で左打者・三塁塁審、`out=1` で三振） |
 | `?debug=test-tactic&want=appeal&swung=1&strikes=2` | 塁審に確かめるハーフスイングを、試合の計算から探して再生（`swung`・`side` は上と同じ。`strikes=2` で三振、`swung=0&balls=3` で四球） |
 | `?debug=suspend` | 試合を60球（`pitches`）進めて中断した所から。`&official=1` で公式戦。読み込み直しても続きが残る（本当のセーブとは別の場所）。`&title=1` でタイトルから（「つづきから」でたずねる）、`&reset=1` で作り直し、`&broken=1` で壊れたデータ、`&old=1` で前の版のデータ |
+| `?debug=video` | 試合を最後まで計算して録画を2本（`count`、5まで）作り、記録室の「録画」を開く。`&official=1` で公式戦（整列・校歌の場面から）。本当の録画とは別の場所に置き、開くたびに作り直す |
 | `?debug=screen&traits=ALL#/players` | 自校の部員の特性・能力を変えて開く。`traits=記号,記号`（全員。`ALL` で1人ずつ違う特性）、`lead=` 捕手のリード、`sharp=` 投手の変化球、`control=` 投手の制球。`?debug=match` など、ほかの指定にも足せる。記号は[特性の仕様書](./trait_and_pitch_specification.md) |
 | `?debug=happening&id=DEED_CLUTCH` | 特性が付くできごと。`id=TRAIT_WORK`（弱点の相談。`&choice=COACH` で結果から）・`TRAIT_BODY`・`TRAIT_KNACK`・`RICH_GIFT`（金持ちの寄付） |
 | `?debug=trigger-demo-foul-back` | 後ろへのファウル |

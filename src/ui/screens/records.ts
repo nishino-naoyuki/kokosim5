@@ -30,9 +30,10 @@ import { playedBox, simBoxRows } from '../simBox';
 import { BOX_LEGEND, boxBatting, boxPitching, unpackBat, unpackPit } from '../boxScore';
 import { avgText, batTable, eraText, inningsText, pitTable, type BoxPos } from '../statTable';
 import { uniformMini } from '../uniformSvg';
+import { videoRoomHtml } from '../videoRoom';
 import { guideButton } from '../tournamentGuide';
 
-type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'NATIONAL' | 'RANKING' | 'SCHOOLS';
+type RecTab = 'TOURNAMENT' | 'HISTORY' | 'INDIVIDUAL' | 'TEAM' | 'CHAMPIONS' | 'KOSHIEN' | 'NATIONAL' | 'RANKING' | 'SCHOOLS' | 'VIDEO';
 let tab: RecTab = 'TOURNAMENT';
 /** 戦績で選んでいる試合（古い順の番号）。-1 なら最新 */
 let selectedMatchNo = -1;
@@ -567,17 +568,18 @@ function tabSchools(): string {
     <div class="kf-grid pane-scroll" id="find-list">${schoolCells()}</div></div>`;
 }
 
-const REC_TABS: [RecTab, string, () => string][] = [
-  ['TOURNAMENT', 'トーナメント', tabBigTournament],
-  ['HISTORY', '戦績', tabHistory],
-  ['INDIVIDUAL', '個人記録', tabIndividual],
-  ['TEAM', 'チーム記録', tabTeam],
-  ['CHAMPIONS', '歴代優勝校', tabChampions],
-  ['KOSHIEN', '甲陽園出場校', tabKoshien],
-  ['NATIONAL', '日本代表', nationalRecordsHtml],
-  ['RANKING', 'ランキング', tabRanking],
-  ['SCHOOLS', '全国の高校', tabSchools],
+/** 左で分類を選び、右にその中の画面が並ぶ。画面を増やすときは、どれかの分類に入れる */
+type RecGroup = 'CUP' | 'OWN' | 'JAPAN' | 'VIDEO';
+const REC_GROUPS: [RecGroup, string, [RecTab, string, () => string][]][] = [
+  ['CUP', '大会', [['TOURNAMENT', 'トーナメント', tabBigTournament], ['CHAMPIONS', '歴代優勝校', tabChampions], ['KOSHIEN', '甲陽園出場校', tabKoshien]]],
+  ['OWN', '自校', [['HISTORY', '戦績', tabHistory], ['INDIVIDUAL', '個人記録', tabIndividual], ['TEAM', 'チーム記録', tabTeam]]],
+  ['JAPAN', '全国', [['RANKING', 'ランキング', tabRanking], ['SCHOOLS', '全国の高校', tabSchools], ['NATIONAL', '日本代表', nationalRecordsHtml]]],
+  ['VIDEO', '🎥 録画', [['VIDEO', '残した試合', () => videoRoomHtml(bigLine)]]],
 ];
+const REC_TABS = REC_GROUPS.flatMap(([, , tabs]) => tabs);
+const groupOf = (t: RecTab): RecGroup => REC_GROUPS.find(([, , tabs]) => tabs.some(([k]) => k === t))![0];
+/** 分類ごとの、最後に見た画面 */
+const lastTab: Partial<Record<RecGroup, RecTab>> = {};
 
 /** 確認用：開くタブを決める */
 export const showRecordTab = (v: string): void => { if (REC_TABS.some(([k]) => k === v)) tab = v as RecTab; };
@@ -590,8 +592,12 @@ export function renderRecords(): string {
     selectedTourId = cup!.kind as TourId;
     tourPref = tourRegion = tourGroup = '';
   }
+  const group = groupOf(tab);
+  lastTab[group] = tab;
+  const tabs = REC_GROUPS.find(([g]) => g === group)![2];
   const body = `<div class="fit"><div class="rec">
-    <div class="tabset">${REC_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="rec-tab" data-v="${k}">${l}</button>`).join('')}</div>
+    <div class="rec-menu"><div class="tabset rec-groups" role="group" aria-label="記録の分類">${REC_GROUPS.map(([g, l]) => `<button class="${group === g ? 'on' : ''}" aria-pressed="${group === g}" data-act="rec-group" data-v="${g}">${l}</button>`).join('')}</div>
+      ${tabs.length > 1 ? `<div class="tabset rec-tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" aria-pressed="${tab === k}" data-act="rec-tab" data-v="${k}">${l}</button>`).join('')}</div>` : ''}</div>
     <div class="rec-body">${REC_TABS.find(([k]) => k === tab)![2]()}</div>
   </div></div>`;
   return shell('records', null, body);
@@ -692,6 +698,11 @@ registerActions({
     tab = 'NATIONAL';
     showFame();
     go('records');
+  },
+  'rec-group': (el) => {
+    const g = el.dataset.v as RecGroup;
+    tab = lastTab[g] ?? REC_GROUPS.find(([k]) => k === g)![2][0][0];
+    requestRender();
   },
   'rec-tab': (el) => {
     tab = el.dataset.v as RecTab;

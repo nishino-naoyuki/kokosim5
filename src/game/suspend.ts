@@ -33,6 +33,8 @@ export interface SuspendedMatch {
   seen: { A: Player; B: Player } | null;
   /** もう知らせた、自動の一時停止の場面 */
   announced: string[];
+  /** ここまでに録画した出来事の数（game/filming.ts）。前の版のデータにはない */
+  filmed?: number;
 }
 
 /** 再開の案内に出す、試合のあらまし */
@@ -81,7 +83,7 @@ function sumOf(text: string): string {
 }
 
 /** 成績の表は大会の全選手ぶんあるので、この試合の両校だけを残す */
-function trimFixture(f: Fixture, m: LiveMatchState): Fixture {
+export function trimFixture(f: Fixture, m: LiveMatchState): Fixture {
   if (!f.records) return f;
   const ids = new Set([m.teamA, m.teamB].flatMap((t) => [...t.lineup, ...t.bench, ...t.bullpen, ...t.retired, t.pitcher.player]).concat(f.roster).map((p) => p.id));
   return { ...f, records: new Map([...f.records].filter(([id]) => ids.has(id))) };
