@@ -269,6 +269,8 @@ describe('勝ち上がりと敗退', () => {
 
   it('県予選で優勝すると、8月2日の抽選で甲子園に出て、49代表と決勝まで戦える', () => {
     start();
+    // 夏だけの優勝で代表の監督に選ばれるかは、ほかの監督の成績しだい。最後に「届かない」ほうを確かめるので、上に別の監督がいる世界にする
+    game().worldSeed = 'b';
     while (currentQualifier(game())?.status !== 'CHAMPION') {
       toMatch();
       playToday(true);
