@@ -93,6 +93,17 @@ const pullOf = (powers: SchoolPowers, isPublic = false): number => powerTotal(po
 /** 推薦で採る人数。守備位置の並びのまま選ぶ */
 const recruitCount = (pull: number): number => clamp(Math.round((pull - 52) / 6), 0, 4);
 
+/**
+ * 新入生の質を決めるときに数える、チームの総合の上限。これより強い学校も、この強さの学校として新入生を決める。
+ * 強いチームほど良い1年生が入るので、上限がないと満点（80）に張り付く。自校も相手校も同じ
+ */
+export const INTAKE_CAP = 76;
+/** 上限を超える学校の戦力を、得意・不得意の形を変えずに、合計が上限になるまで下げる */
+export function intakePowers(p: SchoolPowers): SchoolPowers {
+  const rate = Math.min(1, INTAKE_CAP / powerTotal(p));
+  return rate === 1 ? p : { batting: p.batting * rate, defense: p.defense * rate, pitching: p.pitching * rate, running: p.running * rate };
+}
+
 /** チームの総合を、打力・守備力・投手力・走力に割り振る。どれも1から始めて、残りを1ずつ、ランダムに足す（上限は20） */
 export function splitTotal(total: number, rng: Rng): SchoolPowers {
   const p: SchoolPowers = { batting: 1, defense: 1, pitching: 1, running: 1 };
@@ -172,7 +183,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
   const rng = rootOf(school, year, worldSeed);
   const steadiness = school.steadiness ?? steadinessFromStability(school.stability);
   const each = school.baseRating / 4.8;
-  const powers = school.powers ?? { batting: each, defense: each, pitching: each, running: each };
+  const powers = intakePowers(school.powers ?? { batting: each, defense: each, pitching: each, running: each });
 
   const spread = yearSpread(steadiness);
   const yearly = rng.normal(0, spread) + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
@@ -182,7 +193,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
   // 怪物の打者は投手にならないので、投手が1人もいなくならないようにする
   const positions = rollPositions(rng, monster?.kind === 'BATTER' ? 2 : 1);
   // チームの総合を割り振るときは、投手力の高い順に投手になる
-  const shares = opts.teamTotal === undefined ? null : positions.map(() => splitTotal(opts.teamTotal!, rng)).sort((a, b) => b.pitching - a.pitching);
+  const shares = opts.teamTotal === undefined ? null : positions.map(() => splitTotal(Math.min(INTAKE_CAP, opts.teamTotal!), rng)).sort((a, b) => b.pitching - a.pitching);
   // 元プロ名スカウト：天才肌の特級新入生を確実に1名（怪物枠とは別の枠）
   const eliteSlots = Array.from({ length: FRESHMEN_PER_SCHOOL }, (_, i) => i).filter((i) => i !== monster?.slot);
   const eliteSlot = scout === 'ELITE' ? rng.pick(eliteSlots) : -1;

@@ -1,7 +1,7 @@
 import { sfx } from '../../audio/sfx';
 import { FACILITY_ITEMS, MAX_GROWTH_BONUS, ON_GROUND, effectRows, effectText, growthPreview, type FacilityCategory, type FacilityItem } from '../../core/facilities';
 import { SCOUT_TABLE, type ScoutTier } from '../../core/newcomers';
-import { game, touch } from '../../game/state';
+import { game, type GameState, hireScout, nextEntrance, touch } from '../../game/state';
 import { go, registerActions, requestRender, shell, toast } from '../core';
 import { esc, facilityImg, yen } from '../format';
 import { showItemOnGround } from './main';
@@ -100,6 +100,15 @@ const SCOUT_TEXT: Record<ScoutTier, [string, string]> = {
   ELITE: ['🌟', '天才肌、または特殊能力を持つ特級の新入生が、必ず1人入部します。'],
 };
 
+/** いつ、いくら払うか */
+function scoutHint(s: GameState): string {
+  const { annualCost } = SCOUT_TABLE[s.scout];
+  if (!annualCost) return '契約した時と、翌年からの毎年4月8日に、1年分を払います';
+  const next = nextEntrance(s);
+  const pay = (s.scoutPaid ?? 0) >= next ? next + 1 : next;
+  return `次の支払いは<b>${pay}年4月8日に${yen(annualCost)}</b>（足りなければ契約終了）`;
+}
+
 function scoutPage(): string {
   const s = game();
   return `<div class="fc-scouts">${(Object.keys(SCOUT_TEXT) as ScoutTier[]).map((tier) => {
@@ -107,8 +116,8 @@ function scoutPage(): string {
     const active = s.scout === tier;
     const poor = !active && info.annualCost > s.funds;
     return `<div class="fc-scout ${active ? 'on' : ''}"><span class="fc-big">${SCOUT_TEXT[tier][0]}</span><b>${esc(info.label)}</b><span class="fc-cost">${yen(info.annualCost)}<small> / 年</small></span><p>${SCOUT_TEXT[tier][1]}</p>
-      <button class="btn ${active ? 'primary' : 'gold'}" data-act="fac-scout" data-tier="${tier}" ${active || poor ? 'disabled' : ''}>${active ? '✔ 契約中' : poor ? '部費不足' : '契約する'}</button></div>`;
-  }).join('')}</div><div class="fc-hint">毎年4月8日に入部する新入生10名に反映されます</div>`;
+      <button class="btn ${active ? 'primary' : 'gold'}" data-act="fac-scout" data-tier="${tier}" ${active || poor ? 'disabled' : ''}>${active ? '✔ 契約中' : poor ? '部費不足' : tier === 'NONE' ? '契約をやめる' : '契約する'}</button></div>`;
+  }).join('')}</div><div class="fc-hint">${scoutHint(s)}</div>`;
 }
 
 export function renderFacility(): string {
@@ -176,17 +185,13 @@ registerActions({
   'fac-scout': (el) => {
     const s = game();
     const tier = el.dataset.tier as ScoutTier;
-    const cost = SCOUT_TABLE[tier].annualCost;
-    if (cost > 0 && s.funds < cost) {
+    if (!hireScout(s, tier)) {
       sfx.play('ui_error', { channel: 'UI' });
       return toast('スカウト契約に必要な部費が足りません');
     }
-    sfx.play(cost > 0 ? 'buy' : 'ui_ok', { waitMs: 1000 });
-    if (cost > 0) s.funds -= cost;
-    s.scout = tier;
-    s.log.unshift(`🕴️ 「${SCOUT_TABLE[tier].label}」と年間契約を締結しました`);
+    sfx.play(tier === 'NONE' ? 'ui_ok' : 'buy', { waitMs: 1000 });
     touch();
-    toast(`${SCOUT_TABLE[tier].label}と契約しました！来春4月8日の新入生に反映されます`);
+    toast(tier === 'NONE' ? 'スカウトとの契約をやめました（払った分は戻りません）' : `${SCOUT_TABLE[tier].label}と契約しました！来春4月8日の新入生に反映されます`);
     requestRender();
   },
 });

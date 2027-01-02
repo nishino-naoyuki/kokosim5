@@ -121,8 +121,8 @@ function markOfData(): string {
 }
 
 /** 選手の作り方を変えたら番号を上げて、前の版の表を使わない */
-const STORE_KEY = 'kokosim5.ranking.v3';
-const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2'];
+const STORE_KEY = 'kokosim5.ranking.v4';
+const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2', 'kokosim5.ranking.v3'];
 interface Stored {
   key: string;
   /** 学校ごとの4つの戦力（36進の1文字ずつ）。並びは allSchools と同じで、自校の所は空ける */

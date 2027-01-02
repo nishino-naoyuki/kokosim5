@@ -6,7 +6,8 @@ import { MENU_TARGETS } from '../src/core/constants';
 import { Rng } from '../src/core/rng';
 import { processTrainingDay } from '../src/core/training';
 import type { Player, TrainingMenu } from '../src/core/types';
-import { payMonthly, type GameState } from '../src/game/state';
+import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM } from '../src/core/schools';
+import { advanceGame, createNewGame, hireScout, payMonthly, startTrialGame, type GameState } from '../src/game/state';
 
 const make = (over: Partial<Player> = {}): Player => ({
   id: 'p1', name: { family: '宮本', given: '健' }, faceSeed: '0123456789abcdef', grade: 2, position: 'SS', throws: 'R', bats: 'R',
@@ -102,6 +103,37 @@ describe('道具・設備の効果', () => {
     expect(care.pitcherRecovery).toBe(1);
     expect(new Set(FACILITY_ITEMS.map((x) => x.id)).size).toBe(FACILITY_ITEMS.length);
   });
+
+  it('スカウト代は毎年引かれる。契約した時に次の入学式の分を払い、足りなくなれば契約は終わる', () => {
+    const s = createNewGame(createCustomSchool('青雲', '佐賀県', false, DEFAULT_NEW_UNIFORM, areasOf('佐賀県')[0], 'HARD'), null, 'scout');
+    startTrialGame(s);
+    const april = (year: number) => {
+      s.date = { year, month: 4, day: 7 };
+      const before = s.funds;
+      return { rep: advanceGame(1), paid: before - s.funds };
+    };
+    s.funds = 1_000_000;
+    expect(hireScout(s, 'NATIONAL')).toBe(false);
+    expect([s.scout, s.funds]).toEqual(['NONE', 1_000_000]);
+
+    s.funds = 3_500_000;
+    expect(hireScout(s, 'NATIONAL')).toBe(true);
+    expect(s.funds).toBe(2_000_000);
+    const y = s.startYear;
+    expect(april(y + 1).paid).toBe(0); // 契約した時に払ってある
+    expect(april(y + 2).paid).toBe(1_500_000);
+    expect(s.scout).toBe('NATIONAL');
+    const last = april(y + 3);
+    expect([s.scout, last.paid]).toEqual(['NONE', 0]);
+    expect(last.rep.notices.join()).toContain('更新できませんでした');
+    expect(april(y + 4).rep.notices).toEqual([]);
+
+    // やめれば、もう引かれない
+    s.funds = 9_000_000;
+    hireScout(s, 'ELITE');
+    hireScout(s, 'NONE');
+    expect([april(y + 5).paid, s.funds]).toEqual([0, 6_000_000]);
+  }, 60_000);
 
   it('月額は毎月引かれ、足りなければ解約になる', () => {
     const s = { funds: 100_000, facilities: ['protein', 'icing'], log: [] } as unknown as GameState;

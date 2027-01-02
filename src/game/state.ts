@@ -8,7 +8,7 @@ import { learnablePitches, pitchTypesOf, type BreakingPitch } from '../core/pitc
 import { recordGrowth } from './growth';
 import { defaultPlan, menuOn, pitcherWeekOf, plannedWeek, type PlanMode, type TeamTheme, type TrainingPlan } from '../core/weekPlan';
 import { givePotential } from '../core/potential';
-import { buntTalent, generateFreshmen, type ScoutTier } from '../core/newcomers';
+import { buntTalent, generateFreshmen, SCOUT_TABLE, type ScoutTier } from '../core/newcomers';
 import { createOpponentRoster, monsterAt, monsterOf, powersOfRoster, seasonOf } from '../core/opponents';
 import { powerTotal } from '../core/schoolPower';
 import { readingOf } from '../core/names';
@@ -78,6 +78,8 @@ export interface GameState {
   growthLog?: Record<string, [number, number[]][]>;
   facilities: string[];
   scout: ScoutTier;
+  /** スカウト代を払ってある、いちばん新しい入学式の年 */
+  scoutPaid?: number;
   /** ライバル監督（game/rivals.ts） */
   rivals?: RivalState;
   /** 名声を聞いた学校からの、練習試合の依頼（game/famePower.ts） */
@@ -323,6 +325,8 @@ export function loadSave(): GameState | null {
       s.growthSince = dateKey(s.date);
       s.monthlyGrowth = true;
     }
+    // スカウト代を契約した時にしか払わなかったころのセーブ。次の入学式の分は払ったものとして、その翌年から毎年払う
+    if (s.scout !== 'NONE') s.scoutPaid ??= nextEntrance(s);
     return s;
   } catch {
     return null;
@@ -457,6 +461,38 @@ export function payMonthly(s: GameState, notices: string[]): void {
   }
 }
 
+/** 次に新入生が入る年。始めた年の入学式では、もう部員がそろっている */
+export const nextEntrance = (s: Pick<GameState, 'date' | 'startYear'>): number =>
+  Math.max(s.startYear + 1, s.date.month < 4 || (s.date.month === 4 && s.date.day < 8) ? s.date.year : s.date.year + 1);
+
+/** スカウトと契約して、次の入学式の分を払う。部費が足りなければ何もせず false。'NONE' を選ぶと契約をやめる（払った分は戻らない） */
+export function hireScout(s: GameState, tier: ScoutTier): boolean {
+  const { label, annualCost } = SCOUT_TABLE[tier];
+  if (s.scout === tier) return true;
+  if (s.funds < annualCost) return false;
+  s.funds -= annualCost;
+  s.scout = tier;
+  s.scoutPaid = tier === 'NONE' ? undefined : nextEntrance(s);
+  pushLog(s, tier === 'NONE' ? '🕴️ スカウトとの契約をやめました' : `🕴️ 「${label}」と年間契約を締結しました（-¥${annualCost.toLocaleString('ja-JP')}）`);
+  return true;
+}
+
+/** 入学式の日に、新入生が決まる前に払う、今年のスカウト代。契約した時に払ってあれば払わない。部費が足りなければ契約は終わり、今年の新入生にも効かない */
+export function payScout(s: GameState, notices: string[]): void {
+  const { label, annualCost } = SCOUT_TABLE[s.scout];
+  if (s.scout === 'NONE' || (s.scoutPaid ?? 0) >= s.date.year) return;
+  if (s.funds >= annualCost) {
+    s.funds -= annualCost;
+    s.scoutPaid = s.date.year;
+    pushLog(s, `🕴️ 「${label}」の今年の契約金を支払いました（-¥${annualCost.toLocaleString('ja-JP')}）`);
+  } else {
+    s.scout = 'NONE';
+    s.scoutPaid = undefined;
+    notices.push(`監督、部費が足りず「${label}」との契約を更新できませんでした。`);
+    pushLog(s, `🕴️ 部費不足のため「${label}」との契約が終わりました`);
+  }
+}
+
 /** 代表の、次の試合の日 */
 function nationalDates(s: GameState): string[] {
   const next = s.national?.status === 'PICKED' ? nationalCup(s)?.next : null;
@@ -560,7 +596,7 @@ export function advanceGame(unit: AdvanceUnit | number, holdDraw = false): Advan
 
   s.date = result.date;
   const event = result.stopEvent;
-  if (event && !(holdDraw && event.kind === 'KOSHIEN_DRAW')) applyEventRollover(s, event, lines);
+  if (event && !(holdDraw && event.kind === 'KOSHIEN_DRAW')) applyEventRollover(s, event, lines, notices);
   const manager = managerOf(s);
   const newManager = manager.generation !== s.managerMet;
   if (newManager) {
@@ -615,7 +651,7 @@ export function finishOfficialMatch(result: GameResult, first = false): boolean 
 }
 
 /** 抽選会（6/25、代表になれば8/2も）・卒業式（3/1）・入学式（4/8）で行うこと */
-function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void {
+function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[], notices: string[]): void {
   if (ev.kind === 'BENCH_SELECTION') {
     const cup = benchDue(s);
     if (cup) s.benchAsked = cupKey(cup);
@@ -648,6 +684,7 @@ function applyEventRollover(s: GameState, ev: FixedEvent, lines: string[]): void
     if (s.lastGraduates.length) lines.push(`🌸 3年生${s.lastGraduates.length}名が卒業しました。`);
   } else if (ev.kind === 'ENTRANCE' && s.date.year > s.startYear) {
     for (const p of s.roster) p.grade = Math.min(3, p.grade + 1) as Grade;
+    payScout(s, notices);
     // 育てた分だけ、次の1年生も良くなる。入部の前（新3年生と新2年生）の総合を、1人ずつ割り振る
     const teamTotal = powerTotal(powersOfRoster(s.roster, 'AUTUMN'));
     const taken = new Set(s.roster.map((p) => `${p.name.family}${p.name.given}`));
