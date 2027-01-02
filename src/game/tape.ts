@@ -166,6 +166,8 @@ export interface TapeHead {
   won: boolean;
   /** 優勝した試合の「初優勝」「3年ぶり2回目」。見るときに今の記録から数え直すと、回数が変わってしまう */
   champion?: string;
+  /** 続けて優勝したときの「春夏連覇」など */
+  feat?: string;
   pitches: number;
   /** 途中からの録画なら、その始まり */
   from?: string;

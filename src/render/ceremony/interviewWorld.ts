@@ -26,6 +26,8 @@ export interface InterviewShow {
   round: string;
   /** 優勝。グラウンドの台の上で聞く */
   final: boolean;
+  /** 続けて優勝したときの「春夏連覇」など */
+  feat?: string;
   foe: string;
   score: [mine: number, theirs: number];
   uniform: UniformDesign;
@@ -209,7 +211,7 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
   const cuts: Cut[] = [];
   const score = `${show.score[0]} - ${show.score[1]}`;
   if (final) cuts.push({
-    sec: 5, title: '全国制覇', sub: `${show.title} 決勝　${show.hero.telop.school} ${score} ${show.foe}`, sound: 'CHEER',
+    sec: 5, title: show.feat ?? '全国制覇', sub: `${show.title} 決勝　${show.hero.telop.school} ${score} ${show.foe}`, sound: 'CHEER',
     enter: () => place(0), tick: (t) => { talk(0, true, t); around(t); },
     cam: glide({ pos: [7.5, 3.4, 4.5], look: [-1, 2.4, -14], fov: 44 }, { pos: [4.6, 2.3, -0.5], look: [-0.8, 1.9, -12], fov: 42 }),
   });
@@ -235,7 +237,7 @@ export function buildInterviewWorld(show: InterviewShow): CeremonyWorld {
   const last = heroes[0];
   const p = last.rig.group.position;
   cuts.push(final ? {
-    sec: 5.5, title: '頂点に、立った', sub: `${show.hero.telop.school}高校`, sound: ['CHEER', 'SHUTTER'],
+    sec: 5.5, title: show.feat ? '頂点に、立ち続ける' : '頂点に、立った', sub: `${show.hero.telop.school}高校`, sound: ['CHEER', 'SHUTTER'],
     enter: () => { mic.hide(); asker.group.visible = false; },
     tick: (t) => {
       const up = ease((t - 0.5) / 0.4);

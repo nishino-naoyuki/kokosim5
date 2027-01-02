@@ -36,6 +36,8 @@ export interface HeroNote {
   score: [mine: number, theirs: number];
   /** 次の試合の回。優勝したら無い */
   next?: string;
+  /** 続けて優勝したときの「春夏連覇」「2連覇」 */
+  feat?: string;
   hero: HeroLine;
   /** 決勝だけ。主将の言葉も聞く（ヒーローが主将なら、もう1人のヒーロー） */
   second?: HeroLine;
@@ -214,7 +216,9 @@ export function deedText(h: HeroLine): string {
   return `${b.ab}打数${b.h}安打${b.rbi ? `${b.rbi}打点` : ''}`;
 }
 
-const FIRST_ANSWERS: Record<AnswerKey, Said> = { A_WIN_HIT, A_WIN_OTHER, A_HR, A_HITS, A_SHUTOUT, A_FULL, A_K, A_PITCH, A_TEAM, A_NEXT, A_CHAMP, A_CAPTAIN };
+/** 答えのすべてが heroWords にある場面 */
+const NO_FIRST: Said = { HOT: [], CALM: [], SOFT: [], JOKE: [] };
+const FIRST_ANSWERS: Record<AnswerKey, Said> = { A_WIN_HIT, A_WIN_OTHER, A_HR, A_HITS, A_SHUTOUT, A_FULL, A_K, A_PITCH, A_TEAM, A_NEXT, A_CHAMP, A_FEAT: NO_FIRST, A_CAPTAIN };
 const TONES: readonly HeroTone[] = ['HOT', 'CALM', 'SOFT', 'JOKE'];
 /** 答えのすべて */
 export const ANSWERS = Object.fromEntries(Object.entries(FIRST_ANSWERS).map(([k, v]) => [k, Object.fromEntries(TONES.map((t) => [t, [...v[t], ...MORE_ANSWERS[k as AnswerKey][t]]]))])) as unknown as Record<AnswerKey, Said>;
@@ -228,14 +232,15 @@ export function heroTalk(note: HeroNote, line: HeroLine, p: Player, seed: string
   const say = (a: AnswerKey) => `${voice.say(`HERO/${a}/${tone}`, ANSWERS[a][tone])}　${voice.say(`HERO/MORE/${tone}`, A_MORE[tone])}`;
   const name = p.name.family;
   const out: Talk[] = [];
-  const ask = (key: keyof typeof ASKS, n: Record<string, string | number> = {}) => voice.say(`ASK/${key}`, ASKS[key]).replace(/%([a-z]+)/g, (_, k: string) => `${({ name, round: note.round, next: note.next, deed: deedText(line), ...n } as Record<string, string | number | undefined>)[k] ?? ''}`);
+  const ask = (key: keyof typeof ASKS, n: Record<string, string | number> = {}) => voice.say(`ASK/${key}`, ASKS[key]).replace(/%([a-z]+)/g, (_, k: string) => `${({ name, round: note.round, next: note.next, deed: deedText(line), feat: note.feat, ...n } as Record<string, string | number | undefined>)[k] ?? ''}`);
   const put = (q: string, a: AnswerKey) => out.push({ who: 'ASK', text: tone === 'JOKE' && out.length ? ask('BACK') + q : q }, { who: 'HERO', text: say(a) });
   const [mine, theirs] = note.score;
   if (role === 'CAPTAIN') {
-    put(ask('CAPTAIN'), 'A_CAPTAIN');
+    put(ask(note.feat ? 'CAPTAIN_FEAT' : 'CAPTAIN'), 'A_CAPTAIN');
     return out;
   }
   if (note.final) put(ask('OPEN_FINAL'), 'A_CHAMP');
+  if (note.final && note.feat) put(ask('FEAT'), 'A_FEAT');
 
   const about: [() => string, AnswerKey][] = [];
   if (line.pit) {

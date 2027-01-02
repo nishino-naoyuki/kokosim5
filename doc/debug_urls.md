@@ -47,7 +47,7 @@ npx vite --port 5173
 | 勝ったあとの校歌 | <http://localhost:5173/ceremony-view.html?scene=anthem> | `final=1` で決勝（泣く選手あり）、`name=球場名の一部` で球場 |
 | 校歌のあと、アルプスへ走る | <http://localhost:5173/ceremony-view.html?scene=anthem&final=1&alps=1> | 甲子園で優勝したときだけの続き。`alps=1` で一塁側、`alps=3` で三塁側 |
 | 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
-| ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
+| ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`final=1&feat=春夏連覇` で続けて優勝したとき、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
 | 優勝した甲子園の閉会式 | <http://localhost:5173/ceremony-view.html?scene=closing> | 優勝旗・優勝盾・メダルの授与から、両校がまざった記念写真まで。`cup=SENBATSU` で春（紫紺の旗）、`foe=県名` で相手校 |
 | ドラフト会議 | <http://localhost:5173/ceremony-view.html?scene=draft> | `pick=LOT`（1位・くじ引き）・`TOP`（1位・単独）・`MID`（2位より下）・`FARM`（育成）・`THREE`（3人）・`MISS`（指名なし）・`NONE`（志望届なし） |
 | ドラフト指名の記者会見 | <http://localhost:5173/ceremony-view.html?scene=draftpress> | `pick=` は上と同じ。`THREE` で3人が並ぶ |
@@ -97,7 +97,7 @@ npx vite --port 5173
 | `?debug=test-callout&kind=STRIKEOUT` | 判定の文字。`&kind=HOMERUN&runs=3&lead=-1` でホームランの文字（`runs` 打点、`lead` 打つ前の点差、`walkoff=1` サヨナラ） |
 | `?debug=test-tactic&strikes=2&want=kSwing` | 判定の文字を、実際の投球・打球から見る。`want` は `strike` 見逃し・`miss` 空振り・`ball`・`foul`・`kSwing`／`kLook` 三振（`&strikes=2`）・`walk`（`&balls=3`）・`hbp` 死球・`out` 内野ゴロ・`fly`・`liner`・`infieldHit` 内野安打。打球の音は `justOut` 会心で好捕・`justHit` 会心でヒット・`normalHit` 普通。盗塁は `&tactic=STEAL&bases=1&want=stolen`／`caught` |
 | `?debug=test-tactic&want=homer&bases=12&lead=-2` | ホームランを打球から再生（`bases` 走者、`lead` 打つ前の点差。負けていればマイナス、`walkoff=1` で9回裏のサヨナラ） |
-| `?debug=test-game-set&kind=final` | 試合終了（`touch`・`final`・`walkoff`）。`&flow=1` で、続けて整列・礼・握手まで。`&wins=2018,2027&year=2030` で「3年ぶり3回目」（`wins` は前に優勝した年。省くと初優勝） |
+| `?debug=test-game-set&kind=final` | 試合終了（`touch`・`final`・`walkoff`）。`&flow=1` で、続けて整列・礼・握手まで。`&wins=2018,2027&year=2030` で「3年ぶり3回目」（`wins` は同じ大会で前に優勝した年。省くと初優勝）。`&other=2030` はもう一方の甲子園で優勝した年（春夏連覇）、`&cup=SENBATSU` で春の決勝 |
 | `?debug=test-closing&kind=normal` | 試合終了の整列・礼・握手と、大きな結果（`normal`・`walkoff`・`final`）。`&lose=1` で自校の負け、`&win=`・`&lost=` で点、`&innings=10` で延長 |
 | `?debug=test-show&event=SCORE&nth=0` | プレーのあとの見せ方（`SCORE` 得点・`HOMERUN` 本塁打・`TAG_OUT` 本塁タッチアウト・`VICTORY` 優勝）。`nth` で何番目の見せ方か、`&local=1` で地方大会、`&cuts=STAND_DAN,BENCH_FIVE` で好きなカットだけ。得点板は `&runs=3&inning=7&side=B` で、入った点・回・打った側（記号は `src/match/showcase.ts`） |
 | `?debug=test-cheer&scene=hr` | 打球から続けて、あとの見せ方まで（`scene` は `play` と同じ）。`&nth=` と `&local=1` も使える |

@@ -280,6 +280,13 @@ describe('甲子園の試合のあと', () => {
     const show = interviewShowOf(s, film.note, (n) => n)!;
     expect(show.final).toBe(true);
     expect(show.second && show.second.player.id !== show.hero.player.id).toBe(true);
+    expect(film.note.feat).toBeUndefined();
+    // 続けて優勝したら、聞き手がその名前を出してたたえる
+    const again = interviewShowOf(s, { ...film.note, feat: '春夏連覇' }, (n) => n)!;
+    expect(again.feat).toBe('春夏連覇');
+    expect(again.hero.talk.filter((t) => t.who === 'ASK' && t.text.includes('春夏連覇'))).toHaveLength(1);
+    expect(again.hero.talk.length).toBe(show.hero.talk.length + 2);
+    expect([...again.hero.talk, ...again.second!.talk].some((t) => /%|undefined/.test(t.text))).toBe(false);
     const lost = filmAfterMatch(s, cupOf(false), at)!;
     if (lost.kind !== 'SAND') throw new Error('SAND でない');
     expect(sandShowOf(s, lost.note, (n) => n)!.speakers.length).toBeGreaterThan(0);
