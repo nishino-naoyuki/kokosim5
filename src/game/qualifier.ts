@@ -1,3 +1,4 @@
+import { onIntakeChange } from '../core/newcomers';
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, fixedEventsFor, MILESTONES, milestonesFor, nextMilestone, summerDaysOf, toUtc, type FixedEvent, type GameDate } from '../core/calendar';
 import { buildDhLineup, validStarters } from '../core/lineup';
@@ -38,7 +39,7 @@ export interface QualifierState {
   note?: OwnNote;
 }
 
-type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'cupOf'>;
+type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'cupOf'> & Partial<Pick<GameState, 'intakeSince'>>;
 
 // ---------------------------------------------------------------------------
 // 大会の単位と日程
@@ -465,7 +466,9 @@ const WINNERS_KEPT = 98;
 /** 残っている計算の数（テスト用） */
 export const simsHeld = (): { national: number; summer: number; winners: number } => ({ national: nationals.size, summer: others.size, winners: winners.size });
 // 校名を直したら、前の校名で作った控えを捨てる（同じ種なので、作り直しても結果は変わらない）
-onSchoolEdit(() => { for (const m of [nationals, cached, others, winners]) m.clear(); });
+const forget = () => { for (const m of [nationals, cached, others, winners]) m.clear(); };
+onSchoolEdit(forget);
+onIntakeChange(forget);
 /** よその地方大会。今日までに終わった回だけを行う */
 export function otherQualifier(w: World, area: SummerArea): SimTournament {
   const year = schoolYearOf(w.date);

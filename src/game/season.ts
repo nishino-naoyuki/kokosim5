@@ -1,3 +1,4 @@
+import { onIntakeChange } from '../core/newcomers';
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
 import { drawApart, drawLateSeeds, drawTwoDistricts, drawZones, leagueOf, leagueTable, redrawBlocks, separateZones, standings, type Entrant } from '../core/cupDraw';
@@ -316,6 +317,7 @@ const redrawRounds = (b: Bracket, left: readonly number[]): number[] => left.map
 const runs = new Map<string, CupRun>();
 const RUNS_KEPT = 14;
 onSchoolEdit(() => runs.clear());
+onIntakeChange(() => runs.clear());
 
 /** ある大会を、今日までに終わった分だけ行う。まだ組み合わせが決まらない（出場校がそろわない）ときは null */
 export function runCup(w: SeasonWorld, kind: SeasonKind, area: string, year = schoolYearOf(w.date)): CupRun | null {

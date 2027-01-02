@@ -8,7 +8,7 @@ import { learnablePitches, pitchTypesOf, type BreakingPitch } from '../core/pitc
 import { recordGrowth } from './growth';
 import { defaultPlan, menuOn, pitcherWeekOf, plannedWeek, type PlanMode, type TeamTheme, type TrainingPlan } from '../core/weekPlan';
 import { givePotential } from '../core/potential';
-import { buntTalent, generateFreshmen, SCOUT_TABLE, type ScoutTier } from '../core/newcomers';
+import { buntTalent, generateFreshmen, SCOUT_TABLE, useIntakeSince, type ScoutTier } from '../core/newcomers';
 import { createOpponentRoster, monsterAt, monsterOf, powersOfRoster, seasonOf } from '../core/opponents';
 import { powerTotal } from '../core/schoolPower';
 import { readingOf } from '../core/names';
@@ -147,6 +147,8 @@ export interface GameState {
   growthSince?: string;
   /** 相手校の部員が毎月伸びる版で始めた（読み込んだ）しるし */
   monthlyGrowth?: boolean;
+  /** この年度に入る選手から、今の作りかた（core/newcomers.ts の useIntakeSince）を使う。0 は、始めから今の作りかたのゲーム。無いのは、作りかたを変える前のセーブ */
+  intakeSince?: number;
   /** 部員に、生まれつきの特性を付け終えたしるし（game/upgradePlayers.ts） */
   traitsGiven?: boolean;
 }
@@ -233,6 +235,7 @@ export const startingFunds = (school: SchoolEntry): number =>
   (school.id === 'custom' ? DIFFICULTIES[school.difficulty ?? 'NORMAL'].funds : 500_000);
 
 export function createNewGame(picked: SchoolEntry, coach: OwnCoach | null, worldSeed = newWorldSeed()): GameState {
+  useIntakeSince(worldSeed, 0);
   // 監督就任の画面で見せた戦力と同じになるように、最初の部員も相手校と同じ名簿から始める
   const { school, roster } = startOf(worldSeed, picked, FRESHMEN_YEAR_START);
   for (const p of roster) givePotential(p, worldSeed);
@@ -265,6 +268,7 @@ export function createNewGame(picked: SchoolEntry, coach: OwnCoach | null, world
     startYear: FRESHMEN_YEAR_START,
     pitchCount: true,
     monthlyGrowth: true,
+    intakeSince: 0,
     traitsGiven: true,
     season: startSeason({ year: FRESHMEN_YEAR_START, month: 4, day: 8 }),
   };
@@ -289,12 +293,27 @@ export function upgradeSchool(old: SchoolEntry): SchoolEntry {
   return { ...createCustomSchool(old.name, old.prefecture, old.isPublic, uniform, old.area ?? ''), ...old, id: 'custom', powers, total: each * 4, uniform };
 }
 
+/** 新しい作りかたで計算し直してしまった県大会の順位を捨てる（優勝校が、その年の甲子園に出ていないもの）。次に要るときに、元の結果で作り直す */
+function dropWrongTops(s: GameState): void {
+  const tops = s.season?.tops ?? {};
+  for (const { cup, year, ids } of s.koshienFields ?? []) {
+    if (cup !== 'SUMMER') continue;
+    for (const key of Object.keys(tops)) if (key.startsWith(`SUMMER/${year}/`) && !ids.includes(tops[key].split(',')[0])) delete tops[key];
+  }
+}
+
 export function loadSave(): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const s = JSON.parse(renameCups(raw)) as GameState;
     if (s.version !== 1) return null;
+    // 選手の作りかたを変える前のセーブでは、もう在籍している相手校の選手を変えず、次の入学式から新しい作りかたにする。選手を作るより先に決める
+    if (s.intakeSince === undefined) {
+      s.intakeSince = nextEntrance(s);
+      dropWrongTops(s);
+    }
+    useIntakeSince(s.worldSeed, s.intakeSince);
     if (!s.school.powers) s.school = upgradeSchool(s.school);
     else {
       // 学校データの戦力を見直したら、続きのゲームにも新しい値を使う（ユニフォームは自分で決めたもの）
@@ -350,6 +369,7 @@ export function startTrialGame(s: GameState): void {
 
 export function setGame(s: GameState | null): void {
   current = s;
+  if (s) useIntakeSince(s.worldSeed, s.intakeSince);
   if (s) persist();
   else if (!trial) {
     localStorage.removeItem(SAVE_KEY);

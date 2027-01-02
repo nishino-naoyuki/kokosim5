@@ -58,7 +58,7 @@ function measure(school: SchoolEntry, men: readonly Rated[]): SchoolMen {
   return { school, pitcher, values };
 }
 
-type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster'>;
+type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster'> & Partial<Pick<GameState, 'intakeSince'>>;
 
 // ---------------------------------------------------------------------------
 // 全国表（自校のほかの全国の部員を、1つの月についてまとめたもの）
@@ -194,7 +194,7 @@ const known = new Map<string, SchoolMen>();
 const rosters = new Map<string, Player[]>();
 function open(w: World): National {
   const { schoolYear, months } = seasonOf(w.date);
-  const key = `${markOfData()}/${w.worldSeed}/${w.school.id}/${schoolYear}/${months}`;
+  const key = `${markOfData()}/${w.worldSeed}/${w.school.id}/${schoolYear}/${months}${w.intakeSince ? `/${w.intakeSince}` : ''}`;
   if (national?.key === key) return national;
   known.clear();
   rosters.clear();
