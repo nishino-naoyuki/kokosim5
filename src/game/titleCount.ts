@@ -25,6 +25,33 @@ export function titleYears(s: Pick<GameState, 'history' | 'champions'>, level: M
   return [...new Set([...played, ...kept])].sort((a, b) => a - b);
 }
 
+/** 続けて優勝したときの言葉。甲子園は、春と夏をまたいで続いた数を先に見る。続いていなければ空 */
+export function featText(level: MatchLevel, year: number, won: { own: readonly number[]; spring: readonly number[]; summer: readonly number[] }): string {
+  if (level === 'KOSHIEN' || level === 'SENBATSU') {
+    let [n, y, spring] = [1, year, level === 'SENBATSU'];
+    // 夏の前は同じ年の春、春の前は前の年の夏
+    for (;;) {
+      if (spring) y--;
+      spring = !spring;
+      if (!(spring ? won.spring : won.summer).includes(y)) break;
+      n++;
+    }
+    if (n > 2) return `${n}大会連続優勝`;
+    if (n === 2) return level === 'KOSHIEN' ? '春夏連覇' : '夏春連覇';
+  }
+  let run = 1;
+  while (won.own.includes(year - run)) run++;
+  return run > 1 ? `${run}連覇` : '';
+}
+
+/** 春と夏をまたぐ連覇に添えるときは、どちらの回数かが分かるようにする（「夏 初優勝」） */
+export const withSeason = (title: string, feat: string, level: MatchLevel): string =>
+  (/夏|大会/.test(feat) ? `${level === 'SENBATSU' ? '春' : '夏'} ${title}` : title);
+
+/** 決勝に勝った今、たたえる連覇。大会の試合でなければ空 */
+export const featOf = (s: Pick<GameState, 'history' | 'champions' | 'date'>, level: MatchLevel): string =>
+  (SHOWN.includes(level) ? featText(level, s.date.year, { own: titleYears(s, level), spring: titleYears(s, 'SENBATSU'), summer: titleYears(s, 'KOSHIEN') }) : '');
+
 /** 決勝に勝った今、画面に出す言葉。出さない大会では空 */
 export const titleOf = (s: Pick<GameState, 'history' | 'champions' | 'date'>, level: MatchLevel): string =>
-  (SHOWN.includes(level) ? titleText(titleYears(s, level), s.date.year) : '');
+  (SHOWN.includes(level) ? withSeason(titleText(titleYears(s, level), s.date.year), featOf(s, level), level) : '');

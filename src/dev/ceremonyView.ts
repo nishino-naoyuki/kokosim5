@@ -94,7 +94,7 @@ if (kind === 'loading') {
     const show = anthemShowOf(s, { title: `夏の${home}大会`, round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [5, 3], stadium: stadium.name, ...(query.has('alps') ? { alps: query.get('alps') === '3' ? -1 : 1 } : {}) }, schoolName)!;
     return (await import('../render/ceremony/anthemWorld')).buildAnthemWorld(show, wavSamples(wav));
   }
-  if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);
+  if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, { ...sampleHero(s, query.get('hero') === 'pit', final), ...(query.has('feat') ? { feat: query.get('feat')! } : {}) }, query.get('joke') === '1'), schoolName)!);
   if (kind === 'sand') {
     const spring = query.get('cup') === 'SENBATSU';
     return (await import('../render/ceremony/sandWorld')).buildSandWorld(sandShowOf(s, { cup: spring ? 'SENBATSU' : 'KOSHIEN', title: spring ? '春のセンバツ' : '夏の甲陽園', round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [3, 4] }, schoolName)!);

@@ -1,5 +1,5 @@
 import { stadiumName } from '../../render/stadiumName';
-import { titleOf, titleText } from '../../game/titleCount';
+import { featOf, featText, titleOf, titleText, withSeason } from '../../game/titleCount';
 import { strikeoutScene, type BatterGrief, type PitcherJoy, type StrikeoutScene } from '../../match/strikeoutScene';
 import { cheerLoopOf, standReactionOf, batQualityOf, catcherCaught, swingHeard } from '../../audio/soundRules';
 import { tensionCuts, type TensionCut } from '../../match/tension';
@@ -367,7 +367,7 @@ const renderSpeedSettingsHtml = (m: LiveMatchState): string => `
       <p class="cam-note">投球は自動です。2倍までは${pitchIntervalSec}秒おき、4倍からは速さに合わせて短くなります。${video ? '' : '「高速」は、球場のスコアボードだけで試合を進めます。ここで選んだ設定は、次の試合でも使います。'}</p>`;
 
 /** 試合終了のあと、結果の画面の前に出す文字。board なら球場の得点板に重ねる */
-let gameSet: { champion: boolean; /** 「初優勝」「3年ぶり2回目」。出さない大会では空 */ count: string; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
+let gameSet: { champion: boolean; /** 「初優勝」「3年ぶり2回目」。出さない大会では空 */ count: string; /** 続けて優勝したときの「春夏連覇」など */ feat: string; main: string; sub: string; board: boolean; onEnd: () => void } | null = null;
 
 /** 試合終了の整列で重ねる文字。いまの場面のもの */
 let closing: { html: string; shown: Set<string> } | null = null;
@@ -381,8 +381,13 @@ let showcasing = false;
 /** いま映しているカット。スロー再生の間だけ「VTR」を出す */
 let showCut = '';
 
+/** 連覇の文字。「優勝！」のあと、金色の「春夏連覇」に替わり、後ろに光、周りに紙ふぶき。時刻は試合の速さに合わせる */
+const featHtml = (feat: string): string => `<i class="feat-rays"></i><i class="feat-paper">${Array.from({ length: 34 }, (_, i) => `<i style="left:${(i * 37) % 100}%;--d:${((i * 13) % 20) / 10}s;--s:${2.4 + ((i * 7) % 12) / 10}s;--x:${((i * 29) % 90) - 45}px"></i>`).join('')}</i>
+  <svg class="feat-defs" aria-hidden="true"><linearGradient id="feat-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbe0"/><stop offset=".42" stop-color="#ffd83a"/><stop offset=".55" stop-color="#e89a12"/><stop offset="1" stop-color="#fff0a0"/></linearGradient></svg>
+  <div class="feat-words"><b class="win">${victorySvg()}</b><b class="deed">${victorySvg(feat)}</b></div>`;
+
 const gameSetHtml = (): string => (closing ? closingHtml(closing) : gameSet
-  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''} ${showcasing ? 'in-cuts' : ''}" data-act="skip-game-set" role="status"><b>${gameSet.champion ? victorySvg() : gameSet.main}</b>${gameSet.count ? `<em>${victorySvg(gameSet.count)}</em>` : ''}<span>${esc(gameSet.sub)}</span></div>`
+  ? `<div class="game-set ${gameSet.champion ? 'champion' : ''} ${gameSet.feat ? 'feat' : ''} ${showcasing ? 'in-cuts' : ''}" style="--pace:${(1 / Math.min(3, speedRate(activeMatch?.speed))).toFixed(2)}" data-act="skip-game-set" role="status">${gameSet.feat ? featHtml(gameSet.feat) : `<b>${gameSet.champion ? victorySvg() : gameSet.main}</b>`}${gameSet.count ? `<em>${victorySvg(gameSet.count)}</em>` : ''}<span>${esc(gameSet.sub)}</span></div>`
   : showcasing ? `<div class="showcase-scene" data-act="skip-showcase" data-cut="${showCut}"><p class="vtr"><b>VTR</b><span>スロー再生</span></p></div>` : '');
 
 /** スタンドの歓声（公式戦だけ）。big は大歓声（crowd.wav）。1つのプレーで1回だけ鳴らし、鳴っている間は小さい歓声も重ねない */
@@ -456,16 +461,25 @@ function playResultJingle(): void {
   }, 80);
 }
 
+/** 開発用：wins は同じ大会で前に優勝した年、other はもう一方の甲子園で優勝した年、cup=SENBATSU で春 */
+function debugTitle(d: DOMStringMap): [count: string, feat: string] {
+  const years = (t = '') => t.split(',').filter(Boolean).map(Number);
+  const [own, other, year, spring] = [years(d.wins), years(d.other), Number(d.year ?? 2030), d.cup === 'SENBATSU'];
+  const level = spring ? 'SENBATSU' : 'KOSHIEN';
+  const feat = featText(level, year, { own, spring: spring ? own : other, summer: spring ? other : own });
+  return [withSeason(titleText(own, year), feat, level), feat];
+}
+
 /** 自校が決勝に勝った試合の「初優勝」「3年ぶり2回目」。大会の試合でなければ空 */
-function titleCount(m: LiveMatchState): string {
-  if (video) return video.player.tape.head.champion ?? '';
+function titleCount(m: LiveMatchState, of: typeof titleOf = titleOf): string {
+  if (video) return video.player.tape.head[of === titleOf ? 'champion' : 'feat'] ?? '';
   if (!isOfficial(fixture) || m.roundName !== FINAL_ROUND || (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id !== m.winnerTeamId) return '';
   const level = game().history?.at(-1)?.level;
-  return level ? titleOf(game(), level) : '';
+  return level ? of(game(), level) : '';
 }
 
 /** 勝ったチームの喜びと「ゲームセット」を見せてから onEnd へ。walkOff は、直前にもう喜んでいる試合 */
-function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void, count = titleCount(m)): void {
+function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void, count = titleCount(m), feat = titleCount(m, featOf)): void {
   const called = calledText(m.lineScoreA.length, rulesOf(m).innings);
   const champion = final && winner.isPlayerTeam;
   const board = walkOff && !final;
@@ -477,7 +491,7 @@ function playGameSetScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
     requestRender();
   };
   gameSet = {
-    champion, board, onEnd: finish, count: champion ? count : '',
+    champion, board, onEnd: finish, count: champion ? count : '', feat: champion ? feat : '',
     main: champion ? '優勝！' : 'ゲームセット',
     sub: `${called ? `${called}　` : ''}${winner.name} ${final && !champion ? 'の優勝' : 'の勝利'}　${m.scoreA} - ${m.scoreB}`,
   };
@@ -886,7 +900,7 @@ function renderBoardScreenHtml(m: LiveMatchState): string {
       <button class="ib-continue-btn" data-act="close-inning-board">▶ 次の回へ（Space / クリック）</button>`;
   } else if (m.isGameOver) {
     const won = (m.teamA.isPlayerTeam ? m.teamA : m.teamB).id === m.winnerTeamId;
-    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? `🏆 ${victorySvg()}${titleCount(m) ? ` ${victorySvg(titleCount(m))}` : ''}` : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
+    bar = `<b class="bb-title">${m.roundName === FINAL_ROUND && won ? `🏆 ${victorySvg()}${titleCount(m, featOf) ? ` ${victorySvg(titleCount(m, featOf))}` : ''}${titleCount(m) ? ` ${victorySvg(titleCount(m))}` : ''}` : 'ゲームセット'}</b><span class="bb-next">${calledText(m.lineScoreA.length, rulesOf(m).innings)}</span>`;
   } else {
     const paused = autoPlayTimer === null;
     bar = `
@@ -2071,7 +2085,7 @@ function settleMatch(m: LiveMatchState): void {
     best: pickHighlights(m.book.plays, 4).map((p) => `${whenText(p)}　${playText(p, tileLabel)}`),
   });
   noteAfter(game(), f.opponent.id, isOfficial(f));
-  filmChampion(m, titleCount(m));
+  filmChampion(m, titleCount(m), titleCount(m, featOf));
   // 公式戦に勝てば、校歌を歌う
   const song = isOfficial(f) && anthemFilm(game(), game().date, {
     title: f.billing.kind === 'TOURNAMENT' ? f.billing.tournament : '', round: m.roundName, final: m.roundName === FINAL_ROUND, foe: f.opponent.name,
@@ -5949,7 +5963,7 @@ registerActions({
     const kind = btn.dataset.kind;
     const shown = { ...m, lineScoreA: Array.from({ length: 9 }, () => 0), scoreA: mine === m.teamA ? 4 : 3, scoreB: mine === m.teamB ? 4 : 3 };
     // flow=1 なら、続けて整列まで見る
-    playGameSetScene(shown, mine, kind === 'final', kind === 'walkoff', () => (btn.dataset.flow ? playClosingScene(shown, mine, kind === 'final', kind === 'walkoff', () => undefined) : undefined), titleText((btn.dataset.wins ?? '').split(',').filter(Boolean).map(Number), Number(btn.dataset.year ?? 2030)));
+    playGameSetScene(shown, mine, kind === 'final', kind === 'walkoff', () => (btn.dataset.flow ? playClosingScene(shown, mine, kind === 'final', kind === 'walkoff', () => undefined) : undefined), ...debugTitle(btn.dataset));
   },
   'skip-showcase': () => match3d?.skipOpeningShot(),
   // 開発用：プレーのあとのカットを見る。cuts=記号,記号 か、event=SCORE・HOMERUN・TAG_OUT・VICTORY と nth=番号（local=1 で地方大会）

@@ -85,12 +85,12 @@ export function interviewShowOf(s: GameState, note: HeroNote, nameOf: NameOf): I
   const captain = leaderOf(s.roster);
   const seed = `${s.worldSeed}/${s.date.year}/${note.cup}/${note.round}`;
   const voice = createVoice(s.films?.said, s.worldSeed);
-  const speaker = (line: HeroLine, role: 'HERO' | 'CAPTAIN'): Speaker | null => {
+  const speaker = (line: HeroLine, role: 'HERO' | 'CAPTAIN', about = note): Speaker | null => {
     const player = s.roster.find((p) => p.id === line.id);
     if (!player) return null;
     const { bat, pit } = line;
     return {
-      player, jersey: s.jersey[player.id] ?? 0, talk: heroTalk(note, line, player, seed, role, voice),
+      player, jersey: s.jersey[player.id] ?? 0, talk: heroTalk(about, line, player, seed, role, voice),
       telop: {
         school: nameOf(s.school.name), grade: player.grade, family: player.name.family, given: player.name.given, kana: player.name.kana ?? '', captain: player === captain,
         ...(pit ? { pit: [['回', inningsOf(pit.outs)], ['打者', `${pit.faced}`], ['球数', `${pit.pitches}`], ['被安打', `${pit.h}`], ['三振', `${pit.k}`], ['四球', `${pit.bb}`], ['失点', `${pit.r}`]] as [string, string][] }
@@ -100,10 +100,10 @@ export function interviewShowOf(s: GameState, note: HeroNote, nameOf: NameOf): I
   };
   const hero = speaker(note.hero, 'HERO');
   if (!hero) return null;
-  const second = note.second && speaker(note.second, note.second.id === captain.id ? 'CAPTAIN' : 'HERO');
+  const second = note.second && (note.second.id === captain.id ? speaker(note.second, 'CAPTAIN') : speaker(note.second, 'HERO', { ...note, feat: undefined }));
   // もう1人のヒーローには、優勝の気持ちだけを聞く
   if (second && note.second!.id !== captain.id) second.talk = second.talk.slice(2, 4);
-  return { title: note.title, round: note.round, final: note.final, foe: note.foe, score: note.score, uniform: s.school.uniform, hero, ...(second ? { second } : {}), members, leader, jersey: s.jersey, seed, said: voice.used };
+  return { title: note.title, round: note.round, final: note.final, foe: note.foe, score: note.score, ...(note.feat ? { feat: note.feat } : {}), uniform: s.school.uniform, hero, ...(second ? { second } : {}), members, leader, jersey: s.jersey, seed, said: voice.used };
 }
 
 // ---------------------------------------------------------------------------

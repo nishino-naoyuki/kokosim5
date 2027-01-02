@@ -13,7 +13,7 @@
 判定の文字（`src/ui/playCallout.ts`・`src/ui/CalloutOverlay.ts`）に、ここにない字を使うときは、作り直す。
 `https://fonts.googleapis.com/css2?family=Dela+Gothic+One&text=使う文字すべて` を開き、出てきた `url(…)` のファイルに置きかえる。
 
-# 毛筆の字（校歌の歌詞・題字と、「優勝！」「初優勝」「3年ぶり2回目」）
+# 毛筆の字（校歌の歌詞・題字と、「優勝！」「初優勝」「3年ぶり2回目」「春夏連覇」）
 
 `brush-song.json` と `src/data/brushVictory.json` は、「玉ねぎ楷書「激」無料版 ver.7.00」の字を、線の絵（SVGの形）にしたもの。フォントのファイルではない。
 

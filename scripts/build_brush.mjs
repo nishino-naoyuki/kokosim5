@@ -86,7 +86,7 @@ function build(chars) {
   if (none.length) console.log('フォントに無い字:', none.join(''));
   return out;
 }
-for (const [path, chars] of [['public/fonts/brush-song.json', ALL], ['src/data/brushVictory.json', new Set('優勝！初年ぶり回目連続0123456789')]]) {
+for (const [path, chars] of [['public/fonts/brush-song.json', ALL], ['src/data/brushVictory.json', new Set('優勝！初年ぶり回目連続0123456789春夏覇大会')]]) {
   fs.writeFileSync(path, JSON.stringify(build(chars)));
   console.log(path, chars.size, '字', Math.round(fs.statSync(path).size / 1024), 'KB');
 }

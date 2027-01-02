@@ -14,9 +14,9 @@ export interface Pool { part: string; name: string; lines: readonly string[]; ne
 const TONE: Record<HeroTone, string> = { HOT: '熱い', CALM: '落ち着いた', SOFT: 'おっとり', JOKE: 'お調子者' };
 const ASK_NAME: Record<keyof typeof ASKS, [string, number]> = {
   OPEN: ['呼び出し', 15], NEXT: ['次の試合へ', 12], WIN: ['決勝打', 7], HR: ['ホームラン', 5], HITS: ['複数安打', 8], RUN: ['打点', 7], SHUTOUT: ['完封', 6], FULL: ['完投', 6], K: ['奪三振', 8], PITCH: ['投球', 8], TEAM: ['チームの勝利', 5],
-  OPEN_FINAL: ['優勝', 3], CAPTAIN: ['優勝した主将へ', 3], THANKS: ['最後のひとこと', 2], BACK: ['冗談のあとで話を戻す', 3],
+  OPEN_FINAL: ['優勝', 3], FEAT: ['続けて優勝した', 2], CAPTAIN_FEAT: ['続けて優勝した主将へ', 2], CAPTAIN: ['優勝した主将へ', 3], THANKS: ['最後のひとこと', 2], BACK: ['冗談のあとで話を戻す', 3],
 };
-const ANS_NAME: Record<AnswerKey, string> = { A_WIN_HIT: '決勝打', A_WIN_OTHER: '安打でない打点', A_HR: 'ホームラン', A_HITS: '複数安打', A_SHUTOUT: '完封', A_FULL: '完投', A_K: '奪三振', A_PITCH: '投球', A_TEAM: 'チームの勝利', A_NEXT: '次の試合へ', A_CHAMP: '優勝', A_CAPTAIN: '優勝した主将' };
+const ANS_NAME: Record<AnswerKey, string> = { A_WIN_HIT: '決勝打', A_WIN_OTHER: '安打でない打点', A_HR: 'ホームラン', A_HITS: '複数安打', A_SHUTOUT: '完封', A_FULL: '完投', A_K: '奪三振', A_PITCH: '投球', A_TEAM: 'チームの勝利', A_NEXT: '次の試合へ', A_CHAMP: '優勝', A_FEAT: '続けて優勝した', A_CAPTAIN: '優勝した主将' };
 const PLACE: Record<string, string> = { KOSHIEN: '夏、甲陽園をかけた決勝', SENBATSU: '秋、春の甲陽園が見える試合', FIRST: '全国大会の初戦', FINAL: '日本一をかけた決勝' };
 const tones = (part: string, name: string, lines: Partial<Record<HeroTone, readonly string[]>>, need: number): Pool[] => Object.entries(lines).map(([t, l]) => ({ part, name: `${name}（${TONE[t as HeroTone]}）`, lines: l!, need }));
 

@@ -130,6 +130,30 @@ export interface PressCorps {
   dispose: () => void;
 }
 
+/** こぶしの真ん中は、手首からこれだけ先 */
+const FIST_M = 0.055;
+/** カメラを構える。右手は本体の右横をにぎり、左手はレンズを下から支える。ひじは下へしめる */
+function holdCamera(f: AnimatedFielder3D, camera: THREE.Vector3, yaw: number): void {
+  f.group.updateWorldMatrix(true, true);
+  const b = f.bones;
+  /** 体の左を正にした横の位置 */
+  const across = (o: THREE.Object3D) => { const p = o.getWorldPosition(new THREE.Vector3()); return p.x * Math.cos(yaw) - p.z * Math.sin(yaw); };
+  const rightArm = across(b.rShoulderBone) < across(b.lShoulderBone) ? 'r' : 'l';
+  const place = (side: 'r' | 'l', left: number, up: number, ahead: number) => {
+    const fist = new THREE.Vector3(camera.x + Math.cos(yaw) * left + Math.sin(yaw) * ahead, camera.y + up, camera.z - Math.sin(yaw) * left + Math.cos(yaw) * ahead);
+    const at = fist.clone();
+    // こぶしは前腕の先に付くので、前腕の向きに合わせて手首の位置を決める
+    for (let i = 0; i < 4; i++) {
+      reachHand(f, at, side);
+      f.group.updateWorldMatrix(true, true);
+      const fore = at.clone().sub((side === 'r' ? b.rElbowBone : b.lElbowBone).getWorldPosition(new THREE.Vector3())).normalize();
+      at.copy(fist).addScaledVector(fore, -FIST_M);
+    }
+  };
+  place(rightArm, -0.095, -0.02, 0);
+  place(rightArm === 'r' ? 'l' : 'r', 0.015, -0.08, 0.105);
+}
+
 /** 3列のいすに座った記者。1人ずつ顔・髪・上着がちがい、書く・打つ・撮る・聞く */
 export function createPressCorps(scene: THREE.Scene, seed: string): PressCorps {
   const rnd = seeded(`${seed}/press`);
@@ -222,10 +246,7 @@ export function createPressCorps(scene: THREE.Scene, seed: string): PressCorps {
         const up = standing >= 0 && i === seatOf(standing) ? u : 0;
         // 立つ途中は、いったん上体を前へ倒す
         pose(rig, up ? blend({ ...sit, lean: 0.5 * Math.sin(Math.PI * up), hip: (sit.hip ?? 0) - 0.5 * Math.sin(Math.PI * up) }, { ...STAND, head: 0.02 * Math.sin(t * 5), l: [0.03, 0, 0.1, -0.15] }, up) : sit);
-        if (job === 'CAMERA') for (const side of ['r', 'l'] as const) {
-          const d = side === 'r' ? 0.1 : -0.1;
-          reachHand(rig, new THREE.Vector3(camera.x + Math.cos(yaw) * d, camera.y - 0.06, camera.z - Math.sin(yaw) * d), side);
-        }
+        if (job === 'CAMERA') holdCamera(rig, camera, yaw);
       });
     },
     flash: (t, rate) => flashes.forEach(({ m, at, gap }) => { m.visible = rate > 0 && ((t * rate + at) % gap) < 0.06 * rate; }),

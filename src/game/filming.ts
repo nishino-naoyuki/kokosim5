@@ -22,6 +22,7 @@ interface Filming {
   kept: number;
   saved: boolean;
   champion: string;
+  feat: string;
 }
 let now: Filming | null = null;
 
@@ -30,7 +31,7 @@ function begin(m: LiveMatchState, f: Fixture, kept: number): void {
   now = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     rec: new Recorder(m.matchId, kept), m, f: trimFixture(f, m), own: { school: s.school, jersey: { ...s.jersey }, month: s.date.month },
-    date: dateKey(s.date), earlier: kept ? readLive(m.matchId, kept) : Promise.resolve([]), kept, saved: false, champion: '',
+    date: dateKey(s.date), earlier: kept ? readLive(m.matchId, kept) : Promise.resolve([]), kept, saved: false, champion: '', feat: '',
   };
 }
 
@@ -53,9 +54,9 @@ export function film(kind: TapeKind, m: LiveMatchState, extra?: TapeExtra): void
   }
 }
 
-/** 優勝した試合で画面に出した「初優勝」など */
-export function filmChampion(m: LiveMatchState, text: string): void {
-  if (now?.m === m) now.champion = text;
+/** 優勝した試合で画面に出した「初優勝」と「春夏連覇」など */
+export function filmChampion(m: LiveMatchState, text: string, feat = ''): void {
+  if (now?.m === m) Object.assign(now, { champion: text, feat });
 }
 
 /** ここまでに録った数（中断データに入れて、続きから録る） */
@@ -70,9 +71,9 @@ export const filmedMatch = (): LiveMatchState | null => (filmState() === 'NONE' 
 export async function filmedTape(tileLabel: (t: PaResultTile) => string): Promise<Tape | null> {
   if (filmState() === 'NONE') return null;
   const { id, rec, m, f, date, earlier } = now!;
-  const { champion } = now!;
+  const { champion, feat } = now!;
   const tape = makeTape(id, m, f, [...((await earlier) ?? []), ...rec.entries], date, tileLabel);
-  return champion ? { ...tape, head: { ...tape.head, champion } } : tape;
+  return champion ? { ...tape, head: { ...tape.head, champion, ...(feat ? { feat } : {}) } } : tape;
 }
 
 /** 録り終えた試合を残す。instead は、代わりに消す録画 */

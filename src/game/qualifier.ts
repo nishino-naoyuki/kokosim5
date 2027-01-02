@@ -168,16 +168,18 @@ export function ensureQualifier(s: World): void {
 /** 49の地方大会の優勝校。どの大会も終わっている日（抽選の日より後）に使う。全国の試合を計算するので、初めては時間がかかる */
 function koshienSchools(w: World): SchoolEntry[] {
   return allSummerAreas().map((a) => {
-    const { id } = champion(summerSim(w, a).bracket)!;
+    const id = (isOthers(w, a) ? winners.get(cupSeed(w, schoolYearOf(w.date), a.id)) : undefined) ?? champion(summerSim(w, a).bracket)!.id;
     return id === w.school.id ? w.school : a.schools.find((s) => s.id === id)!;
   });
 }
 const allSummerAreas = (): SummerArea[] => PREFECTURES.flatMap((p) => summerAreas(p.name));
+/** 自校の試合が入らない地方大会か */
+const isOthers = (w: World, a: SummerArea): boolean => a.id !== homeArea(w.school).id || !currentQualifier(w);
 /** その地方大会の結果。自校が出そびれた年は、自校を除いて地元の代表を決める */
 const summerSim = (w: World, a: SummerArea): SimTournament => (a.id !== homeArea(w.school).id ? otherQualifier(w, a)
   : currentQualifier(w)?.sim ?? otherQualifier(w, { ...a, schools: a.schools.filter((s) => s.id !== w.school.id) }));
 
-/** 抽選の前に、49の地方大会を1つずつ計算しておく。1つ終わるごとに止まるので、間に画面を動かせる。結果は控えに残り、drawKoshien がそのまま使う */
+/** 抽選の前に、49の地方大会を1つずつ計算しておく。1つ終わるごとに止まるので、間に画面を動かせる。優勝校は控えに残り、drawKoshien がそのまま使う */
 export function* prepareKoshien(w: World): Generator<number> {
   const areas = allSummerAreas();
   for (const [i, a] of areas.entries()) {
@@ -220,6 +222,19 @@ function openingDay(w: World): GameDate | null {
   return spring?.own && spring.year === schoolYearOf(w.date) ? openDay('SENBATSU', spring.year) : null;
 }
 
+/**
+ * 1大会の計算には、出た学校すべての名簿と試合が入っていて重い（地方大会で平均約3MB）。全部残すと、遊び続けるうちに端末のメモリーが足りなくなる。
+ * 使ったのが新しいものだけを残して、古いものから捨てる。同じ種なので、捨てたものを作り直しても結果は変わらない
+ */
+function recall(sims: Map<string, SimTournament>, kept: number, key: string, make: () => SimTournament): SimTournament {
+  const sim = sims.get(key) ?? make();
+  sims.delete(key);
+  sims.set(key, sim);
+  while (sims.size > kept) sims.delete(sims.keys().next().value!);
+  return sim;
+}
+/** 残しておく数。前の回までの結果と見比べる分と、記録室で行き来する分があればよい */
+export const SIMS_KEPT = { NATIONAL: 3, SUMMER: 12 } as const;
 const nationals = new Map<string, SimTournament>();
 /** 今年の夏の甲子園。今日までに終わった試合だけが入っている。抽選の前なら null */
 export function nationalKoshien(w: World): SimTournament | null {
@@ -231,12 +246,10 @@ export function nationalKoshien(w: World): SimTournament | null {
   const seed = cupSeed(w, year, KOSHIEN_ID);
   const passed = koshienDates(year).filter((d) => reached(w.date, d)).length;
   const key = `${seed}/${w.school.id}/${passed}`;
-  let sim = nationals.get(key);
-  if (!sim) {
+  return recall(nationals, SIMS_KEPT.NATIONAL, key, () => {
     const schools = koshienSchools(w);
-    nationals.set(key, (sim = playBracket(koshienBracket(w, year, schools), schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, koshienDates(year)[0]) }, { rounds: passed, days: moundDays(w, koshienDates(year)), koshien: true })));
-  }
-  return sim;
+    return playBracket(koshienBracket(w, year, schools), schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, koshienDates(year)[0]) }, { rounds: passed, days: moundDays(w, koshienDates(year)), koshien: true });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -446,8 +459,13 @@ export const isDrawn = (w: Pick<World, 'date' | 'school' | 'qualifier'>, area: S
 const daysOf = (w: Pick<World, 'date' | 'school' | 'qualifier'>, area: SummerArea): string => (area.id === homeArea(w.school).id ? homeDays(w) : area.id);
 
 const others = new Map<string, SimTournament>();
+/** よその地方大会（cupSeed）→ 優勝校のID。大会の計算を捨てたあとも、甲子園の代表校を決めるのに使う。49大会の2年分 */
+const winners = new Map<string, string>();
+const WINNERS_KEPT = 98;
+/** 残っている計算の数（テスト用） */
+export const simsHeld = (): { national: number; summer: number; winners: number } => ({ national: nationals.size, summer: others.size, winners: winners.size });
 // 校名を直したら、前の校名で作った控えを捨てる（同じ種なので、作り直しても結果は変わらない）
-onSchoolEdit(() => { for (const m of [nationals, cached, others]) m.clear(); });
+onSchoolEdit(() => { for (const m of [nationals, cached, others, winners]) m.clear(); });
 /** よその地方大会。今日までに終わった回だけを行う */
 export function otherQualifier(w: World, area: SummerArea): SimTournament {
   const year = schoolYearOf(w.date);
@@ -455,9 +473,13 @@ export function otherQualifier(w: World, area: SummerArea): SimTournament {
   const bracket = drawSummer(w, area.prefecture, area.schools, year, seed);
   const dates = roundDates(bracket.rounds, year, daysOf(w, area));
   const passed = dates.filter((d) => reached(w.date, d)).length;
-  const key = `${seed}/${passed}`;
-  let sim = others.get(key);
-  if (!sim) others.set(key, (sim = playBracket(bracket, area.schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, dates[0]) }, { rounds: passed, mercy: true, days: moundDays(w, dates) })));
+  const sim = recall(others, SIMS_KEPT.SUMMER, `${seed}/${passed}`, () =>
+    playBracket(bracket, area.schools, seed, { worldSeed: w.worldSeed, schoolYear: year, months: cupMonths(w, dates[0]) }, { rounds: passed, mercy: true, days: moundDays(w, dates) }));
+  const top = champion(sim.bracket);
+  if (top && !winners.has(seed)) {
+    winners.set(seed, top.id);
+    if (winners.size > WINNERS_KEPT) winners.delete(winners.keys().next().value!);
+  }
   return sim;
 }
 
