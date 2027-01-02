@@ -123,6 +123,8 @@ describe('三振のあとのしぐさ', () => {
     expect(kinds(out({ pitchType: 'フォーク' }, 0.3))).toContain('BUCKLE');
     expect(kinds(out({}, 0.3))).not.toContain('BUCKLE');
     expect(kinds(out({ pitchType: 'フォーク', ballResult: 'CALLED_STRIKE' }, 0.45))).not.toContain('BUCKLE');
-    expect(kinds(out({})).size).toBe(3);
+    // 場面に合うしぐさが、いろいろ出る（種類と出やすさは tests/strikeout_scene.test.ts）
+    expect(kinds(out({})).size).toBeGreaterThanOrEqual(5);
+    expect(kinds(out({}))).not.toContain('BUCKLE');
   });
 });
