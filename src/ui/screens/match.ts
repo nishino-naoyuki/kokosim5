@@ -3205,10 +3205,9 @@ export function renderMatchScreen(): string {
   const hrFormatted = `${batting.hr}`;
 
   const history = turnsOf(m, battingTeam, batter.id);
-  // 5打席目以降は直近4打席を表示し、未打席の枠は空欄（ダミーは入れない）
-  const recentHistory = history.slice(-4);
-  const tiles: { label: string; kind: 'red' | 'blue' | 'empty' }[] = recentHistory.map((t) => ({ label: t.label, kind: t.isRed ? 'red' : 'blue' }));
-  while (tiles.length < 4) {
+  // 今日の全打席。1行に5つで、6打席目からは次の行へ。未打席の枠は空欄（ダミーは入れない）
+  const tiles: { label: string; kind: 'red' | 'blue' | 'empty' }[] = history.map((t) => ({ label: t.label, kind: t.isRed ? 'red' : 'blue' }));
+  while (tiles.length < 5) {
     tiles.push({ label: '—', kind: 'empty' });
   }
 
@@ -3228,7 +3227,7 @@ export function renderMatchScreen(): string {
         ${isPractice() ? '' : `<span>背番号${jerseyOf(battingTeam, batter) ?? '−'}</span>`}<span>${batter.grade}年</span><span>${HAND(batter)}</span>
         ${cupRecord ? `<span>大会 ${cupRecord}</span>` : ''}
         <span>${ab > 0 ? `今日 ${ab}打数${hitsToday}安打` : history.length > 0 ? '今日 0打数' : '第1打席'}</span>
-        ${recentHistory.map((t) => `<i class="${t.isRed ? 'hit' : ''}">${t.label}</i>`).join('')}
+        ${history.slice(-5).map((t) => `<i class="${t.isRed ? 'hit' : ''}">${t.label}</i>`).join('')}
       </div>
     </div>`;
 
