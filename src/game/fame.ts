@@ -72,12 +72,12 @@ export interface FameCupInfo {
 /** 決勝まで計算した大会の、試合のあった日ごとの、その日までの点。top は上位の順位（SeasonState.tops と同じ） */
 export interface CupDraft { days: [date: string, points: [string, number][]][]; top?: string }
 /** 大会を計算するのに要るもの */
-export type FameWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'intakeSince'>;
+export type FameWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince' | 'intakeSince' | 'oldTraitsUntil'>;
 
 const drafts = new Map<string, CupDraft>();
 let draftsOf = '';
 const keyOf = ({ kind, year, area }: Pick<FameCupInfo, 'kind' | 'year' | 'area'>): string => `${kind}/${year}/${area}`;
-const worldOf = (s: FameWorld): string => [s.worldSeed, s.school.id, s.startYear, s.intakeSince ?? 0].join('/');
+const worldOf = (s: FameWorld): string => [s.worldSeed, s.school.id, s.startYear, s.intakeSince ?? 0, s.oldTraitsUntil ?? 0].join('/');
 const reached = (now: GameDate, d: GameDate): boolean => toUtc(now) >= toUtc(d);
 const draftFor = (s: FameWorld, key: string): CupDraft | undefined => (draftsOf === worldOf(s) ? drafts.get(key) : undefined);
 /** 計算しておいた大会を控えに置く。別のゲームの分なら捨てる */
@@ -151,10 +151,10 @@ export function makeDraft(s: FameWorld, { kind, area, year, from }: FameCupInfo)
 }
 /** makeDraft に渡すもの。計算してある大会の順位も足すので、同じ計算をくり返さない */
 export function draftWorld(s: GameState): FameWorld {
-  const { worldSeed, date, school, roster, lastGraduates, lineup, qualifier, koshien, season, startYear, moundSince, growthSince, intakeSince } = s;
+  const { worldSeed, date, school, roster, lastGraduates, lineup, qualifier, koshien, season, startYear, moundSince, growthSince, intakeSince, oldTraitsUntil } = s;
   const tops = { ...season!.tops };
   if (draftsOf === worldOf(s)) for (const [k, d] of drafts) if (d.top) tops[k] ??= d.top;
-  return { worldSeed, date, school, roster, lastGraduates, lineup, qualifier, koshien, season: { ...season!, tops, fame: undefined }, startYear, moundSince, growthSince, intakeSince };
+  return { worldSeed, date, school, roster, lastGraduates, lineup, qualifier, koshien, season: { ...season!, tops, fame: undefined }, startYear, moundSince, growthSince, intakeSince, oldTraitsUntil };
 }
 /** days 日後までに始まる大会のうち、まだ計算していないもの。早い順 */
 export function cupsToDraft(s: GameState, days: number): FameCupInfo[] {

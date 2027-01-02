@@ -23,6 +23,7 @@ import type { GameResult } from '../core/matchSim';
 import type { Toss } from './toss';
 import { keepChampion, keepSeasonChampions, type PlayedMatch, type SummerChampion } from './history';
 import { keepKoshienFields, type KoshienField } from './koshien';
+import { oldTraitsUntil } from './oldTraits';
 import { keepKoshienWins, type CupWins } from './koshienWins';
 import { nextCondition } from '../core/condition';
 import { hasTrait } from '../core/traits';
@@ -149,6 +150,8 @@ export interface GameState {
   monthlyGrowth?: boolean;
   /** この年度に入る選手から、今の作りかた（core/newcomers.ts の useIntakeSince）を使う。0 は、始めから今の作りかたのゲーム。無いのは、作りかたを変える前のセーブ */
   intakeSince?: number;
+  /** この年度までの春と夏の地方大会は、1.3 までの版で行った（game/cupMonths.ts の cupTraits）。なければ、どの大会も今の特性で行っている */
+  oldTraitsUntil?: number;
   /** 部員に、生まれつきの特性を付け終えたしるし（game/upgradePlayers.ts） */
   traitsGiven?: boolean;
 }
@@ -309,7 +312,8 @@ export function loadSave(): GameState | null {
     const s = JSON.parse(renameCups(raw)) as GameState;
     if (s.version !== 1) return null;
     // 選手の作りかたを変える前のセーブでは、もう在籍している相手校の選手を変えず、次の入学式から新しい作りかたにする。選手を作るより先に決める
-    if (s.intakeSince === undefined) {
+    const fromOld = s.intakeSince === undefined;
+    if (fromOld) {
       s.intakeSince = nextEntrance(s);
       dropWrongTops(s);
     }
@@ -346,6 +350,7 @@ export function loadSave(): GameState | null {
     }
     // スカウト代を契約した時にしか払わなかったころのセーブ。次の入学式の分は払ったものとして、その翌年から毎年払う
     if (s.scout !== 'NONE') s.scoutPaid ??= nextEntrance(s);
+    if (fromOld) s.oldTraitsUntil = oldTraitsUntil(s);
     return s;
   } catch {
     return null;

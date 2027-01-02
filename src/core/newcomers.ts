@@ -32,6 +32,8 @@ export interface FreshmenOptions {
   givenThird?: number;
   /** 選手IDの前につける文字。何番目かの番号が続く */
   idPrefix?: string;
+  /** 1.3 までの特性だけを付ける（traits.ts の rollTraits） */
+  oldTraits?: boolean;
 }
 
 /** 新入生を作るときに使う学校の値。4つの戦力がなければ、基準戦力を4つに等しく分ける */
@@ -212,7 +214,7 @@ const rootOf = (school: Pick<SchoolMaster, 'id'>, year: number, worldSeed: strin
  * teamTotal を渡したときは、その年のずれは使わず、合計が同じになるように1人ずつ割り振る。
  * 名前と顔を作らないので、全国の学校の戦力をまとめて計算するときにも使える。
  */
-export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: string | number, opts: Pick<FreshmenOptions, 'scout' | 'monster' | 'teamTotal'> = {}): FreshmanCore[] {
+export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: string | number, opts: Pick<FreshmenOptions, 'scout' | 'monster' | 'teamTotal' | 'oldTraits'> = {}): FreshmanCore[] {
   const scout = opts.scout ?? 'NONE';
   const { monster } = opts;
   const rng = rootOf(school, year, worldSeed);
@@ -302,7 +304,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
     }
     if (monster?.slot === i) applyMonster(core, monster.kind, rng.fork('monster'));
     // 特性は、能力とは別の乱数で決める。だから、能力の高い選手にも低い選手にも同じように付く
-    core.traits = [...core.traits, ...rollTraits(core.position, rng.fork(`trait${i}`))];
+    core.traits = [...core.traits, ...rollTraits(core.position, rng.fork(`trait${i}`), opts.oldTraits)];
     return core;
   });
 }

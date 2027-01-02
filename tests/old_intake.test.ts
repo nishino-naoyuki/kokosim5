@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREFECTURES, schoolsOf } from '../src/core/schools';
 import { champion } from '../src/core/tournament';
+import { cupTraits } from '../src/game/cupMonths';
 import { lostSummer } from '../src/game/koshien';
 import { otherQualifier, summerAreas } from '../src/game/qualifier';
 import { schoolCups } from '../src/game/schoolCups';
@@ -12,6 +13,9 @@ import { createNewGame, loadSave, setGame, type GameState } from '../src/game/st
  */
 const OLD = { 富山県: 's18_氷見', 高知県: 's39_高知', 岩手県: 's03_盛岡大付', 山形県: 's05_日大山形', 石川県: 's19_星稜', 島根県: 's32_開星', 徳島県: 's37_鳴門', 佐賀県: 's41_佐賀北' };
 const NOW = { 富山県: 's18_富山第一', 高知県: 's39_明徳義塾', 岩手県: 's03_花巻東', 山形県: 's05_山形中央', 石川県: 's19_小松大谷', 島根県: 's32_浜田', 徳島県: 's37_鳴門渦潮', 佐賀県: 's41_佐賀北' };
+
+/** 同じ種で、1.3 の版が出した優勝校。1.4 で選手の特性が増えて、ここからも変わった */
+const V13 = { 富山県: 's18_高岡商', 高知県: 's39_高知農', 岩手県: 's03_盛岡大付', 山形県: 's05_日大山形', 石川県: 's19_星稜', 島根県: 's32_開星', 徳島県: 's37_鳴門', 佐賀県: 's41_唐津商' };
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -41,6 +45,20 @@ describe('選手の作りかたを変える前のセーブ', () => {
     expect(winners(s)).toEqual(OLD);
     setGame(s);
     expect(loadSave()!.intakeSince).toBe(2027);
+  }, 60_000);
+
+  it('1.3 で代表が決まり、そのあと版を上げたセーブでも、県大会は1.3の結果に戻る。甲子園からは、今の特性のまま', () => {
+    const s = opened((g) => { noSpring(g); delete g.intakeSince; g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values(V13) }]; });
+    expect(s.oldTraitsUntil).toBe(2026);
+    expect(winners(s)).toEqual(V13);
+    expect([cupTraits(s, 'SUMMER', 2026), cupTraits(s, 'SPRING_AREA', 2026)]).toEqual([true, true]);
+    expect([cupTraits(s, 'KOSHIEN', 2026), cupTraits(s, 'AUTUMN', 2026), cupTraits(s, 'SUMMER', 2027)]).toEqual([false, false, false]);
+  }, 60_000);
+
+  it('1.4〜1.6 で代表が決まったセーブは、1.3 のものと取り違えない', () => {
+    const s = opened((g) => { noSpring(g); delete g.intakeSince; g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values(OLD) }]; });
+    expect(s.oldTraitsUntil).toBeUndefined();
+    expect(winners(s)).toEqual(OLD);
   }, 60_000);
 
   it('間違って残った県大会の順位は、読みこんだときに捨てる', () => {
