@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BatLine } from '../src/core/matchSim';
 import { avgText, battingText, battingWithToday } from '../src/ui/statTable';
 import { createOpponentRoster, levelOfPower } from '../src/core/opponents';
+import { YEAR_LUCK } from '../src/core/newcomers';
 import { schoolsOf } from '../src/core/schools';
 import { champion } from '../src/core/tournament';
 import { battingAverage, simulateTournament, squadOf, tournamentRecords } from '../src/core/tournamentSim';
@@ -18,10 +19,12 @@ describe('相手校の選手', () => {
       const { roster, starters } = squadOf(WORLD, s);
       const men = starters.filter((l) => l.pos !== 'P').map((l) => roster.find((p) => p.id === l.playerId)!.abilities);
       const ace = roster.find((p) => p.id === starters.find((l) => l.pos === 'P')!.playerId)!.abilities;
+      // 新入生は外れの幅のほうが大きいので、長い目で見た能力は、その平均の分だけ戦力より低い（総合1点は能力0.675）
+      const luck = avg([...YEAR_LUCK[s.steadiness as 1 | 2 | 3 | 4 | 5]]) * 0.675;
       return [
-        avg(men.map((a) => (a.power + a.contact + a.eye) / 3)) - levelOfPower(s.powers.batting) - 2,
-        avg(men.map((a) => (a.fielding + a.arm + a.reaction + a.judgment) / 4)) - levelOfPower(s.powers.defense),
-        (ace.arm + ace.form + ace.control + ace.breaking) / 4 - levelOfPower(s.powers.pitching) - 4, // 投手の能力は、ほかの戦力より4低く作る（newcomers.ts の POSITION_BIAS）
+        avg(men.map((a) => (a.power + a.contact + a.eye) / 3)) - levelOfPower(s.powers.batting) - 2 - luck,
+        avg(men.map((a) => (a.fielding + a.arm + a.reaction + a.judgment) / 4)) - levelOfPower(s.powers.defense) - luck,
+        (ace.arm + ace.form + ace.control + ace.breaking) / 4 - levelOfPower(s.powers.pitching) - 4 - luck, // 投手の能力は、ほかの戦力より4低く作る（newcomers.ts の POSITION_BIAS）
       ];
     });
     for (const i of [0, 1, 2]) expect(Math.abs(avg(near.map((n) => n[i])))).toBeLessThan(1.5);

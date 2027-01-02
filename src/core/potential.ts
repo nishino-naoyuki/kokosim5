@@ -42,7 +42,8 @@ export const OTHER_LEAD_MAX = 30;
 export function capLead(p: Pick<Player, 'position' | 'abilities' | 'potential'>): void {
   if (p.position === 'C') return;
   p.abilities.lead = Math.min(OTHER_LEAD_MAX, p.abilities.lead);
-  if (p.potential) p.potential.lead = Math.min(OTHER_LEAD_MAX, p.potential.lead);
+  // 限界がまだないセーブでは、givePotential が決めたあとに、もう一度ここを通る
+  if (p.potential?.lead !== undefined) p.potential.lead = Math.min(OTHER_LEAD_MAX, p.potential.lead);
 }
 
 /** 限界と成長の速さを決める。もう決まっている選手は変えない。同じ選手とゲームの種からは、いつも同じになる */
