@@ -573,34 +573,43 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .sb-team {
   display: flex;
   flex-direction: column;
-  width: 54px;
+  width: 64px;
   border-right: 1px solid rgba(255, 255, 255, 0.2);
 }
 .sb-team.visitor { border-left: 1px solid rgba(255, 255, 255, 0.15); }
 .sb-team.home { border-right: 1px solid rgba(255, 255, 255, 0.2); }
-.sb-team.attacking .sb-kanji {
-  position: relative;
-  box-shadow: inset 0 -3px 0 #fde047, inset 0 -4px 0 rgba(0, 0, 0, 0.7);
+.sb-team.attacking .sb-kanji { box-shadow: inset 0 -3px 0 #fde047; }
+/* ユニフォームの2色。先攻は左端、後攻は右端。黒や紺でも地に溶けないように、細い線で囲む */
+.sb-colors {
+  position: absolute;
+  top: 2px;
+  bottom: 4px;
+  left: 2px;
+  width: 8px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
 }
+.sb-team.home .sb-colors { left: auto; right: 2px; }
+.sb-team.visitor .sb-kanji { padding: 0 7px 0 12px; }
+.sb-team.home .sb-kanji { padding: 0 12px 0 7px; }
 .sb-team.attacking .sb-kanji::after {
   content: '';
   position: absolute;
   top: 3px;
-  right: 3px;
+  right: 2px;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: #fde047;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
 }
+.sb-team.home.attacking .sb-kanji::after { right: auto; left: 2px; }
 .sb-kanji {
+  position: relative;
   height: 25px;
   display: grid;
   place-items: center;
   font-size: var(--fs-body);
   font-weight: 900;
-  outline: 1px solid rgba(255, 255, 255, 0.35);
-  outline-offset: -1px;
   border-bottom: 1px solid rgba(0,0,0,0.4);
 }
 .sb-kanji.long { font-size: 12px; }
