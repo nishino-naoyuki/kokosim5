@@ -75,8 +75,11 @@ const SOUND: Record<CutSound, () => void> = {
 };
 const LOOPS = ['march', 'cicada'] as const;
 
-/** 式の映像を、画面いっぱいに流す。押すと次の場面へ、右上のボタンで終わりまで飛ばす */
-export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, done: () => void, onReady?: (p: CeremonyPlayer) => void): void {
+/**
+ * 式の映像を、画面いっぱいに流す。押すと次の場面へ、右上のボタンで終わりまで飛ばす。
+ * mustBuild なら、build が終わるまで飛ばすボタンを出さない（飛ばしても省けない計算を、build の中でするとき）
+ */
+export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, done: () => void, onReady?: (p: CeremonyPlayer) => void, mustBuild = false): void {
   if (player) return;
   const root = document.createElement('div');
   root.className = 'ceremony';
@@ -90,6 +93,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
     <button type="button" class="film-skip">最後まで飛ばす ▶▶</button><div class="film-hint">タップで次の場面へ</div>`;
   (document.getElementById('viewport-stage') ?? document.body).append(root);
   const el = (c: string) => root.querySelector<HTMLElement>(c)!;
+  el('.film-skip').hidden = mustBuild;
   let art = new Map<ArtName, HTMLImageElement>();
   let closed = false;
   let music: MusicHandle | null = null;
@@ -153,6 +157,7 @@ export function playCeremony(name: string, build: () => Promise<CeremonyWorld>, 
       await nextPaint();
       await nextPaint();
       const world = await build();
+      el('.film-skip').hidden = false;
       art = await loadArt(world);
       const glyphs = world.music ? await loadBrush() : {};
       if (closed) return world.dispose();

@@ -11,19 +11,20 @@ import { releaseMain } from './screens/main';
 // 日程の行事から、抽選会・開会式・背番号渡しの映像へつなぐ
 
 /** 3Dの場面を2つ同時に持たないよう、練習風景を片づけてから流す。終わったら画面を描き直す */
-function play(name: string, build: () => Promise<CeremonyWorld>, done: () => void): void {
+function play(name: string, build: () => Promise<CeremonyWorld>, done: () => void, mustBuild = false): void {
   releaseMain();
   playCeremony(name, build, () => {
     requestRender();
     done();
-  });
+  }, undefined, mustBuild);
 }
 
 export const hasDrawShow = (): boolean => isGrandStage(currentCup(game()));
 
 /**
  * 抽選会。夏の甲子園は、ロード画面を出してから、全国49の地方大会を計算して組み合わせを決める。
- * 1つの大会ごとに画面へ番を返すので、計算の間もロード画面が止まらない
+ * 1つの大会ごとに画面へ番を返すので、計算の間もロード画面が止まらない。
+ * 計算の途中で飛ばすと残りを一度に計算して固まるので、組み合わせが決まるまで、飛ばすボタンは出さない
  */
 afterEvent.draw = (next) => {
   if (!drawWaits(clubGame()) && !drawShowOf(game(), schoolName)) return next();
@@ -38,7 +39,7 @@ afterEvent.draw = (next) => {
     // 映像を出せなかったときも、組み合わせは必ず決める
     joinKoshienDraw();
     next();
-  });
+  }, drawWaits(clubGame()));
 };
 afterEvent.opening = (next) => {
   const show = openingShowOf(game(), schoolName);
