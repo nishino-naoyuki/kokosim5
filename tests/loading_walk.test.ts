@@ -31,7 +31,7 @@ describe('ロード画面の犬', () => {
   it('右から左へ渡りきり、戻らない。表にあるコマだけを使い、見せ場は全部のコマを見せる', () => {
     for (const n of WALK_NAMES) for (const first of [true, false]) {
       const { art, go } = walkTimeline(n, first);
-      expect(go[0]).toEqual({ at: 0, moved: 0 });
+      expect(go[0]).toEqual({ at: 0, moved: 0, lead: 0 });
       expect(go.at(-1)!.at).toBeCloseTo(1, 6);
       expect(go.at(-1)!.moved).toBeCloseTo(1, 6);
       for (let i = 1; i < go.length; i++) {
@@ -40,6 +40,15 @@ describe('ロード画面の犬', () => {
       }
       expect(new Set(art.map((a) => a.frame))).toEqual(new Set(Array.from({ length: WALKS[n].frames }, (_, i) => i)));
       expect(walkCss(n)).not.toMatch(/NaN|undefined/);
+    }
+  });
+  it('ボールは、犬が止まっている間も同じ速さで進む', () => {
+    for (const n of WALK_NAMES) for (const first of [true, false]) {
+      const { go } = walkTimeline(n, first);
+      const speeds = go.slice(1).map((g, i) => (g.moved + g.lead - go[i].moved - go[i].lead) / (g.at - go[i].at));
+      for (const v of speeds) expect(v).toBeCloseTo(speeds[0], 6);
+      if (n === 'run' || n === 'jump') expect(go.at(-1)!.lead).toBeCloseTo(0, 9);
+      else expect(go.at(-1)!.lead).toBeGreaterThan(0.2);
     }
   });
   it('コケたとき・休むときは止まり、走るとき・跳ぶときは止まらない。見せ場は1秒以内に始まる', () => {

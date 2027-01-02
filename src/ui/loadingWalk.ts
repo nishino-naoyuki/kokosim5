@@ -61,8 +61,8 @@ export interface WalkTimeline {
   sec: number;
   /** コマが替わる時（全体を1とする）と、コマの番号 */
   art: { at: number; frame: number }[];
-  /** 進む速さが替わる時と、それまでに渡った割合 */
-  go: { at: number; moved: number }[];
+  /** 犬の進む速さが替わる時と、それまでに渡った割合。lead は、止まらないボールが余分に進んだ割合 */
+  go: { at: number; moved: number; lead: number }[];
 }
 /** first … ロード画面が出て最初の1回。画面の中から始まる */
 export function walkTimeline(name: WalkName, first: boolean): WalkTimeline {
@@ -78,29 +78,34 @@ export function walkTimeline(name: WalkName, first: boolean): WalkTimeline {
   }
   const all = beats.reduce((n, [, ms]) => n + ms, 0);
   const art: WalkTimeline['art'] = [];
-  const go: WalkTimeline['go'] = [{ at: 0, moved: 0 }];
+  const go: WalkTimeline['go'] = [{ at: 0, moved: 0, lead: 0 }];
   let [t, x] = [0, 0];
   beats.forEach(([frame, ms, v], i) => {
     art.push({ at: t / all, frame });
     t += ms;
     x += ms * v;
-    if (v !== beats[i + 1]?.[2]) go.push({ at: t / all, moved: x / way });
+    if (v !== beats[i + 1]?.[2]) go.push({ at: t / all, moved: x / way, lead: (t - x) / way });
   });
   return { sec: +(all / 1000).toFixed(3), art, go };
 }
 
+/** ボールの幅と、ボールと犬のあいだ（px）。loading.css の .ld-ball と合わせる */
+export const BALL_ROOM = 34 + 44;
+
 const pct = (n: number): string => `${+(n * 100).toFixed(3)}%`;
-/** その動きの @keyframes。go は横への移動、art はコマ。1 の付くほうが最初の1回 */
+/** その動きの @keyframes。go は犬とボールの横への移動、ball は犬が止まる間もボールが先へ進む分、art はコマ。1 の付くほうが最初の1回 */
 export function walkCss(name: WalkName): string {
-  const { frames } = WALKS[name];
+  const { frames, cell } = WALKS[name];
   const rows = Math.ceil(frames / COLS);
   return [true, false].map((first) => {
     const { art, go } = walkTimeline(name, first);
     const n = first ? '1' : '';
     // 右の端（最初の1回は犬の全身が見える所）から、左の外へ
     const x = (p: number) => (first ? `calc(${+(1 - p).toFixed(5)} * (100cqw - 12px) - 100%)` : `calc(${+(1 - p).toFixed(5)} * 100cqw - ${pct(p)})`);
+    const ahead = (p: number) => `calc(${+(-p).toFixed(5)} * (100cqw ${first ? '- 12px' : `+ ${BALL_ROOM + cell[0]}px`}))`;
     const at = (f: number) => `translate(${pct(-(f % COLS) / COLS)},${pct(-Math.floor(f / COLS) / rows)})`;
     return `@keyframes ld-${name}-go${n}{${go.map((g) => `${pct(g.at)}{transform:translateX(${x(g.moved)})}`).join('')}}`
+      + `@keyframes ld-${name}-ball${n}{${go.map((g) => `${pct(g.at)}{transform:translateX(${ahead(g.lead)})}`).join('')}}`
       + `@keyframes ld-${name}-art${n}{${art.map((a) => `${pct(a.at)}{transform:${at(a.frame)}}`).join('')}100%{transform:${at(art[art.length - 1].frame)}}}`;
   }).join('');
 }

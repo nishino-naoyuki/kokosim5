@@ -64,6 +64,6 @@ export const loadingHtml = (label = 'ロード中', name: WalkName = walk): stri
   const [first, loop] = [walkTimeline(name, true), walkTimeline(name, false)];
   const time = `animation-duration:${first.sec}s,${loop.sec}s;animation-delay:0s,${first.sec}s;animation-iteration-count:1,infinite`;
   return `<div class="ld" role="status"><style>${walkCss(name)}</style><p>${label}<i>・</i><i>・</i><i>・</i></p>
-    <div class="ld-road"><div class="ld-walk" style="animation-name:ld-${name}-go1,ld-${name}-go;${time}"><div class="ld-ball"><u></u><div><span>${BALL}</span></div></div><div class="ld-frame" style="width:${w}px;height:${h}px;margin-top:${RUN_HEIGHT - h}px">
+    <div class="ld-road"><div class="ld-walk" style="animation-name:ld-${name}-go1,ld-${name}-go;${time}"><div class="ld-lead" style="animation-name:ld-${name}-ball1,ld-${name}-ball;${time}"><div class="ld-ball"><u></u><div><span>${BALL}</span></div></div></div><div class="ld-frame" style="width:${w}px;height:${h}px;margin-top:${RUN_HEIGHT - h}px">
       <img src="${url(name)}" alt="" decoding="sync" data-walk="${name}" style="width:${w * COLS}px;height:${h * Math.ceil(frames / COLS)}px;animation-name:ld-${name}-art1,ld-${name}-art;${time}"></div></div></div></div>`;
 };
