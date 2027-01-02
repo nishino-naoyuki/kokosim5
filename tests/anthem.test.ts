@@ -73,6 +73,11 @@ describe('校歌', () => {
     expect(anthemShowOf({ ...s, anthem: undefined }, note, (n) => n)).toBeNull();
   });
 
+  it('歌ったあとアルプスへ走るのは、甲子園で優勝したときだけ', () => {
+    expect(anthemShowOf({ ...s, anthem }, note, (n) => n)!.alps).toBeUndefined();
+    expect(anthemShowOf({ ...s, anthem }, { ...note, alps: -1 }, (n) => n)!.alps).toBe(-1);
+  });
+
   it('泣く部員がいるのは決勝だけ', () => {
     const show = anthemShowOf({ ...s, anthem }, note, (n) => n)!;
     expect(show.weep.size).toBeGreaterThanOrEqual(2);

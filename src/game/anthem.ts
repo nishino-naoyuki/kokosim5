@@ -47,6 +47,8 @@ export interface AnthemNote {
   score: [mine: number, theirs: number];
   stadium: string;
   crowd?: number;
+  /** 甲子園で優勝した試合。歌ったあと、自校のアルプススタンドへ走る（1＝一塁側、-1＝三塁側） */
+  alps?: 1 | -1;
 }
 
 /** 公式戦に勝ったあとの校歌。校歌を作っていないときと、日本代表の試合では流さない */

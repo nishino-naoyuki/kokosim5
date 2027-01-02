@@ -5,7 +5,8 @@ import { createFielderAssetPool, type AnimatedFielder3D } from '../fielderRig';
 import { canvasTexture, Mesher, seeded, type P3 } from '../meshKit';
 import { throwHand } from '../practiceItems';
 import { bareHead, BRUSH, createPeople, disposeScene, dressShirt, pose, SCHOOL_SHIRT, STAND, SUIT, type Person } from './actors';
-import { artCut, ease, glide, mix, type CeremonyWorld, type Cut } from './stage';
+import { planStrides, STEP_SEC, strideCount, walkStrides } from './strides';
+import { artCut, ease, glide, mix, mix3, type CeremonyWorld, type Cut } from './stage';
 
 export interface DrawTeam {
   /** 1回戦の枠の番号（0から） */
@@ -34,6 +35,8 @@ export interface DrawShow {
 }
 
 const STAGE_Y = 1.0;
+/** 客席の通路の先に置く、舞台へ上がる階段（左右に1つずつ）。いちばん上の段は舞台の床 */
+const STAIRS = { x: 5.6, half: 0.85, steps: 6, treadM: 0.3 };
 const BOARD = { w: 17, h: 6.6, y: 5.6, z: -9.6 };
 const TEX = { w: 2550, h: 990 };
 
@@ -175,6 +178,21 @@ function buildHall(scene: THREE.Scene, show: DrawShow): void {
   // 舞台
   m.box([0, 0, -6], 30, STAGE_Y, 12, 0, WOOD);
   m.box([0, STAGE_Y - 0.06, 0.03], 30, 0.08, 0.1, 0, 0x8a5f36);
+  // 階段と手すり
+  for (const s of [-1, 1]) {
+    for (let i = 1; i < STAIRS.steps; i++) {
+      const [y, z] = [(STAGE_Y * i) / STAIRS.steps, (STAIRS.steps - i - 0.5) * STAIRS.treadM];
+      m.box([s * STAIRS.x, 0, z + 0.07], STAIRS.half * 2, y - 0.03, STAIRS.treadM, 0, 0x9a6f42);
+      m.box([s * STAIRS.x, y - 0.03, z + 0.07], STAIRS.half * 2 + 0.04, 0.03, STAIRS.treadM + 0.03, 0, 0xd2a871);
+    }
+    for (const side of [-1, 1]) {
+      const x = s * STAIRS.x + side * (STAIRS.half + 0.05);
+      const z = (STAIRS.steps - 1.4) * STAIRS.treadM;
+      m.beam([x, 0, z], [x, 1.0, z], 0.04, 0xd8b46a);
+      m.beam([x, STAGE_Y, -0.1], [x, STAGE_Y + 0.9, -0.1], 0.04, 0xd8b46a);
+      m.beam([x, 1.0, z], [x, STAGE_Y + 0.9, -0.1], 0.045, 0xd8b46a);
+    }
+  }
   // 緞帳のひだ
   const fold = (x0: number, x1: number, z: number, color: number, y0: number, y1: number) => {
     const n = Math.round((x1 - x0) / 0.5);
@@ -228,7 +246,9 @@ function buildHall(scene: THREE.Scene, show: DrawShow): void {
   const rnd = seeded(`${show.seed}/hall`);
   for (let i = 0; i < 150; i++) {
     const x = -9 + rnd() * 18;
-    m.box([x, STAGE_Y, -0.35 - rnd() * 0.4], 0.12, 0.14 + rnd() * 0.24, 0.12, rnd() * 3, [0x2f7d3a, 0x3f9b4a, 0xf9a8c4, 0xffffff, 0xfde047][Math.floor(rnd() * 5)]);
+    const [z, h, turn, color] = [-0.35 - rnd() * 0.4, 0.14 + rnd() * 0.24, rnd() * 3, [0x2f7d3a, 0x3f9b4a, 0xf9a8c4, 0xffffff, 0xfde047][Math.floor(rnd() * 5)]];
+    // 階段の上がり口には置かない
+    if (Math.abs(Math.abs(x) - STAIRS.x) > STAIRS.half + 0.2) m.box([x, STAGE_Y, z], 0.12, h, 0.12, turn, color);
   }
   // 座席
   for (let row = 0; row < 17; row++) {
@@ -358,15 +378,15 @@ export function buildDrawWorld(show: DrawShow): CeremonyWorld {
     for (const f of [own, foe, ...others, staff]) if (f) f.group.visible = false;
     for (const c of [card, ...otherCards]) c.visible = false;
   };
-  const walk = (f: AnimatedFielder3D, from: P3, to: P3, w: number, dt: number) => {
-    const d = Math.hypot(to[0] - from[0], to[2] - from[2]);
-    const x = mix(from[0], to[0], w);
-    const z = mix(from[2], to[2], w);
-    // 舞台の階段（右の端）を上がる
-    const y = z > 0 ? mix(floorY(z), STAGE_Y, ease((1.6 - z) / 1.6)) : STAGE_Y;
-    f.group.position.set(x, y, z);
-    f.group.rotation.y = Math.atan2(to[0] - from[0], to[2] - from[2]);
-    f.setMotion({ mode: 'SPRINT', speedMps: d / 4.6, dtSec: dt });
+  // 通路から舞台の階段を上がり、くじの箱の前まで歩く
+  const way = planStrides([{ x: STAIRS.x, z: 3.3 }, { x: STAIRS.x, z: -1.5 }, { x: 0.7, z: -3.3 }, { x: BOX[0], z: BOX[2] }], [1.1, 0.8], { from: 3.3 - (STAIRS.steps - 1) * STAIRS.treadM, steps: STAIRS.steps, treadM: STAIRS.treadM, riseM: STAGE_Y / STAIRS.steps });
+  const CLIMB = 11;
+  const ARRIVE = 6;
+  let follow: P3 = [STAIRS.x, 1.1, 3];
+  const walk = (step: number) => {
+    own.group.visible = true;
+    const at = walkStrides(own, way, step);
+    follow = [at.x, at.y + 1.05, at.z];
   };
 
   const lead = (p: Player) => `${p.name.family} ${p.name.given}`;
@@ -398,10 +418,15 @@ export function buildDrawWorld(show: DrawShow): CeremonyWorld {
   });
   cuts.push(
     {
-      sec: 4.8, who: '司会', text: `続きまして、${show.own.prefecture}代表、<b>${show.own.name}高校</b>。`,
+      sec: CLIMB * STEP_SEC, who: '司会', text: `続きまして、${show.own.prefecture}代表、<b>${show.own.name}高校</b>。`,
       enter: () => { clear(); board.paint(); },
-      tick: (t, dt) => { own.group.visible = true; walk(own, [6.4, 0, 3.4], BOX, Math.min(1, t / 4.8), dt); },
-      cam: glide({ pos: [-3.6, 2.6, 2.6], look: [4.2, 1.7, 0.4], fov: 38 }, { pos: [-3.9, 2.5, 1.4], look: [-0.6, 2.0, -3.1], fov: 34 }),
+      tick: (t) => walk(t / STEP_SEC),
+      cam: (u) => ({ pos: mix3([0.4, 2.1, 4.3], [0.2, 2.4, 3.0], ease(u)), look: [follow[0] - 0.5, follow[1], follow[2] - 0.3], fov: 38 }),
+    },
+    {
+      sec: ARRIVE * STEP_SEC + 0.3,
+      tick: (t) => walk(strideCount(way) - ARRIVE + t / STEP_SEC),
+      cam: (u) => ({ pos: mix3([-3.9, 2.6, 1.6], [-3.9, 2.5, 1.2], ease(u)), look: [follow[0] - 0.3, follow[1] + 0.05, follow[2]], fov: 34 }),
     },
     artCut({ name: 'draw_box', y: [15, 40], zoom: [1, 1.14] }, { sec: 3.4, text: '運命のくじを、引く――。' }),
     {

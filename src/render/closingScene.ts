@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Player } from '../core/types';
-import { closingBow, planClosing, SHAKE_X_M, SHAKE_Y_M, shakeAmount, type ClosingMan, type ClosingPlan, type ClosingTeam } from './closingPlan';
+import { ACE_SLOT, closingBow, planClosing, SHAKE_Y_M, shakeAmount, type ClosingMan, type ClosingPlan, type ClosingTeam } from './closingPlan';
 import { arms, blend, capOf, crouch, kneel, reachHand } from './ceremony/cast';
 import { pose } from './ceremony/actors';
-import { createSingFace, type SingFace } from './ceremony/singFace';
+import { createSingFace, speaking, type SingFace } from './ceremony/singFace';
 import type { CameraPlacement } from './cameraViews';
 import { createFielderAssetPool, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
 import { jumpAt } from './gameSet';
@@ -43,7 +43,7 @@ const WIPE: BodyPose = { spine: 0.12, head: 0.24, r: [0.04, 0, 0.13, -0.2], l: [
 /** 手をひざについて、動けない */
 const KNEES = crouch(0.62, 0.42, { spine: 0.36, head: 0.34, open: 0.2, ...arms([-0.95, 0, 0.16, -0.2]) });
 /** 相手の肩に左手を置く */
-const PAT: BodyPose['l'] = [-1.3, 0.12, 0.08, -0.5];
+const PAT: [number, number, number, number] = [-1.3, 0.12, 0.08, -0.5];
 
 const ease = (v: number): number => {
   const c = Math.max(0, Math.min(1, v));
@@ -51,6 +51,14 @@ const ease = (v: number): number => {
 };
 const mix = (a: number, b: number, w: number): number => a + (b - a) * w;
 const groundY = (x: number, z: number): number => 0.02 + 0.23 * Math.max(0, Math.min(1, (3.4 - Math.hypot(x, z + MOUND_DISTANCE)) / 0.7));
+
+/** 歩く足と逆に、腕を軽く振る */
+function swingArms(rig: AnimatedFielder3D, mps: number): void {
+  const b = rig.bones;
+  const k = 0.32 * Math.min(1, mps / 1.5) * (b.lHipBone.rotation.x - b.rHipBone.rotation.x);
+  b.lShoulderBone.rotation.x -= k;
+  b.rShoulderBone.rotation.x += k;
+}
 
 /** サヨナラの場面のカメラ：うずくまる投手 → 喜ぶ輪を背に立ち尽くす野手 → 投手に手を貸す捕手 */
 function walkOffShot(sec: number): CameraPlacement {
@@ -62,7 +70,7 @@ function walkOffShot(sec: number): CameraPlacement {
   return { pos: { x: mix(-1.7, -1.4, ease((sec - 4.2) / 2)), y: 1.25, z: -14.1 }, lookAt: { x: 0.55, y: 0.85, z: -16.8 }, fov: 34 };
 }
 
-/** 整列のカメラ。礼までは本塁を正面から。握手は、列の間・肩ごし・全景の順 */
+/** 整列のカメラ。礼までは本塁を正面から。握手は、列の間・投手どうしの肩ごし。最後は、残って話す2人 */
 export function closingPlacement(plan: ClosingPlan, winner: ClosingTeam, sec: number): CameraPlacement {
   if (sec < plan.introSec) return walkOffShot(sec);
   const w = winner === 'B' ? 1 : -1;
@@ -77,8 +85,11 @@ export function closingPlacement(plan: ClosingPlan, winner: ClosingTeam, sec: nu
   const t = sec - plan.shakeSec + 0.45;
   if (t < 1.75) return { pos: { x: 0.25 - 0.1 * t, y: 1.75, z: -11.4 + 0.25 * t }, lookAt: { x: 0, y: 0.92, z: -6 }, fov: 34 };
   // 勝った側の肩ごしに、負けた側の顔
-  if (t < 3.3) return { pos: { x: w * 1.3, y: 1.68, z: -5.25 + 0.04 * t }, lookAt: { x: -w * SHAKE_X_M, y: 1.27, z: -4.75 }, fov: 36 };
-  return { pos: { x: 5.2, y: 2.1 + 0.15 * (t - 3.3), z: -12.6 }, lookAt: { x: 0, y: 0.5, z: -3.6 }, fov: 36 };
+  const aceZ = 0.35 - ACE_SLOT;
+  if (t < 3.6) return { pos: { x: w * 0.95, y: 1.66, z: aceZ - 1.35 + 0.05 * t }, lookAt: { x: -w * 0.12, y: 1.28, z: aceZ }, fov: 40 };
+  // ほかの選手が引きあげていく中で、話す2人
+  const u = ease((t - 3.6) / 4);
+  return { pos: { x: w * mix(0.9, 0.5, u), y: 1.62, z: aceZ - mix(4.4, 3.7, u) }, lookAt: { x: 0, y: mix(1.0, 1.08, u), z: aceZ }, fov: 32 };
 }
 
 interface Cast {
@@ -108,8 +119,8 @@ export class ClosingScene {
     this.plan = planClosing(o.winner, o.walkOff);
     this.pools = { A: createFielderAssetPool(o.teams.A), B: createFielderAssetPool(o.teams.B) };
     let left = o.weepers;
-    // 4・5番目は、握手のときに大きく写る
-    const order = [5, 7, 3, 1, 8, 0, 2, 4, 6];
+    // 投手は、握手と、そのあとの話で大きく写る
+    const order = [ACE_SLOT, 6, 7, 2, 1, 5, 3, 8, 0];
     const weepers = new Set(this.plan.men.filter((m) => !m.won).sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot)).filter(() => left-- > 0));
     this.plan.men.forEach((man, k) => {
       const player = o.men[man.team][man.role];
@@ -122,7 +133,7 @@ export class ClosingScene {
       throwHand(rig.bones).add(held);
       const weeps = weepers.has(man) ? (k % 2 ? 'DOWN' : 'WIPE') : null;
       o.scene.add(rig.group);
-      this.cast.push({ man, rig, cap, held, weeps, face: weeps && player ? createSingFace(rig, player, true) : null, yaw: null, k });
+      this.cast.push({ man, rig, cap, held, weeps, face: (weeps || man.talks) && player ? createSingFace(rig, player, !!weeps) : null, yaw: null, k });
     });
     for (const u of o.umpires) u.userData.resetPose?.();
     this.play(0);
@@ -178,12 +189,12 @@ export class ClosingScene {
   private play(dtSec: number): void {
     const { plan, sec } = this;
     const bow = closingBow(plan, sec);
-    const shake = shakeAmount(plan, sec);
     const intro = sec < plan.introSec;
     // 帽子は、並び終えたら取る
     const bare = !intro && sec > plan.callSec + 0.55;
     for (const c of this.cast) {
       const { man, rig } = c;
+      const shake = shakeAmount(man, sec);
       const m = man.at(sec);
       const want = Math.atan2(m.dirX, m.dirZ);
       const cut = c.yaw === null || Math.abs(sec - plan.introSec) < 0.05;
@@ -192,10 +203,14 @@ export class ClosingScene {
       rig.group.position.set(m.x, groundY(m.x, m.z) + (jump?.air ?? 0) * 0.27, m.z);
       rig.group.rotation.y = c.yaw;
       c.cap.visible = !bare;
-      c.held.visible = bare && shake < 0.05 && sec < plan.stepSec;
+      // 握手をする人は、手を出す前に左手へ持ちかえる（手を放したら、また右手に見せる）
+      c.held.visible = bare && shake < 0.05 && !(man.shake && sec > plan.stepSec && sec < man.shake.to);
       if (jump) rig.setMotion({ mode: 'JOY', actionP: jump.dip, dtSec });
       // 歩くときは、体を起こしたまま足だけ運ぶ
-      else if (m.speedMps > 0.05 && m.speedMps < 2 && !intro && sec > plan.stepSec) rig.setMotion({ mode: 'RELAX', dtSec });
+      else if (m.speedMps > 0.05 && m.speedMps < 2.2 && !intro && sec > plan.stepSec) {
+        rig.setMotion({ mode: 'RELAX', dtSec });
+        swingArms(rig, m.speedMps);
+      }
       else if (m.speedMps > 0.25) rig.setMotion({ mode: 'SPRINT', speedMps: m.speedMps, dtSec });
       else {
         rig.setMotion({ mode: 'RELAX', cycleRad: sec * 1.9 + c.k, dtSec });
@@ -219,6 +234,21 @@ export class ClosingScene {
     this.camera.updateProjectionMatrix();
   }
 
+  /** 投手どうしの立ち話。勝った側が話しかけ、負けた側がうなずいて、ひと言返す */
+  private talkPose(c: Cast, sec: number): BodyPose {
+    const { man, k } = c;
+    const t = sec - this.plan.releaseSec;
+    const mine = man.won ? t < 1.9 : t >= 2 && t < 3.2;
+    c.face?.mouth(mine && speaking(t, 9));
+    const nod = mine ? 0.05 * Math.sin(t * 6 + k) : 0.1 * Math.max(0, Math.sin(t * 5.2)) ** 2;
+    // 勝った側は、相手の肩に左手を置いたまま話し、最後にぽんとたたく
+    const tap = man.won ? 0.07 * Math.max(0, Math.sin((t - 2.2) * 12)) * (t > 2.2 && t < 3 ? 1 : 0) : 0;
+    return {
+      spine: 0.05, head: (man.won ? 0.05 : 0.14) + nod, r: STAND.r,
+      l: man.won ? [PAT[0] + tap, PAT[1], PAT[2], PAT[3]] : STAND.l,
+    };
+  }
+
   /** 立ち止まっている選手の姿勢 */
   private stand(c: Cast, sec: number, intro: boolean, bow: number, shake: number): void {
     const { man, rig, k } = c;
@@ -235,6 +265,7 @@ export class ClosingScene {
     if (c.weeps) p = { ...(c.weeps === 'WIPE' ? WIPE : DOWN), spine: 0.15 + 0.025 * sob };
     else if (!man.won) p = { ...STAND, spine: 0.05 + breath, head: 0.2 };
     if (bow > 0) p = blend(p, BOW, bow);
+    if (man.talks && sec > this.plan.releaseSec) p = blend(p, this.talkPose(c, sec), ease((sec - this.plan.releaseSec) / 0.5));
     if (shake > 0) {
       // 勝った側の何人かは、左手で相手の肩をたたく
       const pats = man.won && man.slot % 3 !== 0;

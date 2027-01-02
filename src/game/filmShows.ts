@@ -73,7 +73,7 @@ export function anthemShowOf(s: GameState, note: AnthemNote, nameOf: NameOf): An
     school: /高校$|高等学校$/.test(school) ? school : `${school}高校`, song: s.anthem.title,
     lines: s.anthem.lines, voice: voiceOf(s.anthem), sec: s.anthem.sec, uniform: s.school.uniform, members, leader, jersey: s.jersey,
     weep: weepers(members, note.final, seed), final: note.final,
-    stadium: getAllStadiumCatalog().find((e) => e.spec.name === note.stadium)?.spec ?? STADIUMS.koshien, crowd: note.crowd, seed,
+    stadium: getAllStadiumCatalog().find((e) => e.spec.name === note.stadium)?.spec ?? STADIUMS.koshien, crowd: note.crowd, seed, ...(note.alps ? { alps: note.alps } : {}),
   };
 }
 

@@ -538,6 +538,17 @@ function playShowcaseAfter(m: LiveMatchState, o: PitchOutcome, at: { isBottom: b
   playCuts(m, attack, cuts, { base: base ?? 1, thrower: homeTagThrower(o) ?? undefined, out: runner ? { face: runner, jerseyNumber: jerseyOf(attack, runner) } : undefined }, onEnd);
 }
 
+/** 整列に出る9人。試合のあとに投手どうしが話す所へ、背番号1のエースを置く（途中で降りていても並ぶ。ほかの守備にいれば、投手と入れかえる） */
+function withAce(t: LiveTeam): ReturnType<typeof defenders> {
+  const men = { ...defenders(t) };
+  const ace = [...Object.values(men), ...t.bench, ...t.bullpen, ...t.retired].find((p) => p && jerseyOf(t, p) === 1);
+  if (!ace || ace.id === men.P?.id) return men;
+  const role = (Object.keys(men) as (keyof typeof men)[]).find((r) => men[r]?.id === ace.id);
+  if (role) men[role] = men.P;
+  men.P = ace;
+  return men;
+}
+
 /** 両校の整列・礼・握手と、大きな結果の帯。高速では省く */
 function playClosingScene(m: LiveMatchState, winner: LiveTeam, final: boolean, walkOff: boolean, onEnd: () => void): void {
   if (!match3d || m.speed === 'FAST') {
@@ -555,7 +566,8 @@ function playClosingScene(m: LiveMatchState, winner: LiveTeam, final: boolean, w
   requestRender();
   match3d.playClosing({
     teams: { A: playerStyle(m.teamA.uniform), B: playerStyle(m.teamB.uniform) },
-    men: { A: defenders(m.teamA), B: defenders(m.teamB) },
+    // サヨナラで負けた側は、マウンドにいた投手がうずくまる場面から続くので、替えない
+    men: { A: walkOff && winner !== m.teamA ? defenders(m.teamA) : withAce(m.teamA), B: walkOff && winner !== m.teamB ? defenders(m.teamB) : withAce(m.teamB) },
     jersey: (team, p) => jerseyOf(team === 'A' ? m.teamA : m.teamB, p),
     winner: winner === m.teamA ? 'A' : 'B', walkOff, weepers: final || walkOff ? 5 : 2,
   }, {
@@ -2006,6 +2018,8 @@ function settleMatch(m: LiveMatchState): void {
   const song = isOfficial(f) && anthemFilm(game(), game().date, {
     title: f.billing.kind === 'TOURNAMENT' ? f.billing.tournament : '', round: m.roundName, final: m.roundName === FINAL_ROUND, foe: f.opponent.name,
     score: first ? [m.scoreA, m.scoreB] : [m.scoreB, m.scoreA], stadium: m.stadium.name, ...(f.crowd === undefined ? {} : { crowd: f.crowd }),
+    // 夏の甲子園と春の選抜で優勝したら、歌ったあとアルプスへ走る。先攻は三塁側
+    ...(m.roundName === FINAL_ROUND && (level === 'KOSHIEN' || level === 'SENBATSU') ? { alps: first ? -1 : 1 } : {}),
   });
   if (song) addFilm(game(), song);
   // 甲子園の試合のあとは、インタビューか、土を集める場面を流す

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closingBow, planClosing, SHAKE_X_M, shakeAmount } from '../src/render/closingPlan';
+import { ACE_SLOT, closingBow, planClosing, SHAKE_X_M, shakeAmount } from '../src/render/closingPlan';
 import { resultTelop } from '../src/ui/screens/prematch';
 
 const CASES = (['A', 'B'] as const).flatMap((winner) => [false, true].map((walkOff) => ({ winner, walkOff })));
@@ -7,10 +7,10 @@ const CASES = (['A', 'B'] as const).flatMap((winner) => [false, true].map((walkO
 describe('試合終了の整列', () => {
   it.each(CASES)('並ぶ → 告げる → 礼 → 握手の順に進む（$winner の勝ち、サヨナラ $walkOff）', ({ winner, walkOff }) => {
     const p = planClosing(winner, walkOff);
-    const order = [p.introSec, p.linedUpSec, p.callSec, p.bowSec, p.stepSec, p.shakeSec, p.releaseSec, p.endSec];
+    const order = [p.introSec, p.linedUpSec, p.callSec, p.bowSec, p.stepSec, p.shakeSec, p.releaseSec, p.talkEndSec, p.endSec];
     order.slice(1).forEach((t, i) => expect(t).toBeGreaterThan(order[i]));
     expect(p.introSec > 0).toBe(walkOff);
-    expect(p.endSec - p.introSec).toBeLessThan(15);
+    expect(p.endSec - p.introSec).toBeLessThan(17);
     expect(p.men.filter((m) => m.won && m.team === winner)).toHaveLength(9);
     // 礼は、9人ずつ向かい合って
     expect(closingBow(p, p.bowSec + 1)).toBeCloseTo(1);
@@ -19,13 +19,30 @@ describe('試合終了の整列', () => {
       expect(at.speedMps).toBe(0);
       expect(Math.sign(at.dirX)).toBe(-Math.sign(at.x));
     }
-    // 握手は、同じ所の2人が手の届く近さで
-    const hold = p.shakeSec + 1;
-    expect(shakeAmount(p, hold)).toBeCloseTo(1);
-    for (const m of p.men.filter((x) => x.team === 'A')) {
-      const [a, b] = [m.at(hold), p.men.find((x) => x.team === 'B' && x.slot === m.slot)!.at(hold)];
+    // 握手をするのは何組かだけ。手の届く近さの2人が、同じ間だけ握る
+    const pairs = p.men.filter((x) => x.team === 'A').map((a) => [a, p.men.find((x) => x.team === 'B' && x.slot === a.slot)!] as const);
+    const shaking = pairs.filter(([a]) => a.shake);
+    expect(shaking.length).toBeGreaterThanOrEqual(4);
+    expect(shaking.length).toBeLessThan(9);
+    expect(new Set(shaking.map(([a]) => a.shake!.from)).size).toBe(shaking.length);
+    for (const [m, n] of pairs) {
+      expect(n.shake).toEqual(m.shake);
+      if (!m.shake) {
+        expect(shakeAmount(m, p.shakeSec + 1)).toBe(0);
+        continue;
+      }
+      const hold = (m.shake.from + m.shake.to) / 2;
+      expect(shakeAmount(m, hold)).toBeCloseTo(1);
+      const [a, b] = [m.at(hold), n.at(hold)];
       expect(b.x - a.x).toBeCloseTo(SHAKE_X_M * 2);
       expect(a.z).toBeCloseTo(b.z);
+    }
+    // 投手どうしは残って話し、ほかの選手は先に離れる
+    for (const m of p.men) {
+      const at = m.at(p.talkEndSec);
+      expect(m.talks).toBe(m.slot === ACE_SLOT);
+      if (m.talks) expect(Math.abs(at.x)).toBeLessThan(0.5);
+      else expect(Math.abs(at.x), `${m.team}${m.slot}`).toBeGreaterThan(2.5);
     }
   });
 

@@ -6,7 +6,7 @@
  * sheet=0.6 で、全場面の（長さの6割の時点の）一覧を出す。
  * huddle（円陣）・interview（ヒーローインタビュー）・sand（甲子園の土）・retire（3年生の引退式）・freshmen（入学式）も、同じように開ける。
  *   huddle：pattern=SHOULDER・CLAP・CAPS・GROUND、reason=KOSHIEN・SENBATSU・FIRST・FINAL、name=球場名
- *   anthem（試合に勝ったあとの校歌）：final=1 で、泣く部員のいる決勝、name=球場名
+ *   anthem（試合に勝ったあとの校歌）：final=1 で、泣く部員のいる決勝、name=球場名、alps=1（一塁側）・alps=3（三塁側）で、歌ったあとアルプスへ走る
  *   interview・freshmen：n=1・2… で、別の言葉になる
  *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
  * press（日本代表の監督の記者会見）：n=1・2… で別の言葉、face=好きな文字 で監督の顔
@@ -87,7 +87,7 @@ if (kind === 'loading') {
     const { anthem, wav } = await sampleAnthem(schoolName(s.school.name));
     s.anthem = anthem;
     const stadium = query.has('name') ? stadiumByName(getAllStadiumCatalog(), query.get('name')!) : STADIUMS.koshien;
-    const show = anthemShowOf(s, { title: `夏の${home}大会`, round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [5, 3], stadium: stadium.name }, schoolName)!;
+    const show = anthemShowOf(s, { title: `夏の${home}大会`, round: final ? '決勝' : '2回戦', final, foe: '青葉台', score: [5, 3], stadium: stadium.name, ...(query.has('alps') ? { alps: query.get('alps') === '3' ? -1 : 1 } : {}) }, schoolName)!;
     return (await import('../render/ceremony/anthemWorld')).buildAnthemWorld(show, wavSamples(wav));
   }
   if (kind === 'interview') return (await import('../render/ceremony/interviewWorld')).buildInterviewWorld(interviewShowOf(s, joking(s, sampleHero(s, query.get('hero') === 'pit', final), query.get('joke') === '1'), schoolName)!);

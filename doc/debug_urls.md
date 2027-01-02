@@ -45,6 +45,7 @@ npx vite --port 5173
 | 遊び方（チュートリアル） | <http://localhost:5173/?debug=screen&tut=ASK> | 始めた直後の問いかけ。`tut=ALL` で最初から、`GOAL`・`YEAR`・`TRAIN`・`PRACTICE`・`GAME`・`RECORD`・`JAPAN`・`TIPS` でその章、`page=` でページ |
 | 校歌作成 | <http://localhost:5173/?debug=screen#/anthem> | 校歌を作り、試聴・決定まで試す。本当のセーブは変わらない |
 | 勝ったあとの校歌 | <http://localhost:5173/ceremony-view.html?scene=anthem> | `final=1` で決勝（泣く選手あり）、`name=球場名の一部` で球場 |
+| 校歌のあと、アルプスへ走る | <http://localhost:5173/ceremony-view.html?scene=anthem&final=1&alps=1> | 甲子園で優勝したときだけの続き。`alps=1` で一塁側、`alps=3` で三塁側 |
 | 公式戦の途中から校歌まで | <http://localhost:5173/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90> | `anthem=1` は、どの確認ページにも足せる（見本の校歌を登録する） |
 | ヒーローインタビュー | <http://localhost:5173/ceremony-view.html?scene=interview> | `hero=pit` で投手、`final=1` で優勝した決勝（屋外）、`joke=1` でお調子者。`n=1`・`2`… で別の言葉になる |
 | 甲子園の砂 | <http://localhost:5173/ceremony-view.html?scene=sand> | `cup=SENBATSU` で春、`final=1` で準優勝 |

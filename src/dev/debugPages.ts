@@ -354,6 +354,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       ...each({ SHOULDER: '肩を組む', CLAP: '手拍子', CAPS: '帽子を中央へ', GROUND: '低く構える' }, (id) => `/ceremony-view.html?scene=huddle&pattern=${id}`).map((p) => ({ ...p, name: `試合前の円陣（${p.name}）` })),
       { name: '校歌（予選で勝ったあと）', url: '/ceremony-view.html?scene=anthem', note: '見本の校歌を合成してから流す' },
       { name: '校歌（決勝で勝ったあと・泣く選手あり）', url: '/ceremony-view.html?scene=anthem&final=1' },
+      { name: '校歌のあと、アルプスへ走る（甲子園で優勝）', url: '/ceremony-view.html?scene=anthem&final=1&alps=1', note: 'alps=1 で一塁側、alps=3 で三塁側。&cut=6 から走り出す' },
       { name: '公式戦の途中から校歌まで通しで', url: '/?debug=suspend&official=1&reset=1&anthem=1&school=0&pitches=90', note: '「つづきから」で試合へ。勝つと校歌が流れる' },
       { name: 'ヒーローインタビュー（打者）', url: '/ceremony-view.html?scene=interview' },
       { name: 'ヒーローインタビュー（投手）', url: '/ceremony-view.html?scene=interview&hero=pit' },

@@ -8,10 +8,12 @@ import type { StadiumSpec } from '../stadium';
 import { buildSky, setAttendance } from '../stadiumParts';
 import { playerStyle } from '../uniformStyle';
 import { loadFaceSheets } from '../facePortrait';
+import { planAlpsRun } from '../alpsRun';
+import { jumpAt } from '../gameSet';
 import { disposeScene, pose } from './actors';
 import { blend, capOf, createCast, faceY, siteAt } from './cast';
 import { createSingFace } from './singFace';
-import { ease, glide, type CeremonyWorld, type Cut } from './stage';
+import { ease, glide, mix, mix3, type CeremonyWorld, type Cut, type Shot } from './stage';
 
 /** 公式戦に勝ったあと、本塁の前に一列に並んで校歌を歌う */
 export interface AnthemShow {
@@ -33,6 +35,8 @@ export interface AnthemShow {
   final: boolean;
   stadium: StadiumSpec;
   crowd?: number;
+  /** 甲子園で優勝した。歌ったあと、一塁側（1）か三塁側（-1）のアルプススタンドへ走る */
+  alps?: 1 | -1;
   seed: string;
 }
 
@@ -174,6 +178,87 @@ export async function buildAnthemWorld(show: AnthemShow, sound: { samples: Float
     ? [() => views.panRight, () => near(at(crying, 0)), () => views.back, () => near(at(crying, 0.4)), () => views.row, () => near(0), () => views.wide, () => near(at(crying, 0.75)), () => views.high, () => views.panLeft]
     : [() => views.panRight, () => views.back, () => near(0), () => views.row, () => near(at(plain, 0.35)), () => views.high, () => views.panLeft, () => near(at(plain, 0.7)), () => views.wide];
 
+  /** 礼のあと、応援してくれたアルプスへ走る。並び直して深く礼をし、4人ほどの固まりになって、帽子や手を上げて応える */
+  function alpsCuts(side: 1 | -1): Cut[] {
+    const toWorld = (p: THREE.Vector3) => ({ x: -p.x, z: -LINE_M - p.z });
+    const plan = planAlpsRun(show.stadium, side, men.map((m) => toWorld(m.rig.group.position)), (i) => men[i].wait / 6);
+    const { out, center, allSec } = plan;
+    /** 柵の内側の、いちばん外 */
+    const edge = Math.min(5.6, plan.wallM - 1.6 - 0.9);
+    /** 列の真ん中から、スタンドのほうへ o、奥へ a だけ離れた所 */
+    const spot = (o: number, y: number, a: number): [number, number, number] => [center.x + out.x * o + side * Math.SQRT1_2 * a, y, center.z + out.z * o - Math.SQRT1_2 * a];
+    const bowAt = allSec + 1;
+    const joyAt = bowAt + 2.3;
+    /** 礼のあとに集まる固まり。並んだ順に4人ずつ */
+    const rank = men.map((_, i) => i).sort((a, b) => plan.men[a].spot.z - plan.men[b].spot.z);
+    const party = men.map((_, i) => {
+      const k = rank.indexOf(i);
+      const head = Math.floor(k / 4) * 4;
+      const mates = rank.slice(head, head + 4);
+      const mid = mates.reduce((c, m) => ({ x: c.x + plan.men[m].spot.x / mates.length, z: c.z + plan.men[m].spot.z / mates.length }), { x: 0, z: 0 });
+      // 前後に少しずれて、肩を寄せる
+      const row = k % 2 ? -0.42 : 0.3;
+      const at = plan.men[i].spot;
+      return { x: mix(at.x, mid.x, 0.42) + out.x * row, z: mix(at.z, mid.z, 0.42) + out.z * row, hop: (k >> 2) % 2 === 0 };
+    });
+    let lead: [number, number, number] = [0, 1, 0];
+    const play = (sec: number, dt: number) => {
+      let best = -Infinity;
+      const mid = [0, 0];
+      men.forEach((m, i) => {
+        const at = plan.men[i].at(sec);
+        const close = ease((sec - joyAt - m.late * 5) / 0.9);
+        const jump = party[i].hop && sec > joyAt + 0.9 + m.late * 4 ? jumpAt(sec, i) : null;
+        if (close > 0) at.x = mix(at.x, party[i].x, close), at.z = mix(at.z, party[i].z, close);
+        mid[0] += at.x / men.length;
+        mid[1] += at.z / men.length;
+        best = Math.max(best, side * at.x);
+        m.rig.group.position.set(-at.x, 0.02 + (jump?.air ?? 0) * 0.28, -LINE_M - at.z);
+        // 走り出しと、着いてスタンドを向くときは、少しかけて向きを変える
+        const face = Math.atan2(-at.dirX, -at.dirZ);
+        const now = m.rig.group.rotation.y;
+        m.rig.group.rotation.y = now + Math.atan2(Math.sin(face - now), Math.cos(face - now)) * (1 - Math.exp(-dt * 8));
+        m.face.mouth(Math.sin(sec * 7 + m.wait * 3) > -0.2 && !(sec > bowAt && sec < joyAt));
+        if (at.speedMps > 0.3) {
+          m.rig.setMotion({ mode: 'SPRINT', speedMps: at.speedMps, dtSec: dt });
+          // 何人かは、帽子を持った手を突き上げながら走る
+          const up = i % 3 === 0 ? ease(Math.sin(sec * 1.7 + m.wait) * 1.6) : 0;
+          if (up > 0) {
+            const b = m.rig.bones;
+            b.rShoulderBone.rotation.set(mix(b.rShoulderBone.rotation.x, -2.75, up), mix(b.rShoulderBone.rotation.y, 0, up), mix(b.rShoulderBone.rotation.z, 0.22, up));
+            b.rElbowBone.rotation.x = mix(b.rElbowBone.rotation.x, -0.2 - 0.25 * Math.max(0, Math.sin(sec * 9 + i)), up);
+          }
+        } else if (jump) m.rig.setMotion({ mode: 'JOY', actionP: jump.dip, dtSec: dt });
+        else if (sec < 1) m.rig.setMotion({ mode: 'JOY', actionP: 0.2, dtSec: dt });
+        else {
+          const bow = ease((sec - bowAt) / 0.5) * (1 - ease((sec - bowAt - 1.6) / 0.5));
+          // 泣いている選手は、並びながら涙をぬぐう。スタンドへは、帽子を持った手を高く上げて振る
+          const line: BodyPose = m.weep ? { ...WEEPING.WIPE, turn: 0.07 * Math.sin(sec * 5.2 + m.wait) } : { ...SING, spine: 0, head: -0.14, l: [0.02, 0, 0.09, -0.1] };
+          const wave = 0.28 * Math.sin(sec * 7 + m.wait);
+          const cheer: BodyPose = { spine: -0.06, head: -0.24, turn: 0.25 * Math.sin(sec * 0.9 + m.wait), r: [-2.75, 0, 0.22 + wave, -0.25], l: i % 2 ? [-2.6, 0, 0.3 - wave, -0.3] : [-1.2, -0.1, 0.5, -0.4] };
+          pose(m.rig, blend(blend(line, BOW, bow), cheer, close));
+        }
+      });
+      lead = [mid[0], 1, mid[1]];
+    };
+    /** from 秒から len 秒間。走りの途中から入る場面は、少し前から動かして姿をそろえる */
+    const part = (from: number, len: number, cam: (u: number) => Shot, more: Partial<Cut> = {}): Cut => ({
+      sec: len, cam, ...more,
+      enter: () => { for (let k = 20; k > 0; k--) play(Math.max(0, from - k / 30), 1 / 30); },
+      tick: (t, dt) => play(from + t, dt),
+    });
+    const dashCam = (ahead: number, o: number, y: number, fov: number) => (): Shot => ({
+      pos: [lead[0] + side * Math.SQRT1_2 * ahead - out.x * o, y, lead[2] - Math.SQRT1_2 * ahead - out.z * o], look: [lead[0] + side * 1.8, 1.15, lead[2] - 1.8], fov,
+    });
+    return [
+      part(0, 3.2, (u) => ({ pos: mix3([side * 1.5, 1.7, -14], [side * 2.5, 1.9, -15], ease(u)), look: mix3([0, 1.2, 0], [side * 5, 1.2, -6], ease(u)), fov: 46 }), { sound: ['CHEER', 'ROAR'] }),
+      part(5, 3.2, dashCam(12, 6, 1.9, 42)),
+      part(allSec - 2.6, 6, (u) => ({ pos: mix3(spot(-13, 1.9, -9), spot(-10, 2.0, -5.5), ease(u)), look: spot(6, 3, 1), fov: 46 }), { sound: 'APPLAUSE' }),
+      part(joyAt - 0.2, 4, (u) => ({ pos: mix3(spot(edge, 1.75, -5), spot(edge, 1.7, -2.5), ease(u)), look: spot(-0.5, 1.35, 0.8), fov: 48 }), { sound: ['CHEER', 'ROAR'] }),
+      part(joyAt + 3.8, 4.2, (u) => ({ pos: mix3(spot(-8, 1.5, 2), spot(-12, 2.6, 4), ease(u)), look: spot(5, 4, 0), fov: 50 })),
+    ];
+  }
+
   const cuts: Cut[] = [];
   let from = 0;
   const add = (sec: number, cam: Cut['cam'], more: Partial<Cut> = {}) => {
@@ -185,6 +270,8 @@ export async function buildAnthemWorld(show: AnthemShow, sound: { samples: Float
   add(LEAD_SEC + intro, glide(shot([-10.4, 4.95, 15.6], [1.35, 1.55, -2], 35.5), shot([-8.5, 4.2, 14], [1.2, 1.5, -2], 35)));
   for (let i = 0; i < count; i++) add(cutSec, order[i % order.length]());
   add(BOW_SEC, glide(shot([-5.5, 2.4, 9.5], [0, 1.2, 0], 40), shot([-5.9, 2.65, 10.3], [0, 1.2, 0], 40)), { sound: show.final ? 'CHEER' : 'APPLAUSE' });
+
+  if (show.alps) cuts.push(...alpsCuts(show.alps));
 
   return {
     scene, cuts, exposure: 1.1,
