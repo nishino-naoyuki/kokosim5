@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 絵は1枚なので、全体を背景に置き、手前は透明にする。作り方は doc/app_icon_prompts.md -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background"/>
-    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+    <background android:drawable="@mipmap/ic_launcher_art"/>
+    <foreground android:drawable="@android:color/transparent"/>
 </adaptive-icon>
