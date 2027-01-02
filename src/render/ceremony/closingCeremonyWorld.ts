@@ -50,14 +50,23 @@ const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(
 const BOW: BodyPose = { lean: 0.5, hip: -0.5, spine: 0.3, head: 0.14, r: [-0.36, 0, 0.09, -0.1], l: [-0.36, 0, 0.09, -0.1] };
 const MINCHO = '"Yu Mincho", "Hiragino Mincho ProN", serif';
 
-/** 両手の手首を、2つの点へ。体の横の並びに合わせて、左右の手を選ぶ */
-function grab(f: AnimatedFielder3D, p: THREE.Vector3, q: THREE.Vector3): void {
+/**
+ * 両手の手首を、2つの点へ。p は体の -X 側（正面を向いた人の右手の側）、q は +X 側の手。
+ * 手の分けかたを距離で選ぶと、竿が立ったときに左右が毎コマ入れ替わって震えるので、体の向きだけで決める。
+ * w は、今の構え（0）から握った形（1）までの進み
+ */
+export function grab(f: AnimatedFielder3D, p: THREE.Vector3, q: THREE.Vector3, w = 1): void {
+  if (w <= 0) return;
   f.group.updateWorldMatrix(true, true);
-  const r = f.bones.rShoulderBone.getWorldPosition(new THREE.Vector3());
-  const l = f.bones.lShoulderBone.getWorldPosition(new THREE.Vector3());
-  const straight = r.distanceTo(p) + l.distanceTo(q) <= r.distanceTo(q) + l.distanceTo(p);
+  const b = f.bones;
+  const across = b.rShoulderBone.getWorldPosition(new THREE.Vector3()).sub(b.lShoulderBone.getWorldPosition(new THREE.Vector3()));
+  const yaw = f.group.rotation.y;
+  const straight = across.x * Math.cos(yaw) - across.z * Math.sin(yaw) < 0;
+  const arms = [b.rShoulderBone, b.rElbowBone, b.lShoulderBone, b.lElbowBone];
+  const rest = arms.map((a) => a.quaternion.clone());
   reachHand(f, straight ? p : q);
   reachHand(f, straight ? q : p, 'l');
+  if (w < 1) arms.forEach((a, i) => { const to = a.quaternion.clone(); a.quaternion.slerpQuaternions(rest[i], to, w); });
 }
 
 /** 首に掛けたメダル */
@@ -232,7 +241,12 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
     return [center.clone().addScaledVector(dir, -mix(0.72, 0.9, k)), dir];
   };
   const GRIP = 0.17;
-  const onPole = (f: AnimatedFielder3D, mid: number, back: THREE.Vector3) => grab(f, flag.at(mid - GRIP).add(back), flag.at(mid + GRIP).add(back));
+  /** 竿を握る。主将は左手が上、向かい合う役員は右手が上（竿は主将から見て左上へ傾く） */
+  const onPole = (f: AnimatedFielder3D, mid: number, back: THREE.Vector3, w = 1) => {
+    const [low, top] = [flag.at(mid - GRIP).add(back), flag.at(mid + GRIP).add(back)];
+    if (f === officer) grab(f, top, low, w);
+    else grab(f, low, top, w);
+  };
   const stand = (f: AnimatedFielder3D, x: number, z: number, yaw: number) => { f.group.position.set(x, GROUND, z); f.group.rotation.y = yaw; };
 
   // 主将が列から歩み出て、戻る道
@@ -254,8 +268,8 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
     obj.position.set(0, mix(1.2, 1.26, k), mix(GIVE.z - 0.29, TAKE.z + 0.29, k));
     obj.rotation.set(0, mix(Math.PI, 0, turn), 0);
     const edge = (s: number, back: number) => V(obj.position.x + s * 0.23, obj.position.y - 0.1, obj.position.z + back);
-    if (k > 0.25) grab(man.rig, edge(-1, -0.05), edge(1, -0.05));
-    if (k < 0.8) grab(officer, edge(-1, 0.05), edge(1, 0.05));
+    grab(man.rig, edge(-1, -0.05), edge(1, -0.05), ease((t - 1.1) / 0.5));
+    grab(officer, edge(1, 0.05), edge(-1, 0.05), 1 - ease((t - 1.85) / 0.5));
   };
 
   /** 役員がメダルを man の首へ掛ける。c は 0（胸の前に持つ）→1（首の後ろ）、gone で手を放す */
@@ -275,11 +289,11 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
     // 胸の前 → 頭の上 → 首の横
     const lift = Math.sin(Math.PI * Math.min(1, k * 1.05));
     const hand = (s: number): THREE.Vector3 => {
-      if (gone) return V(x + s * mix(0.13, 0.2, ease((t - start - 1.55) / 0.5)), mix(neck.y - 0.02, 1.0, ease((t - start - 1.55) / 0.5)), mix(neck.z + 0.05, z + 0.5, ease((t - start - 1.55) / 0.5)));
+      if (gone) return V(x + s * mix(0.09, 0.2, ease((t - start - 1.55) / 0.5)), mix(neck.y - 0.02, 1.0, ease((t - start - 1.55) / 0.5)), mix(neck.z + 0.05, z + 0.5, ease((t - start - 1.55) / 0.5)));
       return V(x + s * mix(0.09, 0.13, lift), mix(1.2, neck.y - 0.02, k) + 0.26 * lift, mix(z + 0.4, neck.z + 0.05, k));
     };
     const [a, b] = [hand(-1), hand(1)];
-    grab(officer, a, b);
+    grab(officer, b, a);
     if (gone) return;
     const low = a.clone().add(b).multiplyScalar(0.5).add(V(0, -0.24, mix(0.03, 0.17, k)));
     heldDisc.position.copy(low);
@@ -414,8 +428,8 @@ export function buildClosingCeremonyWorld(show: ClosingCeremonyShow): CeremonyWo
       pose(officer, { ...STAND, lean: 0.14 * give, hip: -0.14 * give, spine: 0.03 + 0.15 * give, head: 0.05 });
       // 竿は、渡す人の胸の前から、受け取る人の胸の前へ動く
       hands(V(0, 1.26, mix(GIVE.z - 0.27, TAKE.z + 0.27, k)), 0.35 * (1 - ease((t - 1.6) / 0.8)), RIGHT, t);
-      if (t > 2.5) onPole(captain.rig, 0.72, V(0, 0, -0.05));
-      if (t < 3.5) onPole(officer, 0.72, V(0, 0, 0.05));
+      onPole(captain.rig, 0.72, V(0, 0, -0.05), ease((t - 2) / 0.6));
+      onPole(officer, 0.72, V(0, 0, 0.05), 1 - ease((t - 3.3) / 0.6));
     },
     cam: glide({ pos: [2.9, 1.65, -3.9], look: [0.25, 1.35, -6.8], fov: 42 }, { pos: [2.2, 1.55, -3.7], look: [0.3, 1.42, -6.9], fov: 42 }),
   }, {
