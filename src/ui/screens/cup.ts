@@ -1,5 +1,5 @@
 import '../cup.css';
-import { pitchVelocity } from '../../core/abilities';
+import { topSpeed } from '../../core/abilities';
 import { toUtc, type GameDate } from '../../core/calendar';
 import { battingAverage, type PlayerRecord } from '../../core/tournamentSim';
 import { seasonNumber, isSeasonKind } from '../../game/season';
@@ -51,7 +51,7 @@ function scouting(cup: Qualifier, m: OwnMatch): string {
   const line = (id: string, asPitcher: boolean) => recordText(records.get(id), asPitcher) || (cup.stageId === 'MAIN' && cup.earlier?.length ? `${cup.stage}では初登場` : cup.stageId && cup.stageId !== 'MAIN' && cup.stageId !== 'PRE' ? '' : '今大会は初登場');
   return `<div class="cup-foe">${uniformMini(foe.uniform, 52)}<b>${esc(schoolFull(foe.name))}${foe.prefecture !== game().school.prefecture ? `<small>（${esc(foe.prefecture)}）</small>` : ''}</b><span>${power.rank}ランク・総合${power.total}（自校${strengthOf(game(), game().school).total}）</span></div>
     <dl class="cup-men">
-      <dt>先発予想</dt><dd>${fullName(ace)}（${ace.grade}年）最速${Math.round(pitchVelocity(ace.abilities.arm, ace.abilities.form, ace.traits))}km/h${[line(ace.id, true)].filter(Boolean).map((t) => `・${t}`).join('')}</dd>
+      <dt>先発予想</dt><dd>${fullName(ace)}（${ace.grade}年）最速${Math.round(topSpeed(ace))}km/h${[line(ace.id, true)].filter(Boolean).map((t) => `・${t}`).join('')}</dd>
       <dt>注目</dt><dd>${fullName(best)}（${best.grade}年）${line(best.id, false)}</dd></dl>`;
 }
 

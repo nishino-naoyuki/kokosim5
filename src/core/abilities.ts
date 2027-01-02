@@ -1,3 +1,4 @@
+import { formEffect, type FormHolder } from './pitchingForm';
 import { ABILITY_KEYS, type Abilities } from './types';
 import { clamp } from './rng';
 import { speedBonus } from './traits';
@@ -12,7 +13,7 @@ export function createAbilities(value = 0): Abilities {
 export const velocityAbility = (arm: number, form: number): number => 0.55 * arm + 0.45 * form;
 
 /**
- * 最高球速（km/h）。
+ * 肩とフォームの能力だけから決まる球速（km/h）。投げ方（オーバー・サイドなど）の差は topSpeed で足す。
  * 肩の強さ（55%）× 投球フォーム（45%）の二次曲線モデル:
  * - 両方0 ➔ 100 km/h
  * - 両方50 ➔ 125 km/h（高校生標準）
@@ -25,9 +26,23 @@ export function pitchVelocity(arm: number, form: number, traits: readonly string
   return clamp(base + speedBonus(traits), 90, 175);
 }
 
-/** 球の速さの、打ちにくさのもと。特性で速くなった分（1km/h が能力1.07ほど）も入れる */
-export const velocityScore = (p: { abilities: Pick<Abilities, 'arm' | 'form'>; traits: readonly string[] }): number =>
-  clamp(velocityAbility(p.abilities.arm, p.abilities.form), 0, 100) + speedBonus(p.traits) * 1.07;
+type SpeedHolder = FormHolder & { abilities: Pick<Abilities, 'arm' | 'form'>; traits: readonly string[] };
+/** その選手の最高球速（km/h）。投球フォームの型の差も入れる。画面にも試合にも、この値を使う */
+export const topSpeed = (p: SpeedHolder): number => pitchVelocity(p.abilities.arm, p.abilities.form, p.traits) + formEffect(p).kmh;
+
+/** 球の速さの、打ちにくさのもと。特性で速くなった分（1km/h が能力1.07ほど）と、投球フォームの型で遅くなった分も入れる */
+export function velocityScore(p: SpeedHolder): number {
+  const ability = clamp(velocityAbility(p.abilities.arm, p.abilities.form), 0, 100);
+  const { kmh } = formEffect(p);
+  return (kmh ? slowerAbility(ability, kmh) : ability) + speedBonus(p.traits) * 1.07;
+}
+/** 球速が kmh だけ違うときに、同じ速さになる能力。pitchVelocity の 35x + 30x² を逆にたどる */
+function slowerAbility(ability: number, kmh: number): number {
+  const x = ability / 100;
+  const over = 35 * x + 30 * x * x + kmh;
+  // 100km/h を下回る分は、直線でのばす
+  return over < 0 ? (over / 35) * 100 : ((Math.sqrt(35 * 35 + 120 * over) - 35) / 60) * 100;
+}
 
 type RankFloor<R extends string> = readonly (readonly [R, number])[];
 /** 画面には四捨五入した数字を出すので、評価もその数字で決める */

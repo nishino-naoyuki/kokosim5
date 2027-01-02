@@ -4,6 +4,7 @@
  * 名前・説明・効果・付きやすさは、すべてこのファイルで決める。試合や練習の計算は、下の関数から効果を受け取る。
  * 効果は、能力・制球・キレ・打球の向きや速さ・スタートの時刻に少しだけ足すもので、打席や盗塁の結果は決めない。
  */
+import { formEffect, formMatchup, type FormHolder } from './pitchingForm';
 import { clamp, type Rng } from './rng';
 import type { AbilityKey, Player, Position, TrainingMenu } from './types';
 
@@ -231,6 +232,8 @@ export interface AtBat {
   balls?: number;
   /** この試合で何打席目か */
   turn?: number;
+  /** この試合で、今の投手と何度目の対戦か。投手が代わると、また1度目になる */
+  meet?: number;
   /** 後攻の攻撃 */
   bottom?: boolean;
   /** 先発ではない投手 */
@@ -281,10 +284,11 @@ export function batterUp(batter: Holder, pitcher: Pick<Player, 'traits' | 'throw
   return up;
 }
 
-/** 投手の制球とキレに足す値。打者の威圧感と、捕手のリード＋も入れる */
-export function pitcherUp(pitcher: Holder & Partial<Pick<Player, 'throws'>>, batter: Holder & Partial<Pick<Player, 'bats' | 'abilities'>>, catcher: Holder | null | undefined, at: AtBat): PitUp {
+/** 投手の制球とキレに足す値。打者の威圧感と、捕手のリード＋、投球フォームの相性も入れる */
+export function pitcherUp(pitcher: Holder & FormHolder & Partial<Pick<Player, 'throws'>>, batter: Holder & Partial<Pick<Player, 'bats' | 'abilities'>>, catcher: Holder | null | undefined, at: AtBat): PitUp {
   const up = { control: 0, breaking: 0 };
   const both = (v: number) => { up.control += v; up.breaking += v; };
+  both(formMatchup(pitcher, batter.bats, at.meet));
   if (at.lead > 0 && at.pitBench?.mood) both(W.mood);
   if (at.disturb) up.control -= W.disturb;
   if (hasTrait(batter, 'PRESENCE') && !hasTrait(pitcher, 'NERVE')) both(-W.presence);
@@ -329,8 +333,8 @@ export const finishSharp = (pitcher: Holder, strikes: number, isBreaking: boolea
 export const tiredWild = (pitcher: Holder): number => (hasTrait(pitcher, 'LATE_RISE') ? 0 : 1);
 /** 疲れたときに、制球に足す値（ガス欠）。left は残りの体力（0〜1） */
 export const tiredControl = (pitcher: Holder, left: number): number => (hasTrait(pitcher, 'GAS') ? -W.gas * (1 - left) : 0);
-/** 1球で使う体力の倍率 */
-export const pitchCost = (pitcher: Holder): number => (hasTrait(pitcher, 'SAVER') ? W.saver : 1);
+/** 1球で使う体力の倍率。特性と、投球フォームの型 */
+export const pitchCost = (pitcher: Holder & FormHolder): number => (hasTrait(pitcher, 'SAVER') ? W.saver : 1) * formEffect(pitcher).stamina;
 /** バントのうまさに足す値 */
 export const buntUp = (batter: Holder): number => (hasTrait(batter, 'BUNT_ACE') ? W.bunt : 0);
 
@@ -367,10 +371,11 @@ export const speedBonus = (traits: readonly string[]): number => (traits.include
 /** 盗塁のスタートに足す時間 (s)。マイナスなら早い */
 export const stealStartSec = (runner: Holder): number => (hasTrait(runner, 'STEAL_UP') ? -W.startSec : hasTrait(runner, 'STEAL_DOWN') ? W.startSec : 0);
 /** 走者がいるときの、投手が放すまでの時間に足す分 (s) */
-export const quickSec = (pitcher: Holder): number => (hasTrait(pitcher, 'QUICK_UP') ? -W.quickSec : hasTrait(pitcher, 'QUICK_DOWN') ? W.quickSec : 0);
+export const quickSec = (pitcher: Holder & FormHolder): number => formEffect(pitcher).quickSec + (hasTrait(pitcher, 'QUICK_UP') ? -W.quickSec : hasTrait(pitcher, 'QUICK_DOWN') ? W.quickSec : 0);
 
-/** けがのしやすさの倍率 */
-export const injuryRate = (p: Holder): number => (hasTrait(p, 'FRAIL') ? W.frail : hasTrait(p, 'TOUGH') ? W.tough : 1);
+/** けがのしやすさの倍率。投手は、投球フォームの型でも変わる */
+export const injuryRate = (p: Holder & FormHolder & { position?: Position }): number =>
+  (hasTrait(p, 'FRAIL') ? W.frail : hasTrait(p, 'TOUGH') ? W.tough : 1) * (p.position === 'P' ? formEffect(p).injury : 1);
 /** 疲れていなくても、練習でけがをする割合（虚弱体質だけ） */
 export const frailRate = (p: Holder): number => (hasTrait(p, 'FRAIL') ? W.frailOwn : 0);
 /** けがが、1日で何日分治るか */

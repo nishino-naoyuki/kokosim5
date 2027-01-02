@@ -1,5 +1,5 @@
 import { stadiumName } from '../../render/stadiumName';
-import { pitchVelocity } from '../../core/abilities';
+import { topSpeed } from '../../core/abilities';
 import { isNationId } from '../../core/nationTeam';
 import { squadLevel } from '../../core/u18Cup';
 import { mercyText, rulesOf } from '../../core/matchRules';
@@ -179,7 +179,7 @@ export function fixtureInfoHtml(f: Fixture, first?: boolean): string {
         <p>${isNationId(o.id) ? `選手の総合の平均 <b>${squadLevel(f.roster).toFixed(1)}</b>（自分のチーム <b>${squadLevel(game().roster).toFixed(1)}</b>）` : `${POWER_LABELS.map(([k, l]) => `${l} <b>${power.powers[k]}</b>`).join(' / ')}（部員の平均・各20点満点）`}</p>
         <button class="btn primary" data-act="team-foe">👥 相手の選手の能力と成績を見る</button>
         ${ace ? `<h3>相手の先発投手</h3>
-        <p class="pi-ace">${faceImg(ace, { size: 60, uniform: o.uniform })}<span><b>${fullName(ace)}（${ace.grade}年 / ${HAND(ace)}）</b><br>最速${Math.round(pitchVelocity(ace.abilities.arm, ace.abilities.form, ace.traits))}km/h</span></p>` : ''}
+        <p class="pi-ace">${faceImg(ace, { size: 60, uniform: o.uniform })}<span><b>${fullName(ace)}（${ace.grade}年 / ${HAND(ace)}）</b><br>最速${Math.round(topSpeed(ace))}km/h</span></p>` : ''}
       </div>
     </div></div>`;
 }

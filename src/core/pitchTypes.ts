@@ -1,4 +1,5 @@
 /** 投手の持ち球と、新しい球種の習得 */
+import { formEffect, type FormHolder } from './pitchingForm';
 import { clamp, Rng } from './rng';
 import type { Player } from './types';
 
@@ -70,7 +71,7 @@ export function practicePitch(p: Player, rate: number): BreakingPitch | null {
 // ---------------------------------------------------------------------------
 /** 1つの球種の力（0〜100）。直球のキレは、球のノビ */
 export interface PitchSkill { control: number; sharp: number }
-type Thrower = Pick<Player, 'id' | 'abilities' | 'polish'>;
+type Thrower = Pick<Player, 'id' | 'abilities' | 'polish'> & FormHolder;
 
 /**
  * 捕手はいい球を多く要求するので、投げる球の平均は、持ち球の平均より高くなる。その分だけ、球種ごとの値を下げておく。
@@ -102,15 +103,16 @@ function tasteOf(id: string): Record<string, PitchSkill> {
 
 const NONE: PitchSkill = { control: 0, sharp: 0 };
 /**
- * その球種の、制球とキレ。能力の「コントロール」と「変化球」が全部の球種の土台で、球種ごとの差だけをここで足す。
+ * その球種の、制球とキレ。能力の「コントロール」と「変化球」が全部の球種の土台で、球種ごとの差と、投球フォームの型の差をここで足す。
  * 試合の計算は、能力の代わりに必ずこの値を使う（両方は使わないので、二重には効かない）。
  * 直球のキレも、指先で回転をかける力なので「変化球」の能力が土台になる。球の速さは、肩とフォームで別に決まる
  */
 export function pitchSkill(p: Thrower, type: string): PitchSkill {
+  const form = formEffect(p);
   const [own, more] = [tasteOf(p.id)[type] ?? NONE, p.polish?.[type] ?? NONE];
   return {
-    control: clamp(p.abilities.control + own.control + more.control - CHOSEN.control, 1, 99),
-    sharp: clamp(p.abilities.breaking + own.sharp + more.sharp - CHOSEN.sharp, 1, 99),
+    control: clamp(p.abilities.control + own.control + form.control + more.control - CHOSEN.control, 1, 99),
+    sharp: clamp(p.abilities.breaking + own.sharp + (form.sharp[type] ?? 0) + more.sharp - CHOSEN.sharp, 1, 99),
   };
 }
 

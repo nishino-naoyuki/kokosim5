@@ -2,7 +2,7 @@
  * 大会ガイドの言い回し。新聞や専門誌の展望のように、戦力を言葉で書く。
  * 総合力・ランク・能力値などのゲームの数字は出さない（球速・成績・出場回数のような、現実にもある数字だけを使う）。
  */
-import { pitchVelocity } from '../core/abilities';
+import { topSpeed } from '../core/abilities';
 import { overall } from '../core/lineup';
 import { pitchTypesOf } from '../core/pitchTypes';
 import { Rng } from '../core/rng';
@@ -10,7 +10,7 @@ import type { SchoolPowers } from '../core/schoolPower';
 import type { Player } from '../core/types';
 import type { NotedMan } from './ownNote';
 
-export const speedOf = (p: NotedMan): number => Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits));
+export const speedOf = (p: NotedMan): number => Math.round(topSpeed(p));
 export const levelOf = (p: NotedMan): number => overall(p as Player);
 export const POS_WORD: Record<string, string> = { P: '投手', C: '捕手', '1B': '一塁手', '2B': '二塁手', '3B': '三塁手', SS: '遊撃手', LF: '左翼手', CF: '中堅手', RF: '右翼手', DH: '指名打者' };
 

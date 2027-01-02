@@ -348,6 +348,8 @@ export interface LiveTeam {
   restAhead: boolean;
   currentBatterIndex: number; // 0..8
   batterHistory: Record<string, PaResultTile[]>;
+  /** この試合で、打者がそれぞれの投手と対戦し終えた回数（打者ID → 投手ID → 回数） */
+  met?: Record<string, Record<string, number>>;
   messagesLeft: number; // 守備の伝令の残り回数（最大3）
   offenseMessagesLeft: number; // 攻撃の伝令の残り回数（最大3）
   /** 伝令を受けた選手のID（攻撃中は打者、守備中は投手）。1打席の対戦が終わると消える */

@@ -12,7 +12,7 @@ export interface OwnNote {
   powers: SchoolPowers;
   men: NotedMan[];
 }
-export type NotedMan = Pick<Player, 'id' | 'name' | 'faceSeed' | 'grade' | 'position' | 'throws' | 'bats' | 'personality' | 'abilities' | 'traits' | 'monster'>;
+export type NotedMan = Pick<Player, 'id' | 'name' | 'faceSeed' | 'grade' | 'position' | 'throws' | 'bats' | 'personality' | 'abilities' | 'traits' | 'monster' | 'forms'>;
 
 const PITCHERS = 2;
 const FIELDERS = 4;
@@ -20,6 +20,8 @@ const FIELDERS = 4;
 const noted = (p: Player): NotedMan => ({
   id: p.id, name: { ...p.name }, faceSeed: p.faceSeed, grade: p.grade, position: p.position, throws: p.throws, bats: p.bats,
   personality: p.personality, abilities: { ...p.abilities }, traits: [...p.traits], ...(p.monster ? { monster: p.monster } : {}),
+  // 球速に効く投げ方の型だけを残す。コマごとの直しは要らない
+  ...(p.forms?.pitching ? { forms: { pitching: { form: p.forms.pitching.form, edits: {} } } } : {}),
 });
 
 /** 主な選手。先頭はエース（先発の投手）、次に投手、野手の順。それぞれ総合の高い順 */

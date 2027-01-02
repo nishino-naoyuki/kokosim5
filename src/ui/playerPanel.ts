@@ -1,4 +1,4 @@
-import { pitchVelocity } from '../core/abilities';
+import { topSpeed } from '../core/abilities';
 import { aptitude, subPositions } from '../core/aptitude';
 import type { BatLine, PitLine } from '../core/matchSim';
 import type { Player, Position, UniformDesign } from '../core/types';
@@ -27,7 +27,7 @@ export const BAT_ROWS: Row[] = [
 /** 捕手の配球のうまさ。並びが変わらないよう、全員に出す（捕手のほかは30まで） */
 export const LEAD_ROW: Row = ['リード', (p) => rank(p.abilities.lead)];
 export const PITCH_ROWS: Row[] = [
-  ['球速', (p) => `<b>${Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits))}</b>km/h`],
+  ['球速', (p) => `<b>${Math.round(topSpeed(p))}</b>km/h`],
   ['制球', (p) => rank(p.abilities.control)],
   ['変化球', (p) => rank(p.abilities.breaking)],
   ['スタミナ', (p) => rank(p.abilities.stamina)],

@@ -1,6 +1,6 @@
 import { FACILITY_ITEMS, effectText } from '../../core/facilities';
 import { WEEKDAYS, weekdayOf } from '../../core/weekPlan';
-import { pitchVelocity } from '../../core/abilities';
+import { topSpeed } from '../../core/abilities';
 import { QUOTA_MAX_DAYS, rechargeQuota } from '../../core/quota';
 import { baseMenu } from '../../core/drills';
 import { reputationRank, type Player, type TrainingMenu } from '../../core/types';
@@ -86,7 +86,7 @@ function managerTips(): Tip[] {
 
   const ace = s.roster.filter((p) => p.position === 'P').sort((a, b) => overall(b) - overall(a))[0];
   const bat = s.roster.filter((p) => p.position !== 'P').sort((a, b) => overall(b) - overall(a))[0];
-  if (ace) tips.push({ text: `エースは${full(ace)}。最速<b>${Math.round(pitchVelocity(ace.abilities.arm, ace.abilities.form, ace.traits))}km/h</b>です！`, mood: 'SMILE', label: '能力を見る', ...detail(ace) });
+  if (ace) tips.push({ text: `エースは${full(ace)}。最速<b>${Math.round(topSpeed(ace))}km/h</b>です！`, mood: 'SMILE', label: '能力を見る', ...detail(ace) });
   if (bat) tips.push({ text: `野手でいちばん頼りになるのは、${bat.grade}年の${full(bat)}です。`, label: '能力を見る', ...detail(bat) });
   if (!s.facilities.length) tips.push({ text: `部費が<b>${yen(s.funds)}</b>あります。練習の道具をそろえませんか？`, mood: 'WINK', label: '部費・設備', ...goTo('facility') });
   if (s.quota.days <= 0) tips.unshift({ text: '進行可能日数がなくなりました。少し待つか、チケットを使いましょう。', mood: 'CALM', label: '日程を見る', act: 'open-advance' });

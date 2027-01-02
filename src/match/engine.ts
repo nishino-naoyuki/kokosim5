@@ -1,5 +1,5 @@
 import type { TeamUniform } from '../core/types';
-import { pitchVelocity, velocityScore } from '../core/abilities';
+import { topSpeed, velocityScore } from '../core/abilities';
 import {
   calcFielderThrowMetrics,
   computeDefenseAlignmentPositions,
@@ -319,6 +319,7 @@ export function atBatOf(state: LiveMatchState): AtBat {
     inning: stageOf(state), outs: state.outs, balls: state.balls, bottom: state.isBottom,
     first: Boolean(b1), empty: !b1 && !b2 && !b3,
     turn: (batting.batterHistory[batter.id]?.length ?? 0) + 1,
+    meet: (batting.met?.[batter.id]?.[defense.pitcher.player.id] ?? 0) + 1,
     relief: Object.keys(defense.mound).some((id) => id !== defense.pitcher.player.id),
     koshien: state.stadium.name === STADIUMS.koshien.name,
     disturb: [b1, b2, b3].some((p) => p && hasTrait(p, 'DISTURB')),
@@ -357,7 +358,14 @@ function playInAtBat(state: LiveMatchState, play: () => PitchOutcome): PitchOutc
   const { isBottom } = state;
   const batting = isBottom ? state.teamB : state.teamA;
   const at = batting.currentBatterIndex;
+  const batterId = batting.lineup[at % batting.lineup.length].id;
+  const pitcherId = (isBottom ? state.teamA : state.teamB).pitcher.player.id;
+  const turns = batting.batterHistory[batterId]?.length ?? 0;
   const outcome = keepBook(state, play);
+  if ((batting.batterHistory[batterId]?.length ?? 0) > turns) {
+    const met = ((batting.met ??= {})[batterId] ??= {});
+    met[pitcherId] = (met[pitcherId] ?? 0) + 1;
+  }
   if (batting.currentBatterIndex !== at || state.isBottom !== isBottom || state.isGameOver) {
     state.offenseTactic = 'NORMAL';
     state.thirdRunner = 'NORMAL';
@@ -513,7 +521,7 @@ function playPitch(state: LiveMatchState, rng: Rng, earlyFrom: (1 | 2 | 3)[]): P
   if (pitchOut || (alert && pitchType !== 'ストレート' && rng.chance(ALERT.straight))) pitchType = 'ストレート';
 
   // 基礎球速（疲労・スタミナ減退補正）
-  const baseV = pitchVelocity(pitcher.abilities.arm, pitcher.abilities.form, pitcher.traits);
+  const baseV = topSpeed(pitcher);
   const staminaRatio = Math.max(0.2, pitcherState.stamina / pitcherState.maxStamina);
   const fatigueSpeedPenalty = (1 - staminaRatio) * 6.5;
   const quickPenalty = alert ? 2.0 : 0;
@@ -1957,7 +1965,7 @@ export function stealChance(state: LiveMatchState, pitchingTeam: LiveTeam, runne
   return stealOdds({
     runner, from: state.bases.b2?.id === runner.id ? 2 : 1, pitcher, alert,
     defense: extractDefenseAttributesFromTeam(pitchingTeam, state.devDefenseOverride),
-    pitchKmh: pitchVelocity(pitcher.abilities.arm, pitcher.abilities.form, pitcher.traits) - 6,
+    pitchKmh: topSpeed(pitcher) - 6,
   });
 }
 
@@ -2819,6 +2827,8 @@ export function createTestPitcher(input: SimPitcherInput): Player {
     fatigue: 0,
     injury: null,
     traits: input.traits || [],
+    // 能力だけの効き目を見るので、補正のない投げ方にする
+    forms: { pitching: { form: 'OVERHAND_HIGH', edits: {} } },
   };
 }
 
@@ -2929,7 +2939,7 @@ export function simulateInnings(input: SimPitcherInput, targetInnings = 9, rng?:
   const strikeRate = totalPitches > 0 ? (strikes / totalPitches) * 100 : 0;
   const era = (runs * 9) / targetInnings;
   const k9 = (strikeouts * 9) / targetInnings;
-  const maxSpeedKmh = Math.round(pitchVelocity(input.arm, input.form, input.traits || []));
+  const maxSpeedKmh = Math.round(topSpeed(testPitcher));
 
   return {
     matches: 1,

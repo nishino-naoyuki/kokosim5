@@ -1,9 +1,9 @@
 /**
  * 選手ごとのフォーム。監督が変えていれば Player.forms、変えていなければ生まれつきの型を使う。
- * 見た目だけのもので、球の軌道・打球・判定・能力には使わない。
+ * ここで扱うのは見た目。投球の型ごとの能力の補正は core/pitchingForm.ts で決め、打撃の型とコマごとの直しは能力にも判定にも使わない。
  */
 import { BATTING_FORMS, battingFormOf, type BattingFormId } from '../core/battingForm';
-import { naturalPitchingForm } from '../core/pitchingForm';
+import { naturalPitchingForm, pitchingFormOf } from '../core/pitchingForm';
 import type { FormChoice, PlayerForms } from '../core/types';
 import { cleanBattingEdits, getBattingEdits, type BattingEdits, type BattingFormFrame } from './battingFormEdit';
 import type { PitchingFormType } from './matchPlayers';
@@ -45,7 +45,7 @@ export function ownBatting(p: FormOwner | undefined): OwnForm<BattingFormId, Bat
   }
   return own;
 }
-export const pitchingFormOf = (p: FormOwner): PitchingFormType => ownPitching(p)?.form ?? naturalPitchingForm(p.faceSeed);
+export { pitchingFormOf };
 
 // 生まれつきの型。同じ型からは同じものを返す
 const natural = Object.fromEntries(PITCHING_FORMS.map((form) => [form, { form }])) as Record<PitchingFormType, OwnForm<PitchingFormType, FormFrame>>;

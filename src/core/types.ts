@@ -139,7 +139,7 @@ export interface Player {
   polish?: Record<string, { control: number; sharp: number }>;
   /** 変化球練習でみがく球種。省くと、いちばんキレる変化球 */
   polishing?: string;
-  /** 監督が変えたフォーム（見た目だけ。能力や判定には使わない） */
+  /** 監督が変えたフォーム。投球の型だけは能力の補正になる（core/pitchingForm.ts）。打撃の型とコマごとの直しは見た目だけ */
   forms?: PlayerForms;
 }
 

@@ -1,6 +1,8 @@
-import { velocityScore } from './abilities';
+import { topSpeed, velocityScore } from './abilities';
 import { overall } from './lineup';
 import { gameStage, mercyLeadOf, STANDARD_RULES, type MatchRules } from './matchRules';
+import { flightTime } from './pitch';
+import { formEffect, formMatchup } from './pitchingForm';
 import { clamp, type Rng } from './rng';
 import { leadOf, mixOf, USUAL_LEAD } from './pitchCall';
 import { batterUp, benchCheer, buntUp, hasTrait, pitchCost, pitcherUp, quickSec, simUp, stealStartSec, tiredControl, tiredWild, type AtBat, type BenchCheer } from './traits';
@@ -130,9 +132,11 @@ interface PitcherState {
   pitches: number;
   line: PitLine;
   faced: number;
+  /** 打者ごとの、この試合で対戦した回数 */
+  met: Map<string, number>;
 }
 
-const onMound = (player: Player, team: TeamProfile): PitcherState => ({ player, pitches: (team.tired?.[player.id] ?? 0) * pitchLimit(player), line: { ...emptyPit(), games: 1 }, faced: 0 });
+const onMound = (player: Player, team: TeamProfile): PitcherState => ({ player, pitches: (team.tired?.[player.id] ?? 0) * pitchLimit(player), line: { ...emptyPit(), games: 1 }, faced: 0, met: new Map() });
 
 /** 残りの体力（0〜1） */
 const leftOf = (ps: PitcherState): number => Math.max(0, 1 - ps.pitches / pitchLimit(ps.player));
@@ -168,7 +172,7 @@ function plateAppearance(batter: Player, pitcher: PitcherState, defense: Defense
   const lead = leadOf(defense.catcher);
   // 球種ごとの制球とキレを、捕手が要求する割合で平均したもの。エンジンと同じく、能力の値の代わりに使う
   const q = mixOf(thrower, lead);
-  const special = batter.traits.length || thrower.traits.length || defense.catcher?.traits.length || scene.disturb || scene.batBench?.mood || scene.batBench?.voice || scene.pitBench?.mood;
+  const special = batter.traits.length || thrower.traits.length || defense.catcher?.traits.length || scene.disturb || scene.batBench?.mood || scene.batBench?.voice || scene.pitBench?.mood || formMatchup(thrower, batter.bats, scene.meet);
   const [bu, pu, su] = special ? [batterUp(batter, thrower, scene), pitcherUp(thrower, batter, defense.catcher, scene), simUp(batter, thrower)] : [NO_UP, NO_UP, NO_UP];
   /** 緩急と構える所の分。球種を選ぶ分は mixOf に入っている */
   const read = (lead - USUAL_LEAD) / 10;
@@ -232,6 +236,16 @@ interface Bases {
 
 /** 盗塁の成功率が、1秒あたりに変わる量（エンジンの盗塁を、スタートの時刻だけ変えて測ったもの） */
 const STEAL_PER_SEC = 3;
+/** 投手が放してから捕手に届くまでの距離 (m) と、走者がいるときの最高球速との差 (km/h)。エンジンの盗塁（match/homePlay.ts）と同じ */
+const THROW_HOME_M = 16.8;
+const USUAL_SLOWER = 6;
+/** 投球フォームの型で球が遅い分だけ、捕手に届くのが遅れる時間 (s) */
+function slowFormSec(pitcher: Player): number {
+  const { kmh } = formEffect(pitcher);
+  if (!kmh) return 0;
+  const v = topSpeed(pitcher) - USUAL_SLOWER;
+  return flightTime(THROW_HOME_M, v) - flightTime(THROW_HOME_M, v - kmh);
+}
 
 /** 打席の途中の、盗塁と暴投・捕逸。起きる割合は、エンジンの試合で数えたもの */
 function betweenPitches(bases: Bases, defense: Defense, pitcher: Player, rng: Rng): { scored: Runner[]; stole: Runner | null; caught: boolean } {
@@ -247,8 +261,8 @@ function betweenPitches(bases: Bases, defense: Defense, pitcher: Player, rng: Rn
   const speed = b1.player.abilities.speed - 50;
   if (!rng.chance(clamp(0.13 + speed * 0.004, 0.02, 0.35) * (b3 ? 0.35 : 1))) return none;
   bases.b1 = null;
-  // スタートと、投手が放すまでの早さ
-  const jump = (quickSec(pitcher) - stealStartSec(b1.player)) * STEAL_PER_SEC;
+  // スタートと、投手が放すまでの早さ、球が届くまでの早さ
+  const jump = (quickSec(pitcher) + slowFormSec(pitcher) - stealStartSec(b1.player)) * STEAL_PER_SEC;
   if (!rng.chance(clamp(0.8 + speed * 0.005 - defense.arm * 0.03 + jump, 0.3, 0.97))) return { ...none, caught: true };
   bases.b2 = b1;
   return { ...none, stole: b1 };
@@ -487,7 +501,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
       idx++;
       const pa = sacrifice(batter, slot, bases, outs, lead + runs, gameStage(inning, rules), rng) ?? plateAppearance(batter, pitcher, defense, Boolean(bases.b1), koshien, {
         scoring: Boolean(bases.b2 || bases.b3), loaded: Boolean(bases.b1 && bases.b2 && bases.b3), lead: lead + runs, pinchHit: false, thrown: pitcher.line.pitches,
-        inning: gameStage(inning, rules), outs, first: Boolean(bases.b1), empty: !bases.b1 && !bases.b2 && !bases.b3, turn: log[slot].turns.length + 1, bottom: Boolean(walkOffCheck),
+        inning: gameStage(inning, rules), outs, first: Boolean(bases.b1), empty: !bases.b1 && !bases.b2 && !bases.b3, turn: log[slot].turns.length + 1, meet: (pitcher.met.get(batter.id) ?? 0) + 1, bottom: Boolean(walkOffCheck),
         relief: pitStack.length > 1, koshien, disturb: [bases.b1, bases.b2, bases.b3].some((r) => r && hasTrait(r.player, 'DISTURB')), batBench: batting.cheer, pitBench: pitching.cheer,
       }, rng);
       pitcher.pitches += pa.pitches * pitchCost(pitcher.player);
@@ -502,6 +516,7 @@ export function simulateGame(teamA: TeamProfile, teamB: TeamProfile, rng: Rng, m
       const [b, p] = [lines[slot], pitcher.line];
       b.pa++;
       pitcher.faced++;
+      pitcher.met.set(batter.id, (pitcher.met.get(batter.id) ?? 0) + 1);
       const tile: SimTile = outcome === '1B' ? 'HIT' : outcome === 'SAC' ? 'SAC_BUNT' : outcome === 'SAC_FAIL' ? 'BUNT_OUT' : outcome !== 'OUT' ? outcome : adv.extraOuts ? 'DOUBLE_PLAY' : isSacrifice ? 'SAC_FLY' : 'OUT';
       log[slot].turns.push(`${inning}:${tile}:${outcome === 'ERR' ? 0 : adv.scored.length}`);
       if (outcome !== 'BB' && !isSacrifice) b.ab++;

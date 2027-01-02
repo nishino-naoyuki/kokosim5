@@ -1,4 +1,4 @@
-import { pitchVelocity } from '../../core/abilities';
+import { topSpeed } from '../../core/abilities';
 import { paceOf } from '../../core/potential';
 import { SCOUT_TABLE } from '../../core/newcomers';
 import { pitchTable } from '../pitchTable';
@@ -16,12 +16,12 @@ function scoutComment(fresh: Player[]): string {
   if (monster) {
     return `「監督、とんでもない子が来ました…！${esc(monster.name.family)}${esc(monster.name.given)}は5年に1人の逸材、いや、それ以上かもしれません」`;
   }
-  const pitchers = fresh.filter((p) => p.position === 'P').sort((a, b) => pitchVelocity(b.abilities.arm, b.abilities.form, b.traits) - pitchVelocity(a.abilities.arm, a.abilities.form, a.traits));
+  const pitchers = fresh.filter((p) => p.position === 'P').sort((a, b) => topSpeed(b) - topSpeed(a));
   const hitters = fresh.filter((p) => p.position !== 'P').sort((a, b) => b.abilities.power + b.abilities.contact - (a.abilities.power + a.abilities.contact));
   const p = pitchers[0];
   const h = hitters[0];
   const best = fresh.slice().sort((a, b) => overall(b) - overall(a))[0];
-  const kmh = p ? pitchVelocity(p.abilities.arm, p.abilities.form, p.traits) : 0;
+  const kmh = p ? topSpeed(p) : 0;
   return `「今年の注目は、最速${Math.round(kmh)}km/hの${p ? esc(p.name.family) : ''}と、長打の光る${h ? esc(h.name.family) : ''}。総合では${esc(best.name.family)}${esc(best.name.given)}が頭ひとつ抜けています」`;
 }
 
@@ -45,7 +45,7 @@ function detail(p: Player): string {
       <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>
     <div class="cer-info pane-scroll">
       ${p.traits.length ? traitPanel(p) : ''}
-      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div>${pitchTable(p)}` : ''}
+      ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(topSpeed(p))}</b> km/h</div>${pitchTable(p)}` : ''}
       ${bars.map(([l, k]) => abilityBar(l, a[k], '', p.potential?.[k])).join('')}
       <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> <span class="badge pink">成長 ${paceOf(p).label}</span> <span class="cer-pr">将来性 ${promise(p)}</span></div>
       <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>

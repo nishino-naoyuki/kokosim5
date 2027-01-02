@@ -5,6 +5,7 @@
  * リードの悪い捕手は、同じ球を続けたり、真ん中寄りに構えたりする。
  * 変わるのは要求する球とコースだけで、投げた球が打たれるかどうかは、いつもどおり投手・打者・球の動きから決まる。
  */
+import { pitchingFormOf } from './pitchingForm';
 import { pitchSkill, pitchTypesOf } from './pitchTypes';
 import { clamp, Rng } from './rng';
 import { hasTrait } from './traits';
@@ -116,7 +117,7 @@ export function placeMitt(mitt: Mitt, lead: number, at: AimScene, rand: () => nu
 }
 
 type Mix = { control: number; breaking: number };
-/** 部員は同じ選手のまま伸びるので、もとの能力が変わったら計算し直す */
+/** 部員は同じ選手のまま伸びたりフォームを変えたりするので、もとの値が変わったら計算し直す */
 const mixes = new WeakMap<Player, { from: readonly unknown[]; by: Map<number, Mix> }>();
 /**
  * 簡易計算（matchSim.ts）で使う、1試合をならした制球とキレ。要求する割合で、球種ごとの力を平均する。
@@ -124,7 +125,7 @@ const mixes = new WeakMap<Player, { from: readonly unknown[]; by: Map<number, Mi
  */
 export function mixOf(pitcher: Player, lead: number): Mix {
   const step = Math.round(lead / 5) * 5;
-  const from = [pitcher.abilities.control, pitcher.abilities.breaking, pitcher.polish, pitcher.learned];
+  const from = [pitcher.abilities.control, pitcher.abilities.breaking, pitcher.polish, pitcher.learned, pitchingFormOf(pitcher)];
   let known = mixes.get(pitcher);
   if (!known || known.from.some((x, i) => x !== from[i])) mixes.set(pitcher, (known = { from, by: new Map() }));
   let v = known.by.get(step);

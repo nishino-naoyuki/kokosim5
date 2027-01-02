@@ -4,7 +4,8 @@
  */
 import type { BattingFormId } from '../core/battingForm';
 import { BATTING_FORM_NAMES, isSpecialBattingForm } from '../core/battingForm';
-import type { Player, PlayerForms } from '../core/types';
+import { changesThrow, FORM_CHANGE_COST, formEffectLines, naturalPitchingForm, payFormChange } from '../core/pitchingForm';
+import type { FormChoice, Player, PlayerForms } from '../core/types';
 import { battingFormSpec } from '../dev/battingFormEditor';
 import { createFormStage, startFormEditor, type FormEditorHandle, type FormEditorSpec, type Hands } from '../dev/formEditor';
 import { addZoomButtons } from '../dev/formOrbit';
@@ -15,7 +16,7 @@ import {
   battingChoice, battingChoices, battingEditsOf, currentBattingForm, PITCHING_FORM_NAMES, pitchingChoice, pitchingEditsOf, pitchingFormOf, setPlayerForm,
 } from '../render/playerForms';
 import { playerStyle } from '../render/uniformStyle';
-import { toast } from './core';
+import { requestRender, toast } from './core';
 import { faceImg } from './faceImg';
 import { POS_LONG } from './format';
 import './formScreen.css';
@@ -33,6 +34,13 @@ const PITCHING_NOTES: Record<PitchingFormType, string> = {
 const BATTING_NOTES: Partial<Record<BattingFormId, string>> = {
   STANDARD: '前足を軽く上げて踏み出す。', HIGH_LEG: 'ひざを腰の高さまで上げ、軸足にためる。', TOE_TAP: '広く構え、つま先だけを着き直す。',
   SLIDE_STEP: 'バットを寝かせ、前足を低く滑らせる。', OPEN: '前足を開いて構え、踏み込みながら閉じる。',
+};
+/** 投げ方を変える前の確認 */
+const COST_NOTE = `投げ方が変わるので、能力の「投球フォーム」が${FORM_CHANGE_COST}下がります（練習で取り戻せます）。`;
+/** 型ごとの、能力の補正 */
+const effectList = (form: PitchingFormType): string => {
+  const lines = formEffectLines(form);
+  return `<ul class="fs-effect">${(lines.length ? lines : ['補正なし（ほかの投げ方の基準）']).map((t) => `<li>${t}</li>`).join('')}</ul>`;
 };
 const KIND_NAME: Record<Kind, string> = { pitching: '投球', batting: '打撃' };
 /** 1回の動きが終わってから、次を始めるまで */
@@ -63,12 +71,12 @@ export function openFormScreen(playerId: string): void {
   const batSpec = () => battingFormSpec({ style: style(), edits: battingEditsOf(p), forms: battingChoices() });
 
   /** 画面の中に出す確認。ボタンは [文字, 押したときの処理] */
-  function ask(text: string, buttons: [string, () => void][]): void {
+  function ask(text: string, buttons: [string, () => void][], more = ''): void {
     root.querySelector('.fs-ask')?.remove();
     const box = document.createElement('div');
     box.className = 'fs-ask';
     box.setAttribute('role', 'alertdialog');
-    box.innerHTML = '<div><p></p><div class="bar"></div></div>';
+    box.innerHTML = `<div><p></p>${more}<div class="bar"></div></div>`;
     box.querySelector('p')!.textContent = text;
     buttons.forEach(([label, fn], i) => {
       const b = document.createElement('button');
@@ -100,7 +108,7 @@ export function openFormScreen(playerId: string): void {
         <section class="fs-info">
           <div class="fs-who">${faceImg(p!, { size: 44, uniform: s.school.uniform })}<div><b>${fullName(p!)}</b><span>${p!.grade}年 #${s.jersey[p!.id] ?? 99}・${POS_LONG[p!.position]}</span></div></div>
           ${kindsOf(p!).length > 1 ? `<div class="tabset" role="tablist">${kindsOf(p!).map((k) => `<button role="tab" class="${k === kind ? 'on' : ''}" aria-selected="${k === kind}" data-kind="${k}">${KIND_NAME[k]}</button>`).join('')}</div>` : ''}
-          <div class="fs-form"><small>${KIND_NAME[kind]}フォーム</small><b class="${special ? 'special' : ''}">${name}</b><span class="fs-mark ${custom ? 'on' : ''}">${custom ? '変更済み' : '変更なし'}</span><p>${note}</p></div>
+          <div class="fs-form"><small>${KIND_NAME[kind]}フォーム</small><b class="${special ? 'special' : ''}">${name}</b><span class="fs-mark ${custom ? 'on' : ''}">${custom ? '変更済み' : '変更なし'}</span>${kind === 'pitching' ? effectList(pitForm) : ''}<p>${note}</p></div>
           <div class="fs-row"><label>向き <select data-fs="view"></select></label>
             <label>速さ <select data-fs="speed"><option value="1">実際</option><option value="0.5" selected>2分の1</option><option value="0.25">4分の1</option></select></label></div>
           ${both ? `<label class="fs-both">両打ち <select data-fs="hands"><option value="R">右打席</option><option value="L">左打席</option></select></label>` : ''}
@@ -118,8 +126,9 @@ export function openFormScreen(playerId: string): void {
     const on = (key: string, fn: () => void) => { const b = root.querySelector<HTMLElement>(`[data-fs=${key}]`); if (b) b.onclick = fn; };
     on('close', end);
     on('edit', showEditor);
-    on('reset', () => ask(`${KIND_NAME[kind]}フォームを、変更する前の形に戻しますか？`, [
-      ['元に戻す', () => { setPlayerForm(p!, kind, undefined); touch(); reopen(); toast('フォームを元に戻しました'); }],
+    const costly = kind === 'pitching' && changesThrow(pitForm, naturalPitchingForm(p!.faceSeed));
+    on('reset', () => ask(`${KIND_NAME[kind]}フォームを、変更する前の形に戻しますか？${costly ? COST_NOTE : ''}`, [
+      ['元に戻す', () => { if (costly) payFormChange(p!); setPlayerForm(p!, kind, undefined); touch(); reopen(); toast('フォームを元に戻しました'); }],
       ['やめる', () => undefined],
     ]));
   }
@@ -177,9 +186,17 @@ export function openFormScreen(playerId: string): void {
       reopen();
       toast('フォームを保存しました。練習と試合に反映されます');
     };
+    /** 投げ方が変わるときは、確認してから保存する */
+    const savePitching = (form: PitchingFormType, next: FormChoice | undefined): boolean => {
+      const costly = changesThrow(pitchingFormOf(p!), form);
+      const keep = () => { if (costly) payFormChange(p!); setPlayerForm(p!, 'pitching', next); saved(); };
+      if (!costly) keep();
+      else ask(`${PITCHING_FORM_NAMES[form]}に変えますか？${COST_NOTE}`, [['変える', keep], ['編集を続ける', () => undefined]], effectList(form));
+      return !costly;
+    };
     editor = kind === 'pitching'
-      ? startFormEditor(pitchSpec(), { ...common, form: pitchingFormOf(p!), onSave: (f, e) => { setPlayerForm(p!, 'pitching', pitchingChoice(p!, f, e)); saved(); } })
-      : startFormEditor(batSpec(), { ...common, form: currentBattingForm(p!), onSave: (f, e) => { setPlayerForm(p!, 'batting', battingChoice(p!, f, e)); saved(); } });
+      ? startFormEditor(pitchSpec(), { ...common, form: pitchingFormOf(p!), onSave: (f, e) => savePitching(f, pitchingChoice(p!, f, e)) })
+      : startFormEditor(batSpec(), { ...common, form: currentBattingForm(p!), onSave: (f, e) => { setPlayerForm(p!, 'batting', battingChoice(p!, f, e)); saved(); return true; } });
   }
   function leaveEditor(): void {
     if (!editor?.isDirty()) reopen();
@@ -200,6 +217,8 @@ export function openFormScreen(playerId: string): void {
     editor?.dispose();
     root.remove();
     close = null;
+    // 投げ方を変えると能力と球速も変わるので、後ろの画面を描き直す。画面を移るときは、移った先で描かれる
+    if (location.hash === hash) requestRender();
   }
   close = end;
   window.addEventListener('hashchange', onHash);

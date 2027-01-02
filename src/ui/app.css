@@ -248,6 +248,8 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .pd-abs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; overflow-x: hidden; align-content: start; }
 .pd-ab { display: grid; grid-template-columns: auto minmax(16px, 1fr) 46px; align-items: center; gap: 6px; min-height: 30px; border-bottom: 1px solid #eef2f7; font-size: var(--fs-body); font-weight: 700; white-space: nowrap; }
 .pd-ab > span:last-child { text-align: right; font-size: 17px; }
+/* 投手の欄は名前が長いので、棒を縮めて、数字を切らさない */
+.pd-arm .pd-ab { grid-template-columns: auto minmax(0, 1fr) 42px; gap: 3px; }
 .pd-speed { padding: 4px 0 6px; font-size: var(--fs-body); font-weight: 800; }
 .pd-speed > b { font-size: 30px; line-height: 1; color: #dc2626; }
 .pd-speed small { margin-left: 8px; color: #475569; font-weight: 700; }

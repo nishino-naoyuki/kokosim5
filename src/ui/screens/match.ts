@@ -11,7 +11,7 @@ import type { ScoreboardData } from '../../render/stadiumParts';
 import { sfx, type VolumeKind } from '../../audio/sfx';
 import { CHEER_SONGS, pickSong, type SongChoice, type SongKey } from '../../audio/cheerSongs';
 import { loadingHtml, startLoading } from '../loading';
-import { abilityRank, calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity } from '../../core/abilities';
+import { abilityRank, calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity, topSpeed } from '../../core/abilities';
 import { subPositions } from '../../core/aptitude';
 import { calcFielderThrowMetrics, calcThrowScatterSigma } from '../../core/fieldingPhysics';
 import { Rng } from '../../core/rng';
@@ -2768,7 +2768,7 @@ function renderPreMatchOrderScreen(f: Fixture): string {
 
   const face = (p: Player) => faceImg(p, { size: 44, uniform: s.school.uniform });
   const abs = (list: [string, number][]) => `<span class="nc-abs">${list.map(([k, v]) => `<span><i>${k}</i>${rank(v)}</span>`).join('')}</span>`;
-  const topSpeed = (p: Player) => Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits));
+  const topKmh = (p: Player) => Math.round(topSpeed(p));
 
   const lineupCards = starters.map((p, idx) => {
     const { pos } = slots[idx];
@@ -2785,7 +2785,7 @@ function renderPreMatchOrderScreen(f: Fixture): string {
     return {
       ability: card(abs(pitching ? [['制', a.control], ['変', a.breaking], ['体', a.stamina], ['肩', a.arm]] : [['ミ', a.contact], ['長', a.power], ['走', a.speed], ['守', a.fielding]])),
       record: card(`<span class="nc-sub">${p.grade}年 ${HAND(p)}　大会 <b class="po-avg">${recordText(f.records?.get(p.id), pitching) || 'まだなし'}</b></span>
-        <span class="nc-traits">${p.traits.length ? traitMarks(p) : pitching ? `最速${topSpeed(p)}km/h` : '特性なし'}</span>`),
+        <span class="nc-traits">${p.traits.length ? traitMarks(p) : pitching ? `最速${topKmh(p)}km/h` : '特性なし'}</span>`),
     };
   });
 
@@ -2821,7 +2821,7 @@ function renderPreMatchOrderScreen(f: Fixture): string {
       <div class="card"><h3>今のスタメンの力</h3>
         <div class="ord-rating"><span>打力</span><b>${rank(mean((p) => (p.abilities.contact + p.abilities.power) / 2, fielders))}</b>
           <span>走力</span><b>${rank(mean((p) => p.abilities.speed, fielders))}</b><span>守備力</span><b>${rank(mean((p) => p.abilities.fielding, fielders))}</b></div>
-        <p>先発：<b>${esc(ace.name.family)} ${esc(ace.name.given)}</b>（最速${topSpeed(ace)}km/h）</p>
+        <p>先発：<b>${esc(ace.name.family)} ${esc(ace.name.given)}</b>（最速${topKmh(ace)}km/h）</p>
         <p>救援：${relief.map((p) => esc(p.name.family)).join('・') || 'なし'}</p></div>
       <div class="card"><h3>おまかせで組み直す</h3>
         <div class="po-auto">${([['BALANCE', 'バランス'], ['BATTING', '打力優先'], ['DEFENSE', '守備優先'], ['GRADE', '上級生優先']] as const)
@@ -4037,7 +4037,7 @@ function timeSubHtml(m: LiveMatchState): string {
   const sub = pool.find((p) => p.id === selectedSubCandidateId) ?? pool[0];
   if (!sub) return '<div class="bd-none">交代できる控え選手がいません</div>';
 
-  const speedKmh = (p: Player) => r(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits));
+  const speedKmh = (p: Player) => r(topSpeed(p));
   const run50 = (p: Player) => estimate50mTimeSec(p.abilities.speed, p.abilities.accel).toFixed(2);
   const keyStats = (p: Player): string =>
     kind === 'HIT' ? `ミ${r(p.abilities.contact)} 長${r(p.abilities.power)} 走${r(p.abilities.speed)}`

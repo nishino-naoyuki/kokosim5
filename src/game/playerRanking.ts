@@ -1,4 +1,4 @@
-import { pitchVelocity } from '../core/abilities';
+import { topSpeed } from '../core/abilities';
 import { overall } from '../core/lineup';
 import { createOpponentRoster, opponentCores, seasonOf } from '../core/opponents';
 import type { SchoolPowers } from '../core/schoolPower';
@@ -30,7 +30,7 @@ const total = (note: string): RankKey => ({ id: 'total', label: '総合', note, 
 export const RANK_KEYS: Record<RankRole, readonly RankKey[]> = {
   P: [
     total('球速・制球・変化球・スタミナを合わせた力'),
-    { id: 'velocity', label: '球速', note: '最高球速（km/h）', of: (p) => pitchVelocity(p.abilities.arm, p.abilities.form, p.traits) },
+    { id: 'velocity', label: '球速', note: '最高球速（km/h）', of: (p) => topSpeed(p) },
     ability('control', '制球', 'コントロールの良さ'), ability('breaking', '変化球', '変化球の曲がりの鋭さ'), ability('stamina', 'スタミナ', '長い回を投げる体力'),
   ],
   F: [

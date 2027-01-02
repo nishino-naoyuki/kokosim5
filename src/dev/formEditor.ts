@@ -74,7 +74,8 @@ export interface PlayerEditor<F extends string, J extends string> {
   hands: Hands;
   /** 両打ちだけ、左右の打席を切り替えて見られる */
   bothHands: boolean;
-  onSave: (form: F, edits: Edits<F, J>) => void;
+  /** まだ保存しないとき（確認を出すときなど）は false を返す */
+  onSave: (form: F, edits: Edits<F, J>) => boolean;
   onBack: () => void;
   notify: (text: string) => void;
 }
@@ -667,8 +668,7 @@ export function startFormEditor<F extends string, J extends string>(a: FormEdito
   }
   const save = async () => {
     if (player) {
-      saved = state();
-      player.onSave(form, edits);
+      if (player.onSave(form, edits)) saved = state();
       return;
     }
     a.setEdits(edits);

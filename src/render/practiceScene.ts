@@ -14,7 +14,7 @@ import { Mesher, NET_TILE_M } from './meshKit';
 import { calcHumanRunCadenceRadPerSec, createFielderAssetPool, THROW_RELEASE_P, type AnimatedFielder3D, type FielderAssetPool } from './fielderRig';
 import { create3DBatterRig, type AnimatedBatter3D } from './batterRig';
 import { create3DPitcherRig, createRealisticOfficial, type PlayerStyleOptions } from './matchPlayers';
-import { pitchVelocity } from '../core/abilities';
+import { topSpeed } from '../core/abilities';
 import {
   buildBallFence, buildBarbell, buildBatStand, buildBench, buildBlackSoil, buildCapsule, buildDome, buildIceBox, buildIcePack, buildLadder, buildLightPool, buildLightTower,
   buildPowerRack, buildProteinTable, buildRotorMachine, buildShaker, buildSoilPile, buildSpeedBoard, buildSpeedGun, buildTent, CAPSULE_BED_Y, disposeProps,
@@ -1123,7 +1123,7 @@ export class PracticeScene {
           if (gun && c > REL + 0.55 && c < REL + 1.2) {
             const n = Math.floor((t + l.off) / CYCLE);
             const a = l.p.abilities;
-            gun.board.show(l.p.name.family, Math.round(pitchVelocity(a.arm, a.form, l.p.traits)) - ((n * 3 + a.arm) % 6 | 0));
+            gun.board.show(l.p.name.family, Math.round(topSpeed(l.p)) - ((n * 3 + a.arm) % 6 | 0));
           }
           const end = WAIT + TOTAL + 0.35;
           if (c < WAIT) l.rig.setPhase(0);

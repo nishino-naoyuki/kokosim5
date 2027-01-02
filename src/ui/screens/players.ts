@@ -1,5 +1,6 @@
 import { BATTING_FORM_NAMES, isSpecialBattingForm } from '../../core/battingForm';
-import { pitchVelocity } from '../../core/abilities';
+import { formEffect } from '../../core/pitchingForm';
+import { topSpeed } from '../../core/abilities';
 import { paceOf } from '../../core/potential';
 import type { AbilityKey, Player } from '../../core/types';
 import { game, overall } from '../../game/state';
@@ -10,7 +11,7 @@ import { pitchTable } from '../pitchTable';
 import { traitPanel } from '../traitPanel';
 import { subPositions } from '../../core/aptitude';
 import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, promise, rank, rankOverall } from '../format';
-import { currentBattingForm } from '../../render/playerForms';
+import { currentBattingForm, PITCHING_FORM_NAMES, pitchingFormOf } from '../../render/playerForms';
 import { faceImg } from '../faceImg';
 import { openFormScreen } from '../formScreen';
 import { growthHtml } from '../growthChart';
@@ -34,7 +35,7 @@ function sortValue(p: Player, jersey: Record<string, number>): number {
     case 'overall': return overall(p);
     case 'batting': return a.power * 0.45 + a.contact * 0.45 + a.eye * 0.1;
     case 'defense': return a.fielding * 0.35 + a.arm * 0.25 + a.speed * 0.2 + a.reaction * 0.2;
-    case 'velocity': return p.position === 'P' ? pitchVelocity(a.arm, a.form, p.traits) : 0;
+    case 'velocity': return p.position === 'P' ? topSpeed(p) : 0;
     case 'lead': return a.lead;
     case 'grade': return p.grade;
     case 'jersey': return -(jersey[p.id] ?? 99);
@@ -54,7 +55,7 @@ function playerDetail(p: Player): string {
   const s = game();
   const a = p.abilities;
   const jNo = s.jersey[p.id] ?? 99;
-  const kmh = pitchVelocity(a.arm, a.form, p.traits);
+  const kmh = topSpeed(p);
   const bar = (label: string, k: AbilityKey) => abilityBar(label, a[k], '', p.potential?.[k]);
 
   // 実際に戦った試合の成績。通算には練習試合も入る
@@ -92,8 +93,8 @@ function playerDetail(p: Player): string {
           <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
         </div>` },
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
-          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}</small></div>
-          <div class="pd-abs">${bar('コントロール', 'control')}${bar('スタミナ', 'stamina')}${bar('変化球', 'breaking')}${bar('投球フォーム', 'form')}</div>
+          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}${formEffect(p).kmh ? `、投げ方 ${formEffect(p).kmh}` : ''}</small></div>
+          <div class="pd-abs pd-arm">${bar('コントロール', 'control')}${bar('スタミナ', 'stamina')}${bar('変化球', 'breaking')}${bar('投球フォーム', 'form')}</div>
           ${pitchTable(p, { type: p.position === 'P' ? polishTarget(p) : null, text: '💎' })}
           <p class="pd-note">試合では、球種ごとの制球とキレで投げます。直球のキレは、手元での伸びです。💎は、変化球練習でみがく球。</p>
         </div>` },
@@ -101,6 +102,7 @@ function playerDetail(p: Player): string {
       { key: 'stats', label: '成績', html: `<div class="pd-stats pane-scroll">${tables.map(statTable).join('')}</div>` },
       { key: 'profile', label: '人物', html: `<div class="pd-prof pane-scroll"><div>
           <div class="pd-line"><b>守れる位置</b> ${POS_LONG[p.position]}◎ ${subPositions(p)}</div>
+          ${p.position === 'P' ? `<div class="pd-line"><b>投げ方</b> <span class="badge navy">${PITCHING_FORM_NAMES[pitchingFormOf(p)]}</span></div>` : ''}
           <div class="pd-line"><b>打撃フォーム</b> <span class="badge ${isSpecialBattingForm(currentBattingForm(p)) ? 'gold' : 'navy'}">${BATTING_FORM_NAMES[currentBattingForm(p)]}</span></div>
           <div class="pd-line"><b>性格</b> <span class="badge navy">${esc(personalityLabel(p))}</span></div>
           <div class="pd-line"><b>成長型</b> <span class="badge pink">${esc(growthLabel(p))}</span></div>
@@ -195,6 +197,8 @@ registerActions({
     openPlayerDetailModal(el.dataset.id!);
   },
   'pl-form': (el) => {
+    // 能力が下がって並び順が変わっても、同じ部員を選んだままにする
+    selected = el.dataset.id!;
     closeModal();
     openFormScreen(el.dataset.id!);
   },
