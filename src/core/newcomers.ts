@@ -64,10 +64,13 @@ const SPRING_EDGE = 4;
  * 安定度（1〜5）ごとの、その年の新入生の当たり外れ。学校の総合（4〜80）に足す幅で、どの値も同じ確率で出る。
  * 学校のもとの戦力は年がたっても動かさない（名門が衰えていかない）ので、強さの入れ替わりはこの幅で起きる
  */
-export const YEAR_LUCK: Record<1 | 2 | 3 | 4 | 5, readonly [worst: number, best: number]> = { 5: [-2, 2], 4: [-4, 4], 3: [-6, 6], 2: [-9, 9], 1: [-12, 12] };
+type LuckRange = Record<1 | 2 | 3 | 4 | 5, readonly [worst: number, best: number]>;
+export const YEAR_LUCK: LuckRange = { 5: [-2, 2], 4: [-4, 4], 3: [-6, 6], 2: [-9, 9], 1: [-12, 12] };
+/** 2027-01-02 に数時間だけ使った幅。外れのほうが大きく、全国が弱くなった。そのころに始めたセーブの、もう入学した選手にだけ使う */
+const FIRST_YEAR_LUCK: LuckRange = { 5: [-2, 1], 4: [-4, 2], 3: [-5, 3], 2: [-8, 4], 1: [-10, 5] };
 /** その年の当たり外れ。worst から best までの整数 */
-export function yearLuck(steadiness: number, rng: Rng): number {
-  return rng.int(...YEAR_LUCK[clamp(Math.round(steadiness), 1, 5) as 1 | 2 | 3 | 4 | 5]);
+export function yearLuck(steadiness: number, rng: Rng, range: LuckRange = YEAR_LUCK): number {
+  return rng.int(...range[clamp(Math.round(steadiness), 1, 5) as 1 | 2 | 3 | 4 | 5]);
 }
 /** 当たり外れとは別に、その年の打力・守備力・投手力・走力のかたより（能力値の標準偏差）。総合は変えない */
 const yearTilt = (steadiness: number): number => (6.2 - 1.05 * clamp(steadiness, 1, 5)) * 0.7;
@@ -186,20 +189,25 @@ export function leadTalent(a: Player['abilities'], position: Position, rng: Rng,
  * 相手校の選手も、よその大会の試合も保存せず、ゲームの種からいつでも作り直している。だから作りかたを変えると、
  * 前の版から続けているゲームで、もう終わった県大会の優勝校まで変わり、甲子園に準優勝校が出ているように見える（2027-01-02）。
  * そこで、もう在籍している選手は前の作りかたのまま変えず、新しい作りかたは、この年度に入る選手から使う。
- * 始めから今の作りかたのゲームは、ここに入れない（GameState.intakeSince）
+ * 始めから今の作りかたのゲームは、ここに入れない（GameState.intakeSince）。
+ * luckSince は、当たり外れの幅を今の YEAR_LUCK にする年度（GameState.luckSince）。それより前は FIRST_YEAR_LUCK
  */
-const intakeSince = new Map<string, number>();
+interface IntakeYears { since: number; luckSince: number }
+const intakeYears = new Map<string, IntakeYears>();
+const ALWAYS: IntakeYears = { since: 0, luckSince: 0 };
 const intakeListeners: (() => void)[] = [];
 /** 同じゲームの種で、作りかたを変える年が変わったときに呼ぶ。計算の控えを捨てるのに使う */
 export const onIntakeChange = (fn: () => void): void => { intakeListeners.push(fn); };
-export function useIntakeSince(worldSeed: string | number, year: number | undefined): void {
-  if ((intakeSince.get(String(worldSeed)) ?? 0) === (year ?? 0)) return;
+export function useIntakeSince(worldSeed: string | number, since = 0, luckSince = 0): void {
+  const was = intakeYears.get(String(worldSeed)) ?? ALWAYS;
+  if (was.since === since && was.luckSince === luckSince) return;
   intakeListeners.forEach((fn) => fn());
-  if (year) intakeSince.set(String(worldSeed), year);
-  else intakeSince.delete(String(worldSeed));
+  if (since || luckSince) intakeYears.set(String(worldSeed), { since, luckSince });
+  else intakeYears.delete(String(worldSeed));
 }
 /** 2027-01-02 より前の作りかたで入った年度か */
-const isOldIntake = (worldSeed: string | number, year: number): boolean => year < (intakeSince.get(String(worldSeed)) ?? -Infinity);
+const isOldIntake = (worldSeed: string | number, year: number): boolean => year < (intakeYears.get(String(worldSeed)) ?? ALWAYS).since;
+const luckRange = (worldSeed: string | number, year: number): LuckRange => (year < (intakeYears.get(String(worldSeed)) ?? ALWAYS).luckSince ? FIRST_YEAR_LUCK : YEAR_LUCK);
 /** 前の作りかたの、その年の新入生全体のずれ（能力値の標準偏差）と、捕手でない選手のリードの上限 */
 const oldYearSpread = (steadiness: number): number => 6.2 - 1.05 * clamp(steadiness, 1, 5);
 const OLD_OTHER_LEAD_MAX = 40;
@@ -226,7 +234,7 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
 
   // 当たり外れは別の乱数で引く。ここで1回引いておくのは、あとに続く1人ずつの抽選（守備位置・性格など）を前の版と変えないため
   const oldLuck = rng.normal(0, oldYearSpread(steadiness));
-  const yearly = (old ? oldLuck : yearLuck(steadiness, rng.fork('year')) * ABILITY_PER_TOTAL) + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
+  const yearly = (old ? oldLuck : yearLuck(steadiness, rng.fork('year'), luckRange(worldSeed, year)) * ABILITY_PER_TOTAL) + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
   const tilt = POWER_KEYS.map(() => rng.normal(0, yearTilt(steadiness)));
   const even = old ? 0 : tilt.reduce((a, b) => a + b, 0) / tilt.length;
   const mean = {} as Record<keyof SchoolPowers, number>;

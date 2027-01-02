@@ -7,6 +7,6 @@ export interface FameJob { world: FameWorld; cup: FameCupInfo }
 const port = self as unknown as { onmessage: ((e: MessageEvent<FameJob>) => void) | null; postMessage: (m: CupDraft) => void };
 port.onmessage = ({ data: { world, cup } }) => {
   // 別のスレッドなので、選手の作りかたを変える年も、ここで決めておく
-  useIntakeSince(world.worldSeed, world.intakeSince);
+  useIntakeSince(world.worldSeed, world.intakeSince, world.luckSince);
   port.postMessage(makeDraft(world, cup));
 };

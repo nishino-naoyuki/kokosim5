@@ -345,7 +345,7 @@ describe('でたらめに代え続けても、退いた選手は出てこない'
   it.each(MODES)('試合の終わりまで、全員をあらゆる方法で出そうとする（%s）', (mode) => {
     let late = 0;
     let left = 0;
-    for (let g = 0; g < 8; g++) {
+    for (let g = 0; g < 12; g++) {
       const rng = new Rng(`fuzz-${mode}-${g}`);
       const m = match(mode, { mine: g % 2 === 0 });
       const teams = [m.teamA, m.teamB].map((t) => ({ t, w: new Watch(t), all: [...new Set([...t.lineup, t.pitcher.player, ...t.bench])] }));

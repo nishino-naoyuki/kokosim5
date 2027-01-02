@@ -12,7 +12,9 @@ import { createNewGame, loadSave, setGame, type GameState } from '../src/game/st
  * 甲子園に県の準優勝校が出ているように見えた（2027-01-02）。前の版（1.4〜1.6）から続けたセーブでは、前の結果のままにする
  */
 const OLD = { 富山県: 's18_氷見', 高知県: 's39_高知', 岩手県: 's03_盛岡大付', 山形県: 's05_日大山形', 石川県: 's19_星稜', 島根県: 's32_開星', 徳島県: 's37_鳴門', 佐賀県: 's41_佐賀北' };
-const NOW = { 富山県: 's18_富山第一', 高知県: 's39_明徳義塾', 岩手県: 's03_花巻東', 山形県: 's05_山形中央', 石川県: 's19_小松大谷', 島根県: 's32_浜田', 徳島県: 's37_鳴門渦潮', 佐賀県: 's41_佐賀北' };
+/** 2027-01-02 に数時間だけ使った、外れの大きい幅で始めたゲームの優勝校 */
+const FIRST_LUCK = { 富山県: 's18_富山第一', 高知県: 's39_明徳義塾', 岩手県: 's03_花巻東', 山形県: 's05_山形中央', 石川県: 's19_小松大谷', 島根県: 's32_浜田', 徳島県: 's37_鳴門渦潮', 佐賀県: 's41_佐賀北' };
+const NOW = { 富山県: 's18_高岡商', 高知県: 's39_明徳義塾', 岩手県: 's03_花巻東', 山形県: 's05_日大山形', 石川県: 's19_星稜', 島根県: 's32_開星', 徳島県: 's37_鳴門', 佐賀県: 's41_有田工' };
 
 /** 同じ種で、1.3 の版が出した優勝校。1.4 で選手の特性が増えて、ここからも変わった */
 const V13 = { 富山県: 's18_高岡商', 高知県: 's39_高知農', 岩手県: 's03_盛岡大付', 山形県: 's05_日大山形', 石川県: 's19_星稜', 島根県: 's32_開星', 徳島県: 's37_鳴門', 佐賀県: 's41_唐津商' };
@@ -71,6 +73,16 @@ describe('選手の作りかたを変える前のセーブ', () => {
   });
 });
 
+describe('当たり外れの幅を上下同じにする前に始めたセーブ', () => {
+  it('終わった県大会の優勝校は変わらず、次の4月の新入生から今の幅になる', () => {
+    const s = opened((g) => { noSpring(g); delete g.luckSince; });
+    expect([s.intakeSince, s.luckSince]).toEqual([0, 2027]);
+    expect(winners(s)).toEqual(FIRST_LUCK);
+    setGame(s);
+    expect(loadSave()!.luckSince).toBe(2027);
+  }, 60_000);
+});
+
 describe('今の作りかたで始めたゲーム', () => {
   /**
    * ここが落ちたら、選手・組み合わせ・試合の計算のどれかが変わっていて、続きから遊ぶ人の、終わった大会の結果まで変わる。
@@ -78,12 +90,12 @@ describe('今の作りかたで始めたゲーム', () => {
    */
   it('県大会の優勝校は、版が変わっても同じ', () => {
     const s = opened(noSpring);
-    expect(s.intakeSince).toBe(0);
+    expect([s.intakeSince, s.luckSince]).toEqual([0, 0]);
     expect(winners(s)).toEqual(NOW);
   }, 60_000);
 
   it('計算し直した優勝校が、実際の代表校と違うときは、それと分かり、その大会の成績を出さない', () => {
-    const s = opened((g) => { noSpring(g); g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values(OLD) }]; });
+    const s = opened((g) => { noSpring(g); g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values({ ...OLD, 佐賀県: NOW.佐賀県 }) }]; });
     const check = (p: keyof typeof OLD) => lostSummer(s, areaOf(p).schools, 2026, otherQualifier(s, areaOf(p)).bracket);
     expect(check('富山県')).toBe(OLD.富山県);
     expect(check('佐賀県')).toBeNull();

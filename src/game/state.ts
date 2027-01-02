@@ -150,6 +150,8 @@ export interface GameState {
   monthlyGrowth?: boolean;
   /** この年度に入る選手から、今の作りかた（core/newcomers.ts の useIntakeSince）を使う。0 は、始めから今の作りかたのゲーム。無いのは、作りかたを変える前のセーブ */
   intakeSince?: number;
+  /** この年度に入る選手から、今の当たり外れの幅（core/newcomers.ts の YEAR_LUCK）を使う。0 は、始めから今の幅のゲーム */
+  luckSince?: number;
   /** この年度までの春と夏の地方大会は、1.3 までの版で行った（game/cupMonths.ts の cupTraits）。なければ、どの大会も今の特性で行っている */
   oldTraitsUntil?: number;
   /** 部員に、生まれつきの特性を付け終えたしるし（game/upgradePlayers.ts） */
@@ -272,6 +274,7 @@ export function createNewGame(picked: SchoolEntry, coach: OwnCoach | null, world
     pitchCount: true,
     monthlyGrowth: true,
     intakeSince: 0,
+    luckSince: 0,
     traitsGiven: true,
     season: startSeason({ year: FRESHMEN_YEAR_START, month: 4, day: 8 }),
   };
@@ -317,7 +320,8 @@ export function loadSave(): GameState | null {
       s.intakeSince = nextEntrance(s);
       dropWrongTops(s);
     }
-    useIntakeSince(s.worldSeed, s.intakeSince);
+    s.luckSince ??= nextEntrance(s);
+    useIntakeSince(s.worldSeed, s.intakeSince, s.luckSince);
     if (!s.school.powers) s.school = upgradeSchool(s.school);
     else {
       // 学校データの戦力を見直したら、続きのゲームにも新しい値を使う（ユニフォームは自分で決めたもの）
@@ -374,7 +378,7 @@ export function startTrialGame(s: GameState): void {
 
 export function setGame(s: GameState | null): void {
   current = s;
-  if (s) useIntakeSince(s.worldSeed, s.intakeSince);
+  if (s) useIntakeSince(s.worldSeed, s.intakeSince, s.luckSince);
   if (s) persist();
   else if (!trial) {
     localStorage.removeItem(SAVE_KEY);
