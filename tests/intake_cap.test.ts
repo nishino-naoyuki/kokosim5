@@ -31,7 +31,7 @@ describe('新入生の質の天井', () => {
 });
 
 describe('安定度ごとの、新入生の当たり外れ', () => {
-  it.each([[5, -2, 1], [4, -4, 2], [3, -5, 3], [2, -8, 4], [1, -10, 5]])('安定度%iは、総合に %i から +%i', (steady, worst, best) => {
+  it.each([[5, -2, 2], [4, -4, 4], [3, -6, 6], [2, -9, 9], [1, -12, 12]])('安定度%iは、総合に %i から +%i', (steady, worst, best) => {
     const rng = new Rng('luck');
     const seen = new Set(Array.from({ length: 2000 }, () => yearLuck(steady, rng)));
     expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: best - worst + 1 }, (_, i) => worst + i));

@@ -15,7 +15,7 @@ import { abilityRank, calcFirstBaseArrivalSec, estimate50mTimeSec, pitchVelocity
 import { subPositions } from '../../core/aptitude';
 import { calcFielderThrowMetrics, calcThrowScatterSigma } from '../../core/fieldingPhysics';
 import { Rng } from '../../core/rng';
-import type { Player, Position } from '../../core/types';
+import type { AbilityKey, Player, Position } from '../../core/types';
 import { roundLabel } from '../../core/tournament';
 import { manageCpuTeams, mergeMoves, type TeamMove } from '../../match/cpuManager';
 import { sendCpuMessengers, type CpuMessenger } from '../../match/cpuMessenger';
@@ -98,7 +98,7 @@ import { APPEAL_TITLE, appealCallText, judgeCheckSwing } from '../../match/check
 import { changeCardHtml, messengerCardHtml } from '../changeCard';
 import { actions, closeModal, go, graphicsPickHtml, isSubScreen, openModal, registerActions, schoolName, requestRender, setSubScreen, shell, toast, tabbed, heldByMatch } from '../core';
 import { scoreMarks } from '../../core/schoolMark';
-import { backNo, esc, HAND, jerseyTag, POS_JA, POS_LONG, rank } from '../format';
+import { abilityName, backNo, esc, HAND, jerseyTag, POS_JA, POS_LONG, rank, wide3 } from '../format';
 import { currentLineup } from '../../game/lineup';
 import { squadFor } from '../../game/bench';
 import { ownStatNote, ownStatRows, rivalStats } from '../../game/playerStats';
@@ -4045,13 +4045,13 @@ function timeSubHtml(m: LiveMatchState): string {
         : `球${speedKmh(p)}km 制${r(p.abilities.control)}`;
   const stamPct = r((mine.pitcher.stamina / mine.pitcher.maxStamina) * 100);
   type Row = [string, (p: Player) => string];
-  const ab = (label: string, key: keyof Player['abilities']): Row => [label, (p) => rank(p.abilities[key])];
+  const ab = (key: AbilityKey): Row => [abilityName(key), (p) => rank(p.abilities[key])];
   const cond: Row = ['調子', (p) => condIcon(p.condition)];
   const fit: Row = ['この後の守備', (p) => { const f = posFit(p, pos); return `<b style="color:${f.color}">${POS_LONG[pos] ?? pos} ${f.sym}</b>`; }];
   const rows: Row[] =
-    kind === 'HIT' ? [ab('ミート', 'contact'), ab('長打力', 'power'), ab('選球眼', 'eye'), ab('走力', 'speed'), ab('肩の強さ', 'arm'), ab('捕球力', 'fielding'), cond, fit]
-      : kind === 'RUN' ? [['50m走', (p) => `${run50(p)}秒`], ab('走力', 'speed'), ab('判断力', 'judgment'), ab('肩の強さ', 'arm'), ab('ミート', 'contact'), ab('捕球力', 'fielding'), cond, fit]
-        : [['残り体力', (p) => (p === cur ? stamBar(stamPct) : stamBar(liveStamina(mine, p)))], ['球数', (p) => `${p === cur ? mine.pitcher.pitches : mine.mound[p.id]?.pitches ?? 0}球`], ['球速', (p) => `${speedKmh(p)}km/h`], ab('制球', 'control'), ab('変化球', 'breaking'), ab('スタミナ', 'stamina'), cond];
+    kind === 'HIT' ? [ab('contact'), ab('power'), ab('eye'), ab('speed'), ab('arm'), ab('fielding'), cond, fit]
+      : kind === 'RUN' ? [['50m走', (p) => `${run50(p)}秒`], ab('speed'), ab('judgment'), ab('arm'), ab('contact'), ab('fielding'), cond, fit]
+        : [['残り体力', (p) => (p === cur ? stamBar(stamPct) : stamBar(liveStamina(mine, p)))], ['球数', (p) => `${p === cur ? mine.pitcher.pitches : mine.mound[p.id]?.pitches ?? 0}球`], [wide3('球速'), (p) => `${speedKmh(p)}km/h`], ab('control'), ab('breaking'), ab('stamina'), cond];
 
   const label = { HIT: `今の${slot + 1}番`, RUN: `${BASE_JA[runBase]}走者`, PITCHER: mine.needsPitcher ? '退いた投手' : '今の投手' }[kind];
   // 守備の野手を投げさせるときは、空いた守備に入る選手も決める

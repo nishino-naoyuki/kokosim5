@@ -2,9 +2,9 @@ import type { Practice } from '../core/drills';
 
 /** 合宿の特別メニューときつさの表。どこからでも読めるよう、ほかの処理を読み込まない */
 export const CAMP_COURSES = {
-  RUN: { label: '走り込み', icon: '🏃', note: '走力・スタミナ・度胸', menus: ['STAMINA', 'SPRINT', 'GUTS'], pitcher: ['STAMINA', 'GUTS', 'SPRINT'] },
-  BAT: { label: '打ち込み', icon: '🏏', note: 'ミート力・長打力・選球眼（投手は投げ込み）', menus: ['CONTACT', 'POWER', 'EYE'], pitcher: ['CONTROL', 'BREAKING', 'VELOCITY'] },
-  DEF: { label: '守備特訓', icon: '🧤', note: '捕球力・反応速度・肩（投手は制球）', menus: ['CATCH', 'REACTION', 'ARM'], pitcher: ['CONTROL', 'CATCH', 'BREAKING'] },
+  RUN: { label: '走り込み', icon: '🏃', note: '走力・持久力・度胸', menus: ['STAMINA', 'SPRINT', 'GUTS'], pitcher: ['STAMINA', 'GUTS', 'SPRINT'] },
+  BAT: { label: '打ち込み', icon: '🏏', note: 'ミート・長打力・選球眼（投手は投げ込み）', menus: ['CONTACT', 'POWER', 'EYE'], pitcher: ['CONTROL', 'BREAKING', 'VELOCITY'] },
+  DEF: { label: '守備特訓', icon: '🧤', note: '捕球力・反応力・肩力（投手は制球）', menus: ['CATCH', 'REACTION', 'ARM'], pitcher: ['CONTROL', 'CATCH', 'BREAKING'] },
   ALL: { label: '総合', icon: '⚾', note: '走・攻・守を日替わりで', menus: ['CONTACT', 'CATCH', 'STAMINA', 'POWER', 'REACTION'], pitcher: ['CONTROL', 'STAMINA', 'BREAKING', 'VELOCITY', 'GUTS'] },
 } as const satisfies Record<string, { label: string; icon: string; note: string; menus: readonly Practice[]; pitcher: readonly Practice[] }>;
 export type CampCourse = keyof typeof CAMP_COURSES;

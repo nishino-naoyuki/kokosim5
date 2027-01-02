@@ -27,21 +27,22 @@ export const ABILITY_KEYS = [
 export type AbilityKey = (typeof ABILITY_KEYS)[number];
 export type Abilities = Record<AbilityKey, number>;
 
+/** 能力の呼び名。画面では3文字にそろえ、2文字のものは、一覧に出すときだけ真ん中を空ける（format.ts の abilityName） */
 export const ABILITY_LABELS: Record<AbilityKey, string> = {
   power: '長打力',
-  contact: 'ミート力',
+  contact: 'ミート',
   eye: '選球眼',
   speed: '走力',
   accel: '加速',
   fielding: '捕球力',
   guts: '度胸',
-  arm: '肩の強さ',
-  control: 'コントロール',
-  form: '投球フォーム',
+  arm: '肩力',
+  control: '制球',
+  form: '速球力',
   judgment: '判断力',
-  reaction: '反応速度',
+  reaction: '反応力',
   breaking: '変化球',
-  stamina: 'スタミナ',
+  stamina: '持久力',
   bunt: 'バント',
   lead: 'リード',
 };

@@ -5,7 +5,7 @@ import { pitchTable } from '../pitchTable';
 import { traitPanel } from '../traitPanel';
 import { game, overall, touch } from '../../game/state';
 import { go, registerActions, requestRender, schoolFull } from '../core';
-import { HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, promise, rankOverall, stars } from '../format';
+import { abilityName, HAND, POS_LONG, esc, growthLabel, juniorTeam, personalityLabel, promise, rankOverall, stars } from '../format';
 import { faceImg } from '../faceImg';
 import type { AbilityKey, Player, UniformDesign } from '../../core/types';
 import { fullName, kanaHtml, tone } from '../lineupBoard';
@@ -37,16 +37,14 @@ function detail(p: Player): string {
   const s = game();
   const a = p.abilities;
   const st = stars(p);
-  const bars: [string, AbilityKey][] = p.position === 'P'
-    ? [['コントロール', 'control'], ['変化球', 'breaking'], ['スタミナ', 'stamina'], ['リード', 'lead']]
-    : [['リード', 'lead'], ['長打力', 'power'], ['ミート力', 'contact'], ['走力', 'speed'], ['捕球力', 'fielding']];
+  const bars: readonly AbilityKey[] = p.position === 'P' ? ['control', 'breaking', 'stamina', 'lead'] : ['lead', 'power', 'contact', 'speed', 'fielding'];
   return `<div class="pd-top ${tone(p)}">${faceImg(p, { size: 62, uniform: s.school.uniform })}
       <div class="pd-id"><b>${fullName(p)}${kanaHtml(p)}</b><span>#${s.jersey[p.id]}・${POS_LONG[p.position]}・${HAND(p)}</span><br><span>${esc(juniorTeam(p, s.school.prefecture))} 出身</span></div>
       <div class="pd-state"><span class="stars">${st.text}</span>${st.special ? '<span class="badge gold">特級ルーキー</span>' : ''}</div></div>
     <div class="cer-info pane-scroll">
       ${p.traits.length ? traitPanel(p) : ''}
       ${p.position === 'P' ? `<div class="pd-speed">最高球速 <b>${Math.round(pitchVelocity(a.arm, a.form, p.traits))}</b> km/h</div>${pitchTable(p)}` : ''}
-      ${bars.map(([l, k]) => abilityBar(l, a[k], '', p.potential?.[k])).join('')}
+      ${bars.map((k) => abilityBar(abilityName(k), a[k], '', p.potential?.[k])).join('')}
       <div class="pd-line"><span class="badge navy">${esc(personalityLabel(p))}</span> <span class="badge pink">${esc(growthLabel(p))}</span> <span class="badge pink">成長 ${paceOf(p).label}</span> <span class="cer-pr">将来性 ${promise(p)}</span></div>
       <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
     </div>`;

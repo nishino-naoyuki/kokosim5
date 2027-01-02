@@ -49,7 +49,7 @@ export const FACILITY_ITEMS: readonly FacilityItem[] = [
     category: 'PHYSICAL',
     price: 30_000,
     effect: { growth: { menus: ['OUTFIELD'], abilities: ['reaction', 'accel'], bonus: 0.15 } },
-    detail: '俊敏なフットワークを養い、守備の一歩目の反応速度と盗塁スタートの加速力を高めます。',
+    detail: '俊敏なフットワークを養い、守備の一歩目の反応力と盗塁スタートの加速力を高めます。',
     icon: '🪜',
   },
   {

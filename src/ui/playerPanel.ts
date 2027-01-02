@@ -1,36 +1,24 @@
 import { pitchVelocity } from '../core/abilities';
 import { aptitude, subPositions } from '../core/aptitude';
 import type { BatLine, PitLine } from '../core/matchSim';
-import type { Player, Position, UniformDesign } from '../core/types';
+import type { AbilityKey, Player, Position, UniformDesign } from '../core/types';
 import type { StatRow } from '../game/playerStats';
 import { registerActions } from './core';
 import { condIcon, stamBar } from './condIcon';
 import { faceImg } from './faceImg';
 import { pitchTable } from './pitchTable';
 import { traitPanel } from './traitPanel';
-import { backNo, esc, HAND, POS_JA, POS_LONG, rank } from './format';
+import { abilityName, backNo, esc, HAND, POS_JA, POS_LONG, rank, wide3 } from './format';
 import { avgText, eraText, inningsText } from './statTable';
 
 type Row = [label: string, value: (p: Player) => string];
-export const BAT_ROWS: Row[] = [
-  ['ミート', (p) => rank(p.abilities.contact)],
-  ['長打力', (p) => rank(p.abilities.power)],
-  ['選球眼', (p) => rank(p.abilities.eye)],
-  ['走力', (p) => rank(p.abilities.speed)],
-  ['肩の強さ', (p) => rank(p.abilities.arm)],
-  ['捕球力', (p) => rank(p.abilities.fielding)],
-  ['反応速度', (p) => rank(p.abilities.reaction)],
-  ['判断力', (p) => rank(p.abilities.judgment)],
-  ['バント', (p) => rank(p.abilities.bunt)],
-  ['度胸', (p) => rank(p.abilities.guts)],
-];
+const row = (k: AbilityKey): Row => [abilityName(k), (p) => rank(p.abilities[k])];
+export const BAT_ROWS: Row[] = (['contact', 'power', 'eye', 'speed', 'arm', 'fielding', 'reaction', 'judgment', 'bunt', 'guts'] as const).map(row);
 /** 捕手の配球のうまさ。並びが変わらないよう、全員に出す（捕手のほかは30まで） */
-export const LEAD_ROW: Row = ['リード', (p) => rank(p.abilities.lead)];
+export const LEAD_ROW: Row = row('lead');
 export const PITCH_ROWS: Row[] = [
-  ['球速', (p) => `<b>${Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits))}</b>km/h`],
-  ['制球', (p) => rank(p.abilities.control)],
-  ['変化球', (p) => rank(p.abilities.breaking)],
-  ['スタミナ', (p) => rank(p.abilities.stamina)],
+  [wide3('球速'), (p) => `<b>${Math.round(pitchVelocity(p.abilities.arm, p.abilities.form, p.traits))}</b>km/h`],
+  ...(['control', 'breaking', 'stamina'] as const).map(row),
 ];
 
 export const abilityGrid = (p: Player, rows: Row[]): string =>

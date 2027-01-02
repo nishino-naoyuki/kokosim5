@@ -135,11 +135,11 @@ const OB: readonly Happening[] = [
         if (ok) { f.say([`「[指をここに|手首は立てたまま|抜くように]」。{yrs}十球目、${type}が[すっと|するどく]曲がりました。%aの[顔がほころびます|目が丸くなります]。`, `%oの${type}を[目に焼きつけて|手の形をまねて]、日暮れまで投げこみました。[もう%aの球です|捕手も「これは打てない」と笑います]。`]); f.pitch(p, type); f.up(p, 'breaking', 0.8); }
         else { f.say([`${type}は[すっぽ抜けて|曲がらずに]ばかり。「[焦るな、あとは回数だ|感じはつかんでる]」と%oに[肩をたたかれ|はげまされ]ました。`]); f.up(p, 'breaking', f.rng.float(1.4, 2.2)); p.learning = { type, progress: Math.min(90, (p.learning?.type === type ? p.learning.progress : 0) + 45) }; }
       } },
-      { id: 'FORM', label: 'フォームを見てもらう', note: 'フォームとコントロールが上がる', run: (f) => {
+      { id: 'FORM', label: 'フォームを見てもらう', note: '速球力と制球が上がる', run: (f) => {
         f.say([intro(f), ]); f.say(['「[左の肩が早く開く|軸足にもう少しためて|腕は勝手についてくる]」。%oの[ひとこと|手ぶり]で、%aの球の[音|伸び]が変わりました。', '鏡の前で{yrs}十回。[%oの手が肩にふれた|「それだ」と言われた]瞬間、%aは[コツ|投げる感じ]をつかんだようです。']);
         const r = teach(f, ['form', 'control']); f.up(f.who[0], 'form', f.rng.float(1.8, 2.8) * r); f.up(f.who[0], 'control', f.rng.float(0.6, 1.2) * r);
       } },
-      { id: 'RUN', label: '投手みんなで走る', note: '投手全員のスタミナと度胸', run: (f) => {
+      { id: 'RUN', label: '投手みんなで走る', note: '投手全員の持久力と度胸', run: (f) => {
         f.say([intro(f)]); f.say(['「[投手は足で投げる|9回に効いてくるぞ]」。%oが[先頭で|後ろから声をかけながら]走り、投手陣は[必死に|歯を食いしばって]ついていきました。', '[坂道|外野のポールの間]を{num}本。[現役より速い|息ひとつ切れない]%oに、%aたちは[言葉を失い|闘志を燃やし]ました。']);
         const r = teach(f, ['stamina', 'guts']); const ps = f.men.filter(P); f.team(['stamina', 'guts'], 0.9 * r, ps, '投手'); f.tired(ps, 14, '投手');
       } },

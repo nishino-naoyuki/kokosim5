@@ -4,7 +4,7 @@ import { overallRank } from '../core/abilities';
 import { playerRanking, prepareRanking, RANK_KEYS, TOP_KEPT, type RankedMan, type RankRole } from '../game/playerRanking';
 import { game } from '../game/state';
 import { registerActions, requestRender, schoolName } from './core';
-import { esc, POS_JA, rank } from './format';
+import { esc, POS_JA, rank, wide3 } from './format';
 import { fullName } from './lineupBoard';
 import { openMen } from './schoolPopup';
 
@@ -57,7 +57,7 @@ export function playerRankHtml(role: RankRole, pref: string | null): { own: stri
     return `<tr class="${m.mine ? 'sel' : ''}" data-act="rank-man" data-id="${esc(m.school.id)}" data-man="${esc(p.id)}"><td><b>${m.place}</b></td>
       <td class="pr-who"><button><b>${m.mine ? '★' : ''}${esc(fullName(p))}${p.monster ? ' 🔥' : ''}</b><span>${esc(from)} ${p.grade}年${role === 'F' ? `・${POS_JA[p.position]}` : ''}</span></button></td>${keys.map((_, n) => cell(m, n)).join('')}</tr>`;
   };
-  const head = keys.map((k) => `<th class="${k === now ? 'key' : ''}" title="${k.note}"><button class="${k === now ? 'on' : ''}" data-act="rank-man-key" data-role="${role}" data-v="${k.id}">${k.label}${k === now ? '▼' : ''}</button></th>`).join('');
+  const head = keys.map((k) => `<th class="${k === now ? 'key' : ''}" title="${k.note}"><button class="${k === now ? 'on' : ''}" data-act="rank-man-key" data-role="${role}" data-v="${k.id}">${wide3(k.label)}${k === now ? '▼' : ''}</button></th>`).join('');
   return {
     own: best ? `自校 <b>${best.place}位</b>` : '',
     body: `<div class="pane-scroll rec-ranklist pr-list"><table class="tbl pr-${role}"><thead><tr><th>順位</th><th class="pr-what"><b>${who}の「${now.label}」順</b><span>${now.note}</span></th>${head}</tr></thead>

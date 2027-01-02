@@ -62,7 +62,7 @@ const SPRING_EDGE = 4;
  * 安定度（1〜5）ごとの、その年の新入生の当たり外れ。学校の総合（4〜80）に足す幅で、どの値も同じ確率で出る。
  * 学校のもとの戦力は年がたっても動かさない（名門が衰えていかない）ので、強さの入れ替わりはこの幅で起きる
  */
-export const YEAR_LUCK: Record<1 | 2 | 3 | 4 | 5, readonly [worst: number, best: number]> = { 5: [-2, 1], 4: [-4, 2], 3: [-5, 3], 2: [-8, 4], 1: [-10, 5] };
+export const YEAR_LUCK: Record<1 | 2 | 3 | 4 | 5, readonly [worst: number, best: number]> = { 5: [-2, 2], 4: [-4, 4], 3: [-6, 6], 2: [-9, 9], 1: [-12, 12] };
 /** その年の当たり外れ。worst から best までの整数 */
 export function yearLuck(steadiness: number, rng: Rng): number {
   return rng.int(...YEAR_LUCK[clamp(Math.round(steadiness), 1, 5) as 1 | 2 | 3 | 4 | 5]);

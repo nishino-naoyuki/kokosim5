@@ -93,8 +93,8 @@ describe('学校の今の戦力（部員の平均）', () => {
       return avg(rows.map((r) => sd(r.t)));
     });
     for (let i = 1; i < 5; i++) expect(spread[i]).toBeLessThan(spread[i - 1]);
-    // 新入生の幅は安定度1で15点ぶん（-10〜+5）。チームは3学年の平均なので、ならされて小さくなる
-    expect(spread[0]).toBeGreaterThan(2.4);
+    // 新入生の幅は安定度1で上下12点ずつ。チームは3学年の平均なので、ならされて小さくなる
+    expect(spread[0]).toBeGreaterThan(3);
     expect(spread[4]).toBeLessThan(2);
   });
 
