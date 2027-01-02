@@ -92,7 +92,7 @@ function playerDetail(p: Player): string {
           <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
         </div>` },
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
-          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩力 ${Math.round(a.arm)} × 速球力 ${Math.round(a.form)}</small></div>
+          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩力 ${Math.round(a.arm)} × フォーム ${Math.round(a.form)}</small></div>
           <div class="pd-abs">${bar('control')}${bar('stamina')}${bar('breaking')}${bar('form')}</div>
           ${pitchTable(p, { type: p.position === 'P' ? polishTarget(p) : null, text: '💎' })}
           <p class="pd-note">試合では、球種ごとの制球とキレで投げます。直球のキレは、手元での伸びです。💎は、変化球練習でみがく球。</p>

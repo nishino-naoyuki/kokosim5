@@ -67,7 +67,7 @@ const pct = (rate: number): string => `${Math.round(Math.abs(rate - 1) * 100)}%`
 const W = TRAIT_POWER;
 
 export const TRAITS = {
-  MONSTER_P: T('怪物投手', 'PLUS', ['PIT'], 0, 0, 'いつも', `球速が${W.monsterKmh}km/h速い。変化球・持久力・肩力・速球力は95以上、制球は90以上で入学する、全国で5年に1人の投手`),
+  MONSTER_P: T('怪物投手', 'PLUS', ['PIT'], 0, 0, 'いつも', `球速が${W.monsterKmh}km/h速い。変化球・持久力・肩力・フォームは95以上、制球は90以上で入学する、全国で5年に1人の投手`),
   MONSTER_B: T('怪物打者', 'PLUS', ['BAT'], 0, 0, 'いつも', 'ミート・長打力・選球眼が、すべて96以上で入学する。全国で5年に1人の打者'),
 
   PULL: T('プルヒッター', 'PLUS', ['BAT'], 10, 1.5, '打ったとき', '引っ張った打球が多くなる'),

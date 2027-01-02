@@ -14,7 +14,7 @@ const DRILL_LOOK: Record<DrillId, MenuLook> = {
   SPRINT: { icon: '🏃', title: '走力', sub: 'ダッシュとベースランニング。走力が伸びる' },
   ARM: { icon: '☄️', title: '肩', sub: '遠投。肩力が大きく伸びる' },
   CONTROL: { icon: '🎯', title: '制球', sub: '的をねらう投球。制球が大きく伸びる' },
-  VELOCITY: { icon: '🔥', title: '球速', sub: '全力の投げ込み。速球力と肩力が伸び、球が速くなる' },
+  VELOCITY: { icon: '🔥', title: '球速', sub: '全力の投げ込み。フォームと肩力が伸び、球が速くなる' },
   BREAKING: { icon: '🌀', title: '変化球全般', sub: '投げられる変化球を、まんべんなく投げ込む。全部のキレが少しずつ上がる' },
   POLISH: { icon: '💎', title: '変化球練習', sub: '1つの球種だけを投げ込み、その制球とキレを大きく伸ばす。球種は「球種」で選ぶ' },
   LEAD: { icon: '🧩', title: '配球', sub: '捕手の配球の勉強。リードが大きく伸び、判断力も少し。疲れは少ない' },
@@ -45,7 +45,7 @@ export const MENU_LOOK: Record<MenuId, MenuLook> = {
   BATTING: { icon: '⚾', title: '打撃', sub: '打撃練習。ミート・長打力・選球眼が、まとめて伸びる' },
   INFIELD: { icon: '🧤', title: '内野', sub: '内野の守備。捕球力・反応力・判断力・制球が、まとめて伸びる' },
   OUTFIELD: { icon: '🏟️', title: '外野', sub: '外野の守備と走塁。走力と肩力が、まとめて伸びる' },
-  PITCHING: { icon: '🥎', title: '投球', sub: '投げ込み。肩力・速球力・制球・変化球が、まとめて伸びる' },
+  PITCHING: { icon: '🥎', title: '投球', sub: '投げ込み。肩力・フォーム・制球・変化球が、まとめて伸びる' },
 };
 
 /** 色分け（app.css の mn-）。細かい練習は、もとの練習と同じ色 */
