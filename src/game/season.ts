@@ -66,6 +66,8 @@ export interface FameBook {
   years: Record<number, FameYear>;
   /** 今日までの全国の名声度。ランキングは、ここから出す */
   table?: FameTable;
+  /** 自校の試合のあと、table をまだ作り直していない印（game/fame.ts の refreshFameSoon） */
+  due?: true;
 }
 export interface FameYear {
   cups: string[];

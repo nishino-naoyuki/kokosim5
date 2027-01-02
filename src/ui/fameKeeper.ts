@@ -3,7 +3,7 @@
  * 別のスレッド（Worker）で1つずつ進めるので、画面は止まらない。試合や演出の間は休む。
  * まだ計算していない大会が始まる日まで進めるときだけ、終わるのを待つ。Workerが使えない端末では、その場で計算する
  */
-import { cupsToDraft, draftWorld, makeDraft, putDraft, type CupDraft, type FameCupInfo, type FameWorld } from '../game/fame';
+import { cupsToDraft, draftWorld, makeDraft, putDraft, refreshFame, type CupDraft, type FameCupInfo, type FameWorld } from '../game/fame';
 import type { FameJob } from '../game/fame.worker';
 import { clubGame } from '../game/state';
 import type { ScreenId } from './core';
@@ -26,6 +26,8 @@ function stop(): void {
 function next(): void {
   if (job || broken || !(quiet || waiting)) return;
   const s = clubGame();
+  // 自校の試合のあとに後回しにした分は、今日までの大会がそろったところで作り直す
+  if (s.season?.fame?.due && !cupsToDraft(s, 0).length) refreshFame(s);
   const cup = cupsToDraft(s, AHEAD)[0];
   if (!cup) return;
   try {

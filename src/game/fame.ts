@@ -336,7 +336,7 @@ export interface CoachChange {
   points: number;
 }
 
-/** 今日までの試合の点で、全国の名声度を作り直す。日程を進めたあとと、自校の試合のあとに呼ぶ */
+/** 今日までの試合の点で、全国の名声度を作り直す。日程を進めたあとに呼ぶ。よその大会の計算が残っていると、端末によっては何十秒もかかる */
 export function refreshFame(s: GameState): void {
   if (!s.season) return;
   keepFame(s);
@@ -344,6 +344,16 @@ export function refreshFame(s: GameState): void {
   const points = pointsOf(s, fameYearOf(s.date), coachYearOf(s.date));
   for (const [id, n] of live) points[id] = (points[id] ?? 0) + n;
   (s.season.fame ??= { years: {} }).table = { date: s.date, points };
+  delete s.season.fame.due;
+}
+/**
+ * 自校の試合のあとに呼ぶ。最後の1球の映像の前なので、よその大会の計算が残っているとき（アプリを開き直したあと）は、
+ * ここでは計算せず印だけを付ける。印は、裏の計算が済んだとき（ui/fameKeeper.ts）か、次に日程を進めたときに消える
+ */
+export function refreshFameSoon(s: GameState): void {
+  if (!s.season) return;
+  if (cupsToDraft(s, 0).length) (s.season.fame ??= { years: {} }).due = true;
+  else refreshFame(s);
 }
 
 /**
