@@ -115,7 +115,7 @@ describe('今の作りかたで始めたゲーム', () => {
   }, 60_000);
 
   it('計算し直した優勝校が、実際の代表校と違うときは、それと分かり、その大会の成績を出さない', () => {
-    const s = opened((g) => { noSpring(g); g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values({ ...OLD, 佐賀県: PLAIN.佐賀県 }) }]; });
+    const s = opened((g) => { noSpring(g); g.koshienFields = [{ cup: 'SUMMER', year: 2026, ids: Object.values({ ...OLD, 佐賀県: NOW.佐賀県 }) }]; });
     const check = (p: keyof typeof OLD) => lostSummer(s, areaOf(p).schools, 2026, otherQualifier(s, areaOf(p)).bracket);
     expect(check('富山県')).toBe(OLD.富山県);
     expect(check('佐賀県')).toBeNull();
