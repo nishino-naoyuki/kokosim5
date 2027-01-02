@@ -1,6 +1,9 @@
 import { hasGame } from '../../game/state';
 import { actions, registerActions } from '../core';
 
+/** 版（vite.config.ts が android/app/build.gradle から読む） */
+declare const __APP_VERSION__: string;
+
 /** 起動したときに出す全画面のタイトル。題字は画像の中にある */
 export function renderTitle(): string {
   return `<main class="title-screen">
@@ -10,6 +13,7 @@ export function renderTitle(): string {
       <button class="title-btn ${hasGame() ? '' : 'main'}" data-act="go" data-to="coach">はじめから</button>
       <button class="title-btn" data-act="open-schools">学校の編集</button>
     </div>
+    <p class="title-version">v${__APP_VERSION__}</p>
   </main>`;
 }
 
