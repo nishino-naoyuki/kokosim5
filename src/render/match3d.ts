@@ -5499,10 +5499,10 @@ export function initMatch3D(
       : noBat
         ? passed ? 0.3 : 0.12
         : isBunt || (trk?.exitVelocityKmh ?? 120) < 75
-          ? 0.22
+          ? 0.12
           : currentInPlayCameraStyle === 'DYNAMIC'
-            ? 0.42
-            : 0.54;
+            ? 0.32
+            : 0.44;
     /** 走者が還る内野の打球で、一塁の判定がつく時刻。本塁や得点の表示へ移る前に、ここまで見せる */
     const firstSec =
       scorers.length === 0 || isHR || noBat || isFoul || isAerial || forcedElsewhere || legs.some((l) => l.base === 4) ||
