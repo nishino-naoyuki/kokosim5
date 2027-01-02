@@ -7,8 +7,8 @@ android {
         applicationId "com.kokosim.five"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.5"
+        versionCode 7
+        versionName "1.6"
         // -PsideBySide を付けて組み立てると、別のアプリとして入る。署名の違うアプリが入っていても、消さずに（セーブを残したまま）並べて試せる
         def sideBySide = project.hasProperty('sideBySide')
         if (sideBySide) applicationIdSuffix ".trial"
