@@ -2148,6 +2148,7 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .pw u.on { background: #3b82f6; } .pw u.on:nth-child(n + 8) { background: #22a35a; } .pw u.on:nth-child(n + 13) { background: #f59e0b; } .pw u.on:nth-child(n + 17) { background: #dc2626; }
 .pw b { font-size: 18px; text-align: right; color: var(--navy); }
 .st5 { color: #d97706; letter-spacing: -1px; white-space: nowrap; } .st5 i { color: #cbd5e1; font-style: normal; }
+.su-rank .su-steady { margin-left: auto; text-align: right; }
 .su-src { margin: 6px 0 0; font-size: var(--fs-note); line-height: 1.5; color: #64748b; }
 .uni-mini { flex-shrink: 0; vertical-align: middle; }
 .btn.flip { min-height: 44px; padding: 2px 10px; font-size: var(--fs-body); white-space: nowrap; } .btn.flip.on { background: var(--gold); border-color: var(--gold); color: #fff; }

@@ -16,6 +16,7 @@ import { ownStatNote, ownStatRows, rivalStats } from '../game/playerStats';
 import { strengthOf } from '../game/strength';
 import { openModal, registerActions, schoolFull, schoolName } from './core';
 import { esc } from './format';
+import { crest, onSteadinessToggle, steadinessNote } from './steadiness';
 import { autoNumberColor } from './uniformEditor';
 import { uniformFigureSvg } from './uniformSvg';
 import { afterCounting, openTeamPopup } from './teamPopup';
@@ -46,15 +47,16 @@ export function openSchoolPopup(id: string): void {
     <div class="tp-head"><b>${esc(schoolFull(s.name))}</b><span>${s.id === w.school.id ? '★自校・' : ''}${esc(placeText(s))}</span><button data-act="close-modal" aria-label="閉じる">✕ 閉じる</button></div>
     <div class="sp-body su-prev"><div class="su-bust">${uniformFigureSvg({ ...s.uniform, numberColor: s.uniform.numberColor ?? autoNumberColor(s.uniform) }, { mark: schoolName(s.name).slice(0, 4), headwear: 'CAP', face: { faceSeed: 'uniform-model-7', personality: 'SHOWOFF' }, crop: 'BUST', stage: false })}</div>
       <div class="su-info pane-scroll">
-        <div class="su-rank"><b class="su-crest rk-${now.rank}">${now.rank}</b><span>総合 <b>${now.total}</b>/80<br>全国 <b>${nationalRank(s)}</b>位</span></div>
+        <div class="su-rank">${crest(now.rank, esc(s.id))}<span>総合 <b>${now.total}</b>/80<br>全国 <b>${nationalRank(s)}</b>位</span>${steadinessNote(s)}</div>
         ${coachHtml(s)}
         ${POWER_LABELS.map(([k, l]) => `<div class="pw"><span>${l}</span><i>${Array.from({ length: 20 }, (_, i) => `<u class="${i < now.powers[k] ? 'on' : ''}"></u>`).join('')}</i><b>${now.powers[k]}</b></div>`).join('')}
-        <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
-          <dt>夏</dt><dd>${times('SUMMER')}</dd><dt>春</dt><dd>${times('SPRING')}</dd>${wins ? `<dt>優勝</dt><dd>甲陽園 <b>${wins}</b>回</dd>` : ''}</dl>
+        <dl class="su-dl"><dt>夏</dt><dd>${times('SUMMER')}</dd><dt>春</dt><dd>${times('SPRING')}</dd>${wins ? `<dt>優勝</dt><dd>甲陽園 <b>${wins}</b>回</dd>` : ''}</dl>
         <p class="su-src">甲陽園の出場回数は、このゲームを始めてからの分です。</p></div></div>
     <div class="sp-foot"><button class="btn primary" data-act="school-men" data-id="${esc(s.id)}">📋 部員を見る</button><button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>${s.id === w.school.id ? `<button class="btn" data-act="open-anthem" data-id="${esc(s.id)}">🎵 校歌作成</button>` : ''}</div>
   </div></div>`);
 }
+
+onSteadinessToggle(openSchoolPopup);
 
 /** 監督の顔と名前。名声度は、今日までの試合の分 */
 function coachHtml(s: SchoolEntry): string {

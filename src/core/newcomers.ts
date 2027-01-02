@@ -57,8 +57,19 @@ const FRESHMAN_GAP: Record<keyof SchoolPowers, number> = { batting: -12.4, runni
 /** 4月に測る上級生の平均は、冬の間に伸びた分だけ、ほかの時期より高い。その分まで1年生に渡すと、何もしなくても毎年強くなるので引く */
 const SPRING_EDGE = 4;
 
-/** 安定度（1〜5）ごとの、その年の新入生全体のずれ。1の学校は年によって大きく変わり、5の学校はほぼ戦力どおり */
-export const yearSpread = (steadiness: number): number => 6.2 - 1.05 * clamp(steadiness, 1, 5);
+/**
+ * 安定度（1〜5）ごとの、その年の新入生の当たり外れ。学校の総合（4〜80）に足す幅で、どの値も同じ確率で出る。
+ * 学校のもとの戦力は年がたっても動かさない（名門が衰えていかない）ので、強さの入れ替わりはこの幅で起きる
+ */
+export const YEAR_LUCK: Record<1 | 2 | 3 | 4 | 5, readonly [worst: number, best: number]> = { 5: [-2, 1], 4: [-4, 2], 3: [-5, 3], 2: [-8, 4], 1: [-10, 5] };
+/** その年の当たり外れ。worst から best までの整数 */
+export function yearLuck(steadiness: number, rng: Rng): number {
+  return rng.int(...YEAR_LUCK[clamp(Math.round(steadiness), 1, 5) as 1 | 2 | 3 | 4 | 5]);
+}
+/** 当たり外れとは別に、その年の打力・守備力・投手力・走力のかたより（能力値の標準偏差）。総合は変えない */
+const yearTilt = (steadiness: number): number => (6.2 - 1.05 * clamp(steadiness, 1, 5)) * 0.7;
+/** 総合の1点を4つの戦力に等しく分けたときの、能力値の大きさ */
+const ABILITY_PER_TOTAL = 2.7 / 4;
 /** 全国敏腕スカウトの分だけ、能力が上がる */
 const NATIONAL_BONUS = 5.6;
 /** 1人ずつの差も、安定度が高いほど小さい */
@@ -66,8 +77,6 @@ const personSpread = (steadiness: number): number => 1.45 - 0.15 * clamp(steadin
 
 /** 基準戦力（0〜100）の学校の、新入生の平均の能力 */
 export const freshmanMean = (baseRating: number): number => levelOfPower(clamp(baseRating, 0, 100) / 4.8) + FRESHMAN_GAP.batting;
-/** 安定度（0〜100）の学校の、新入生のばらつき */
-export const freshmanSigma = (stability: number): number => yearSpread(steadinessFromStability(stability));
 
 // ---------------------------------------------------------------------------
 // 有力な中学生の進路
@@ -185,10 +194,13 @@ export function rollFreshmen(school: FreshmenSchool, year: number, worldSeed: st
   const each = school.baseRating / 4.8;
   const powers = intakePowers(school.powers ?? { batting: each, defense: each, pitching: each, running: each });
 
-  const spread = yearSpread(steadiness);
-  const yearly = rng.normal(0, spread) + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
+  // 当たり外れは別の乱数で引く。ここで1回引いておくのは、あとに続く1人ずつの抽選（守備位置・性格など）を前の版と変えないため
+  rng.normal();
+  const yearly = yearLuck(steadiness, rng.fork('year')) * ABILITY_PER_TOTAL + (scout === 'NATIONAL' ? NATIONAL_BONUS : 0);
+  const tilt = POWER_KEYS.map(() => rng.normal(0, yearTilt(steadiness)));
+  const even = tilt.reduce((a, b) => a + b, 0) / tilt.length;
   const mean = {} as Record<keyof SchoolPowers, number>;
-  for (const k of POWER_KEYS) mean[k] = levelOfPower(powers[k]) + FRESHMAN_GAP[k] + yearly + rng.normal(0, spread * 0.7);
+  POWER_KEYS.forEach((k, i) => { mean[k] = levelOfPower(powers[k]) + FRESHMAN_GAP[k] + yearly + tilt[i] - even; });
 
   // 怪物の打者は投手にならないので、投手が1人もいなくならないようにする
   const positions = rollPositions(rng, monster?.kind === 'BATTER' ? 2 : 1);

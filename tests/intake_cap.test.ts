@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { INTAKE_CAP, intakePowers, rollFreshmen } from '../src/core/newcomers';
+import { INTAKE_CAP, intakePowers, rollFreshmen, yearLuck } from '../src/core/newcomers';
 import { powerTotal } from '../src/core/schoolPower';
 import { allSchools } from '../src/core/schools';
+import { Rng } from '../src/core/rng';
 
 /** 強いほど良い1年生が入り続けると、満点に張り付いて毎年同じ学校ばかりが勝つ */
 describe('新入生の質の天井', () => {
@@ -26,5 +27,13 @@ describe('新入生の質の天井', () => {
     const p = intakePowers({ batting: 20, defense: 19, pitching: 20, running: 18 });
     expect(p.batting).toBe(p.pitching);
     expect(p.defense).toBeGreaterThan(p.running);
+  });
+});
+
+describe('安定度ごとの、新入生の当たり外れ', () => {
+  it.each([[5, -2, 1], [4, -4, 2], [3, -5, 3], [2, -8, 4], [1, -10, 5]])('安定度%iは、総合に %i から +%i', (steady, worst, best) => {
+    const rng = new Rng('luck');
+    const seen = new Set(Array.from({ length: 2000 }, () => yearLuck(steady, rng)));
+    expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: best - worst + 1 }, (_, i) => worst + i));
   });
 });

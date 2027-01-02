@@ -1,3 +1,4 @@
+import { crest, steadinessNote } from '../steadiness';
 import { areasOf, createCustomSchool, DEFAULT_NEW_UNIFORM, DIFFICULTIES, PREFECTURES, REGION_BLOCKS, prefectureInfo, schoolsOf, type Difficulty, type SchoolEntry } from '../../core/schools';
 import { gameName, isNameFlipped, realName } from '../../core/schoolNames';
 import { POWER_LABELS, powerTotal, type SchoolPowers } from '../../core/schoolPower';
@@ -119,10 +120,9 @@ function preview(): string {
   return `<div class="bd-panel su-prev"><div class="bd-head">${s.name ? esc(schoolFull(s.name)) : '（学校名を入れてください）'}（${s.isPublic ? '公立' : '私立'}・${esc(s.prefecture)}${s.area ? ` ${esc(s.area)}` : ''}）</div>
     <div class="su-prev-body"><div class="su-bust">${figure('CAP', s.name, true)}</div>
       <div class="su-info pane-scroll">
-        <div class="su-rank"><b class="su-crest rk-${now.rank}">${now.rank}</b><span>ランク${now.rank}${s.difficulty ? `（${DIFFICULTIES[s.difficulty].label}）` : ''}<br>総合 <b>${now.total}</b>/80</span></div>
+        <div class="su-rank">${crest(now.rank)}<span>ランク${now.rank}${s.difficulty ? `（${DIFFICULTIES[s.difficulty].label}）` : ''}<br>総合 <b>${now.total}</b>/80</span>${steadinessNote(s)}</div>
         ${POWER_LABELS.map(([k, l]) => powerBar(l, now.powers[k])).join('')}
-        <dl class="su-dl"><dt>安定度</dt><dd class="st5">${'★'.repeat(s.steadiness)}<i>${'★'.repeat(5 - s.steadiness)}</i></dd>
-          <dt>部費</dt><dd>${yen(startingFunds(s))}</dd><dt>部員</dt><dd>${membersOf(s)}</dd>
+        <dl class="su-dl"><dt>部費</dt><dd>${yen(startingFunds(s))}</dd><dt>部員</dt><dd>${membersOf(s)}</dd>
           <dt>大会</dt><dd>第${cupNumber(FRESHMEN_YEAR_START)}回 ${esc(['北海道', '東京都'].includes(s.prefecture) ? s.district : s.prefecture)}夏季大会</dd></dl>
         <p class="su-src">戦力は、${FRESHMEN_YEAR_START}年4月の部員の平均です。${custom ? '' : `<br>${s.uniformKnown ? 'ユニフォームは、実際の配色をもとにしています。' : 'ユニフォームは、資料が見つからず推定です。'}`}</p>
         ${custom ? '' : `<button class="btn" data-act="open-schools" data-id="${esc(s.id)}">✏️ 校名・ユニフォームを変える</button>`}

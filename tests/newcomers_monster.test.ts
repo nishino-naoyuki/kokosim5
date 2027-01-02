@@ -3,7 +3,7 @@ import { FACE_PART_COUNTS, decodeFace, faceCombinationCount, generateFaceSeed } 
 import { Rng } from '../src/core/rng';
 import { GIVEN_NAMES, NATIONAL_SURNAMES, PREFECTURE_SURNAMES, generateUniqueName, readingOf, scoreboardNames } from '../src/core/names';
 import { FRESHMEN_PER_SCHOOL, MONSTER_ANNUAL_PROBABILITY, monsterVelocity, rollAnnualMonster } from '../src/core/monster';
-import { freshmanMean, freshmanSigma, generateFreshmen, splitTotal } from '../src/core/newcomers';
+import { freshmanMean, generateFreshmen, splitTotal } from '../src/core/newcomers';
 import { GROWTH_TYPE_TABLE, PERSONALITY_TABLE } from '../src/core/constants';
 import { pitchTypesOf } from '../src/match/engine';
 import type { SchoolMaster } from '../src/core/types';
@@ -218,7 +218,6 @@ describe('新入生生成', () => {
       weak += avg(generateFreshmen(school('w', 30, 30), 2000 + y, 'w'));
     }
     expect(elite / 40).toBeGreaterThan(weak / 40 + 15);
-    expect(freshmanSigma(93)).toBeLessThan(freshmanSigma(30));
     expect(freshmanMean(92)).toBeGreaterThan(freshmanMean(30));
   });
   it('全国敏腕スカウトは基準戦力+10相当で新入生が強くなる', () => {
