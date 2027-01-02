@@ -793,8 +793,8 @@ table.tbl tr.sel { background: #dbeafe !important; }
 .tv-pa-tiles-row {
   grid-column: span 2;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px 2px;
   margin-top: 0;
 }
 .tv-pa-tile,

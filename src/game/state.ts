@@ -40,7 +40,7 @@ import { changeText, coachText, nationText } from './nationalText';
 import { coachAt, firstChangeYear, upgradeCoaches, type OwnCoach } from './coach';
 import { bringRecruits, rollInvites, type PracticeInvite } from './famePower';
 import type { RivalState } from './rivals';
-import { refreshFame, turnFameDay, type CoachChange } from './fame';
+import { refreshFame, refreshFameSoon, turnFameDay, type CoachChange } from './fame';
 import { addFilm, draftKey, filmSeen, retireKey, type FilmState } from './films';
 import { roundText, runDraft, type DraftResult } from './proDraft';
 import { PRO_CLUBS } from '../data/proClubs';
@@ -609,7 +609,7 @@ export function finishOfficialMatch(result: GameResult, first = false): boolean 
   pushLog(s, `⚾ ${dateKey(s.date)} ${title} ${due.match.name} ${mine > foe ? '○' : '●'} ${mine}-${foe} ${due.match.opponent.name}`);
   if (status === 'CHAMPION' && !s.club) pushLog(s, kind === 'KOSHIEN' || kind === 'SENBATSU' ? `🏆 ${title}で優勝し、全国制覇を果たしました！！` : kind === 'SUMMER' ? `🏆 ${title}で優勝し、夏の甲陽園への出場を決めました！` : `🏆 ${title}で優勝しました！${news ?? ''}`);
   else if (status === 'THROUGH' && news) pushLog(s, `🎉 ${title}を終えました。${news}`);
-  if (!s.club) refreshFame(s);
+  if (!s.club) refreshFameSoon(s);
   touch();
   return true;
 }
