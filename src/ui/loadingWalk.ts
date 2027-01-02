@@ -51,10 +51,27 @@ export const WALKS = {
 export type WalkName = keyof typeof WALKS;
 export const WALK_NAMES = Object.keys(WALKS) as WalkName[];
 
-/** 次の動き。同じものは続けて出さない。dice は 0以上1未満 */
-export function nextWalk(now: WalkName | null, dice: number): WalkName {
-  const list = WALK_NAMES.filter((n) => n !== now);
-  return list[Math.floor(dice * list.length)];
+/** 並べ替え。dice は 0以上1未満を返す */
+export function shuffled<T>(list: readonly T[], dice: () => number): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(dice() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+/**
+ * 犬が現れる順番。first は最初の1匹で、そのあとは loop をくり返す。able は使える動き。
+ * 同じものは続けて出さない（last は、前のロード画面の最初の1匹）
+ */
+export function pickLaps(able: readonly WalkName[], last: WalkName | null, dice: () => number): { first: WalkName; loop: WalkName[] } {
+  const other = (now: WalkName | null): WalkName => {
+    const list = able.filter((n) => n !== now);
+    return list.length ? list[Math.floor(dice() * list.length)] : able[0];
+  };
+  const first = other(last);
+  const second = other(first);
+  return { first, loop: [second, ...shuffled(able.filter((n) => n !== second), dice)] };
 }
 
 export interface WalkTimeline {
@@ -93,19 +110,23 @@ export function walkTimeline(name: WalkName, first: boolean): WalkTimeline {
 export const BALL_ROOM = 34 + 44;
 
 const pct = (n: number): string => `${+(n * 100).toFixed(3)}%`;
-/** その動きの @keyframes。go は犬とボールの横への移動、ball は犬が止まる間もボールが先へ進む分、art はコマ。1 の付くほうが最初の1回 */
-export function walkCss(name: WalkName): string {
+/**
+ * 犬が1回渡る動きの @keyframes。key-go は犬とボールの横への移動、key-ball は犬が止まる間もボールが先へ進む分、key-art はコマ。
+ * total（秒）のくり返しのうち、start から渡り、その前は右の外、あとは左の外で待つ。total が 0 なら、画面の中から始まる最初の1回
+ */
+export function lapCss(name: WalkName, key: string, start: number, total: number): string {
   const { frames, cell } = WALKS[name];
   const rows = Math.ceil(frames / COLS);
-  return [true, false].map((first) => {
-    const { art, go } = walkTimeline(name, first);
-    const n = first ? '1' : '';
-    // 右の端（最初の1回は犬の全身が見える所）から、左の外へ
-    const x = (p: number) => (first ? `calc(${+(1 - p).toFixed(5)} * (100cqw - 12px) - 100%)` : `calc(${+(1 - p).toFixed(5)} * 100cqw - ${pct(p)})`);
-    const ahead = (p: number) => `calc(${+(-p).toFixed(5)} * (100cqw ${first ? '- 12px' : `+ ${BALL_ROOM + cell[0]}px`}))`;
-    const at = (f: number) => `translate(${pct(-(f % COLS) / COLS)},${pct(-Math.floor(f / COLS) / rows)})`;
-    return `@keyframes ld-${name}-go${n}{${go.map((g) => `${pct(g.at)}{transform:translateX(${x(g.moved)})}`).join('')}}`
-      + `@keyframes ld-${name}-ball${n}{${go.map((g) => `${pct(g.at)}{transform:translateX(${ahead(g.lead)})}`).join('')}}`
-      + `@keyframes ld-${name}-art${n}{${art.map((a) => `${pct(a.at)}{transform:${at(a.frame)}}`).join('')}100%{transform:${at(art[art.length - 1].frame)}}}`;
-  }).join('');
+  const first = total === 0;
+  const { sec, art, go } = walkTimeline(name, first);
+  const when = (p: number) => pct(first ? p : Math.min(1, (start + p * sec) / total));
+  const x = (p: number) => (first ? `calc(${+(1 - p).toFixed(5)} * (100cqw - 12px) - 100%)` : `calc(${+(1 - p).toFixed(5)} * 100cqw - ${pct(p)})`);
+  const ahead = (p: number) => `calc(${+(-p).toFixed(5)} * (100cqw ${first ? '- 12px' : `+ ${BALL_ROOM + cell[0]}px`}))`;
+  const at = (f: number) => `translate(${pct(-(f % COLS) / COLS)},${pct(-Math.floor(f / COLS) / rows)})`;
+  const frame = (id: string, rows: [string, string][]) => `@keyframes ${key}-${id}{0%{transform:${rows[0][1]}}${rows.map(([t, v]) => `${t}{transform:${v}}`).join('')}100%{transform:${rows[rows.length - 1][1]}}}`;
+  // 番を待つ間は、左右に揺れるボールが画面にのぞかないよう、もっと外にいる
+  const wait: [string, string][] = start > 0 ? ['0%', pct(start / total - 1e-5)].map((t) => [t, 'translateX(calc(100cqw + 60px))']) : [];
+  return frame('go', [...wait, ...go.map((g): [string, string] => [when(g.at), `translateX(${x(g.moved)})`])])
+    + frame('ball', go.map((g) => [when(g.at), `translateX(${ahead(g.lead)})`]))
+    + frame('art', art.map((a) => [when(a.at), at(a.frame)]));
 }

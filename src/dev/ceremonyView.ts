@@ -10,7 +10,7 @@
  *   interview・freshmen：n=1・2… で、別の言葉になる
  *   interview：hero=pit で投手、final=1 で優勝した決勝、joke=1 でお調子者。sand：cup=SENBATSU で春、final=1 で準優勝
  * press（日本代表の監督の記者会見）：n=1・2… で別の言葉、face=好きな文字 で監督の顔
- * loading（ロード画面）：walk=run・tumble・rest・jump で犬の動き、t=秒 で止める
+ * loading（ロード画面）：walk=run・tumble・rest・jump で犬の動き（省くと、現れるたびに替わる）、t=秒 で止める
  * manager=1 で、引退式に、3年生のマネージャーもいっしょに引退する形にする。
  * left=1 で、背番号渡しに、選ばれなかった3年生がいる形にする。
  * own=1 で、選手宣誓を自校の主将にする。セーブデータには触らない。
@@ -31,7 +31,7 @@ import { drawShowOf, numberShowOf, openingShowOf } from '../game/ceremony';
 import { drawQualifier, pack, summerAreas } from '../game/qualifier';
 import { createNewGame } from '../game/state';
 import { playCeremony } from '../ui/ceremony';
-import { loadingHtml, startLoading } from '../ui/loading';
+import { loadingHtml, readyLoading, startLoading } from '../ui/loading';
 import type { WalkName } from '../ui/loadingWalk';
 import { schoolName } from '../ui/core';
 
@@ -67,6 +67,7 @@ const cut = query.get('cut');
 if (kind === 'loading') {
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;inset:0';
+  await readyLoading();
   root.innerHTML = loadingHtml(undefined, (query.get('walk') ?? undefined) as WalkName | undefined);
   document.body.append(root);
   void startLoading(root).then(() => {

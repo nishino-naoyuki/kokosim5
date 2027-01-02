@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { COLS, nextWalk, WALK_NAMES, walkCss, WALKS, walkTimeline } from '../src/ui/loadingWalk';
+import { COLS, lapCss, pickLaps, WALK_NAMES, WALKS, walkTimeline } from '../src/ui/loadingWalk';
 
 /** WebP（VP8X）の幅と高さ */
 const sizeOf = (file: string): [number, number] => {
@@ -10,13 +10,23 @@ const sizeOf = (file: string): [number, number] => {
 };
 
 describe('ロード画面の犬', () => {
-  it('同じ動きは続けて出ない。どの動きも出る', () => {
-    for (const now of WALK_NAMES) {
-      const out = new Set(Array.from({ length: 30 }, (_, i) => nextWalk(now, i / 30)));
-      expect(out.has(now)).toBe(false);
-      expect(out.size).toBe(WALK_NAMES.length - 1);
+  it('現れるたびに動きが替わる。4つとも出て、同じものは続かない', () => {
+    let seed = 1;
+    const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const orders = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const last = WALK_NAMES[k % 4];
+      const { first, loop } = pickLaps(WALK_NAMES, last, dice);
+      const seen = [last, first, ...loop, ...loop];
+      for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
+      expect([...loop].sort()).toEqual([...WALK_NAMES].sort());
+      orders.add([first, ...loop].join());
     }
-    expect(new Set(Array.from({ length: 40 }, (_, i) => nextWalk(null, i / 40))).size).toBe(4);
+    expect(orders.size).toBe(4 * 3 * 6);
+  });
+  it('使える絵が少ないときは、その中だけで回す', () => {
+    expect(pickLaps(['rest'], 'rest', () => 0.5)).toEqual({ first: 'rest', loop: ['rest'] });
+    expect(pickLaps(['run', 'jump'], null, () => 0)).toEqual({ first: 'run', loop: ['jump', 'run'] });
   });
   it('絵の大きさがコマの数と合い、どれも250KBより軽い', () => {
     for (const n of WALK_NAMES) {
@@ -39,7 +49,7 @@ describe('ロード画面の犬', () => {
         expect(go[i].moved).toBeGreaterThanOrEqual(go[i - 1].moved);
       }
       expect(new Set(art.map((a) => a.frame))).toEqual(new Set(Array.from({ length: WALKS[n].frames }, (_, i) => i)));
-      expect(walkCss(n)).not.toMatch(/NaN|undefined/);
+      expect(lapCss(n, 'k', first ? 0 : 3, first ? 0 : 20)).not.toMatch(/NaN|undefined/);
     }
   });
   it('ボールは、犬が止まっている間も同じ速さで進む', () => {

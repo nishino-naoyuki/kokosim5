@@ -356,6 +356,7 @@ export const DEBUG_GROUPS: DebugGroup[] = [
       { name: '優勝インタビュー（決勝・屋外）', url: '/ceremony-view.html?scene=interview&final=1' },
       { name: '甲陽園の砂を集める', url: '/ceremony-view.html?scene=sand' },
       { name: '日本代表の監督の記者会見', url: '/ceremony-view.html?scene=press', note: 'あいさつ・20人の読み上げ・質問・礼。face=文字 で監督の顔が変わる' },
+      { name: 'ロード画面の犬（現れるたびに替わる）', url: '/ceremony-view.html?scene=loading' },
       { name: 'ロード画面の犬（走る）', url: '/ceremony-view.html?scene=loading&walk=run' },
       { name: 'ロード画面の犬（コケる）', url: '/ceremony-view.html?scene=loading&walk=tumble' },
       { name: 'ロード画面の犬（休む）', url: '/ceremony-view.html?scene=loading&walk=rest' },
