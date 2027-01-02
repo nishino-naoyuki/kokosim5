@@ -110,7 +110,6 @@ import { ownTired, staminaLeft } from '../../game/mound';
 import { fullName, kanaHtml, lineupBoard, LineupPick, posFit, tone } from '../lineupBoard';
 import { lineupPick, lineupScreen } from './order';
 import { avgText, battingText, battingWithToday, eraText, inningsText, recordText } from '../statTable';
-import { plateColors } from '../teamColor';
 import { uniformMini } from '../uniformSvg';
 import { gameResultOf } from '../../match/book';
 import { paNote } from '../../match/paNote';
@@ -3169,7 +3168,9 @@ export function renderMatchScreen(): string {
   const kanjiA = m.teamA.name.slice(0, 1);
   const kanjiB = m.teamB.name.slice(0, 1);
   const [markA, markB] = scoreMarks(m.teamA.name, m.teamB.name);
-  const [plateA, plateB] = plateColors(m.teamA, m.teamB);
+  /** 校名と、その外側の端に付けるユニフォームの2色（上が上着、下がアンダーシャツ） */
+  const sbName = (mark: string, u: { shirtColor: string; underShirtColor: string }) =>
+    `<div class="sb-kanji${mark.length > 2 ? ' long' : ''}"><i class="sb-colors" style="background:linear-gradient(${u.shirtColor} 50%, ${u.underShirtColor} 50%)"></i>${esc(mark)}</div>`;
 
   const bsoAndRunnersHtml = `
     <div class="sb-bso-wrap">
@@ -3266,12 +3267,12 @@ export function renderMatchScreen(): string {
       </div>
 
       <div class="sb-team visitor ${!m.isBottom ? 'attacking' : ''}">
-        <div class="sb-kanji${markA.length > 2 ? ' long' : ''}" style="background:${plateA.bg};color:${plateA.ink}">${esc(markA)}</div>
+        ${sbName(markA, m.teamA.uniform)}
         <div class="sb-score">${m.scoreA}</div>
       </div>
 
       <div class="sb-team home ${m.isBottom ? 'attacking' : ''}">
-        <div class="sb-kanji${markB.length > 2 ? ' long' : ''}" style="background:${plateB.bg};color:${plateB.ink}">${esc(markB)}</div>
+        ${sbName(markB, m.teamB.uniform)}
         <div class="sb-score">${m.scoreB}</div>
       </div>
 
