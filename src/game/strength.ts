@@ -1,3 +1,4 @@
+import { onIntakeChange } from '../core/newcomers';
 import { isNationId } from '../core/nationTeam';
 import { createOpponentRoster, opponentPowers, powersOfRoster, seasonOf, type Season } from '../core/opponents';
 import { POWER_LABELS, powerRank, powerTotal, ratingFromTotal, type PowerRank, type SchoolPowers } from '../core/schoolPower';
@@ -23,6 +24,7 @@ const strength = (powers: SchoolPowers): Strength => {
 /** 時期（ゲームの種・年度・3年生がいるか・伸びた回数）→ 学校ID → 強さ。使っていない時期から捨てる */
 const cache = new Map<string, Map<string, Strength>>();
 const SEASONS_KEPT = 6;
+onIntakeChange(() => cache.clear());
 const scopeOf = (worldSeed: string, s: Season): string => `${worldSeed}/${s.schoolYear}/${s.term}/${s.months ?? ''}`;
 function shelf(worldSeed: string, season: Season): Map<string, Strength> {
   const scope = scopeOf(worldSeed, season);

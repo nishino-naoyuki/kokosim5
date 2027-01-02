@@ -1,3 +1,4 @@
+import { onIntakeChange } from '../core/newcomers';
 import { onSchoolEdit } from '../core/schoolEdits';
 import { START_YEAR, addDays, dateKey, toUtc, type GameDate } from '../core/calendar';
 import { drawApart, drawLateSeeds, drawTwoDistricts, drawZones, leagueOf, leagueTable, redrawBlocks, separateZones, standings, type Entrant } from '../core/cupDraw';
@@ -12,7 +13,7 @@ import { playBracket, type OwnGame, type SimTournament, type TournamentSquad } f
 import { autumnDates, autumnRegion, AUTUMN_BEFORE_ZONES, berths, CUP_FORMATS, hostOf, jinguDates, KINKI_DECIDER, REGION_NAMES, regionPrefs, REGIONS, sameWeekday, springRegion, type AutumnFormat, type Region } from '../data/cupFormats';
 import { AUTUMN_ZONES, SUMMER_ZONES, zoneOf } from '../data/cupZones';
 import { ownSquad, pack, pathOf, summerAreas, summerOf, unpack, type Qualifier, type OwnMatch } from './qualifier';
-import { cupMonths } from './cupMonths';
+import { cupMonths, cupPlainThrows, cupTraits } from './cupMonths';
 import { moundDays } from './mound';
 import { ownNote, type OwnNote } from './ownNote';
 import type { GameState } from './state';
@@ -81,7 +82,7 @@ export interface FameTable {
   points: Record<string, number>;
 }
 
-export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince'>;
+export type SeasonWorld = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster' | 'lastGraduates' | 'lineup' | 'qualifier' | 'koshien' | 'season' | 'startYear' | 'moundSince' | 'growthSince'> & Partial<Pick<GameState, 'oldTraitsUntil' | 'formsSince'>>;
 
 // ---------------------------------------------------------------------------
 // 日程
@@ -316,6 +317,7 @@ const redrawRounds = (b: Bracket, left: readonly number[]): number[] => left.map
 const runs = new Map<string, CupRun>();
 const RUNS_KEPT = 14;
 onSchoolEdit(() => runs.clear());
+onIntakeChange(() => runs.clear());
 
 /** ある大会を、今日までに終わった分だけ行う。まだ組み合わせが決まらない（出場校がそろわない）ときは null */
 export function runCup(w: SeasonWorld, kind: SeasonKind, area: string, year = schoolYearOf(w.date)): CupRun | null {
@@ -325,7 +327,7 @@ export function runCup(w: SeasonWorld, kind: SeasonKind, area: string, year = sc
   if (!reached(w.date, drawDay(kind, year, area, kind === 'AUTUMN_AREA' && area === '近畿', old))) return null;
   const games = Object.entries(mine?.stages ?? {}).map(([k, v]) => `${k}${v!.group}:${Object.entries(v!.games).map(([m, o]) => `${m}=${o.game.scoreA}-${o.game.scoreB}`).join()}`);
   const last = addDays(openDay(kind, year, area, old), 40);
-  const key = [w.worldSeed, w.school.id, w.startYear, w.season.since, kind, area, year, reached(w.date, last) ? 'END' : dateKey(w.date), !!mine, ...games].join('/');
+  const key = [w.worldSeed, w.school.id, w.startYear, w.season.since, kind, area, year, reached(w.date, last) ? 'END' : dateKey(w.date), !!mine, cupTraits(w, kind, year), cupPlainThrows(w, openDay(kind, year, area, old)), ...games].join('/');
   let run = runs.get(key);
   if (run) runs.delete(key);
   else {
@@ -345,7 +347,7 @@ interface Draw {
 }
 
 function build(w: SeasonWorld, kind: SeasonKind, area: string, year: number, mine: SeasonCupState | undefined): CupRun | null {
-  const world = { worldSeed: w.worldSeed, schoolYear: year, term: termFor(kind), months: cupMonths(w, openDay(kind, year, area, !!mine && !mine.v)), squads: new Map<string, TournamentSquad>(), mound: new Map<string, Outing[]>() };
+  const world = { worldSeed: w.worldSeed, schoolYear: year, term: termFor(kind), months: cupMonths(w, openDay(kind, year, area, !!mine && !mine.v)), oldTraits: cupTraits(w, kind, year), plainThrows: cupPlainThrows(w, openDay(kind, year, area, !!mine && !mine.v)), squads: new Map<string, TournamentSquad>(), mound: new Map<string, Outing[]>() };
   const seedOf = (stage: string, group: number) => `cup/${w.worldSeed}/${year}/${kind}/${area}/${stage}/${group}`;
   const run: CupRun = { kind, area, year, title: seasonTitle(kind, area), stages: [], plan: [], done: false, order: [] };
 

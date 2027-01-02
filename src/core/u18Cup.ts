@@ -143,26 +143,27 @@ export function nationSquad(worldSeed: string, code: string, year: number): Tour
 
 const qualified = new Map<string, string[]>();
 /** 世界大会の12か国。アメリカ大陸とヨーロッパは、候補の国どうしの総当たりを実際に計算して決める */
-export function worldField(worldSeed: string, year: number): string[] {
+export function worldField(worldSeed: string, year: number, plainThrows = false): string[] {
   const key = `${worldSeed}/${year}`;
-  const known = qualified.get(key);
+  const kept = `${key}${plainThrows ? '/plain' : ''}`;
+  const known = qualified.get(kept);
   if (known) return known;
   const field: string[] = [...WORLD_FIXED];
   for (const zone of ['AMERICAS', 'EUROPE'] as const) {
     const codes = NATIONS.filter((n) => n.zone === zone).map((n) => n.code);
     const rng = new Rng(`u18-qualify/${key}/${zone}`);
-    const profiles = new Map(codes.map((c) => [c, profileOf({ id: nationId(c), name: c, steadiness: 5 }, nationSquad(worldSeed, c, year), rng.fork(c), 3)]));
+    const profiles = new Map(codes.map((c) => [c, profileOf({ id: nationId(c), name: c, steadiness: 5 }, nationSquad(worldSeed, c, year), rng.fork(c), 3, plainThrows)]));
     const games: Played[] = codes.flatMap((a, i) => codes.slice(i + 1).map((b) => ({ a: nationId(a), b: nationId(b), g: simulateGame(profiles.get(a)!, profiles.get(b)!, rng.fork(`${a}-${b}`), true, false, U18_RULES) })));
     field.push(...standingsOf(codes.map(nationId), games, `${key}/${zone}`).slice(0, WORLD_BERTHS[zone]).map((r) => codeOf(r.id)));
   }
-  qualified.set(key, field);
+  qualified.set(kept, field);
   return field;
 }
 
 /** 組分け。アジア大会は決まった組、世界大会は力の順に2か国ずつを、くじで2つの組に分ける */
-export function u18Groups(worldSeed: string, kind: U18Kind, year: number): string[][] {
+export function u18Groups(worldSeed: string, kind: U18Kind, year: number, plainThrows = false): string[][] {
   if (kind === 'ASIA') return ASIA_GROUPS.map((g) => [...g]);
-  const field = worldField(worldSeed, year).slice().sort((a, b) => NATION.get(b)!.edge - NATION.get(a)!.edge || a.localeCompare(b));
+  const field = worldField(worldSeed, year, plainThrows).slice().sort((a, b) => NATION.get(b)!.edge - NATION.get(a)!.edge || a.localeCompare(b));
   const rng = new Rng(`u18-draw/${worldSeed}/${year}`);
   const groups: string[][] = [[], []];
   for (let i = 0; i < field.length; i += 2) {
@@ -223,6 +224,8 @@ export interface U18Options {
   /** 何節まで行うか */
   rounds?: number;
   own?: { games: ReadonlyMap<string, OwnGame>; id: string };
+  /** 投球フォームの型ごとの補正なしで計算する */
+  plainThrows?: boolean;
 }
 
 const played = (bracket: Bracket, results: ReadonlyMap<string, GameResult>, fits: (m: BracketMatch) => boolean): Played[] =>
@@ -252,7 +255,7 @@ const benchMen = ({ roster, starters }: TournamentSquad): Player[] => roster.fil
 /** 大会を、決まった節まで行う。japan は、監督（プレイヤー）か自動で選んだ日本代表 */
 export function playU18(worldSeed: string, year: number, japan: TournamentSquad, dayNumbers: readonly number[], opt: U18Options = {}): U18Run {
   const kind = u18KindOf(year);
-  const groups = u18Groups(worldSeed, kind, year);
+  const groups = u18Groups(worldSeed, kind, year, opt.plainThrows);
   const bracket = u18Bracket(kind, groups);
   const { size, through, superDays } = U18_FORMAT[kind];
   const seed = `u18/${worldSeed}/${year}`;
@@ -260,7 +263,7 @@ export function playU18(worldSeed: string, year: number, japan: TournamentSquad,
   const ids = groups.map((g) => g.map(nationId));
   const squads = new Map(groups.flat().map((c) => [nationId(c), c === 'JPN' ? japan : nationSquad(worldSeed, c, year)]));
   const entries = new Map([...squads].map(([id, q]) => [id, nationEntry(codeOf(id), q.roster)]));
-  const profiles = new Map<string, TeamProfile>([...squads].map(([id, q]) => [id, profileOf(entries.get(id)!, q, rng.fork(`form/${id}`), 9)]));
+  const profiles = new Map<string, TeamProfile>([...squads].map(([id, q]) => [id, profileOf(entries.get(id)!, q, rng.fork(`form/${id}`), 9, opt.plainThrows)]));
   const levels = new Map([...squads].map(([id, q]) => [id, lineupLevel(q.roster, q.starters)]));
   const mound = new Map<string, Outing[]>();
   const results = new Map<string, GameResult>();

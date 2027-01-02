@@ -67,7 +67,7 @@ describe('投球フォームごとの能力の補正', () => {
 });
 
 describe('投げ方の変更', () => {
-  it('投げ方が変わるときだけ、能力の「投球フォーム」を5下げる', () => {
+  it('投げ方が変わるときだけ、能力の「フォーム」を5下げる', () => {
     expect(changesThrow('OVERHAND_HIGH', 'OVERHAND_LOW')).toBe(false);
     expect(changesThrow('SIDEARM', 'SIDEARM')).toBe(false);
     expect(changesThrow('OVERHAND_HIGH', 'SIDEARM')).toBe(true);

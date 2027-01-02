@@ -1,7 +1,8 @@
 /** 甲子園（夏の選手権・春のセンバツ）の出場校の記録。回数は、このゲームを始めてからの分だけを数える */
 import { addDays, toUtc } from '../core/calendar';
 import { schoolYearOf } from '../core/opponents';
-import type { Bracket } from '../core/tournament';
+import type { SchoolEntry } from '../core/schools';
+import { champion, type Bracket } from '../core/tournament';
 import { drawWaits, koshienDrawDate, nationalKoshien } from './qualifier';
 import type { GameState } from './state';
 
@@ -23,6 +24,17 @@ export const awaitsField = (s: GameState, days = 0): boolean => {
 };
 
 const teamsOf = (b: Bracket): string[] => b.slots.flatMap((t) => (t ? [t.id] : []));
+
+/**
+ * 計算し直した地方大会の優勝校が、その年の夏の甲子園に出た学校と違うとき、本当の優勝校のIDを返す。合っていれば null。
+ * 試合の計算のしかたを変える前の版で行った大会は、作り直しても元の結果にならない。食い違った表や成績を見せないために、見せる前に確かめる
+ */
+export function lostSummer(s: Pick<GameState, 'koshienFields'>, schools: readonly Pick<SchoolEntry, 'id'>[], year: number, bracket: Bracket): string | null {
+  const ids = s.koshienFields?.find((f) => f.cup === 'SUMMER' && f.year === year)?.ids;
+  const top = champion(bracket);
+  if (!ids || !top || ids.includes(top.id)) return null;
+  return schools.find((x) => ids.includes(x.id))?.id ?? null;
+}
 
 /** 出場校が決まっていれば残す */
 export function keepKoshienFields(s: GameState): void {

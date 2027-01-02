@@ -59,11 +59,11 @@ describe('他校どうしの計算と、自校の試合の計算は、同じ選�
   it.each([45, 65, 85])('エースの能力が%iのときの、9回あたりの三振・四球・被安打', (level) => {
     const [s, l] = [none(), none()];
     for (let i = 0; i < 600; i++) sim(rosterOf(1200 + (i % 12) * 3, 'A'), withAce(rosterOf(1201 + (i % 12) * 3, 'B'), level), `s${i}`, s);
-    for (let i = 0; i < 48; i++) live(rosterOf(1200 + (i % 12) * 3, 'A'), withAce(rosterOf(1201 + (i % 12) * 3, 'B'), level), `l${i}`, l);
+    for (let i = 0; i < 120; i++) live(rosterOf(1200 + (i % 12) * 3, 'A'), withAce(rosterOf(1201 + (i % 12) * 3, 'B'), level), `l${i}`, l); // 48試合では、偶然だけで被安打が1.5ずれることがある
     expect(Math.abs(per9(s, 'k') - per9(l, 'k'))).toBeLessThan(1.4);
     expect(Math.abs(per9(s, 'bb') - per9(l, 'bb'))).toBeLessThan(1.2);
     expect(Math.abs(per9(s, 'h') - per9(l, 'h'))).toBeLessThan(1.5);
-  }, 60_000);
+  }, 150_000);
 
   it('打者も守備も同じまま、エースだけがよくなると、失点が減り、三振と勝ちが増える。それでも負けることはある', () => {
     const rows = [45, 60, 75, 90].map((level) => {

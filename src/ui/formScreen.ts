@@ -36,7 +36,7 @@ const BATTING_NOTES: Partial<Record<BattingFormId, string>> = {
   SLIDE_STEP: 'バットを寝かせ、前足を低く滑らせる。', OPEN: '前足を開いて構え、踏み込みながら閉じる。',
 };
 /** 投げ方を変える前の確認 */
-const COST_NOTE = `投げ方が変わるので、能力の「投球フォーム」が${FORM_CHANGE_COST}下がります（練習で取り戻せます）。`;
+const COST_NOTE = `投げ方が変わるので、能力の「フォーム」が${FORM_CHANGE_COST}下がります（練習で取り戻せます）。`;
 /** 型ごとの、能力の補正 */
 const effectList = (form: PitchingFormType): string => {
   const lines = formEffectLines(form);

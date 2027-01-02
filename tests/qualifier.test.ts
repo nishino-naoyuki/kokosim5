@@ -270,7 +270,7 @@ describe('勝ち上がりと敗退', () => {
   it('県予選で優勝すると、8月2日の抽選で甲子園に出て、49代表と決勝まで戦える', () => {
     start();
     // 夏だけの優勝で代表の監督に選ばれるかは、ほかの監督の成績しだい。最後に「届かない」ほうを確かめるので、上に別の監督がいる世界にする
-    game().worldSeed = 'b';
+    game().worldSeed = 'a';
     while (currentQualifier(game())?.status !== 'CHAMPION') {
       toMatch();
       playToday(true);
@@ -360,9 +360,9 @@ describe('勝ち上がりと敗退', () => {
     const end = currentQualifier(game())!;
     expect(end.sim.played).toBe(end.dates.length);
     expect(end.sim.bracket.matches.at(-1)![0].winner!.id).not.toBe(game().school.id);
-    // 相手は、自校に勝った分も成績に入っている
+    // 相手は、自校に勝った分も成績に入っている。playToday の相手はDHなしの打順なので、必ず出るエースで見る
     const rival = end.sim.squads.get(match.opponent.id)!;
-    expect(tournamentRecords(end.sim, match.round + 1).get(rival.starters[0].playerId)!.bat.games).toBeGreaterThan(0);
+    expect(tournamentRecords(end.sim, match.round + 1).get(rival.starters.find((l) => l.pos === 'P')!.playerId)!.bat.games).toBeGreaterThan(0);
   });
 
   it('自校が表の上下どちらにいても、勝った学校と得点が正しく残る', () => {

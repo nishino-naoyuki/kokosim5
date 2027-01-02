@@ -1,14 +1,14 @@
 import '../training.css';
 import { fatigueZone } from '../../core/fatigue';
 import { abilityRank } from '../../core/abilities';
-import { ABILITY_KEYS, ABILITY_LABELS, type AbilityKey, type Player } from '../../core/types';
+import { ABILITY_KEYS, type AbilityKey, type Player } from '../../core/types';
 import { AUTO_IDS, type AutoId, type MenuId } from '../../core/drills';
 import { BREAKING_PITCHES, LEARN_GOAL, learningPitch, PITCH_NOTES, pitchSkill, pitchTypesOf, polishTarget, type BreakingPitch } from '../../core/pitchTypes';
 import { AUTO_REST_AT, autoWeek, WEEKDAYS, WEEK_PRESETS, PITCHER_PRESETS, forecastWeek, plannedWeek, spreadTeamDays, teamWeek, weekdayOf, type TeamTheme } from '../../core/weekPlan';
 import { copyTeamWeek, ensureTraining, game, setAutoRest, setPlanMode, setPitcherDay, setPitcherWeek, setPlayerDays, setTeamDay, setTeamWeek, setLearning, setPolish, touch } from '../../game/state';
 import { registerActions, requestRender, shell, toast } from '../core';
 import { CAMP_COURSES, CAMP_HARD, campOn } from '../../game/camp';
-import { POS_JA, esc, growthLabel, posGroup, rank } from '../format';
+import { abilityName, POS_JA, esc, growthLabel, posGroup, rank, wide3 } from '../format';
 import { ALL_GROUPS, AUTO_NAMES, FIELDER_GROUPS, GROUP_LABELS, MENU_LOOK, menusIn, menuTone, PITCHER_GROUPS, pitcherMenusIn, THEME_LOOK, themesIn, themeTone, type MenuGroup } from '../practiceMenu';
 import { VERDICTS } from '../../core/growthCurve';
 import { judgeNow } from '../growthChart';
@@ -33,9 +33,9 @@ const FORECAST: { label: string; keys: AbilityKey[]; who: 'P' | 'F' | 'C' | 'ALL
   { label: 'バント', keys: ['bunt'], who: 'ALL' },
   { label: '守備', keys: ['fielding', 'reaction', 'judgment'], who: 'F' },
   { label: 'リード', keys: ['lead'], who: 'C' },
-  { label: '走力・肩', keys: ['speed', 'arm'], who: 'F' },
+  { label: '走・肩', keys: ['speed', 'arm'], who: 'F' },
   { label: '投球', keys: ['control', 'form', 'breaking'], who: 'P' },
-  { label: 'スタミナ', keys: ['stamina'], who: 'P' },
+  { label: '持久力', keys: ['stamina'], who: 'P' },
   { label: '度胸', keys: ['guts'], who: 'ALL' },
 ];
 const average = (v: number[]): number => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
@@ -52,7 +52,7 @@ function forecastHtml(): string {
   const of = (who: 'P' | 'F' | 'C' | 'ALL') => s.roster.filter((p) => who === 'ALL' || (who === 'C' ? p.position === 'C' : (p.position === 'P') === (who === 'P')));
   const rows = FORECAST.map((r) => {
     const v = average(of(r.who).flatMap((p) => r.keys.map((k) => f.gains.get(p.id)?.[k] ?? 0)));
-    return `<div><span>${r.label}</span><i><i style="width:${Math.min(100, (v / 0.45) * 100)}%"></i></i><b>+${v.toFixed(2)}</b></div>`;
+    return `<div><span>${wide3(r.label)}</span><i><i style="width:${Math.min(100, (v / 0.45) * 100)}%"></i></i><b>+${v.toFixed(2)}</b></div>`;
   }).join('');
   const tired = (['F', 'P'] as const).map((w) => {
     const [now, then] = [average(of(w).map((p) => p.fatigue)), average(of(w).map((p) => f.fatigue.get(p.id)!))].map(Math.round);
@@ -166,7 +166,7 @@ function growthHtml(): string {
     <div class="tw-men pane-scroll">${men.map(({ p, ups, verdict }) => `<button data-act="pl-detail" data-tab="growth" data-id="${p.id}"><span class="tw-who"><b>${fullName(p)}</b><span>${POS_JA[p.position]}・${p.grade}年・${growthLabel(p)}</span></span><span class="badge ${verdict.cls}">${verdict.label}</span>
       ${ups.slice(0, 3).map((u) => {
     const up = abilityRank(u.from) !== abilityRank(u.to);
-    return `<span class="tw-up ${up ? 'rankup' : ''}"><span>${ABILITY_LABELS[u.k]}</span><span>${up ? `<span class="rk rk-${abilityRank(u.from)}">${abilityRank(u.from)}</span>▸` : ''}${rank(u.to)}</span><b>+${(u.to - u.from).toFixed(1)}</b></span>`;
+    return `<span class="tw-up ${up ? 'rankup' : ''}"><span>${abilityName(u.k)}</span><span>${up ? `<span class="rk rk-${abilityRank(u.from)}">${abilityRank(u.from)}</span>▸` : ''}${rank(u.to)}</span><b>+${(u.to - u.from).toFixed(1)}</b></span>`;
   }).join('') || '<span class="tw-none">練習すると、ここに伸びが出ます</span>'}</button>`).join('')}</div></div></div>`;
 }
 

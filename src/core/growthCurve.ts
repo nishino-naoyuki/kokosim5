@@ -18,11 +18,11 @@ export type CurveMetric = 'OVERALL' | 'BATTING' | 'DEFENSE' | 'RUNNING' | 'SPEED
 const METRICS: Record<Exclude<CurveMetric, 'OVERALL'>, { label: string; keys: readonly AbilityKey[] }> = {
   BATTING: { label: '打撃', keys: ['contact', 'power', 'eye'] },
   DEFENSE: { label: '守備', keys: ['fielding', 'reaction', 'judgment'] },
-  RUNNING: { label: '走力・肩', keys: ['speed', 'arm'] },
+  RUNNING: { label: '走力・肩力', keys: ['speed', 'arm'] },
   SPEEDBALL: { label: '球の速さ', keys: ['arm', 'form'] },
-  CONTROL: { label: 'コントロール', keys: ['control'] },
+  CONTROL: { label: '制球', keys: ['control'] },
   BREAKING: { label: '変化球', keys: ['breaking'] },
-  STAMINA: { label: 'スタミナ', keys: ['stamina'] },
+  STAMINA: { label: '持久力', keys: ['stamina'] },
 };
 export const metricLabel = (m: CurveMetric): string => (m === 'OVERALL' ? '総合力' : METRICS[m].label);
 /** その選手で見る項目 */

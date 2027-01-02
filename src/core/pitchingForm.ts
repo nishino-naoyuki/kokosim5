@@ -100,11 +100,11 @@ export function formEffectLines(form: PitchingFormId): string[] {
 // ---------------------------------------------------------------------------
 // フォームの変更
 // ---------------------------------------------------------------------------
-/** 投げ方を変えたときに下がる、能力の「投球フォーム」。練習で取り戻せる（伸びの限界は下げない） */
+/** 投げ方を変えたときに下がる、能力の「フォーム」。練習で取り戻せる（伸びの限界は下げない） */
 export const FORM_CHANGE_COST = 5;
 /** 投げ方が変わるか。オーバースローの2つの型どうしは、足の上げ方だけの違いなので変わらない */
 export const changesThrow = (from: PitchingFormId, to: PitchingFormId): boolean => FORM_EFFECTS[from] !== FORM_EFFECTS[to];
-/** 投げ方を変えたあとの、能力の「投球フォーム」を反映する */
+/** 投げ方を変えたあとの、能力の「フォーム」を反映する */
 export function payFormChange(p: Pick<Player, 'abilities'>): void {
   p.abilities.form = clamp(p.abilities.form - FORM_CHANGE_COST, Math.min(1, p.abilities.form), 100);
 }

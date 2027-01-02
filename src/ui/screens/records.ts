@@ -7,11 +7,12 @@ import { leagueTable } from '../../core/cupDraw';
 import { autumnDates, autumnRegion, CUP_FORMATS, hostOf, jinguDates, REGION_NAMES, REGIONS, springRegion, type Region } from '../../data/cupFormats';
 import { PREFECTURE_STADIUMS } from '../../render/stadium';
 import { drawDay, drawSummer, isCentury, isNational, isSeasonKind, ownSeasonCup, runCup, seasonNumber, seasonTitle, springHeld, type CupRun, type SeasonKind } from '../../game/season';
+import { cupPlainThrows } from '../../game/cupMonths';
 import { cupNumber, currentCup, currentQualifier, homeArea, isDrawn, nationalKoshien, otherQualifier, summerAreas, summerZone } from '../../game/qualifier';
 import { champion, type TournamentTeam } from '../../core/tournament';
 import { playBracket, simulateTournament, tournamentRecords, type SimTournament } from '../../core/tournamentSim';
 import { individualRecords, teamRecords, type PlayedMatch, type RecordEntry } from '../../game/history';
-import { awaitsField, entryText, keepKoshienFields, type KoshienCup } from '../../game/koshien';
+import { awaitsField, entryText, keepKoshienFields, lostSummer, type KoshienCup } from '../../game/koshien';
 import { rankWins, type WinKey } from '../../game/koshienWins';
 import { currentLineup } from '../../game/lineup';
 import { game } from '../../game/state';
@@ -81,6 +82,7 @@ function simOf(areaId: string, schools: () => SchoolEntry[]): SimTournament {
     const world = {
       worldSeed: s.worldSeed,
       schoolYear: schoolYearOf(s.date),
+      plainThrows: cupPlainThrows(s, { year: schoolYearOf(s.date), month: 7, day: 1 }),
       mine: { schoolId: s.school.id, roster: s.roster, starters: currentLineup() },
     };
     const list = schools();
@@ -303,12 +305,20 @@ function pickedCup() {
   return { national, areas, ...(national ? koshien() : summerSim(tourArea)) };
 }
 
+const areaSelect = (areas: ReturnType<typeof pickedCup>['areas']): string => `<select aria-label="地方大会" data-rec="area">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${areas.filter((a) => a.block === bl).map((a) => `<option value="${a.id}" ${a.id === tourArea ? 'selected' : ''}>${esc(a.label)}（${withMine(a.schools, a.id).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`;
+
 /** 全校が出る大会。上の1段で大会や学校を選び、残りの画面いっぱいにトーナメント表を出す */
 function tabBigTournament(): string {
   if (isSeasonKind(selectedTourId)) return tabSeasonCup(selectedTourId);
   const mine = game().school;
   const { national, areas, sim, real } = pickedCup();
   const b = sim.bracket;
+  const year = schoolYearOf(game().date);
+  const lost = national || !real ? null : lostSummer(game(), areas.find((a) => a.id === tourArea)!.schools, year, b);
+  if (lost) {
+    return `<div class="bd-panel rec-big"><div class="bk-bar">${tourSelect()}${areaSelect(areas)}</div>
+      <div class="rec-scroll"><p class="bk-note">第${cupNumber(year)}回大会の優勝は、<b>${esc(schoolName(findSchool(lost)!.name))}</b>です。<br>試合の計算のしかたが今と違う、前の版で行った大会なので、トーナメント表と試合の記録は残っていません。</p></div></div>`;
+  }
   const teams = b.slots.filter((t): t is TournamentTeam => !!t);
   const hasMine = teams.some((t) => t.id === mine.id);
   const pages = bracketPages(b);
@@ -317,7 +327,7 @@ function tabBigTournament(): string {
   const width = Math.min(1180, window.innerWidth - (pages.length > 1 ? 112 : 56));
   return `<div class="bd-panel rec-big">
     <div class="bk-bar">${tourSelect()}
-      ${national ? '' : `<select aria-label="地方大会" data-rec="area">${REGION_BLOCKS.map((bl) => `<optgroup label="${bl}">${areas.filter((a) => a.block === bl).map((a) => `<option value="${a.id}" ${a.id === tourArea ? 'selected' : ''}>${esc(a.label)}（${withMine(a.schools, a.id).length}校）</option>`).join('')}</optgroup>`).join('')}</select>`}
+      ${national ? '' : areaSelect(areas)}
       <select aria-label="学校を探す" data-rec="team"><option value="">🔍 学校を探す（${teams.length}校）</option>${teams.map((t) => ({ t, n: schoolName(t.name) })).sort((x, y) => x.n.localeCompare(y.n, 'ja')).map(({ t, n }) => `<option value="${t.id}">${esc(n)}</option>`).join('')}</select>
       ${hasMine ? '<button class="btn gold" data-act="bk-mine">自校の山へ</button>' : ''}${guideButton(selectedTourId, national ? '' : tourArea, '📖 ガイド')}</div>
     <div class="bk-main">${bracketTabs(b, bkPage, hasMine ? mine.id : null)}

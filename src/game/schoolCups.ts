@@ -5,6 +5,7 @@ import type { SchoolEntry } from '../core/schools';
 import { champion } from '../core/tournament';
 import { addLines, type PlayerRecord, type SimTournament } from '../core/tournamentSim';
 import { autumnRegion, berths, KINKI_DECIDER, springRegion } from '../data/cupFormats';
+import { lostSummer } from './koshien';
 import { cupTitle, currentKoshien, currentQualifier, homeArea, isDrawn, nationalKoshien, otherQualifier, type Qualifier } from './qualifier';
 import { isPreOnly, runCup, topsOf, type SeasonKind } from './season';
 import type { GameState } from './state';
@@ -66,7 +67,9 @@ export function schoolCups(w: GameState, s: SchoolEntry): SchoolCup[] {
   const home = area.id === homeArea(w.school).id;
   if (isDrawn(w, area)) {
     const sim = (home ? currentQualifier(w)?.sim : null) ?? otherQualifier(w, home ? { ...area, schools: area.schools.filter((x) => x.id !== w.school.id) } : area);
-    if (put('SUMMER', cupTitle(area), [sim]) && champion(sim.bracket)?.id === id) {
+    // 前の版で行った大会で、計算し直すと優勝校が変わってしまうときは、その成績を使わない
+    const winner = lostSummer(w, area.schools, year, sim.bracket);
+    if (winner ? winner === id : put('SUMMER', cupTitle(area), [sim]) && champion(sim.bracket)?.id === id) {
       const koshien = currentKoshien(w)?.sim ?? nationalKoshien(w);
       if (koshien) put('KOSHIEN', '夏の甲陽園', [koshien]);
     }

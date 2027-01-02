@@ -10,7 +10,7 @@ import { polishTarget } from '../../core/pitchTypes';
 import { pitchTable } from '../pitchTable';
 import { traitPanel } from '../traitPanel';
 import { subPositions } from '../../core/aptitude';
-import { HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, promise, rank, rankOverall } from '../format';
+import { abilityName, HAND, POS_JA, POS_LONG, esc, growthLabel, personalityLabel, posGroup, promise, rank, rankOverall } from '../format';
 import { currentBattingForm, PITCHING_FORM_NAMES, pitchingFormOf } from '../../render/playerForms';
 import { faceImg } from '../faceImg';
 import { openFormScreen } from '../formScreen';
@@ -56,7 +56,7 @@ function playerDetail(p: Player): string {
   const a = p.abilities;
   const jNo = s.jersey[p.id] ?? 99;
   const kmh = topSpeed(p);
-  const bar = (label: string, k: AbilityKey) => abilityBar(label, a[k], '', p.potential?.[k]);
+  const bar = (k: AbilityKey) => abilityBar(abilityName(k), a[k], '', p.potential?.[k]);
 
   // 実際に戦った試合の成績。通算には練習試合も入る
   const played = s.history ?? [];
@@ -84,17 +84,17 @@ function playerDetail(p: Player): string {
     ${tabbed('player-detail', [
       { key: 'ability', label: '能力', html: `<div class="pd-abs pane-scroll">
           <div class="pd-traits"><b>特性</b>${traitPanel(p)}</div>
-          ${bar('ミート力', 'contact')}${bar('走力', 'speed')}
-          ${bar('長打力', 'power')}${bar('肩の強さ', 'arm')}
-          ${bar('選球眼', 'eye')}${bar('捕球力', 'fielding')}
-          ${bar('度胸', 'guts')}${bar('反応速度', 'reaction')}
-          ${bar('判断力', 'judgment')}${bar('バント', 'bunt')}
-          ${bar('制球', 'control')}${bar('リード', 'lead')}
+          ${bar('contact')}${bar('speed')}
+          ${bar('power')}${bar('arm')}
+          ${bar('eye')}${bar('fielding')}
+          ${bar('guts')}${bar('reaction')}
+          ${bar('judgment')}${bar('bunt')}
+          ${bar('control')}${bar('lead')}
           <p class="pd-note">棒の薄い部分は、限界までの伸びしろです。</p>
         </div>` },
       { key: 'pitch', label: '投手', html: `<div class="pane-scroll">
-          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩の強さ ${Math.round(a.arm)} × 投球フォーム ${Math.round(a.form)}${formEffect(p).kmh ? `、投げ方 ${formEffect(p).kmh}` : ''}</small></div>
-          <div class="pd-abs pd-arm">${bar('コントロール', 'control')}${bar('スタミナ', 'stamina')}${bar('変化球', 'breaking')}${bar('投球フォーム', 'form')}</div>
+          <div class="pd-speed">最高球速 <b>${Math.round(kmh)}</b> km/h <small>肩力 ${Math.round(a.arm)} × フォーム ${Math.round(a.form)}${formEffect(p).kmh ? `、投げ方 ${formEffect(p).kmh}` : ''}</small></div>
+          <div class="pd-abs pd-arm">${bar('control')}${bar('stamina')}${bar('breaking')}${bar('form')}</div>
           ${pitchTable(p, { type: p.position === 'P' ? polishTarget(p) : null, text: '💎' })}
           <p class="pd-note">試合では、球種ごとの制球とキレで投げます。直球のキレは、手元での伸びです。💎は、変化球練習でみがく球。</p>
         </div>` },

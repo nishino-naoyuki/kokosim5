@@ -28,6 +28,7 @@ import { getAllStadiumCatalog, type StadiumSpec } from '../render/stadium';
 import { keepFame, rankFame, type FameRank } from './fame';
 import { fixtureKey, onTheDay, type Fixture } from './fixture';
 import type { PlayedMatch } from './history';
+import { cupPlainThrows } from './cupMonths';
 import { dayNumber } from './mound';
 import { keptOf, type KeptCup } from './nationalKept';
 import { currentKoshien, nationalKoshien, pathOf, type OwnMatch, type Qualifier } from './qualifier';
@@ -252,11 +253,12 @@ export function nationalRun(s: GameState): U18Run | null {
   const dates = u18Dates(u18KindOf(n.year), n.year);
   const rounds = dates.filter((d) => reached(s.date, d)).length;
   const mine = n.status === 'PICKED';
-  const key = [s.worldSeed, n.year, n.status, rounds, ...n.team.roster.map((p) => p.id), ...Object.entries(n.games).map(([k, { game: g }]) => `${k}:${g.scoreA}-${g.scoreB}`)].join();
+  const plainThrows = cupPlainThrows(s, pickDay(n.year));
+  const key = [s.worldSeed, n.year, n.status, rounds, plainThrows, ...n.team.roster.map((p) => p.id), ...Object.entries(n.games).map(([k, { game: g }]) => `${k}:${g.scoreA}-${g.scoreB}`)].join();
   let run = runs.get(key);
   if (!run) {
     runs.clear();
-    runs.set(key, (run = playU18(s.worldSeed, n.year, squadOf(n.team), dates.map(dayNumber), { rounds, ...(mine ? { own: { id: JAPAN_ID, games: new Map(Object.entries(n.games)) } } : {}) })));
+    runs.set(key, (run = playU18(s.worldSeed, n.year, squadOf(n.team), dates.map(dayNumber), { rounds, plainThrows, ...(mine ? { own: { id: JAPAN_ID, games: new Map(Object.entries(n.games)) } } : {}) })));
   }
   run.squads.set(JAPAN_ID, squadOf(n.team));
   return run;

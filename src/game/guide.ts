@@ -10,6 +10,7 @@
 import { toUtc, type GameDate } from '../core/calendar';
 import { schoolYearOf, type Term } from '../core/opponents';
 import { lineupLevel } from '../core/pitcherRest';
+import { onIntakeChange } from '../core/newcomers';
 import { onSchoolEdit } from '../core/schoolEdits';
 import { powerTotal, type SchoolPowers } from '../core/schoolPower';
 import { findSchool, PREFECTURES, REGION_BLOCKS, schoolsOf, type SchoolEntry } from '../core/schools';
@@ -20,7 +21,7 @@ import { bracketPages } from '../ui/bracketView';
 import { cupMonths } from './cupMonths';
 import { bigOf, writeBig, type BigStory } from './guideBig';
 import { levelOf, manText, speedOf, pastAnd, pastEnd, pastMod, who, whole, wordsOf } from './guideWords';
-import { entryText, type KoshienField } from './koshien';
+import { entryText, lostSummer, type KoshienField } from './koshien';
 import { keyMen, ownNote, type NotedMan, type OwnNote } from './ownNote';
 import { cupNumber, cupSeed, cupTitle, drawDate, homeArea, homeDays, koshienBracket, koshienDates, koshienDrawDate, roundDates, summerAreas, summerOf, unpack, type SummerArea } from './qualifier';
 import { drawDay, drawSummer, isCentury, runCup, seasonNumber, springHeld, topsOf, type SeasonKind, type SeasonWorld } from './season';
@@ -252,6 +253,7 @@ export function makeGuide(w: GuideWorld, ref: GuideRef): Guide | null {
 const made = new Map<string, Guide>();
 const KEPT = 8;
 onSchoolEdit(() => made.clear());
+onIntakeChange(() => made.clear());
 /** 覚えた記事を捨てる（テスト用） */
 export const forgetGuides = (): void => made.clear();
 const keyOf = (w: GuideWorld, r: GuideRef): string => {
@@ -350,7 +352,7 @@ export function* fillRoads(w: GuideWorld, guide: Guide, ids: readonly string[]):
     const area = homeArea(schoolIn(w, id));
     const sim = summerOf(then, area.id === homeArea(w.school).id ? homeArea(w.school) : area, year);
     guide.filled.add(id);
-    if (!sim) continue;
+    if (!sim || lostSummer(w, area.schools, year, sim.bracket)) continue;
     let [n, got, lost] = [0, 0, 0];
     for (const m of sim.bracket.matches.flat()) {
       const g = sim.results.get(matchKey(m));

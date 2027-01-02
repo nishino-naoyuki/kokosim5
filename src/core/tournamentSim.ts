@@ -22,6 +22,10 @@ export interface TournamentWorld {
   term?: Term;
   /** 相手校の部員が、今年度に伸びた回数（opponents.ts の monthsOf）。大会の間は、開幕した月のまま変えない */
   months?: number;
+  /** 1.3 までの版で行った大会（game/cupMonths.ts の cupTraits） */
+  oldTraits?: boolean;
+  /** 投球フォームの型ごとの補正なしで計算する大会（game/cupMonths.ts の cupPlainThrows） */
+  plainThrows?: boolean;
   /** 同じ大会の予選と本戦で、名簿を使い回すときの控え */
   squads?: Map<string, TournamentSquad>;
   /** 投手の登板の記録。同じ大会の予選と本戦で、疲れを引き継ぐ */
@@ -34,19 +38,19 @@ export function squadOf(w: TournamentWorld, s: SchoolEntry): TournamentSquad {
   if (w.mine?.schoolId === s.id) return w.mine;
   const known = w.squads?.get(s.id);
   if (known) return known;
-  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term, undefined, w.months);
+  const roster = createOpponentRoster(w.worldSeed, s, w.schoolYear, w.term, undefined, w.months, w.oldTraits);
   const squad = { roster, starters: buildDhLineup(roster) };
   w.squads?.set(s.id, squad);
   return squad;
 }
 
 /** 大会ごとの出来を能力に加えて、試合の計算に渡す形にする。安定度が低い学校ほど、出来の差が大きい */
-export function profileOf(s: Pick<SchoolEntry, 'id' | 'name' | 'steadiness'>, { roster, starters }: TournamentSquad, rng: Rng, relievers = 4): TeamProfile {
+export function profileOf(s: Pick<SchoolEntry, 'id' | 'name' | 'steadiness'>, { roster, starters }: TournamentSquad, rng: Rng, relievers = 4, plainThrows = false): TeamProfile {
   const form = rng.normal(0, (7 - s.steadiness) * 0.25);
   const today = (p: Player): Player => {
     const abilities = createAbilities(0);
     for (const k of ABILITY_KEYS) abilities[k] = clamp(p.abilities[k] + form, 5, 97);
-    return { ...p, abilities };
+    return { ...p, abilities, ...(plainThrows ? { forms: { pitching: { form: 'OVERHAND_HIGH', edits: {} } } } : {}) };
   };
   const byId = new Map(roster.map((p) => [p.id, p]));
   const men = new Map(starters.map((l) => [l.playerId, today(byId.get(l.playerId)!)]));
@@ -121,7 +125,7 @@ export function playBracket(bracket: Bracket, schools: readonly SchoolEntry[], s
   const profiles = new Map<string, TeamProfile>();
   const profile = (id: string): TeamProfile => {
     let p = profiles.get(id);
-    if (!p) profiles.set(id, (p = profileOf(byId.get(id)!, squads.get(id)!, rng.fork(`form/${id}`))));
+    if (!p) profiles.set(id, (p = profileOf(byId.get(id)!, squads.get(id)!, rng.fork(`form/${id}`), undefined, world.plainThrows)));
     return p;
   };
   const results = new Map<string, GameResult>();

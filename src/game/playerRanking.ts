@@ -30,15 +30,15 @@ const total = (note: string): RankKey => ({ id: 'total', label: '総合', note, 
 
 export const RANK_KEYS: Record<RankRole, readonly RankKey[]> = {
   P: [
-    total('球速・制球・変化球・スタミナを合わせた力'),
+    total('球速・制球・変化球・持久力を合わせた力'),
     { id: 'velocity', label: '球速', note: '最高球速（km/h）', of: (p) => topSpeed(p) },
-    ability('control', '制球', 'コントロールの良さ'), ability('breaking', '変化球', '変化球の曲がりの鋭さ'), ability('stamina', 'スタミナ', '長い回を投げる体力'),
+    ability('control', '制球', '狙った所へ投げる力'), ability('breaking', '変化球', '変化球の曲がりの鋭さ'), ability('stamina', '持久力', '長い回を投げる体力'),
   ],
   F: [
     total('打撃・走力・守備を合わせた力'),
     ability('contact', 'ミート', 'バットに当てるうまさ'), ability('power', '長打力', '打球を遠くへ飛ばす力'), ability('eye', '選球眼', '球を見きわめる力'),
-    ability('speed', '走力', '足の速さ'), ability('fielding', '捕球', '打球を捕るうまさ'), ability('arm', '肩', '投げる肩の強さ'),
-    { id: 'lead', label: 'リード', note: '捕手の配球のうまさ（捕手だけ）', of: (p) => (p.position === 'C' ? p.abilities.lead : 0) },
+    ability('speed', '走力', '足の速さ'), ability('fielding', '捕球力', '打球を捕るうまさ'), ability('arm', '肩力', '投げる肩の強さ'),
+    ability('lead', 'リード', '捕手の配球のうまさ（捕手のほかは30まで）'),
   ],
 };
 const WIDTH = Math.max(...Object.values(RANK_KEYS).map((k) => k.length));
@@ -59,7 +59,7 @@ function measure(school: SchoolEntry, men: readonly Rated[]): SchoolMen {
   return { school, pitcher, values };
 }
 
-type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster'>;
+type World = Pick<GameState, 'worldSeed' | 'date' | 'school' | 'roster'> & Partial<Pick<GameState, 'intakeSince' | 'luckSince'>>;
 /** 対戦するときと同じ、相手校の名簿 */
 const rosterIn = (w: World, x: SchoolEntry, { schoolYear, term, months }: Season): Player[] => createOpponentRoster(w.worldSeed, x, schoolYear, term, undefined, months);
 
@@ -124,8 +124,8 @@ function markOfData(): string {
 }
 
 /** 選手の作り方を変えたら番号を上げて、前の版の表を使わない */
-const STORE_KEY = 'kokosim5.ranking.v6';
-const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2', 'kokosim5.ranking.v3', 'kokosim5.ranking.v4', 'kokosim5.ranking.v5'];
+const STORE_KEY = 'kokosim5.ranking.v7';
+const OLD_KEYS = ['kokosim5.ranking.v1', 'kokosim5.ranking.v2', 'kokosim5.ranking.v3', 'kokosim5.ranking.v4', 'kokosim5.ranking.v5', 'kokosim5.ranking.v6'];
 interface Stored {
   key: string;
   /** 学校ごとの4つの戦力（36進の1文字ずつ）。並びは allSchools と同じで、自校の所は空ける */
@@ -197,7 +197,7 @@ const known = new Map<string, SchoolMen>();
 const rosters = new Map<string, Player[]>();
 function open(w: World): National {
   const { schoolYear, months } = seasonOf(w.date);
-  const key = `${markOfData()}/${w.worldSeed}/${w.school.id}/${schoolYear}/${months}`;
+  const key = `${markOfData()}/${w.worldSeed}/${w.school.id}/${schoolYear}/${months}${w.intakeSince || w.luckSince ? `/${w.intakeSince ?? 0}-${w.luckSince ?? 0}` : ''}`;
   if (national?.key === key) return national;
   known.clear();
   rosters.clear();
